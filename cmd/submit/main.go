@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"example.com/software-factory/internal/factory"
+	"example.com/software-factory/internal/contracts"
 )
 
 func main() {
@@ -30,19 +30,19 @@ func run() (int, error) {
 	url := flag.String("url", baseURL, "Factory API URL")
 	useA2A := flag.Bool("a2a", false, "Use the official A2A client for submission and polling")
 	wait := flag.Bool("wait", false, "Wait for completion")
-	rounds := flag.Int("rounds", factory.DefaultRounds, "Maximum coder/reviewer rounds")
+	rounds := flag.Int("rounds", contracts.DefaultRounds, "Maximum coder/reviewer rounds")
 	id := flag.String("id", "", "Stable HTTP job ID or A2A message ID for deduplication")
 	flag.Parse()
 
 	task := strings.Join(flag.Args(), " ")
 	if task == "" {
-		task = factory.DefaultTask
+		task = contracts.DefaultTask
 	}
 	jobs := newJobClient(*url, *useA2A)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
 	defer cancel()
 
-	submission, err := jobs.submit(ctx, factory.Job{ID: *id, Task: task, MaxRounds: *rounds})
+	submission, err := jobs.submit(ctx, contracts.Job{ID: *id, Task: task, MaxRounds: *rounds})
 	if err != nil {
 		return 0, err
 	}

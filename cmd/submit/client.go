@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"example.com/software-factory/internal/factory"
+	"example.com/software-factory/internal/contracts"
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2aclient"
 )
@@ -32,9 +32,9 @@ func newJobClient(baseURL string, useA2A bool) *jobClient {
 	return client
 }
 
-func (client *jobClient) submit(ctx context.Context, job factory.Job) (factory.Submission, error) {
+func (client *jobClient) submit(ctx context.Context, job contracts.Job) (contracts.Submission, error) {
 	if client.a2a == nil {
-		var submission factory.Submission
+		var submission contracts.Submission
 		err := client.request(ctx, http.MethodPost, "/jobs", job, &submission)
 		return submission, err
 	}
@@ -52,17 +52,17 @@ func (client *jobClient) submit(ctx context.Context, job factory.Job) (factory.S
 		}{MaxRounds: job.MaxRounds}},
 	})
 	if err != nil {
-		return factory.Submission{}, err
+		return contracts.Submission{}, err
 	}
 	task, ok := result.(*a2a.Task)
 	if !ok {
-		return factory.Submission{}, fmt.Errorf("expected an A2A task, got %T", result)
+		return contracts.Submission{}, fmt.Errorf("expected an A2A task, got %T", result)
 	}
-	return factory.Submission{JobID: string(task.ID), StatusURL: "/jobs/" + string(task.ID)}, nil
+	return contracts.Submission{JobID: string(task.ID), StatusURL: "/jobs/" + string(task.ID)}, nil
 }
 
-func (client *jobClient) status(ctx context.Context, id string) (factory.JobStatus, error) {
-	var status factory.JobStatus
+func (client *jobClient) status(ctx context.Context, id string) (contracts.JobStatus, error) {
+	var status contracts.JobStatus
 	if client.a2a == nil {
 		err := client.request(ctx, http.MethodGet, "/jobs/"+id, nil, &status)
 		return status, err

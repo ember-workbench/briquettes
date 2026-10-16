@@ -61,8 +61,10 @@ Open:
 - Temporal UI and execution history: <http://localhost:8233>
 - A2A agent card: <http://localhost:8000/.well-known/agent-card.json>
 
-The images install both coding CLIs. Worker services choose a backend using
-configuration; they do not call one another over HTTP.
+Compose starts four distinct executables: `api`, `orchestrator`, `coder`, and
+`reviewer`. There is no role switch. They share a build image; coder and reviewer
+choose their CLI backend using configuration. All four connect to Temporal over
+gRPC at `temporal:7233`; they do not call one another over HTTP.
 
 ## See the pipeline without credentials
 
@@ -210,19 +212,36 @@ current API intentionally starts jobs on this bundled project; it does not clone
 arbitrary remote repositories or open PRs. Add required build tools to the image
 when expanding beyond a standard-library Go project.
 
-## Read the code in this order
+## Service boundaries in the code
 
-| Location | Responsibility | Framework or application? |
-| --- | --- | --- |
-| `internal/orchestration/workflow.go` | Coder → reviewer → revise or finish | Our policy, expressed with Temporal's SDK |
-| `internal/orchestration/jobs.go` | Submit, query, and cancel workflows | Adapter to Temporal's client |
-| `internal/agent/coder.go`, `reviewer.go` | Prepare a repository, invoke a harness, run acceptance checks | Application activities |
-| `internal/harness/codex.go`, `claude.go` | Invoke an existing coding CLI | Harness adapters; the CLI owns the model/tool loop |
-| `internal/transport/http.go`, `a2a.go` | Translate network requests into job operations | `net/http` plus the official A2A SDK |
-| `internal/factory` | Job, candidate, review, and result types | Framework-independent application data |
-| `internal/config` | Read environment configuration at startup | Application wiring |
-| `cmd/factory` | Connect the pieces for one service role | Process entry point |
-| `cmd/submit` | Submit and poll using HTTP or the official A2A client | Client entry point |
+Start at the `main.go` for the container you want to understand. Each entry point
+wires only that service; there is no shared startup dispatcher or combined
+coder/reviewer activity struct.
+
+| Container | Entry point | Implementation | Responsibility |
+| --- | --- | --- | --- |
+| API | `cmd/api/main.go` | `internal/api/` | HTTP/A2A handlers and Temporal submit/query/cancel client |
+| Orchestrator | `cmd/orchestrator/main.go` | `internal/orchestrator/workflow.go` | Durable code → review → revise or finish decisions |
+| Coder | `cmd/coder/main.go` | `internal/coder/` | Coding prompt, candidate workspace, harness invocation, Git commit and patch |
+| Reviewer | `cmd/reviewer/main.go` | `internal/reviewer/` | Review prompt, acceptance checks and independent harness review |
+| Client | `cmd/submit/main.go` | `cmd/submit/` | Submit and poll over HTTP or A2A |
+
+Service packages do not import one another. The API starts the workflow by its
+stable name, and the orchestrator schedules activities by their stable names.
+These names and task queues live in `internal/contracts/temporal.go`; the messages
+passed between services live alongside them. Keeping those names unchanged also
+preserves compatibility with existing Temporal histories.
+
+Only three packages are shared:
+
+- `internal/contracts/`: message types, job validation, and Temporal names; no SDK dependencies.
+- `internal/harness/`: Codex/Claude CLI adapters and their configuration, used by coder and reviewer.
+- `internal/workspace/`: the file-copy helper used to prepare coding and review workspaces.
+
+The orchestrator never runs a harness or accesses a repository. The API never
+executes workflows or activities. Coder and reviewer own their own prompts and
+dependencies. Candidate files cross the service boundary through the shared
+Docker volume; Temporal carries candidate paths, commits, and review results.
 
 Temporal provides history storage, task queues, replay, timeouts, cancellation,
 and activity retries. It does not implement our business transitions, Git
@@ -230,7 +249,7 @@ operations, or coding harness invocation. Codex and Claude provide the model/too
 loops; our Go code does not interpret or execute individual model tool calls.
 
 Fiber could replace the plain HTTP routing without changing the workflow or
-activities. Its handlers would call the same `transport.Jobs` application
+activities. Its handlers would call the same `api.Jobs` application
 boundary. An HTTP framework, a durable workflow runtime, and a coding harness
 have separate responsibilities.
 

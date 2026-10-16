@@ -4,7 +4,11 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
-RUN go mod tidy && CGO_ENABLED=0 go build -o /out/factory ./cmd/factory \
+# Each service has its own executable and startup wiring.
+RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api \
+    && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator \
+    && CGO_ENABLED=0 go build -o /out/coder ./cmd/coder \
+    && CGO_ENABLED=0 go build -o /out/reviewer ./cmd/reviewer \
     && CGO_ENABLED=0 go build -o /out/submit ./cmd/submit
 
 FROM node:22-bookworm-slim
@@ -22,4 +26,4 @@ COPY demo ./demo
 RUN useradd --uid 10001 --create-home worker \
     && mkdir -p /data/jobs /reviews && chown -R worker:worker /data /reviews /home/worker
 USER worker
-CMD ["factory"]
+CMD ["api"]

@@ -1,4 +1,4 @@
-x-worker: &worker
+x-service: &service
   image: local/software-factory
   build: .
   init: true
@@ -6,10 +6,8 @@ x-worker: &worker
   depends_on:
     temporal:
       condition: service_healthy
-  environment: &worker-env
+  environment: &temporal-env
     TEMPORAL_ADDRESS: temporal:7233
-  volumes:
-    - factory-data:/data
 
 services:
   temporal:
@@ -28,10 +26,10 @@ services:
     restart: unless-stopped
 
   api:
-    <<: *worker
+    <<: *service
+    command: ["api"]
     environment:
-      <<: *worker-env
-      WORKER_ROLE: api
+      <<: *temporal-env
       PUBLIC_URL: http://localhost:8000
     ports:
       - "127.0.0.1:8000:8000"
@@ -44,17 +42,18 @@ services:
       retries: 12
 
   orchestrator:
-    <<: *worker
+    <<: *service
+    command: ["orchestrator"]
     environment:
-      <<: *worker-env
-      WORKER_ROLE: orchestrator
+      <<: *temporal-env
     volumes: []
 
+  # The coder publishes repositories; reviewer and API mount them read-only.
   coder:
-    <<: *worker
+    <<: *service
+    command: ["coder"]
     environment:
-      <<: *worker-env
-      WORKER_ROLE: coder
+      <<: *temporal-env
       AGENT_BACKEND: ${CODER_BACKEND:-codex}
       AGENT_MODEL: ${CODER_MODEL:-}
       CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
@@ -62,12 +61,14 @@ services:
       OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
       ANTHROPIC_BASE_URL: ${CLAUDE_BASE_URL:-}
       CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
+    volumes:
+      - factory-data:/data
 
   reviewer:
-    <<: *worker
+    <<: *service
+    command: ["reviewer"]
     environment:
-      <<: *worker-env
-      WORKER_ROLE: reviewer
+      <<: *temporal-env
       AGENT_BACKEND: ${REVIEWER_BACKEND:-codex}
       AGENT_MODEL: ${REVIEWER_MODEL:-}
       CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}

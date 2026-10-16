@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"example.com/software-factory/internal/factory"
+	"example.com/software-factory/internal/contracts"
 )
 
 type Config struct {
@@ -47,10 +47,10 @@ func (briquettes *Briquettes) Code(ctx context.Context, request Request) (string
 	return briquettes.run(ctx, request, false)
 }
 
-func (briquettes *Briquettes) Review(ctx context.Context, request Request) (factory.Review, error) {
+func (briquettes *Briquettes) Review(ctx context.Context, request Request) (contracts.Review, error) {
 	answer, err := briquettes.run(ctx, request, true)
 	if err != nil {
-		return factory.Review{}, err
+		return contracts.Review{}, err
 	}
 	return parseReview(answer)
 }
