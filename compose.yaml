@@ -1,0 +1,95 @@
+x-worker: &worker
+  image: local/software-factory
+  build: .
+  init: true
+  restart: unless-stopped
+  depends_on:
+    temporal:
+      condition: service_healthy
+  environment: &worker-env
+    TEMPORAL_ADDRESS: temporal:7233
+  volumes:
+    - factory-data:/data
+
+services:
+  temporal:
+    image: temporalio/temporal:latest
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/temporal.db", "--ui-ip", "0.0.0.0"]
+    ports:
+      - "127.0.0.1:7233:7233"
+      - "127.0.0.1:8233:8233"
+    volumes:
+      - temporal-data:/home/temporal
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    <<: *worker
+    environment:
+      <<: *worker-env
+      WORKER_ROLE: api
+      PUBLIC_URL: http://localhost:8000
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - factory-data:/data:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 5s
+      timeout: 6s
+      retries: 12
+
+  orchestrator:
+    <<: *worker
+    environment:
+      <<: *worker-env
+      WORKER_ROLE: orchestrator
+    volumes: []
+
+  coder:
+    <<: *worker
+    environment:
+      <<: *worker-env
+      WORKER_ROLE: coder
+      AGENT_BACKEND: ${CODER_BACKEND:-codex}
+      AGENT_MODEL: ${CODER_MODEL:-}
+      CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
+      ANTHROPIC_BASE_URL: ${CLAUDE_BASE_URL:-}
+      CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
+      AGENT_TIMEOUT_SECONDS: ${AGENT_TIMEOUT_SECONDS:-600}
+
+  reviewer:
+    <<: *worker
+    environment:
+      <<: *worker-env
+      WORKER_ROLE: reviewer
+      AGENT_BACKEND: ${REVIEWER_BACKEND:-codex}
+      AGENT_MODEL: ${REVIEWER_MODEL:-}
+      CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
+      ANTHROPIC_BASE_URL: ${CLAUDE_BASE_URL:-}
+      CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
+      AGENT_TIMEOUT_SECONDS: ${AGENT_TIMEOUT_SECONDS:-600}
+    volumes:
+      - factory-data:/data:ro
+      - review-data:/reviews
+
+  client:
+    image: local/software-factory
+    build: .
+    profiles: ["tools"]
+    entrypoint: ["submit"]
+    environment:
+      FACTORY_URL: http://api:8000
+
+volumes:
+  temporal-data:
+  factory-data:
+  review-data:

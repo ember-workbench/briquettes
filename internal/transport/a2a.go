@@ -1,0 +1,178 @@
+package transport
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"example.com/software-factory/internal/factory"
+	"github.com/a2aproject/a2a-go/a2a"
+	"github.com/a2aproject/a2a-go/a2asrv"
+)
+
+// a2aHandler adapts the SDK's typed requests to our application service. It uses
+// Temporal as the task authority instead of adding a second, in-memory task store.
+// The SDK owns wire parsing, JSON-RPC dispatch, serialization, and protocol errors.
+type a2aHandler struct {
+	unsupportedA2AMethods
+	jobs Jobs
+}
+
+var _ a2asrv.RequestHandler = (*a2aHandler)(nil)
+
+func (handler *a2aHandler) OnSendMessage(ctx context.Context, params *a2a.MessageSendParams) (a2a.SendMessageResult, error) {
+	job, err := jobFromMessage(params)
+	if err != nil {
+		return nil, err
+	}
+	submission, err := handler.jobs.Submit(ctx, job)
+	if err != nil {
+		return nil, a2aError(err)
+	}
+	return taskFromStatus(factory.JobStatus{
+		ID:       submission.JobID,
+		State:    "running",
+		Progress: &factory.Progress{Stage: "queued"},
+	})
+}
+
+func (handler *a2aHandler) OnGetTask(ctx context.Context, params *a2a.TaskQueryParams) (*a2a.Task, error) {
+	if params == nil {
+		return nil, a2a.ErrInvalidParams
+	}
+	status, err := handler.jobs.Status(ctx, string(params.ID))
+	if err != nil {
+		return nil, a2aError(err)
+	}
+	return taskFromStatus(status)
+}
+
+func (handler *a2aHandler) OnCancelTask(ctx context.Context, params *a2a.TaskIDParams) (*a2a.Task, error) {
+	if params == nil {
+		return nil, a2a.ErrInvalidParams
+	}
+	id := string(params.ID)
+	status, err := handler.jobs.Status(ctx, id)
+	if err != nil {
+		return nil, a2aError(err)
+	}
+	if status.State != "running" {
+		return nil, a2a.ErrTaskNotCancelable
+	}
+	if err := handler.jobs.Cancel(ctx, id); err != nil {
+		return nil, a2aError(err)
+	}
+	// Temporal cancellation is cooperative. Return the observed state, not a
+	// claim that the harness has stopped; subsequent polls report completion.
+	return taskFromStatus(status)
+}
+
+func jobFromMessage(params *a2a.MessageSendParams) (factory.Job, error) {
+	if params == nil || params.Message == nil || params.Message.ID == "" || params.Message.Role != a2a.MessageRoleUser {
+		return factory.Job{}, fmt.Errorf("a user message with messageId is required: %w", a2a.ErrInvalidParams)
+	}
+	if params.Config != nil && params.Config.Blocking != nil && *params.Config.Blocking {
+		return factory.Job{}, fmt.Errorf("use blocking:false and poll tasks/get: %w", a2a.ErrInvalidParams)
+	}
+
+	var parts []string
+	for _, part := range params.Message.Parts {
+		if text, ok := part.(a2a.TextPart); ok {
+			parts = append(parts, text.Text)
+		}
+	}
+	prompt := strings.Join(parts, "\n")
+	if strings.TrimSpace(prompt) == "" {
+		return factory.Job{}, fmt.Errorf("text is required: %w", a2a.ErrInvalidParams)
+	}
+
+	var options struct {
+		MaxRounds int `json:"max_rounds"`
+	}
+	if value, exists := params.Metadata["factory"]; exists {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return factory.Job{}, a2a.ErrInvalidParams
+		}
+		if err := json.Unmarshal(encoded, &options); err != nil {
+			return factory.Job{}, a2a.ErrInvalidParams
+		}
+	}
+	// Stable IDs make a retransmitted message address the original workflow.
+	sum := sha256.Sum256([]byte("factory:" + params.Message.ID))
+	return factory.Job{
+		ID:        hex.EncodeToString(sum[:16]),
+		Task:      prompt,
+		MaxRounds: options.MaxRounds,
+	}, nil
+}
+
+func taskFromStatus(status factory.JobStatus) (*a2a.Task, error) {
+	now := time.Now().UTC()
+	task := &a2a.Task{
+		ID:        a2a.TaskID(status.ID),
+		ContextID: status.ID,
+		Status:    a2a.TaskStatus{State: taskState(status.State), Timestamp: &now},
+		Metadata:  map[string]any{"factory": status},
+	}
+	if status.Result != nil {
+		report, err := json.Marshal(status.Result)
+		if err != nil {
+			return nil, err
+		}
+		task.Artifacts = []*a2a.Artifact{{
+			ID:    "result",
+			Name:  "Factory result",
+			Parts: a2a.ContentParts{a2a.TextPart{Text: string(report)}},
+		}}
+	}
+	return task, nil
+}
+
+func taskState(state string) a2a.TaskState {
+	switch state {
+	case "completed":
+		return a2a.TaskStateCompleted
+	case "failed", "timedout":
+		return a2a.TaskStateFailed
+	case "canceled", "terminated":
+		return a2a.TaskStateCanceled
+	default:
+		return a2a.TaskStateWorking
+	}
+}
+
+func a2aError(err error) error {
+	switch {
+	case errors.Is(err, factory.ErrInvalidJob):
+		return fmt.Errorf("%v: %w", err, a2a.ErrInvalidParams)
+	case errors.Is(err, factory.ErrJobNotFound):
+		return a2a.ErrTaskNotFound
+	default:
+		return fmt.Errorf("%v: %w", err, a2a.ErrInternalError)
+	}
+}
+
+func agentCard(publicURL string) *a2a.AgentCard {
+	return &a2a.AgentCard{
+		Name:               "software_factory",
+		Description:        "Implement and review a change to the demo Go project.",
+		Version:            "1.0.0",
+		ProtocolVersion:    "0.3.0",
+		URL:                strings.TrimRight(publicURL, "/") + "/a2a",
+		PreferredTransport: a2a.TransportProtocolJSONRPC,
+		DefaultInputModes:  []string{"text/plain"},
+		DefaultOutputModes: []string{"text/plain"},
+		Skills: []a2a.AgentSkill{{
+			ID:          "implement",
+			Name:        "Implement and review",
+			Description: "Run a durable coder/reviewer workflow and return a candidate patch.",
+			Tags:        []string{"coding", "review"},
+		}},
+	}
+}
