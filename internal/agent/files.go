@@ -1,23 +1,23 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"example.com/software-factory/internal/process"
 )
 
 func git(ctx context.Context, repo string, args ...string) (string, error) {
-	var out bytes.Buffer
-	argv := append([]string{"git", "-c", "user.name=Factory", "-c", "user.email=factory@localhost"}, args...)
-	if err := process.Run(ctx, process.Command{Name: argv[0], Args: argv[1:], Dir: repo, Output: &out}); err != nil {
-		return "", fmt.Errorf("git %s: %w: %s", args[0], err, out.String())
+	args = append([]string{"-c", "user.name=Factory", "-c", "user.email=factory@localhost"}, args...)
+	command := exec.CommandContext(ctx, "git", args...)
+	command.Dir = repo
+	output, err := command.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("git failed: %w: %s", err, output)
 	}
-	return strings.TrimSpace(out.String()), nil
+	return strings.TrimSpace(string(output)), nil
 }
 
 // copyTree rejects symlinks so one job cannot redirect the worker outside its workspace.

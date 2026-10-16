@@ -15,9 +15,6 @@ import (
 // failure, so every attempt starts from the last completed candidate in its own
 // directory. A retry may repeat model calls; it never resumes a partial edit.
 func (activities *Activities) Code(ctx context.Context, input factory.CodeInput) (factory.Candidate, error) {
-	stopHeartbeat := heartbeat(ctx)
-	defer stopHeartbeat()
-
 	roundDir := filepath.Join(activities.DataDir, input.Job.ID, fmt.Sprintf("round-%d", input.Round))
 	repo := filepath.Join(roundDir, fmt.Sprintf("attempt-%d", activity.GetInfo(ctx).Attempt))
 	baseCommit, err := activities.prepareRepository(ctx, input, repo)

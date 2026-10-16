@@ -9,7 +9,15 @@ import (
 	"strings"
 )
 
-func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, scratch string, reviewing bool) (string, error) {
+func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, reviewing bool) (string, error) {
+	// Codex writes its final answer to a file. Keep protocol output and the
+	// review schema outside the repository being edited or inspected.
+	scratch, err := os.MkdirTemp("", "factory-codex-")
+	if err != nil {
+		return "", fmt.Errorf("create Codex scratch directory: %w", err)
+	}
+	defer os.RemoveAll(scratch)
+
 	answerPath := filepath.Join(scratch, "answer.json")
 	args := []string{
 		"-a", "never",

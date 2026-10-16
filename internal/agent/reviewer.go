@@ -1,16 +1,14 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"time"
 
 	"example.com/software-factory/internal/factory"
 	"example.com/software-factory/internal/harness"
-	"example.com/software-factory/internal/process"
 	"go.temporal.io/sdk/activity"
 )
 
@@ -18,9 +16,6 @@ import (
 // review. Model approval cannot override a failing acceptance check. The coder's
 // published repository is mounted read-only and is never changed by review.
 func (activities *Activities) ReviewCandidate(ctx context.Context, input factory.ReviewInput) (factory.Review, error) {
-	stopHeartbeat := heartbeat(ctx)
-	defer stopHeartbeat()
-
 	scratch, err := os.MkdirTemp("", "factory-review-")
 	if err != nil {
 		return factory.Review{}, err
@@ -77,15 +72,8 @@ func (activities *Activities) restoreAcceptanceCheck(repo string) error {
 }
 
 func runAcceptanceCheck(ctx context.Context, repo string) (bool, string) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-
-	var output bytes.Buffer
-	err := process.Run(ctx, process.Command{
-		Name:   "go",
-		Args:   []string{"test", "-count=1", "./..."},
-		Dir:    repo,
-		Output: &output,
-	})
-	return err == nil, clip(output.String(), 6000)
+	command := exec.CommandContext(ctx, "go", "test", "-count=1", "./...")
+	command.Dir = repo
+	output, err := command.CombinedOutput()
+	return err == nil, clip(string(output), 6000)
 }

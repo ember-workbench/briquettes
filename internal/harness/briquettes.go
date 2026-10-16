@@ -6,11 +6,10 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
-	"time"
 
 	"example.com/software-factory/internal/factory"
-	"example.com/software-factory/internal/process"
 )
 
 type Config struct {
@@ -20,7 +19,6 @@ type Config struct {
 	APIKey          string
 	KeyVariable     string
 	ExternalSandbox bool
-	Timeout         time.Duration
 }
 
 // Request describes one fresh harness invocation. No conversation is resumed
@@ -65,19 +63,10 @@ func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewin
 		return "", fmt.Errorf("set %s for the %s backend", briquettes.config.KeyVariable, briquettes.config.Backend)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, briquettes.config.Timeout)
-	defer cancel()
-
-	scratch, err := os.MkdirTemp("", "factory-harness-")
-	if err != nil {
-		return "", fmt.Errorf("create harness scratch directory: %w", err)
-	}
-	defer os.RemoveAll(scratch)
-
 	if briquettes.config.Backend == "claude" {
 		return briquettes.runClaude(ctx, request, reviewing)
 	}
-	return briquettes.runCodex(ctx, request, scratch, reviewing)
+	return briquettes.runCodex(ctx, request, reviewing)
 }
 
 func (briquettes *Briquettes) execute(ctx context.Context, request Request, name string, args []string) error {
@@ -87,30 +76,15 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 	}
 	defer log.Close()
 
-	err = process.Run(ctx, process.Command{
-		Name:   name,
-		Args:   args,
-		Dir:    request.Repo,
-		Input:  request.Prompt,
-		Output: log,
-	})
-	if err != nil {
-		return fmt.Errorf("%s failed: %w; log: %s\n%s", name, err, request.LogPath, briquettes.logTail(request.LogPath))
+	// CommandContext uses the activity's context and deadline. The Go worker
+	// starts the harness; Codex/Claude still owns all model/tool execution.
+	command := exec.CommandContext(ctx, name, args...)
+	command.Dir = request.Repo
+	command.Stdin = strings.NewReader(request.Prompt)
+	command.Stdout = log
+	command.Stderr = log
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("%s failed: %w; log: %s", name, err, request.LogPath)
 	}
 	return nil
-}
-
-func (briquettes *Briquettes) logTail(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	text := string(data)
-	if len(text) > 3000 {
-		text = text[len(text)-3000:]
-	}
-	if briquettes.config.APIKey != "" {
-		text = strings.ReplaceAll(text, briquettes.config.APIKey, "[redacted]")
-	}
-	return text
 }

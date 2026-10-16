@@ -62,7 +62,6 @@ services:
       OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
       ANTHROPIC_BASE_URL: ${CLAUDE_BASE_URL:-}
       CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
-      AGENT_TIMEOUT_SECONDS: ${AGENT_TIMEOUT_SECONDS:-600}
 
   reviewer:
     <<: *worker
@@ -76,7 +75,6 @@ services:
       OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
       ANTHROPIC_BASE_URL: ${CLAUDE_BASE_URL:-}
       CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
-      AGENT_TIMEOUT_SECONDS: ${AGENT_TIMEOUT_SECONDS:-600}
     volumes:
       - factory-data:/data:ro
       - review-data:/reviews

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"time"
 
 	"example.com/software-factory/internal/harness"
 )
@@ -22,10 +21,6 @@ type Config struct {
 }
 
 func Load() (Config, error) {
-	timeout, err := strconv.Atoi(env("AGENT_TIMEOUT_SECONDS", "600"))
-	if err != nil || timeout <= 0 {
-		return Config{}, fmt.Errorf("AGENT_TIMEOUT_SECONDS must be a positive integer")
-	}
 	externalSandbox, err := strconv.ParseBool(env("CODEX_EXTERNAL_SANDBOX", "false"))
 	if err != nil {
 		return Config{}, fmt.Errorf("CODEX_EXTERNAL_SANDBOX must be true or false")
@@ -52,7 +47,6 @@ func Load() (Config, error) {
 			APIKey:          os.Getenv(keyName),
 			KeyVariable:     keyName,
 			ExternalSandbox: externalSandbox,
-			Timeout:         time.Duration(timeout) * time.Second,
 		},
 	}, nil
 }

@@ -39,13 +39,24 @@ func Workflow(ctx workflow.Context, job factory.Job) (factory.Result, error) {
 		input.Round = round
 		progress = factory.Progress{Stage: "coding", Round: round}
 
-		candidate, err := codeCandidate(ctx, input)
+		// Our decision: ask the coder for a candidate. Temporal delivers the
+		// activity to its worker and records the returned result for replay.
+		coderCtx := workflow.WithActivityOptions(ctx, activityPolicy(CoderQueue))
+		var candidate factory.Candidate
+		err := workflow.ExecuteActivity(coderCtx, CoderActivity, input).Get(ctx, &candidate)
 		if err != nil {
 			return factory.Result{}, err
 		}
 
 		progress.Stage = "reviewing"
-		review, err := reviewCandidate(ctx, factory.ReviewInput{Job: job, Candidate: candidate})
+		// Review is a separate durable activity. A reviewer failure does not
+		// require rerunning a coding activity whose completion was recorded.
+		reviewerCtx := workflow.WithActivityOptions(ctx, activityPolicy(ReviewerQueue))
+		var review factory.Review
+		err = workflow.ExecuteActivity(reviewerCtx, ReviewerActivity, factory.ReviewInput{
+			Job:       job,
+			Candidate: candidate,
+		}).Get(ctx, &review)
 		if err != nil {
 			return factory.Result{}, err
 		}
@@ -69,29 +80,13 @@ func Workflow(ctx workflow.Context, job factory.Job) (factory.Result, error) {
 	return result, nil
 }
 
-func codeCandidate(ctx workflow.Context, input factory.CodeInput) (factory.Candidate, error) {
-	ctx = workflow.WithActivityOptions(ctx, activityPolicy(CoderQueue))
-	var candidate factory.Candidate
-	err := workflow.ExecuteActivity(ctx, CoderActivity, input).Get(ctx, &candidate)
-	return candidate, err
-}
-
-func reviewCandidate(ctx workflow.Context, input factory.ReviewInput) (factory.Review, error) {
-	ctx = workflow.WithActivityOptions(ctx, activityPolicy(ReviewerQueue))
-	var review factory.Review
-	err := workflow.ExecuteActivity(ctx, ReviewerActivity, input).Get(ctx, &review)
-	return review, err
-}
-
-// Execution retries recover infrastructure failures. Rejected reviews advance
-// the revision loop above instead of using this retry policy.
+// Temporal retries failed activities, at most twice here. A rejected review
+// advances the revision loop instead. Without heartbeats, a lost worker is
+// detected when the 15-minute activity timeout expires.
 func activityPolicy(queue string) workflow.ActivityOptions {
 	return workflow.ActivityOptions{
-		TaskQueue:              queue,
-		StartToCloseTimeout:    15 * time.Minute,
-		ScheduleToCloseTimeout: 35 * time.Minute,
-		HeartbeatTimeout:       30 * time.Second,
-		WaitForCancellation:    true,
-		RetryPolicy:            &temporal.RetryPolicy{MaximumAttempts: 2},
+		TaskQueue:           queue,
+		StartToCloseTimeout: 15 * time.Minute,
+		RetryPolicy:         &temporal.RetryPolicy{MaximumAttempts: 2},
 	}
 }

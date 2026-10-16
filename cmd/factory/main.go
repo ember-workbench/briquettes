@@ -40,7 +40,7 @@ func run() error {
 		return fmt.Errorf("unknown WORKER_ROLE %q", cfg.Role)
 	}
 
-	temporalClient, err := connectTemporal(cfg.TemporalAddress)
+	temporalClient, err := client.Dial(client.Options{HostPort: cfg.TemporalAddress})
 	if err != nil {
 		return err
 	}
@@ -114,18 +114,4 @@ func serveHTTP(cfg config.Config, jobs *orchestration.Jobs) error {
 		return nil
 	}
 	return err
-}
-
-func connectTemporal(address string) (client.Client, error) {
-	var lastErr error
-	for attempt := 0; attempt < 30; attempt++ {
-		temporalClient, err := client.Dial(client.Options{HostPort: address})
-		if err == nil {
-			return temporalClient, nil
-		}
-		lastErr = err
-		slog.Info("waiting for Temporal", "address", address, "error", err)
-		time.Sleep(2 * time.Second)
-	}
-	return nil, fmt.Errorf("connect to Temporal: %w", lastErr)
 }

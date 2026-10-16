@@ -169,8 +169,8 @@ patch URL. A2A is an ingress adapter, not the internal task transport.
 
 Temporal stores workflow history and distributes activities to the coder and
 reviewer task queues. The orchestrator is ordinary Go workflow code, not an LLM.
-Workers send heartbeats while harnesses run. Completed activity results are
-recorded in Temporal history. An incomplete activity may execute again; each
+Completed activity results are recorded in Temporal history. There are no
+manual heartbeats: a lost activity is detected by its 15-minute execution timeout. An incomplete activity may execute again; each
 retry uses a fresh workspace based on the last completed candidate. There is no
 custom task queue, completion-receipt cache, or file-lock scheduler.
 
@@ -236,6 +236,12 @@ have separate responsibilities.
 
 Comments explain these boundaries at the package and function level, including
 what happens after crashes and what an activity retry can repeat.
+
+Temporal supplies the 15-minute activity timeout and up to two attempts. The
+application does not add heartbeat loops, custom process-group management,
+completion-receipt caching, file locks, or another startup retry loop. Cancelling
+a workflow requests cancellation; without activity heartbeats, the current
+harness invocation may continue until it finishes or its activity deadline expires.
 
 ```sh
 docker compose logs -f coder reviewer orchestrator
