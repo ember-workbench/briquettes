@@ -8,9 +8,12 @@ import (
 	"strings"
 	"testing"
 
+	"errors"
+	"fmt"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/workspace"
+	"go.temporal.io/sdk/temporal"
 )
 
 func testGit(t *testing.T, dir string, args ...string) string {
@@ -337,5 +340,34 @@ func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
 	}
 	if got := testGit(t, repo, "status", "--porcelain"); got != "" {
 		t.Fatal("dirty result", got)
+	}
+}
+
+func TestCommitOperationalDiffFailureRemainsRetryable(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	ctx := context.Background()
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"}
+	if _, err := a.Commit(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	binary, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := t.TempDir()
+	script := fmt.Sprintf("#!/bin/sh\nfor arg do\n if [ \"$arg\" = diff ]; then exit 128; fi\ndone\nexec %q \"$@\"\n", binary)
+	if err := os.WriteFile(filepath.Join(tools, "git"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, err = a.Commit(ctx, input)
+	if err == nil {
+		t.Fatal("missing Git failure")
+	}
+	var application *temporal.ApplicationError
+	if errors.As(err, &application) && application.NonRetryable() {
+		t.Fatal("operational Git failure marked nonretryable", err)
 	}
 }

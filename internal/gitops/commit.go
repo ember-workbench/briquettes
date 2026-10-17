@@ -3,8 +3,10 @@ package gitops
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -132,11 +134,11 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 		return result, invalid("workspace commit changed unexpectedly")
 	}
 	// Detect new edits before changing the branch; never erase or silently commit them on retry.
-	if _, err := a.git(ctx, repo, nil, "diff", "--cached", "--quiet", intent.Commit, "--"); err != nil {
-		return result, invalid("index differs from prepared commit")
+	if err := a.requireNoDiff(ctx, repo, "index differs from prepared commit", "--cached", "--quiet", intent.Commit, "--"); err != nil {
+		return result, err
 	}
-	if _, err := a.git(ctx, repo, nil, "diff", "--quiet", intent.Commit, "--"); err != nil {
-		return result, invalid("workspace differs from prepared commit")
+	if err := a.requireNoDiff(ctx, repo, "workspace differs from prepared commit", "--quiet", intent.Commit, "--"); err != nil {
+		return result, err
 	}
 	untracked, err := a.git(ctx, repo, nil, "ls-files", "--others", "--exclude-standard")
 	if err != nil {
@@ -182,4 +184,13 @@ func (a *Activities) VerifyCandidate(ctx context.Context, candidate contracts.Ca
 		return invalid("coding workspace has uncommitted changes")
 	}
 	return nil
+}
+
+func (a *Activities) requireNoDiff(ctx context.Context, repo, reason string, args ...string) error {
+	_, err := a.git(ctx, repo, nil, append([]string{"diff"}, args...)...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return invalid("%s", reason)
+	}
+	return err
 }
