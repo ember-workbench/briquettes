@@ -1,7 +1,6 @@
 package artifact
 
 import (
-	"archive/tar"
 	"bytes"
 	"context"
 	"io"
@@ -47,52 +46,6 @@ func TestArtifactIntegrityAndOwnership(t *testing.T) {
 	}
 	if _, err := s.Open(ctx, "job", first); err == nil {
 		t.Fatal("accepted corrupt artifact")
-	}
-}
-
-func TestSnapshotExcludesGitAndRestoresExactFiles(t *testing.T) {
-	ctx := context.Background()
-	s, _ := New(t.TempDir())
-	repo := t.TempDir()
-	os.Mkdir(filepath.Join(repo, ".git"), 0700)
-	os.WriteFile(filepath.Join(repo, ".git", "secret"), []byte("metadata"), 0600)
-	os.WriteFile(filepath.Join(repo, "code.go"), []byte("partial"), 0644)
-	ref, err := s.Snapshot(ctx, "job", repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dest := filepath.Join(t.TempDir(), "candidate")
-	if err := s.Restore(ctx, "job", ref, dest); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(filepath.Join(dest, "code.go"))
-	if err != nil || string(data) != "partial" {
-		t.Fatalf("%q %v", data, err)
-	}
-	if _, err := os.Stat(filepath.Join(dest, ".git")); !os.IsNotExist(err) {
-		t.Fatal("git metadata copied")
-	}
-}
-
-func TestRejectArchiveEscapes(t *testing.T) {
-	for _, kind := range []byte{tar.TypeReg, tar.TypeSymlink, tar.TypeLink, tar.TypeChar} {
-		t.Run(string(kind), func(t *testing.T) {
-			var data bytes.Buffer
-			tw := tar.NewWriter(&data)
-			h := &tar.Header{Name: "../escape", Typeflag: kind, Mode: 0600, Linkname: "/tmp/outside"}
-			if err := tw.WriteHeader(h); err != nil {
-				t.Fatal(err)
-			}
-			tw.Close()
-			s, _ := New(t.TempDir())
-			ref, err := s.Put(context.Background(), "job", "application/x-tar", &data)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := s.Restore(context.Background(), "job", ref, t.TempDir()); err == nil {
-				t.Fatal("unsafe archive accepted")
-			}
-		})
 	}
 }
 

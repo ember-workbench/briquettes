@@ -70,7 +70,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 		if visit.Invocation.StepID == "implement" {
 			implementations++
 		}
-		if visit.Invocation.StepID == "commit" {
+		if visit.Invocation.StepID == "implement" {
 			require.NoError(t, json.Unmarshal(visit.Result.Exports["candidate"], &candidate))
 		}
 	}

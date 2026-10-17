@@ -31,7 +31,7 @@ func registerActivities(executor worker.Worker, c configuration) error {
 		case "workspace.prepare":
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Prepare), activity.RegisterOptions{Name: contracts.PrepareWorkspaceActivity})
 		case "git.commit":
-			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Commit), activity.RegisterOptions{Name: contracts.CommitCheckpointActivity})
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Commit), activity.RegisterOptions{Name: contracts.CommitWorkspaceActivity})
 		case "git.push":
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Push), activity.RegisterOptions{Name: contracts.PushCandidateActivity})
 		case "patch.export":

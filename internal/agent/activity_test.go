@@ -52,7 +52,7 @@ func agentFixture(t *testing.T) (*Activities, *fakeHarness, contracts.Implementa
 }
 
 func TestAgentLostReplyUsesReceipt(t *testing.T) {
-	a, fake, input := agentFixture(t)
+	a, fake, input, _, _ := implementationFixture(t)
 	first, err := a.Implement(context.Background(), input)
 	if err != nil {
 		t.Fatal(err)
@@ -61,19 +61,19 @@ func TestAgentLostReplyUsesReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fake.requests) != 1 || first.Checkpoint != second.Checkpoint || second.CommitMessage != "fix: task" {
+	if len(fake.requests) != 1 || first.Candidate != second.Candidate || second.CommitMessage != "fix: task" {
 		t.Fatal("agent was repeated", first, second, len(fake.requests))
 	}
 }
 
 func TestRevisionFreshContext(t *testing.T) {
-	a, fake, input := agentFixture(t)
+	a, fake, input, _, _ := implementationFixture(t)
 	fake.fail = true
 	if _, err := a.Implement(context.Background(), input); err == nil {
 		t.Fatal("missing injected failure")
 	}
 	result, err := a.Implement(context.Background(), input)
-	if err != nil || result.Checkpoint.ID == "" {
+	if err != nil || result.Candidate.Commit == "" {
 		t.Fatal(result, err)
 	}
 	input.Visit = 2
@@ -105,7 +105,7 @@ func TestReportDoesNotRequireGit(t *testing.T) {
 }
 
 func TestAgentRejectsWrongPersonaAndMessage(t *testing.T) {
-	a, fake, input := agentFixture(t)
+	a, fake, input, _, _ := implementationFixture(t)
 	input.PersonaRevision = "2"
 	if _, err := a.Implement(context.Background(), input); err == nil {
 		t.Fatal("wrong persona accepted")

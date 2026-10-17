@@ -38,10 +38,10 @@ type InvocationContext struct {
 }
 
 type ImplementationResult struct {
-	Outcome       string      `json:"outcome"`
-	Summary       string      `json:"summary"`
-	CommitMessage string      `json:"commit_message"`
-	Checkpoint    ArtifactRef `json:"checkpoint"`
+	Outcome       string       `json:"outcome"`
+	Summary       string       `json:"summary"`
+	CommitMessage string       `json:"commit_message"`
+	Candidate     CandidateRef `json:"candidate"`
 }
 type AgentReviewResult struct {
 	Outcome  string `json:"outcome"`

@@ -48,12 +48,8 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 		s.calls = append(s.calls, "implement")
 		s.implementations++
 		s.feedback = append(s.feedback, i.Feedback)
-		return contracts.ImplementationResult{Outcome: "completed", Summary: "done", CommitMessage: "fix: task", Checkpoint: contracts.ArtifactRef{ID: "files", Digest: "digest", MediaType: "application/x-tar"}}, nil
+		return contracts.ImplementationResult{Outcome: "completed", Summary: "done", CommitMessage: "fix: task", Candidate: contracts.CandidateRef{Repository: "https://github.com/a/b.git", Commit: fmt.Sprintf("commit-%d", i.Visit), BaseCommit: "base", WorkingBranch: "factory/job"}}, nil
 	}, activity.RegisterOptions{Name: "ImplementV1"})
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CommitInput) (contracts.CommitResult, error) {
-		s.calls = append(s.calls, "commit")
-		return contracts.CommitResult{Outcome: "completed", Candidate: contracts.CandidateRef{Repository: "https://github.com/a/b.git", Commit: fmt.Sprintf("commit-%d", i.Visit), BaseCommit: "base", WorkingBranch: "factory/job"}}, nil
-	}, activity.RegisterOptions{Name: "CommitCheckpointV1"})
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.PushInput) (contracts.PushResult, error) {
 		s.calls = append(s.calls, "push")
 		s.pushes++
@@ -106,7 +102,7 @@ func TestConfiguredSerialOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Outcome != "approved" || !reflect.DeepEqual(s.calls, []string{"prepare", "implement", "commit", "push", "checks", "review"}) {
+	if result.Outcome != "approved" || !reflect.DeepEqual(s.calls, []string{"prepare", "implement", "push", "checks", "review"}) {
 		t.Fatalf("%+v %v", result, s.calls)
 	}
 }
@@ -143,7 +139,7 @@ func TestConfiguredPolling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.polls != 3 || !reflect.DeepEqual(s.checkVisits, []int{1, 1, 1}) || len(result.History) != 6 {
+	if s.polls != 3 || !reflect.DeepEqual(s.checkVisits, []int{1, 1, 1}) || len(result.History) != 5 {
 		t.Fatalf("polls %v history %d", s.checkVisits, len(result.History))
 	}
 }
@@ -153,7 +149,7 @@ func TestConfiguredPollingDeadline(t *testing.T) {
 	env := suite.NewTestWorkflowEnvironment()
 	s.register(env)
 	e := configuredExecution(t)
-	e.Definition.Steps[4].Poll.Timeout = "45s"
+	e.Definition.Steps[3].Poll.Timeout = "45s"
 	env.SetTestTimeout(10 * time.Second)
 	env.ExecuteWorkflow(Workflow, e)
 	if env.GetWorkflowError() == nil {

@@ -48,21 +48,11 @@ steps:
         value: >-
           Implement the requested change in your existing workspace.
           Address any supplied feedback. Inspect partial work before editing.
-          Do not commit or push; separate workflow steps own those operations.
+          Do not commit or push yourself; the coding activity commits your changes before it succeeds.
           Return a summary and proposed commit_message as structured output.
       task: {from: inputs.task}
       issue_url: {from: inputs.issue_url, default: ""}
       feedback: {from: incoming.feedback, default: ""}
-    routes:
-      completed: commit
-
-  - id: commit
-    operation: git.commit
-    worker: coder
-    max_visits: 3
-    with:
-      checkpoint: {from: steps.implement.checkpoint}
-      commit_message: {from: steps.implement.commit_message}
     routes:
       completed: push
 
@@ -71,7 +61,7 @@ steps:
     worker: coder
     max_visits: 3
     with:
-      candidate: {from: steps.commit.candidate}
+      candidate: {from: steps.implement.candidate}
     routes:
       completed: checks
 
@@ -86,7 +76,7 @@ steps:
       interval: 30s
       timeout: 30m
     with:
-      candidate: {from: steps.commit.candidate}
+      candidate: {from: steps.implement.candidate}
       workflow: {value: ci.yml}
       event: {value: push}
       required_jobs: {value: [test]}
@@ -109,7 +99,7 @@ steps:
           your configured tools permit access.
       task: {from: inputs.task}
       issue_url: {from: inputs.issue_url, default: ""}
-      candidate: {from: steps.commit.candidate}
+      candidate: {from: steps.implement.candidate}
       checks: {from: steps.checks.checks}
     routes:
       approved: end:approved

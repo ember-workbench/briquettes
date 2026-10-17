@@ -75,7 +75,7 @@ func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.B
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
 		return c.Activity, v, err
-	case "CommitCheckpointV1":
+	case "CommitWorkspaceV1":
 		var v contracts.CommitInput
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv

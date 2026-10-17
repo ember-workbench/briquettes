@@ -97,11 +97,11 @@ func TestResolveRejectsInvalidContract(t *testing.T) {
 			case "binding":
 				d.Steps[1].With["task"] = contracts.Binding{From: "steps.review.feedback"}
 			case "route":
-				delete(d.Steps[4].Routes, "passed")
+				delete(d.Steps[3].Routes, "passed")
 			case "bounds":
 				d.Steps[1].MaxVisits = 101
 			case "message_type":
-				d.Steps[2].With["commit_message"] = contracts.Binding{Value: json.RawMessage(`42`)}
+				d.Steps[2].With["candidate"] = contracts.Binding{Value: json.RawMessage(`42`)}
 			}
 			c.workflows[d.Name] = d
 			if _, err := c.Resolve("job", d.Name, in); err == nil {

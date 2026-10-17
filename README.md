@@ -7,7 +7,7 @@ Codex or Claude with a configured persona.
 The [software-change workflow](config/workflows/software-change.yaml) runs:
 
 ```text
-prepare → implement → commit → push → GitHub CI → review → approved
+prepare → code + commit → push → GitHub CI → review → approved
               ↑                         │          │
               └──── actionable feedback ─┴──────────┘
 ```
@@ -138,16 +138,25 @@ its persistent `notes/` directory survives candidate replacement. Candidates cro
 commit references. A receiving worker fetches the exact published SHA through the
 same configured Git transport used by prepare and push; it never substitutes a
 moving branch tip or implicitly publishes an unpublished candidate. Workflow YAML
-must put `git.push` before a remote candidate consumer. Checkpoints, logs, reports
-and recovery receipts use `ARTIFACT_DIR`; producer-local checkout paths do not
+must put `git.push` before a remote candidate consumer. Logs, reports
+and completion receipts use `ARTIFACT_DIR`; producer-local checkout paths do not
 travel in workflow messages. Temporal persists references and outputs, while
 the artifact store and workspace volumes persist files. Back up all three.
 
 The implementation agent proposes a structured summary and commit message.
-Worker code seals the checkpoint; commit consumes that exact checkpoint and
-message; push consumes the exact candidate SHA. Completion receipts reconcile
-lost replies after side effects. These mechanics support operator-enforced tool
-restrictions. PR creation is a future ordinary activity and is not implemented.
+Worker code records that accepted answer, commits the owned workspace, and verifies
+that HEAD is the returned candidate and the working tree has no tracked or
+nonignored untracked changes before reporting success. Ignored build products may
+remain. Push is a separate activity consuming that exact SHA. No full-worktree
+archive or Git bundle is created. A standalone `git.commit` operation remains
+available for other workspace-modifying activities.
+
+Accepted answers and prepared commit intents live beside the job/persona workspace
+on its PVC. After an agent interruption, a fresh session sees partial edits. After
+an answer is accepted, retries skip the agent and recover the prepared commit. Its
+SHA is recorded and pinned in the existing Git object database before the branch
+moves; a retry recognizes the same commit after a lost reply. Unexpected edits or
+branch movement fail without overwriting work. PR creation is not implemented.
 
 | Entry point / package | Responsibility |
 | --- | --- |

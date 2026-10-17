@@ -21,8 +21,7 @@ type PrepareResult struct {
 }
 type CommitInput struct {
 	Invocation
-	Checkpoint    ArtifactRef `json:"checkpoint"`
-	CommitMessage string      `json:"commit_message"`
+	CommitMessage string `json:"commit_message"`
 }
 type CommitResult struct {
 	Outcome   string       `json:"outcome"`

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -21,10 +22,17 @@ func (a *Activities) Implement(ctx context.Context, input contracts.Implementati
 	if err != nil {
 		return result, err
 	}
-	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
-		return result, err
+	if a.Committer == nil {
+		return result, fmt.Errorf("implementation requires a workspace committer")
 	}
-	response, err := a.invoke(ctx, lease, input.Invocation, input.AgentContext)
+	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil {
+		return result, err
+	} else if found {
+		return result, a.Committer.VerifyCandidate(ctx, result.Candidate, lease)
+	}
+	// Save the accepted answer on the owning PVC before commit side effects.
+	// A retry after this point resumes commit reconciliation without invoking the agent.
+	accepted, err := artifact.New(filepath.Join(filepath.Dir(lease.Path()), "accepted-implementations"))
 	if err != nil {
 		return result, err
 	}
@@ -32,16 +40,29 @@ func (a *Activities) Implement(ctx context.Context, input contracts.Implementati
 		Summary       string `json:"summary"`
 		CommitMessage string `json:"commit_message"`
 	}
-	if err := decodeResponse(response, &answer); err != nil {
-		return result, err
-	}
-	if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > 16*1024 || !utf8.ValidString(answer.CommitMessage) || strings.TrimSpace(answer.CommitMessage) == "" || len(answer.CommitMessage) > 8192 || strings.ContainsRune(answer.CommitMessage, 0) {
-		return result, fmt.Errorf("agent must return a summary and valid commit_message")
-	}
-	checkpoint, err := a.Artifacts.Snapshot(ctx, input.JobID, lease.Path())
+	found, err := accepted.LoadReceipt(ctx, input.Invocation, digest, &answer)
 	if err != nil {
 		return result, err
 	}
-	result = contracts.ImplementationResult{Outcome: "completed", Summary: answer.Summary, CommitMessage: answer.CommitMessage, Checkpoint: checkpoint}
+	if !found {
+		response, err := a.invoke(ctx, lease, input.Invocation, input.AgentContext)
+		if err != nil {
+			return result, err
+		}
+		if err := decodeResponse(response, &answer); err != nil {
+			return result, err
+		}
+		if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > 16*1024 || !utf8.ValidString(answer.CommitMessage) || strings.TrimSpace(answer.CommitMessage) == "" || len(answer.CommitMessage) > 8192 || strings.ContainsRune(answer.CommitMessage, 0) {
+			return result, fmt.Errorf("agent must return a summary and valid commit_message")
+		}
+		if err := accepted.SaveReceipt(ctx, input.Invocation, digest, answer); err != nil {
+			return result, err
+		}
+	}
+	commit, err := a.Committer.CommitWorkspace(ctx, contracts.CommitInput{Invocation: input.Invocation, CommitMessage: answer.CommitMessage}, lease)
+	if err != nil {
+		return result, err
+	}
+	result = contracts.ImplementationResult{Outcome: "completed", Summary: answer.Summary, CommitMessage: answer.CommitMessage, Candidate: commit.Candidate}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
 }

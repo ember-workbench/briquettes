@@ -24,7 +24,13 @@ type Harness interface {
 type CandidateReader interface {
 	Materialize(context.Context, string, contracts.CandidateRef, string) error
 }
+type WorkspaceCommitter interface {
+	CommitWorkspace(context.Context, contracts.CommitInput, *workspace.Lease) (contracts.CommitResult, error)
+	VerifyCandidate(context.Context, contracts.CandidateRef, *workspace.Lease) error
+}
+
 type Activities struct {
+	Committer  WorkspaceCommitter
 	Harness    Harness
 	Workspaces *workspace.Manager
 	Artifacts  *artifact.Store

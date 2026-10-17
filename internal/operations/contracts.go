@@ -30,8 +30,8 @@ func Describe(step contracts.Step) (Contract, error) {
 		c.Inputs = fields("repository", "string", "base_branch", "string", "working_branch", "string")
 		c.Outputs = outputs("workspace", "workspace", "base_commit", "string")
 	case "git.commit":
-		c.Activity = contracts.CommitCheckpointActivity
-		c.Inputs = fields("checkpoint", "artifact", "commit_message", "string")
+		c.Activity = contracts.CommitWorkspaceActivity
+		c.Inputs = fields("commit_message", "string")
 		c.Outputs = outputs("candidate", "candidate")
 	case "git.push":
 		c.Activity = contracts.PushCandidateActivity
@@ -57,7 +57,7 @@ func Describe(step contracts.Step) (Contract, error) {
 		case "implementation":
 			c.Activity = contracts.ImplementActivity
 			c.Inputs["feedback"] = Field{"string", true}
-			c.Outputs = outputs("summary", "string", "commit_message", "string", "checkpoint", "artifact")
+			c.Outputs = outputs("summary", "string", "commit_message", "string", "candidate", "candidate")
 		case "review":
 			c.Activity = contracts.AgentReviewActivity
 			c.Inputs["candidate"] = Field{"candidate", false}

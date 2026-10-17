@@ -10,7 +10,7 @@ const (
 
 const (
 	PrepareWorkspaceActivity = "PrepareWorkspaceV1"
-	CommitCheckpointActivity = "CommitCheckpointV1"
+	CommitWorkspaceActivity  = "CommitWorkspaceV1"
 	PushCandidateActivity    = "PushCandidateV1"
 	ExportPatchActivity      = "ExportPatchV1"
 	InspectGitHubCIActivity  = "InspectGitHubCIV1"

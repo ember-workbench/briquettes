@@ -50,27 +50,24 @@ func prepare(t *testing.T, a *Activities) contracts.PrepareResult {
 	}
 	return out
 }
-func changedCheckpoint(t *testing.T, a *Activities) contracts.ArtifactRef {
+func changeWorkspace(t *testing.T, a *Activities) {
 	t.Helper()
 	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lease.Close()
-	os.WriteFile(filepath.Join(lease.Path(), "code.txt"), []byte("implemented"), 0644)
-	ref, err := a.Artifacts.Snapshot(context.Background(), "job", lease.Path())
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(lease.Path(), "code.txt"), []byte("implemented"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	return ref
 }
 
 func TestPreparePreservesPartialWork(t *testing.T) {
 	a, _ := fixture(t)
 	first := prepare(t, a)
-	ref := changedCheckpoint(t, a)
+	changeWorkspace(t, a)
 	second := prepare(t, a)
-	if first.BaseCommit != second.BaseCommit || ref.ID == "" {
+	if first.BaseCommit != second.BaseCommit {
 		t.Fatal("baseline changed")
 	}
 	lease, _ := a.Workspaces.Acquire(context.Background(), first.Workspace)
@@ -82,19 +79,16 @@ func TestPreparePreservesPartialWork(t *testing.T) {
 }
 
 func TestCommitLostReply(t *testing.T) {
-	a, remote := fixture(t)
+	a, _ := fixture(t)
 	prepare(t, a)
 	ctx := context.Background()
-	input := contracts.CommitInput{Invocation: invocation("commit"), Checkpoint: changedCheckpoint(t, a), CommitMessage: "fix: task\n\nPreserve $(commands) and --flags as text."}
+	changeWorkspace(t, a)
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task\n\nPreserve $(commands) and --flags as text."}
 	first, err := a.Commit(ctx, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Remove only the public completion receipt to model response loss after the
-	// commit was written. The durable intent still identifies that exact commit.
-	if err := os.Remove(filepath.Join(filepath.Dir(remote), "artifacts", "job", "receipts", "commit", "1.json")); err != nil {
-		t.Fatal(err)
-	}
+	// Model a lost activity reply: the durable workspace still contains the commit.
 	second, err := a.Commit(ctx, input)
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +115,8 @@ func TestPushLostReplyAndConflict(t *testing.T) {
 	a, remote := fixture(t)
 	prepare(t, a)
 	ctx := context.Background()
-	candidate, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), Checkpoint: changedCheckpoint(t, a), CommitMessage: "fix: task"})
+	changeWorkspace(t, a)
+	candidate, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +144,8 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	a, remote := fixture(t)
 	prepare(t, a)
 	ctx := context.Background()
-	result, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), Checkpoint: changedCheckpoint(t, a), CommitMessage: "fix: candidate"})
+	changeWorkspace(t, a)
+	result, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: candidate"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,10 +203,139 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 func TestRejectInvalidCommitMessages(t *testing.T) {
 	a, _ := fixture(t)
 	prepare(t, a)
-	ref := changedCheckpoint(t, a)
+	changeWorkspace(t, a)
 	for _, message := range []string{" ", "bad\x00text", string([]byte{0xff}), strings.Repeat("x", 8193)} {
-		if _, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), Checkpoint: ref, CommitMessage: message}); err == nil {
+		if _, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: message}); err == nil {
 			t.Fatal("invalid message accepted")
 		}
+	}
+}
+
+func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	ctx := context.Background()
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: prepared candidate"}
+	first, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := lease.Path()
+	// Recreate the durable state just before the branch update: only the internal ref pins C.
+	testGit(t, repo, "update-ref", "refs/heads/"+first.Candidate.WorkingBranch, first.Candidate.BaseCommit)
+	testGit(t, repo, "reflog", "expire", "--expire=now", "--all")
+	testGit(t, repo, "gc", "--prune=now")
+	lease.Close()
+	// Commit identity must come from the saved object, not reconstructed environment.
+	a.AuthorName = "Changed worker identity"
+	second, err := a.Commit(ctx, input)
+	if err != nil || first.Candidate != second.Candidate {
+		t.Fatal("prepared commit changed", err, first, second)
+	}
+	if got := testGit(t, repo, "status", "--porcelain"); got != "" {
+		t.Fatal("dirty recovery", got)
+	}
+}
+
+func TestCommitRetryRejectsNewEditsWithoutErasingThem(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	ctx := context.Background()
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"}
+	first, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := lease.Path()
+	if err := os.WriteFile(filepath.Join(repo, "code.txt"), []byte("unexpected edits"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lease.Close()
+	if _, err := a.Commit(ctx, input); err == nil {
+		t.Fatal("retry silently accepted changed files")
+	}
+	if got := testGit(t, repo, "rev-parse", "HEAD"); got != first.Candidate.Commit {
+		t.Fatal("retry changed commit", got)
+	}
+	if data, err := os.ReadFile(filepath.Join(repo, "code.txt")); err != nil || string(data) != "unexpected edits" {
+		t.Fatal("retry erased edits", string(data), err)
+	}
+}
+
+func TestCommitRetryPreservesUnexpectedStagedChanges(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	ctx := context.Background()
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"}
+	first, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := lease.Path()
+	file := filepath.Join(repo, "code.txt")
+	if err := os.WriteFile(file, []byte("staged change"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	testGit(t, repo, "add", "code.txt")
+	if err := os.WriteFile(file, []byte("implemented"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lease.Close()
+	if _, err := a.Commit(ctx, input); err == nil {
+		t.Fatal("retry discarded staged changes")
+	}
+	if got := testGit(t, repo, "show", ":code.txt"); got != "staged change" {
+		t.Fatal("staged content lost", got)
+	}
+	if got := testGit(t, repo, "rev-parse", "HEAD"); got != first.Candidate.Commit {
+		t.Fatal("HEAD changed", got)
+	}
+}
+
+func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	ctx := context.Background()
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: prepared candidate"}
+	prepared, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := lease.Path()
+	// Recreate a crash after pinning C but before saving intent: HEAD is still P.
+	testGit(t, repo, "update-ref", "refs/heads/"+prepared.Candidate.WorkingBranch, prepared.Candidate.BaseCommit)
+	if err := os.Remove(filepath.Join(filepath.Dir(repo), "intents", "standalone", "commit-1.json")); err != nil {
+		t.Fatal(err)
+	}
+	lease.Close()
+	result, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := testGit(t, repo, "rev-list", "--count", result.Candidate.BaseCommit+"..HEAD"); got != "1" {
+		t.Fatal("duplicated prepared commit", got)
+	}
+	if got := testGit(t, repo, "status", "--porcelain"); got != "" {
+		t.Fatal("dirty result", got)
 	}
 }

@@ -1,5 +1,5 @@
 // Package gitops executes mechanical Git operations. It has no agent or prompt
-// dependency; each operation consumes an exact recorded checkpoint/candidate.
+// dependency; each operation uses its owned workspace or an exact recorded candidate.
 package gitops
 
 import (

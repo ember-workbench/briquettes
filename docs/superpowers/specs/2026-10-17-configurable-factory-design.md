@@ -211,33 +211,29 @@ or load previous harness logs as context. Supply persona instructions, the task,
 explicit artifacts, and relevant retry/review feedback. Existing Codex ephemeral
 and Claude no-session-persistence behavior remains part of the harness adapters.
 
-Workspaces are mutable; handoff checkpoints are immutable. Successful agent work
-publishes a file checkpoint, response, and durable completion receipt before the
-activity returns. Retry checks the receipt before invoking the agent. A crash
-before publishing a receipt can still repeat model work, using the partial
-workspace with a clean session. Exactly-once model invocation is not promised.
-
-Implementation responses include `summary` and `commit_message`. The checkpoint
-and proposed message are recorded together; the commit activity consumes those
-exact outputs, validates the message as data, and returns the resulting commit.
+Workspaces are mutable; committed candidates are immutable. Implementation validates
+and durably records the accepted summary and commit message before mechanical Git
+commits under the same workspace lease. Success requires a committed candidate and
+clean tracked/nonignored worktree. Before answer acceptance a retry may invoke a
+fresh agent with partial edits; after acceptance it resumes commit reconciliation.
+Prepared commit identity and completion receipts avoid duplicate commits after lost
+replies. No full-worktree archive is created.
 Push consumes that exact commit and the configured job branch. It does not
 regenerate a message, re-query an agent, or accept agent-generated Git commands.
 
 A candidate consumer fetches the exact published commit into its own workspace
 using the same Git transport as prepare and push. Publishing is an explicit
 workflow operation; consumers never implicitly push or use a moving branch tip.
-A reviewer does not
-mount the coder's writable workspace. Later candidates replace the review
+A reviewer does not mount the coder's writable workspace. Later candidates replace the review
 checkout while reviewer notes remain separate. Handoffs exclude session homes,
 credentials, and harness configuration. Local producer filesystem paths are not
 cross-worker contracts.
 
-For a small initial implementation, use a configured durable artifact directory
-with immutable, digest-verified artifacts and atomic receipts. Deployment makes
-that artifact storage available to authorized workers and the API independently
-of private persona workspace storage. Keep storage access behind a small
-interface so an object store can replace it later. Separate persona PVCs do not
-by themselves provide artifact transfer; a deployment needs both capabilities.
+Recovery metadata belongs on the owning persona's durable storage. Optional reports,
+patches and logs use the artifact store; serving them through the API requires a
+separately configured read path to those objects. Core submission, status and
+cancellation use Temporal, and candidate handoff uses Git. Neither requires an API
+mount of a persona workspace or a shared artifact volume.
 
 ## Activity boundaries and recovery
 
@@ -260,8 +256,8 @@ keep reconciliation and idempotency requirements even though no model is used.
 | Operation | Durable result |
 | --- | --- |
 | Prepare workspace | Workspace identity and recorded repository baseline |
-| Run agent | Structured response and immutable checkpoint |
-| Commit checkpoint | Canonical repository, branch, and candidate/base commits |
+| Run agent | Structured response and committed candidate (implementation), or report/review |
+| Commit workspace (optional standalone activity) | Canonical repository, branch, and candidate/base commits |
 | Inspect GitHub CI | Pending/pass/fail, run identity, feedback, and run/job links |
 | Push branch | Canonical repository, job branch, and published commit |
 | Export patch (optional) | Patch artifact for identified commits |

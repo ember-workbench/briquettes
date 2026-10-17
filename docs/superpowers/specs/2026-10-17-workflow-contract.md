@@ -172,11 +172,18 @@ Trollee issue reading uses a persona's configured tools; this contract does not
 install a Trollee integration or promise snapshot consistency for remote issues.
 
 Implementation's model response requires `summary` and `commit_message`. The
-worker constructs the checkpoint reference; the model cannot supply an arbitrary
-checkpoint path. The proposed message must be nonblank UTF-8 text, at most
-8 KiB, with no NUL bytes; multiline messages are supported. The worker validates
-the response before recording it with the checkpoint. The same message and
-checkpoint are reused after a lost activity reply.
+worker validates and durably records the accepted answer, then mechanically commits
+the owned workspace under the same lease. Success requires HEAD to match the
+returned candidate and no tracked or nonignored untracked changes. Ignored build
+products may remain. The model does not commit or push. The proposed message must
+be nonblank UTF-8 text, at most 8 KiB, without NUL bytes; multiline messages are
+supported. The commit SHA is the checkpoint; no full-worktree archive is created.
+
+A retry before answer acceptance starts a fresh agent session with partial edits.
+After acceptance it skips the agent and resumes commit reconciliation. A prepared
+commit is pinned and recorded before updating the branch. Retry accepts either the
+recorded parent (finish the branch update) or prepared candidate (already committed),
+and rejects unexpected edits or branch movement without erasing files.
 
 ## Activity messages and results
 
@@ -205,10 +212,10 @@ Each activity result has `outcome` plus its operation's typed exported fields:
 | Operation | Input fields under `with` | Outcomes | Exported fields |
 | --- | --- | --- | --- |
 | `workspace.prepare` | `repository`, `base_branch`, `working_branch` | `completed` | `workspace`, `base_commit` |
-| `agent.run` (implementation) | `instructions`, `task`, optional `issue_url`, `feedback` | `completed` | `summary`, `commit_message`, `checkpoint` |
+| `agent.run` (implementation) | `instructions`, `task`, optional `issue_url`, `feedback` | `completed` | `summary`, `commit_message`, `candidate` |
 | `agent.run` (review) | `instructions`, `task`, `candidate`, optional `issue_url`, `checks` | `approved`, `changes_requested` | `summary`, `feedback` |
 | `agent.run` (report) | `instructions`, `task`, optional `issue_url`, `feedback` | `completed` | `summary`, `report` |
-| `git.commit` | `checkpoint`, `commit_message` | `completed` | `candidate` |
+| `git.commit` | `commit_message` | `completed` | `candidate` |
 | `github.ci.inspect` | `candidate`, `workflow`, `event`, `required_jobs` | `pending`, `passed`, `failed` | `checks`, `feedback` |
 | `patch.export` | `candidate` | `completed` | `patch` |
 | `git.push` | `candidate` | `completed` | `repository`, `working_branch`, `commit` |
@@ -216,22 +223,21 @@ Each activity result has `outcome` plus its operation's typed exported fields:
 All `agent.run` variants additionally require `result_contract`. Workspace
 identity combines the job ID with the worker's configured workspace owner (and
 must match the selected persona for agent steps), never a caller-supplied path.
-Preparation initializes repositories; `git.commit` consumes the exact checkpoint
-in that prepared owner workspace and reconciles its own receipt on retry.
-It revalidates `commit_message` and passes it as data using a worker-owned Git
-message file, preserving line breaks. It never interprets the message as shell
-syntax, command arguments, repository selection, or branch policy. Author and
-committer identity come from trusted worker configuration. Receipt input digests
-cover both checkpoint and message; a changed message cannot reuse a completed
-invocation identity. `git.push` consumes the committed candidate, not prompt text
-or instructions to construct a new commit.
+Preparation initializes repositories. Implementation commits before completion;
+standalone `git.commit` also commits its prepared owner workspace. Both use the
+same service with separate recovery identities. They validate the proposed message
+and pass it as data through a worker-owned file, never shell syntax. The accepted
+answer, input digest, parent, and prepared commit identity support recovery on the
+owning PVC; Git objects retain the exact committed tree and metadata without a
+second repository copy. Trusted worker configuration supplies author identity.
+`git.push` consumes the committed candidate and stays an explicit workflow step.
 Report invocations can initialize an empty working directory without a repository
 preparation step. Review imports the specified candidate into the receiving
 worker's managed checkout and preserves notes outside that checkout. CI
 inspection needs no checkout or persona workspace.
 When supplied, check metadata must name the reviewed candidate commit.
 Artifacts and candidates must belong to the requesting job; a binding cannot
-import another job's private workspace or checkpoint by supplying its ID.
+import another job's private workspace by supplying its ID.
 
 The dispatcher uses an explicit operation switch and typed decoding/validation;
 do not introduce reflection, dynamic Go plugins, or a universal worker manager.
