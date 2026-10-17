@@ -7,8 +7,6 @@ COPY internal ./internal
 # Each service has its own executable and startup wiring.
 RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api \
     && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator \
-    && CGO_ENABLED=0 go build -o /out/coder ./cmd/coder \
-    && CGO_ENABLED=0 go build -o /out/reviewer ./cmd/reviewer \
     && CGO_ENABLED=0 go build -o /out/worker ./cmd/worker \
     && CGO_ENABLED=0 go build -o /out/submit ./cmd/submit
 
@@ -28,9 +26,9 @@ RUN ln -s /usr/local/go/bin/go /usr/local/bin/go \
 COPY --from=build /out/ /usr/local/bin/
 ENV PATH=/usr/local/go/bin:$PATH HOME=/home/worker GOCACHE=/tmp/go-cache GOMODCACHE=/tmp/go-mod
 WORKDIR /opt/factory
-COPY demo ./demo
+COPY tests/fixtures/slug-project ./fixtures/slug-project
 COPY config ./config
 RUN useradd --uid 10001 --create-home worker \
-    && mkdir -p /data/jobs /reviews /workspaces /artifacts /fixtures /mock-state && chown -R worker:worker /data /reviews /workspaces /artifacts /fixtures /mock-state /home/worker
+    && mkdir -p /workspaces /artifacts /fixtures /mock-state && chown -R worker:worker /workspaces /artifacts /fixtures /mock-state /home/worker
 USER worker
 CMD ["api"]

@@ -50,7 +50,6 @@ services:
     volumes:
       - ./config:/config:ro
       - artifacts:/artifacts:ro
-      - legacy-data:/data:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 5s
@@ -106,29 +105,6 @@ services:
       - ./config:/config:ro
       - artifacts:/artifacts
 
-  legacy-coder:
-    <<: *service
-    profiles: ["legacy"]
-    command: ["coder"]
-    environment:
-      <<: *agent-env
-      AGENT_BACKEND: ${CODER_BACKEND:-codex}
-      AGENT_MODEL: ${CODER_MODEL:-}
-    volumes:
-      - legacy-data:/data
-
-  legacy-reviewer:
-    <<: *service
-    profiles: ["legacy"]
-    command: ["reviewer"]
-    environment:
-      <<: *agent-env
-      AGENT_BACKEND: ${REVIEWER_BACKEND:-codex}
-      AGENT_MODEL: ${REVIEWER_MODEL:-}
-    volumes:
-      - legacy-data:/data:ro
-      - legacy-reviews:/reviews
-
   client:
     image: local/software-factory
     build: .
@@ -142,5 +118,3 @@ volumes:
   artifacts:
   coder-workspaces:
   reviewer-workspaces:
-  legacy-data:
-  legacy-reviews:

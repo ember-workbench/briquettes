@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -148,5 +149,75 @@ func TestReviewValidatesDecisionAndCandidateChecks(t *testing.T) {
 	}
 	if !fake.requests[len(fake.requests)-1].ReadOnly {
 		t.Fatal("review requested write access")
+	}
+}
+
+type replacingReader struct{}
+
+func (replacingReader) Materialize(_ context.Context, _ string, c contracts.CandidateRef, dest string) error {
+	if err := os.RemoveAll(dest); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dest, 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dest, "candidate.txt"), []byte(c.Commit), 0600)
+}
+
+type notesHarness struct {
+	root  string
+	calls int
+}
+
+func (h *notesHarness) Run(_ context.Context, r harness.Request) (string, error) {
+	h.calls++
+	if r.Repo != filepath.Join(h.root, "candidate") {
+		return "", fmt.Errorf("candidate must have a separate checkout: %s", r.Repo)
+	}
+	notes := filepath.Join(h.root, "notes", "review.md")
+	if !strings.Contains(r.Prompt, filepath.Dir(notes)) {
+		return "", errors.New("persistent notes path missing from prompt")
+	}
+	if h.calls > 1 {
+		if data, err := os.ReadFile(notes); err != nil || string(data) != "unfinished review" {
+			return "", errors.New("review notes lost")
+		}
+	}
+	if err := os.WriteFile(notes, []byte("unfinished review"), 0600); err != nil {
+		return "", err
+	}
+	if h.calls == 1 {
+		return "", errors.New("interrupted review")
+	}
+	return `{"summary":"reviewed","approved":true,"feedback":""}`, nil
+}
+func TestReviewPreservesNotesAcrossRetryAndCandidateReplacement(t *testing.T) {
+	a, _, input := agentFixture(t)
+	a.Persona.ResultContracts = []string{"review"}
+	a.Candidates = replacingReader{}
+	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := lease.Path()
+	lease.Close()
+	h := &notesHarness{root: root}
+	a.Harness = h
+	review := contracts.AgentReviewInput{Invocation: input.Invocation, AgentIdentity: input.AgentIdentity, AgentContext: input.AgentContext}
+	review.ResultContract = "review"
+	review.Candidate = &contracts.CandidateRef{Commit: "first"}
+	if _, err := a.Review(context.Background(), review); err == nil || !strings.Contains(err.Error(), "interrupted review") {
+		t.Fatalf("did not reach injected interruption: %v", err)
+	}
+	if _, err := a.Review(context.Background(), review); err != nil {
+		t.Fatal(err)
+	}
+	review.Visit = 2
+	review.Candidate.Commit = "second"
+	if _, err := a.Review(context.Background(), review); err != nil {
+		t.Fatal(err)
+	}
+	if h.calls != 3 {
+		t.Fatal(h.calls)
 	}
 }

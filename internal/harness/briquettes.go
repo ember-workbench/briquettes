@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"example.com/software-factory/internal/contracts"
+	"example.com/software-factory/internal/process"
 )
 
 type Config struct {
@@ -26,7 +26,7 @@ type Config struct {
 }
 
 // Request describes one fresh harness invocation. No conversation is resumed
-// after a worker crash; the activity retries from the last completed candidate.
+// after a worker crash; the activity retries with the existing workspace files.
 type Request struct {
 	Prompt         string
 	Repo           string
@@ -51,10 +51,6 @@ func New(config Config) (*Briquettes, error) {
 	return &Briquettes{config: config}, nil
 }
 
-func (briquettes *Briquettes) Code(ctx context.Context, request Request) (string, error) {
-	return briquettes.run(ctx, request, false)
-}
-
 // Run starts a new conversation while leaving the caller's repository intact.
 // The temporary home contains approved native configuration, never old sessions.
 func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string, error) {
@@ -72,23 +68,9 @@ func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string,
 	return briquettes.run(ctx, request, request.ReadOnly || briquettes.config.ReadOnly)
 }
 
-func (briquettes *Briquettes) Review(ctx context.Context, request Request) (contracts.Review, error) {
-	if len(request.ResultSchema) == 0 {
-		request.ResultSchema = reviewSchema
-	}
-	answer, err := briquettes.run(ctx, request, true)
-	if err != nil {
-		return contracts.Review{}, err
-	}
-	return parseReview(answer)
-}
-
 func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewing bool) (string, error) {
 	if briquettes.config.Backend == "mock" {
-		if request.ResultContract != "" {
-			return runStructuredMock(request)
-		}
-		return runMock(request, reviewing)
+		return runStructuredMock(request)
 	}
 	if briquettes.config.APIKey == "" {
 		return "", fmt.Errorf("set %s for the %s backend", briquettes.config.KeyVariable, briquettes.config.Backend)
@@ -120,7 +102,7 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 	if request.SessionDir != "" {
 		command.Env = briquettes.sessionEnvironment(request.SessionDir)
 	}
-	if err := runProcess(ctx, command); err != nil {
+	if err := process.Run(ctx, command); err != nil {
 		return fmt.Errorf("%s failed: %w; log: %s", name, err, request.LogPath)
 	}
 	return nil

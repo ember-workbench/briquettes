@@ -31,7 +31,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	defer cancel()
 	api := env("FACTORY_URL", "http://localhost:18000")
 	id := fmt.Sprintf("recovery-%d", time.Now().UnixNano())
-	job := contracts.Job{ID: id, Workflow: "software-change", Inputs: map[string]string{"task": contracts.DefaultTask, "repository": "https://github.com/example/project.git", "base_branch": "main"}}
+	job := contracts.Job{ID: id, Workflow: "software-change", Inputs: map[string]string{"task": fixtureTask, "repository": "https://github.com/example/project.git", "base_branch": "main"}}
 	data, err := json.Marshal(job)
 	require.NoError(t, err)
 	response, err := http.Post(api+"/jobs", "application/json", bytes.NewReader(data))
@@ -102,13 +102,6 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.NoError(t, run.Get(ctx, &report))
 	require.Equal(t, "reported", report.Outcome)
 	replay(t, ctx, temporalClient, rpc.Result.ID)
-	// Legacy workflow histories still replay with the unchanged workflow function.
-	legacyID := id + "-legacy"
-	legacy, err := temporalClient.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: legacyID, TaskQueue: contracts.OrchestratorQueue}, contracts.WorkflowName, contracts.Job{ID: legacyID, Task: contracts.DefaultTask, MaxRounds: 3})
-	require.NoError(t, err)
-	var legacyResult contracts.Result
-	require.NoError(t, legacy.Get(ctx, &legacyResult))
-	replay(t, ctx, temporalClient, legacyID)
 }
 
 func replay(t *testing.T, ctx context.Context, c client.Client, id string) {
@@ -122,7 +115,6 @@ func replay(t *testing.T, ctx context.Context, c client.Client, id string) {
 		history.Events = append(history.Events, event)
 	}
 	replayer := worker.NewWorkflowReplayer()
-	replayer.RegisterWorkflowWithOptions(orchestrator.ConfiguredWorkflow, workflow.RegisterOptions{Name: contracts.ConfiguredWorkflowName})
 	replayer.RegisterWorkflowWithOptions(orchestrator.Workflow, workflow.RegisterOptions{Name: contracts.WorkflowName})
 	require.NoError(t, replayer.ReplayWorkflowHistory(nil, history))
 }
@@ -170,3 +162,5 @@ func composeArgs(args ...string) []string {
 	base := []string{"compose", "-p", env("FACTORY_COMPOSE_PROJECT", "briquettes-test"), "-f", "../../compose.yaml", "-f", "../../compose.mock.yaml"}
 	return append(base, args...)
 }
+
+const fixtureTask = "Implement Slugify(text string) string in slugify.go according to the README."

@@ -30,7 +30,6 @@ func run() (int, error) {
 	url := flag.String("url", baseURL, "Factory API URL")
 	useA2A := flag.Bool("a2a", false, "Use the official A2A client for submission and polling")
 	wait := flag.Bool("wait", false, "Wait for completion")
-	rounds := flag.Int("rounds", 0, "Lower the default workflow revision bound (0 uses YAML)")
 	workflowName := flag.String("workflow", "", "Configured workflow name")
 	repository := flag.String("repository", "", "Canonical GitHub HTTPS repository URL")
 	baseBranch := flag.String("base-branch", "", "Starting repository branch")
@@ -40,9 +39,6 @@ func run() (int, error) {
 	flag.Parse()
 
 	task := strings.Join(flag.Args(), " ")
-	if task == "" && *workflowName == "" {
-		task = contracts.DefaultTask
-	}
 	jobs := newJobClient(*url, *useA2A)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
 	defer cancel()
@@ -53,7 +49,7 @@ func run() (int, error) {
 			inputs[key] = value
 		}
 	}
-	submission, err := jobs.submit(ctx, contracts.Job{ID: *id, Workflow: *workflowName, Inputs: inputs, MaxRounds: *rounds})
+	submission, err := jobs.submit(ctx, contracts.Job{ID: *id, Workflow: *workflowName, Inputs: inputs})
 	if err != nil {
 		return 0, err
 	}
@@ -77,9 +73,6 @@ func waitForJob(ctx context.Context, jobs *jobClient, id string) (int, error) {
 			return 0, err
 		}
 		progress := status.State
-		if status.Progress != nil {
-			progress = fmt.Sprintf("%s round=%d stage=%s", status.State, status.Progress.Round, status.Progress.Stage)
-		}
 		if p := status.ExecutionProgress; p != nil {
 			progress = fmt.Sprintf("%s step=%s worker=%s visit=%d stage=%s", status.State, p.Step, p.Worker, p.Visit, p.Stage)
 		}
@@ -94,9 +87,6 @@ func waitForJob(ctx context.Context, jobs *jobClient, id string) (int, error) {
 			}
 			if status.State != "completed" {
 				return 1, nil
-			}
-			if status.Result != nil && status.Result.Outcome != "approved" {
-				return 2, nil
 			}
 			if status.ExecutionResult != nil && status.ExecutionResult.Outcome == "changes_requested" {
 				return 2, nil

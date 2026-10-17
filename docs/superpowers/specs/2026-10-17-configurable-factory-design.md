@@ -1,6 +1,6 @@
 # Configurable serial software factory
 
-Status: draft for user review. Product implementation has not started.
+Status: implemented initial design; see the final scope amendment in the implementation plan.
 
 ## Goal
 
@@ -323,8 +323,9 @@ An agent may propose title/body text, but the publisher activity controls the
 operation and repository/branch selection. This does not add PR creation to the
 first implementation scope.
 
-Register the interpreter under a new versioned workflow name and retain existing
-workflow/activity handlers for existing histories. Expose workflow name/revision,
+Register the interpreter under the versioned workflow name `FactoryWorkflowV1`.
+The original PoC workflow, activity handlers, transports, and compatibility
+services were removed at the user's request; no pre-v1 jobs need support. Expose workflow name/revision,
 current step, visit, state, artifacts, and useful failure details through the
 shared HTTP/A2A job boundary. Keep a mock development example. Artifact downloads
 resolve trusted IDs through artifact storage, never arbitrary supplied paths.
@@ -343,7 +344,7 @@ Use fake harnesses, local Git repositories, and injected failures to establish:
 - Lost responses reconcile receipts/remote refs; overlapping attempts cannot write.
 - Cancellation stops subprocesses; restart reopens durable workspaces.
 - HTTP/A2A preserve submission, status, cancellation, and deduplication behavior.
-- Existing workflow histories remain replay-compatible.
+- Completed configured workflow histories replay without nondeterminism.
 
 Run the bundled mock workflow through Compose for end-to-end validation without
 model calls or writes to a live repository. Kubernetes resource provisioning,

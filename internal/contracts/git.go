@@ -1,7 +1,6 @@
 package contracts
 
-// CandidateRef is the versioned portable candidate, distinct from the legacy
-// Candidate whose Repo field points at a shared local directory.
+// CandidateRef identifies an exact commit and a portable Git bundle.
 type CandidateRef struct {
 	Repository    string      `json:"repository"`
 	BaseCommit    string      `json:"base_commit"`

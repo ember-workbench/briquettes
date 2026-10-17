@@ -3,19 +3,22 @@ package artifact
 import (
 	"archive/tar"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"example.com/software-factory/internal/contracts"
+	"example.com/software-factory/internal/filetree"
 )
 
 func reserved(name string) bool {
 	for _, part := range strings.Split(filepath.ToSlash(name), "/") {
-		if part == ".git" || part == ".codex" || part == ".claude" {
+		if part == ".git" {
 			return true
 		}
 	}
@@ -55,10 +58,20 @@ func (s *Store) Snapshot(ctx context.Context, jobID, workspace string) (contract
 		if err != nil {
 			return err
 		}
-		if !info.Mode().IsRegular() && !info.IsDir() {
+		link := ""
+		if info.Mode()&os.ModeSymlink != 0 {
+			link, err = os.Readlink(file)
+			if err != nil {
+				return err
+			}
+			if err := filetree.ValidateLink(workspace, rel, link); err != nil {
+				return err
+			}
+		}
+		if !info.Mode().IsRegular() && !info.IsDir() && link == "" {
 			return fmt.Errorf("unsupported checkpoint entry %s", rel)
 		}
-		header, err := tar.FileInfoHeader(info, "")
+		header, err := tar.FileInfoHeader(info, link)
 		if err != nil {
 			return err
 		}
@@ -70,7 +83,7 @@ func (s *Store) Snapshot(ctx context.Context, jobID, workspace string) (contract
 		if err := tw.WriteHeader(header); err != nil {
 			return err
 		}
-		if info.IsDir() {
+		if info.IsDir() || link != "" {
 			return nil
 		}
 		source, err := os.Open(file)
@@ -108,24 +121,28 @@ func (s *Store) Restore(ctx context.Context, jobID string, ref contracts.Artifac
 	if err := os.MkdirAll(destination, 0700); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(destination)
+	stage, err := os.MkdirTemp(filepath.Dir(destination), ".restore-*")
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
-		if entry.Name() == ".git" {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(destination, entry.Name())); err != nil {
-			return err
-		}
+	defer os.RemoveAll(stage)
+	if err := extractCheckpoint(ctx, r, stage); err != nil {
+		return err
 	}
+	if err := clearSource(destination); err != nil {
+		return err
+	}
+	return filetree.Copy(stage, destination)
+}
+
+func extractCheckpoint(ctx context.Context, r io.Reader, destination string) error {
 	tr := tar.NewReader(contextReader{ctx, r})
 	seen := map[string]bool{}
+	links := map[string]string{}
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			return nil
+			break
 		}
 		if err != nil {
 			return err
@@ -134,9 +151,19 @@ func (s *Store) Restore(ctx context.Context, jobID string, ref contracts.Artifac
 		if name == "." || name == ".." || strings.HasPrefix(name, "../") || path.IsAbs(name) || strings.Contains(h.Name, "\\") || reserved(name) || seen[name] {
 			return fmt.Errorf("unsafe archive path %q", h.Name)
 		}
+		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
+			if _, ok := links[parent]; ok {
+				return fmt.Errorf("archive path traverses a link: %s", name)
+			}
+		}
 		seen[name] = true
 		target := filepath.Join(destination, filepath.FromSlash(name))
 		switch h.Typeflag {
+		case tar.TypeSymlink:
+			if err := filetree.ValidateLink(destination, name, h.Linkname); err != nil {
+				return err
+			}
+			links[name] = h.Linkname
 		case tar.TypeDir:
 			if err := os.MkdirAll(target, 0700); err != nil {
 				return err
@@ -164,4 +191,50 @@ func (s *Store) Restore(ctx context.Context, jobID string, ref contracts.Artifac
 			return fmt.Errorf("unsupported archive entry type %d", h.Typeflag)
 		}
 	}
+	for name, target := range links {
+		for other := range seen {
+			if strings.HasPrefix(other, name+"/") {
+				return fmt.Errorf("archive path traverses a link: %s", other)
+			}
+		}
+		file := filepath.Join(destination, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			return err
+		}
+		if err := os.Symlink(target, file); err != nil {
+			return err
+		}
+	}
+	for name, target := range links {
+		if err := filetree.ValidateLink(destination, name, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Clear checkpoint-owned source entries while retaining Git metadata. Native
+// session homes live outside the checkout; repository configuration is source.
+func clearSource(root string) error {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if reserved(entry.Name()) {
+			continue
+		}
+		target := filepath.Join(root, entry.Name())
+		if entry.IsDir() {
+			if err := clearSource(target); err != nil {
+				return err
+			}
+			if err := os.Remove(target); err != nil && !errors.Is(err, syscall.ENOTEMPTY) {
+				return err
+			}
+		} else if err := os.Remove(target); err != nil {
+			return err
+		}
+	}
+	return nil
 }

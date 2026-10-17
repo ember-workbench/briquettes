@@ -2,8 +2,6 @@ package contracts
 
 import "encoding/json"
 
-const ConfiguredWorkflowName = "FactoryWorkflowV1"
-
 type Execution struct {
 	JobID      string                       `json:"job_id"`
 	Definition Definition                   `json:"definition"`

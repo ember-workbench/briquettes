@@ -39,8 +39,8 @@ docker compose run --rm client \
   --workflow software-change \
   --repository https://github.com/OWNER/REPOSITORY.git \
   --base-branch main \
-  --task 'Implement the requested change' \
-  --issue-url https://trollee.example/issues/123 --wait
+  --issue-url https://trollee.example/issues/123 --wait \
+  'Implement the requested change'
 ```
 
 Use `--a2a` for A2A submission. `--branch` optionally sets the working branch;
@@ -55,20 +55,20 @@ This stack calls no model or GitHub endpoint. A local bare repository receives
 real commits and pushes. A deterministic `gh` fixture simulates pending, failed,
 and passing CI; the first push is deliberately rejected once. The integration
 test restarts the coder, checks its preserved workspace, validates the final
-candidate, submits triage through A2A, and replays new and legacy histories.
+candidate, submits triage through A2A, and replays configured workflow histories.
 Docker Compose 2.24.4 or newer is needed for the override file's `!override` tags.
 
 ```sh
 docker compose -p briquettes-test -f compose.yaml -f compose.mock.yaml \
-  --profile legacy up --build -d --wait
+  up --build -d --wait
 FACTORY_INTEGRATION=1 go test ./tests/integration -v -timeout 5m
 # Stop this test stack while retaining its data:
 docker compose -p briquettes-test -f compose.yaml -f compose.mock.yaml \
-  --profile legacy down
+  down
 ```
 
 Mock ports are 18000 (API), 17233 (Temporal), and 18233 (UI). Ordinary `go test
-./...` skips this integration test. The nested `demo` module deliberately starts
+./...` skips this integration test. The nested `tests/fixtures/slug-project` module deliberately starts
 with an unimplemented function; acceptance tests run on the generated candidate.
 
 ## Submit over HTTP or A2A
@@ -127,7 +127,8 @@ A workspace is identified by `(job_id, persona_id)` under `WORKSPACE_ROOT`.
 Attempts and revision visits reuse its files with a new agent session. A filesystem
 lock serializes writers; deployment owns storage fencing across nodes and must
 terminate the complete container/process tree when replacing a crashed worker.
-Coder and reviewer have separate volumes. Portable checkpoints and Git bundles
+Coder and reviewer have separate volumes. Reviewer candidates live under `candidate/`;
+its persistent `notes/` directory survives candidate replacement. Portable checkpoints and Git bundles
 cross persona boundaries through `ARTIFACT_DIR`; producer-local checkout paths do
 not travel in workflow messages. Temporal persists references and outputs, while
 the artifact store and workspace volumes persist files. Back up all three.
@@ -149,10 +150,9 @@ restrictions. PR creation is a future ordinary activity and is not implemented.
 | `internal/workspace`, `internal/artifact` | Workspace ownership; immutable objects and durable receipts |
 
 The orchestrator has no repository mount, model key, GitHub token or harness.
-A GitHub-only worker needs no model configuration. Legacy workflow names and
-binaries remain available through `docker compose --profile legacy`; their queues
-are separate from the configured v1 workers. The legacy demo is retained for
-existing histories, not selected by new configured submissions.
+A GitHub-only worker needs no model configuration. The original fixed demo
+pipeline and its compatibility services have been removed.
+`tests/fixtures/slug-project` is used only by the mock integration stack.
 
 Detailed contracts: [design](docs/superpowers/specs/2026-10-17-configurable-factory-design.md)
 and [workflow contract](docs/superpowers/specs/2026-10-17-workflow-contract.md).
@@ -167,3 +167,11 @@ go test -race ./internal/...
 go vet ./...
 docker compose config --quiet
 ```
+
+The shared worker image includes Git, `gh`, Go, Node.js/npm, curl, and the Codex
+and Claude CLIs. Deployment manifests can select an extended image when a persona
+needs additional runtimes. Mount configuration read-only and supply a writable
+workspace PVC and artifact location. Workers create their directories themselves;
+no init container is required. Native CLIs run noninteractively with fresh session
+homes. Relative and dangling source symlinks are supported when their resolved
+targets remain inside the source tree; escaping links are rejected.

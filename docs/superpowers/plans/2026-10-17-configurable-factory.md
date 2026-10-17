@@ -1,5 +1,14 @@
 # Configurable Factory Implementation Plan
 
+**Final scope amendment (user-approved):** Remove the original PoC pipeline;
+there are no pre-v1 jobs requiring compatibility. This supersedes all legacy
+retention/adapters/profile/replay instructions below. The sole workflow is
+`FactoryWorkflowV1`. The sample is now `tests/fixtures/slug-project`, used only
+by mock integration. Root tests exclude its deliberately unfinished nested module;
+acceptance runs on the generated candidate. Shared process supervision now lives
+in `internal/process`, and safe file copying in `internal/filetree`.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Run supplied serial YAML workflows on Temporal with reusable personas, bounded revisions, durable step outputs, private persistent workspaces, and GitHub CI inspection through `gh`.

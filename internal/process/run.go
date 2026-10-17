@@ -1,6 +1,7 @@
 //go:build linux || darwin
 
-package harness
+// Package process owns the lifetime of an invocation and its subprocess group.
+package process
 
 import (
 	"context"
@@ -8,11 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
-// A harness owns its subprocess group. Cancellation kills descendants before
+// Run owns its subprocess group. Cancellation kills descendants before
 // returning, so the activity may then release exclusive workspace ownership.
-func runProcess(ctx context.Context, command *exec.Cmd) error {
+func Run(ctx context.Context, command *exec.Cmd) error {
+	command.WaitDelay = time.Second
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.Cancel = func() error {
 		err := syscall.Kill(-command.Process.Pid, syscall.SIGKILL)

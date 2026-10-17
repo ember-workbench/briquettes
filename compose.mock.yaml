@@ -1,4 +1,4 @@
-# Isolated fixture stack: docker compose -p briquettes-test -f compose.yaml -f compose.mock.yaml --profile legacy up --build -d
+# Isolated fixture stack: docker compose -p briquettes-test -f compose.yaml -f compose.mock.yaml up --build -d
 services:
   temporal:
     ports: !override
@@ -46,16 +46,6 @@ services:
       - mock-git:/fixtures:ro
       - mock-ci:/mock-state
       - ./tests/integration:/mock:ro
-  legacy-coder:
-    environment:
-      AGENT_BACKEND: mock
-      CODEX_API_KEY: ""
-      ANTHROPIC_API_KEY: ""
-  legacy-reviewer:
-    environment:
-      AGENT_BACKEND: mock
-      CODEX_API_KEY: ""
-      ANTHROPIC_API_KEY: ""
 volumes:
   mock-git:
   mock-ci:

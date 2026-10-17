@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"example.com/software-factory/internal/artifact"
@@ -30,7 +32,13 @@ func (a *Activities) Review(ctx context.Context, input contracts.AgentReviewInpu
 	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
 		return result, err
 	}
-	if err := a.Candidates.Materialize(ctx, input.JobID, *input.Candidate, lease.Path()); err != nil {
+	checkout := filepath.Join(lease.Path(), "candidate")
+	for _, dir := range []string{checkout, filepath.Join(lease.Path(), "notes")} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return result, err
+		}
+	}
+	if err := a.Candidates.Materialize(ctx, input.JobID, *input.Candidate, checkout); err != nil {
 		return result, err
 	}
 	response, err := a.invoke(ctx, lease, input.Invocation, input.AgentContext)

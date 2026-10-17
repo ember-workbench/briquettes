@@ -1,0 +1,148 @@
+package gitops
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"example.com/software-factory/internal/contracts"
+)
+
+func TestCommitRespectsIgnoreAndPreservesRepositoryConfiguration(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	ctx := context.Background()
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := lease.Path()
+	files := map[string]string{".gitignore": ".env\ntracked.log\n.codex/notes.txt\n", "tracked.log": "original", ".codex/config.toml": "tracked settings", ".claude/settings.json": "tracked settings"}
+	for name, data := range files {
+		os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0700)
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	testGit(t, root, "add", "--force", ".gitignore", "tracked.log", ".codex/config.toml", ".claude/settings.json")
+	testGit(t, root, "commit", "-m", "repository configuration")
+	for _, name := range []string{".codex/config.toml", ".claude/settings.json"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("updated settings"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(root, "tracked.log"), []byte("changed tracked file"), 0600)
+	os.WriteFile(filepath.Join(root, ".env"), []byte("SECRET=local-only"), 0600)
+	os.WriteFile(filepath.Join(root, ".codex/notes.txt"), []byte("private local notes"), 0600)
+	checkpoint, err := a.Artifacts.Snapshot(ctx, "job", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Close()
+	result, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), Checkpoint: checkpoint, CommitMessage: "fix: source"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := testGit(t, root, "ls-tree", "-r", "--name-only", result.Candidate.Commit); strings.Contains(got, ".env") {
+		t.Error("ignored local file published")
+	}
+	if got := testGit(t, root, "show", result.Candidate.Commit+":tracked.log"); got != "changed tracked file" {
+		t.Error("tracked ignored file not updated")
+	}
+	for _, name := range []string{".codex/config.toml", ".claude/settings.json"} {
+		cmd := exec.Command("git", "-C", root, "show", result.Candidate.Commit+":"+name)
+		if out, err := cmd.CombinedOutput(); err != nil || string(out) != "updated settings" {
+			t.Errorf("configuration lost: %s %s %v", name, out, err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(root, ".codex/notes.txt")); err != nil || string(data) != "private local notes" {
+		t.Errorf("private files lost: %s %v", data, err)
+	}
+}
+
+func TestPrepareAndCommitRelativeSymlinks(t *testing.T) {
+	a, remote := fixture(t)
+	seed := filepath.Join(filepath.Dir(remote), "seed")
+	if err := os.Symlink("code.txt", filepath.Join(seed, "linked.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing.txt", filepath.Join(seed, "dangling.txt")); err != nil {
+		t.Fatal(err)
+	}
+	testGit(t, seed, "add", ".")
+	testGit(t, seed, "commit", "-m", "relative links")
+	testGit(t, seed, "push", remote, "main")
+	prepare(t, a)
+	result, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), Checkpoint: changedCheckpoint(t, a), CommitMessage: "fix: linked source"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	for name, target := range map[string]string{"linked.txt": "code.txt", "dangling.txt": "missing.txt"} {
+		if got := testGit(t, lease.Path(), "show", result.Candidate.Commit+":"+name); got != target {
+			t.Errorf("link %s changed: %s", name, got)
+		}
+		if got, err := os.Readlink(filepath.Join(lease.Path(), name)); err != nil || got != target {
+			t.Errorf("not a link: %s %v", got, err)
+		}
+	}
+}
+
+func TestGitCancellationStopsHelperTree(t *testing.T) {
+	root := t.TempDir()
+	pidFile := filepath.Join(root, "child.pid")
+	binary := filepath.Join(root, "git")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nsleep 300 &\necho $! > '"+pidFile+"'\nwait\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := (&Activities{}).git(ctx, root, nil, "fetch"); done <- err }()
+	var pid int
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if data, err := os.ReadFile(pidFile); err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+			if pid > 0 {
+				break
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pid == 0 {
+		t.Fatal("helper did not start")
+	}
+	defer syscall.Kill(pid, syscall.SIGKILL)
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		syscall.Kill(pid, syscall.SIGKILL)
+		<-done
+		t.Fatal("Git helper survived cancellation and retained the invocation")
+	}
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if syscall.Kill(pid, 0) != nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("helper remains alive after Git returned")
+}

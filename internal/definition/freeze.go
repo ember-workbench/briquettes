@@ -10,7 +10,7 @@ import (
 )
 
 // Freeze deep-copies normalized configuration and hashes it independently of a
-// previous digest. Compatibility overrides must be applied before this boundary.
+// previous digest. All defaults are resolved before this boundary.
 func Freeze(execution contracts.Execution) (contracts.Execution, error) {
 	execution.Digest = ""
 	encoded, err := json.Marshal(execution)

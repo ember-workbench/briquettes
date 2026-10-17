@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,21 +37,13 @@ func (c *captureTemporal) DescribeWorkflowExecution(context.Context, string, str
 	return &workflowservice.DescribeWorkflowExecutionResponse{WorkflowExecutionInfo: &workflowpb.WorkflowExecutionInfo{Type: &commonpb.WorkflowType{Name: c.workflowType}, Status: enumspb.WORKFLOW_EXECUTION_STATUS_COMPLETED}}, nil
 }
 func (c *captureTemporal) GetWorkflow(context.Context, string, string) client.WorkflowRun {
-	return fixedRun{configured: c.workflowType == contracts.ConfiguredWorkflowName}
+	return fixedRun{}
 }
 
-type fixedRun struct {
-	client.WorkflowRun
-	configured bool
-}
+type fixedRun struct{ client.WorkflowRun }
 
-func (r fixedRun) Get(_ context.Context, out any) error {
-	var data []byte
-	if r.configured {
-		data, _ = json.Marshal(contracts.ExecutionResult{Outcome: "reported"})
-	} else {
-		data, _ = json.Marshal(contracts.Result{Outcome: "approved"})
-	}
+func (fixedRun) Get(_ context.Context, out any) error {
+	data, _ := json.Marshal(contracts.ExecutionResult{Outcome: "reported"})
 	return json.Unmarshal(data, out)
 }
 
@@ -154,38 +147,18 @@ func TestTransportInputParity(t *testing.T) {
 	}
 }
 
-func TestConflictingTaskFields(t *testing.T) {
-	jobs, _ := configuredJobs(t)
-	job := contracts.Job{ID: "job", Task: "different", Inputs: configuredInputs()}
-	body, _ := json.Marshal(job)
-	response := httptest.NewRecorder()
-	NewHandler(jobs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/jobs", bytes.NewReader(body)))
-	if response.Code != http.StatusBadRequest {
-		t.Fatal(response.Code, response.Body.String())
-	}
-}
-
-func TestConfiguredDuplicateAndRoundBounds(t *testing.T) {
+func TestConfiguredDuplicatePreservesFirstSubmission(t *testing.T) {
 	jobs, capture := configuredJobs(t)
-	job := contracts.Job{ID: "job", Inputs: configuredInputs(), MaxRounds: 2}
+	job := contracts.Job{ID: "job", Inputs: configuredInputs()}
 	if _, err := jobs.Submit(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
-	first := capture.executions["job"]
 	job.Inputs["task"] = "different"
 	if _, err := jobs.Submit(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
 	if capture.executions["job"].Inputs["task"] != "fix" {
 		t.Fatal("duplicate replaced original")
-	}
-	if first.Definition.Steps[1].MaxVisits != 2 {
-		t.Fatal("round bound not applied")
-	}
-	job.ID = "larger"
-	job.MaxRounds = 4
-	if _, err := jobs.Submit(context.Background(), job); err == nil {
-		t.Fatal("expanded workflow revision limit")
 	}
 }
 
@@ -200,21 +173,11 @@ func TestGenericWorkflowDoesNotManufactureTask(t *testing.T) {
 	}
 }
 
-func TestOldAndNewStatusDecodeSeparately(t *testing.T) {
-	jobs, capture := configuredJobs(t)
-	for _, name := range []string{contracts.WorkflowName, contracts.ConfiguredWorkflowName} {
-		capture.workflowType = name
-		status, err := jobs.Status(context.Background(), "job")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if name == contracts.WorkflowName {
-			if status.Result == nil || status.Result.Outcome != "approved" || status.ExecutionResult != nil {
-				t.Fatal(status)
-			}
-		} else if status.ExecutionResult == nil || status.ExecutionResult.Outcome != "reported" || status.Result != nil {
-			t.Fatal(status)
-		}
+func TestConfiguredStatus(t *testing.T) {
+	jobs, _ := configuredJobs(t)
+	status, err := jobs.Status(context.Background(), "job")
+	if err != nil || status.ExecutionResult == nil || status.ExecutionResult.Outcome != "reported" {
+		t.Fatal(status, err)
 	}
 }
 
@@ -258,5 +221,29 @@ func TestA2AInputsWithoutText(t *testing.T) {
 	}
 	if job.Inputs["task"] != "fix" {
 		t.Fatal(job)
+	}
+}
+
+func TestConfiguredSubmissionDoesNotInventDemoTask(t *testing.T) {
+	catalog, err := definition.Load("../../config/workflows", "../../config/workers", "../../config/personas")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := &TemporalJobs{Catalog: catalog, DefaultWorkflow: "platform-triage"}
+	if _, err := jobs.prepareSubmission(contracts.Job{ID: "missing-task"}); err == nil {
+		t.Fatal("generic submission invented the old Slugify task")
+	}
+}
+
+func TestHTTPRejectsRemovedPoCFields(t *testing.T) {
+	for _, field := range []string{`"task":"fix"`, `"max_rounds":2`} {
+		jobs, _ := configuredJobs(t)
+		inputs, _ := json.Marshal(configuredInputs())
+		body := fmt.Sprintf(`{"job_id":"job","inputs":%s,%s}`, inputs, field)
+		response := httptest.NewRecorder()
+		NewHandler(jobs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/jobs", strings.NewReader(body)))
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("removed PoC field accepted: %s, %d", field, response.Code)
+		}
 	}
 }

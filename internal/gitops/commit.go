@@ -69,7 +69,12 @@ func (a *Activities) Commit(ctx context.Context, input contracts.CommitInput) (c
 	if err := a.Artifacts.Restore(ctx, input.JobID, input.Checkpoint, repo); err != nil {
 		return result, err
 	}
-	if _, err := a.git(ctx, repo, nil, "add", "--force", "-A", "--", "."); err != nil {
+	// Start from the recorded parent, never from an agent-modified index.
+	// Ordinary Git ignore rules decide which new source files are published.
+	if _, err := a.git(ctx, repo, nil, "read-tree", intent.Parent); err != nil {
+		return result, err
+	}
+	if _, err := a.git(ctx, repo, nil, "add", "-A", "--", "."); err != nil {
 		return result, err
 	}
 	tree, err := a.git(ctx, repo, nil, "write-tree")

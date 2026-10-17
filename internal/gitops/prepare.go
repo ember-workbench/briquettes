@@ -10,7 +10,7 @@ import (
 
 	"example.com/software-factory/internal/artifact"
 	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/workspace"
+	"example.com/software-factory/internal/filetree"
 )
 
 func (a *Activities) Prepare(ctx context.Context, input contracts.PrepareInput) (contracts.PrepareResult, error) {
@@ -78,7 +78,7 @@ func (a *Activities) Prepare(ctx context.Context, input contracts.PrepareInput) 
 		}
 		// Keep the complete staging checkout until publication finishes. A crash
 		// during copying can resume without recloning or erasing source files.
-		if err := workspace.CopyTree(stage, repo); err != nil {
+		if err := filetree.Copy(stage, repo); err != nil {
 			return result, err
 		}
 		if err := saveJSON(statePath(repo), state); err != nil {

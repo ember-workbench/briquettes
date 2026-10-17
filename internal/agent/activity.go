@@ -56,7 +56,12 @@ func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv con
 	if err != nil {
 		return "", err
 	}
-	return a.Harness.Run(ctx, harness.Request{Repo: lease.Path(), SessionDir: session, LogPath: filepath.Join(logs, "harness.log"), Round: inv.Visit, Prompt: BuildPrompt(input, contracts.InvocationContext{Workspace: lease.Path(), Visit: inv.Visit, Attempt: attempt, ResultContract: input.ResultContract}), ResultSchema: schema, ResultContract: input.ResultContract, ReadOnly: input.ResultContract == "review"})
+	checkout, notes := lease.Path(), ""
+	if input.ResultContract == "review" {
+		checkout = filepath.Join(lease.Path(), "candidate")
+		notes = filepath.Join(lease.Path(), "notes")
+	}
+	return a.Harness.Run(ctx, harness.Request{Repo: checkout, SessionDir: session, LogPath: filepath.Join(logs, "harness.log"), Round: inv.Visit, Prompt: BuildPrompt(input, contracts.InvocationContext{Workspace: checkout, Notes: notes, Visit: inv.Visit, Attempt: attempt, ResultContract: input.ResultContract}), ResultSchema: schema, ResultContract: input.ResultContract, ReadOnly: input.ResultContract == "review"})
 }
 
 func heartbeat(ctx context.Context) func() {

@@ -31,6 +31,7 @@ type ReportInput struct {
 	AgentContext
 }
 type InvocationContext struct {
+	Notes          string
 	Workspace      string
 	Visit, Attempt int
 	ResultContract string

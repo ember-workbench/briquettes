@@ -10,9 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"path/filepath"
-	"regexp"
-	"strings"
 	"time"
 
 	"example.com/software-factory/internal/artifact"
@@ -31,7 +28,6 @@ type Jobs interface {
 
 type Config struct {
 	PublicURL string
-	DataDir   string
 	Artifacts *artifact.Store
 }
 
@@ -106,8 +102,6 @@ func (server *server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, code, response)
 }
 
-var patchFilename = regexp.MustCompile(`^round-[1-5]\.patch$`)
-
 func (server *server) artifact(w http.ResponseWriter, r *http.Request) {
 	id, name := r.PathValue("id"), r.PathValue("file")
 	if contracts.ValidJobID(id) && server.config.Artifacts != nil && len(name) == 64 {
@@ -127,14 +121,7 @@ func (server *server) artifact(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(w, reader)
 		return
 	}
-	if !contracts.ValidJobID(id) || !patchFilename.MatchString(name) {
-		http.NotFound(w, r)
-		return
-	}
-	path := filepath.Join(server.config.DataDir, id, strings.TrimSuffix(name, ".patch"), "candidate.patch")
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-	http.ServeFile(w, r, path)
+	http.NotFound(w, r)
 }
 
 func (server *server) index(w http.ResponseWriter, r *http.Request) {

@@ -64,7 +64,6 @@ func serveHTTP(jobs *api.TemporalJobs, store *artifact.Store) error {
 		Addr: ":8000",
 		Handler: api.NewHandler(jobs, api.Config{
 			PublicURL: publicURL,
-			DataDir:   "/data/jobs",
 			Artifacts: store,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

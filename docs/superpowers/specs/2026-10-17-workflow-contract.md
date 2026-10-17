@@ -1,9 +1,9 @@
 # Workflow and worker contract, version 1
 
-Status: proposed contract for design review, not implemented. This supplements
+Status: implemented initial contract. This supplements
 the [factory design](2026-10-17-configurable-factory-design.md).
 The [development workflow example](../../../config/workflows/software-change.yaml) is the complete
-proposed YAML shape. These files define the initial language; they are not a
+YAML shape. These files define the initial language; they are not a
 general-purpose workflow framework.
 
 ## Submission
@@ -16,12 +16,11 @@ For the development workflow, use the submission example in the factory design.
 A2A uses `messageId` for existing deduplication and
 `metadata.factory.workflow` plus `metadata.factory.inputs`. If `inputs.task` is
 absent, joined user text parts supply it; an explicit input takes precedence.
-HTTP and A2A then use the same submission validation. Existing top-level HTTP
-`task` and `max_rounds`, and A2A `metadata.factory.max_rounds`, remain compatibility
-options for the default development workflow. Reject conflicting old/new task
-values rather than silently choosing one. A legacy revision bound cannot exceed
-the workflow's configured bound. Explicit generic submissions need no
-`max_rounds` field.
+HTTP and A2A then use the same submission validation. User text supplies `task`
+only when the selected workflow declares it. Top-level HTTP `task` and
+`max_rounds`, and A2A `metadata.factory.max_rounds`, are not supported; revision
+limits belong to workflow YAML. The original PoC pipeline has been removed at
+the user's request; there are no pre-v1 jobs to preserve.
 
 The API resolves defaults and records normalized inputs, workflow definition,
 resolved worker/persona descriptors, and a digest in Temporal's start input.

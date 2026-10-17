@@ -1,7 +1,9 @@
 package gitops
 
 import (
+	"bytes"
 	"context"
+	"example.com/software-factory/internal/process"
 	"fmt"
 	"os"
 	"os/exec"
@@ -21,12 +23,14 @@ func (a *Activities) git(ctx context.Context, repo string, extraEnv []string, ar
 	cmd.Dir = repo
 	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), a.GitEnv...)
 	cmd.Env = append(cmd.Env, extraEnv...)
-	output, err := cmd.CombinedOutput()
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	err := process.Run(ctx, cmd)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(output)))
+		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(output.String()))
 	}
-	return strings.TrimSpace(string(output)), nil
+	return strings.TrimSpace(output.String()), nil
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -35,9 +36,9 @@ func (handler *a2aHandler) OnSendMessage(ctx context.Context, params *a2a.Messag
 		return nil, a2aError(err)
 	}
 	return taskFromStatus(contracts.JobStatus{
-		ID:       submission.JobID,
-		State:    "running",
-		Progress: &contracts.Progress{Stage: "queued"},
+		ID:                submission.JobID,
+		State:             "running",
+		ExecutionProgress: &contracts.ExecutionProgress{Stage: "queued"},
 	})
 }
 
@@ -88,9 +89,8 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 	}
 	prompt := strings.Join(parts, "\n")
 	var options struct {
-		MaxRounds int               `json:"max_rounds"`
-		Workflow  string            `json:"workflow"`
-		Inputs    map[string]string `json:"inputs"`
+		Workflow string            `json:"workflow"`
+		Inputs   map[string]string `json:"inputs"`
 	}
 
 	if value, exists := params.Metadata["factory"]; exists {
@@ -98,19 +98,17 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 		if err != nil {
 			return contracts.Job{}, a2a.ErrInvalidParams
 		}
-		if err := json.Unmarshal(encoded, &options); err != nil {
+		decoder := json.NewDecoder(bytes.NewReader(encoded))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&options); err != nil {
 			return contracts.Job{}, a2a.ErrInvalidParams
 		}
-	}
-	if strings.TrimSpace(prompt) == "" && len(options.Inputs) == 0 {
-		return contracts.Job{}, fmt.Errorf("text or workflow inputs are required: %w", a2a.ErrInvalidParams)
 	}
 	// Stable IDs make a retransmitted message address the original workflow.
 	sum := sha256.Sum256([]byte("factory:" + params.Message.ID))
 	return contracts.Job{
 		ID:          hex.EncodeToString(sum[:16]),
 		MessageText: prompt,
-		MaxRounds:   options.MaxRounds,
 		Workflow:    options.Workflow,
 		Inputs:      options.Inputs,
 	}, nil
@@ -124,14 +122,8 @@ func taskFromStatus(status contracts.JobStatus) (*a2a.Task, error) {
 		Status:    a2a.TaskStatus{State: taskState(status.State), Timestamp: &now},
 		Metadata:  map[string]any{"factory": status},
 	}
-	if status.Result != nil || status.ExecutionResult != nil {
-		var report []byte
-		var err error
-		if status.ExecutionResult != nil {
-			report, err = json.Marshal(status.ExecutionResult)
-		} else {
-			report, err = json.Marshal(status.Result)
-		}
+	if status.ExecutionResult != nil {
+		report, err := json.Marshal(status.ExecutionResult)
 		if err != nil {
 			return nil, err
 		}

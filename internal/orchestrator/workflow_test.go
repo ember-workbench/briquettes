@@ -92,7 +92,7 @@ func runConfigured(t *testing.T, s *configuredScenario) (contracts.ExecutionResu
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	s.register(env)
-	env.ExecuteWorkflow(ConfiguredWorkflow, configuredExecution(t))
+	env.ExecuteWorkflow(Workflow, configuredExecution(t))
 	var result contracts.ExecutionResult
 	err := env.GetWorkflowError()
 	if err == nil {
@@ -155,7 +155,7 @@ func TestConfiguredPollingDeadline(t *testing.T) {
 	e := configuredExecution(t)
 	e.Definition.Steps[4].Poll.Timeout = "45s"
 	env.SetTestTimeout(10 * time.Second)
-	env.ExecuteWorkflow(ConfiguredWorkflow, e)
+	env.ExecuteWorkflow(Workflow, e)
 	if env.GetWorkflowError() == nil {
 		t.Fatal("missing CI-wait timeout")
 	}
@@ -170,7 +170,7 @@ func TestConfiguredCancelPolling(t *testing.T) {
 	env := suite.NewTestWorkflowEnvironment()
 	s.register(env)
 	env.RegisterDelayedCallback(func() { env.CancelWorkflow() }, 10*time.Second)
-	env.ExecuteWorkflow(ConfiguredWorkflow, configuredExecution(t))
+	env.ExecuteWorkflow(Workflow, configuredExecution(t))
 	if env.GetWorkflowError() == nil {
 		t.Fatal("cancelled workflow completed")
 	}

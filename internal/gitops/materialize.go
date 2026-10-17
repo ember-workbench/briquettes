@@ -1,7 +1,9 @@
 package gitops
 
 import (
+	"bytes"
 	"context"
+	"example.com/software-factory/internal/process"
 	"fmt"
 	"io"
 	"os"
@@ -55,9 +57,11 @@ func (m Materializer) Materialize(ctx context.Context, jobID string, candidate c
 	run := func(dir string, args ...string) error {
 		cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.hooksPath=/dev/null"}, args...)...)
 		cmd.Dir = dir
-		output, err := cmd.CombinedOutput()
+		var output bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &output, &output
+		err := process.Run(ctx, cmd)
 		if err != nil {
-			return fmt.Errorf("materialize candidate: %w: %s", err, output)
+			return fmt.Errorf("materialize candidate: %w: %s", err, output.String())
 		}
 		return nil
 	}
