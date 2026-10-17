@@ -30,19 +30,30 @@ func run() (int, error) {
 	url := flag.String("url", baseURL, "Factory API URL")
 	useA2A := flag.Bool("a2a", false, "Use the official A2A client for submission and polling")
 	wait := flag.Bool("wait", false, "Wait for completion")
-	rounds := flag.Int("rounds", contracts.DefaultRounds, "Maximum coder/reviewer rounds")
+	rounds := flag.Int("rounds", 0, "Lower the default workflow revision bound (0 uses YAML)")
+	workflowName := flag.String("workflow", "", "Configured workflow name")
+	repository := flag.String("repository", "", "Canonical GitHub HTTPS repository URL")
+	baseBranch := flag.String("base-branch", "", "Starting repository branch")
+	workingBranch := flag.String("branch", "", "Job working branch (default factory/<job-id>)")
+	issueURL := flag.String("issue-url", "", "Trollee issue URL")
 	id := flag.String("id", "", "Stable HTTP job ID or A2A message ID for deduplication")
 	flag.Parse()
 
 	task := strings.Join(flag.Args(), " ")
-	if task == "" {
+	if task == "" && *workflowName == "" {
 		task = contracts.DefaultTask
 	}
 	jobs := newJobClient(*url, *useA2A)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
 	defer cancel()
 
-	submission, err := jobs.submit(ctx, contracts.Job{ID: *id, Task: task, MaxRounds: *rounds})
+	inputs := map[string]string{}
+	for key, value := range map[string]string{"task": task, "repository": *repository, "base_branch": *baseBranch, "working_branch": *workingBranch, "issue_url": *issueURL} {
+		if value != "" {
+			inputs[key] = value
+		}
+	}
+	submission, err := jobs.submit(ctx, contracts.Job{ID: *id, Workflow: *workflowName, Inputs: inputs, MaxRounds: *rounds})
 	if err != nil {
 		return 0, err
 	}
@@ -69,6 +80,9 @@ func waitForJob(ctx context.Context, jobs *jobClient, id string) (int, error) {
 		if status.Progress != nil {
 			progress = fmt.Sprintf("%s round=%d stage=%s", status.State, status.Progress.Round, status.Progress.Stage)
 		}
+		if p := status.ExecutionProgress; p != nil {
+			progress = fmt.Sprintf("%s step=%s worker=%s visit=%d stage=%s", status.State, p.Step, p.Worker, p.Visit, p.Stage)
+		}
 		if progress != previous {
 			fmt.Fprintln(os.Stderr, progress)
 			previous = progress
@@ -82,6 +96,9 @@ func waitForJob(ctx context.Context, jobs *jobClient, id string) (int, error) {
 				return 1, nil
 			}
 			if status.Result != nil && status.Result.Outcome != "approved" {
+				return 2, nil
+			}
+			if status.ExecutionResult != nil && status.ExecutionResult.Outcome == "changes_requested" {
 				return 2, nil
 			}
 			return 0, nil

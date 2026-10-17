@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"example.com/software-factory/internal/contracts"
+	"example.com/software-factory/internal/definition"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
@@ -15,10 +16,19 @@ import (
 
 // TemporalJobs exposes factory operations backed by Temporal. HTTP and A2A share this service.
 type TemporalJobs struct {
-	Client client.Client
+	Client           client.Client
+	Catalog          *definition.Catalog
+	DefaultWorkflow  string
+	ExecutionTimeout time.Duration
 }
 
 func (jobs *TemporalJobs) Submit(ctx context.Context, job contracts.Job) (contracts.Submission, error) {
+	if jobs.Catalog != nil {
+		return jobs.submitConfigured(ctx, job)
+	}
+	if job.Task == "" {
+		job.Task = job.MessageText
+	}
 	job, err := contracts.PrepareJob(job)
 	if err != nil {
 		return contracts.Submission{}, err
@@ -52,11 +62,24 @@ func (jobs *TemporalJobs) Status(ctx context.Context, id string) (contracts.JobS
 		return status, translateError(err)
 	}
 	status.State = strings.ToLower(description.WorkflowExecutionInfo.Status.String())
+	configured := description.WorkflowExecutionInfo.Type != nil && description.WorkflowExecutionInfo.Type.Name == contracts.ConfiguredWorkflowName
 
 	switch description.WorkflowExecutionInfo.Status {
 	case enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING:
-		status.Progress = jobs.progress(ctx, id)
+		if configured {
+			status.ExecutionProgress = jobs.configuredProgress(ctx, id)
+		} else {
+			status.Progress = jobs.progress(ctx, id)
+		}
 	case enumspb.WORKFLOW_EXECUTION_STATUS_COMPLETED:
+		if configured {
+			var result contracts.ExecutionResult
+			if err := jobs.Client.GetWorkflow(ctx, id, "").Get(ctx, &result); err != nil {
+				return status, err
+			}
+			status.ExecutionResult = &result
+			return status, nil
+		}
 		var result contracts.Result
 		if err := jobs.Client.GetWorkflow(ctx, id, "").Get(ctx, &result); err != nil {
 			return status, err

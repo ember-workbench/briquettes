@@ -5,9 +5,12 @@ const DefaultTask = "Implement Slugify(text string) string in slugify.go accordi
 // Job is the input recorded when a Temporal workflow starts. MaxRounds bounds
 // review-driven revisions; infrastructure retry limits are configured separately.
 type Job struct {
-	ID        string `json:"job_id"`
-	Task      string `json:"task"`
-	MaxRounds int    `json:"max_rounds"`
+	ID          string            `json:"job_id"`
+	Task        string            `json:"task"`
+	MaxRounds   int               `json:"max_rounds"`
+	Workflow    string            `json:"workflow,omitempty"`
+	Inputs      map[string]string `json:"inputs,omitempty"`
+	MessageText string            `json:"-"`
 }
 
 // Candidate identifies a completed coding round. Temporal persists this metadata,
@@ -64,9 +67,11 @@ type Progress struct {
 
 // JobStatus combines Temporal's execution state with the factory's progress/result.
 type JobStatus struct {
-	ID       string    `json:"job_id"`
-	State    string    `json:"state"`
-	Progress *Progress `json:"progress,omitempty"`
-	Result   *Result   `json:"result,omitempty"`
-	Error    string    `json:"error,omitempty"`
+	ID                string             `json:"job_id"`
+	State             string             `json:"state"`
+	Progress          *Progress          `json:"progress,omitempty"`
+	Result            *Result            `json:"result,omitempty"`
+	Error             string             `json:"error,omitempty"`
+	ExecutionResult   *ExecutionResult   `json:"execution_result,omitempty"`
+	ExecutionProgress *ExecutionProgress `json:"execution_progress,omitempty"`
 }

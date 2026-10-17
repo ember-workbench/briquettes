@@ -29,11 +29,11 @@ func ValidJobID(id string) bool {
 // PrepareJob fills optional fields and validates the submitted request.
 func PrepareJob(job Job) (Job, error) {
 	if job.ID == "" {
-		var id [16]byte
-		if _, err := rand.Read(id[:]); err != nil {
+		id, err := NewJobID()
+		if err != nil {
 			return Job{}, fmt.Errorf("generate job ID: %w", err)
 		}
-		job.ID = hex.EncodeToString(id[:])
+		job.ID = id
 	}
 	if !ValidJobID(job.ID) {
 		return Job{}, fmt.Errorf("%w: job_id must contain 1–80 letters, digits, underscores, or hyphens", ErrInvalidJob)
@@ -51,6 +51,15 @@ func PrepareJob(job Job) (Job, error) {
 		return Job{}, fmt.Errorf("%w: max_rounds must be between 1 and %d", ErrInvalidJob, MaximumRounds)
 	}
 	return job, nil
+}
+
+// NewJobID generates the same bounded ID format accepted by both transports.
+func NewJobID() (string, error) {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(id[:]), nil
 }
 
 // Submission acknowledges durable acceptance, not completion of the job.

@@ -1,9 +1,6 @@
 package definition
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -67,22 +64,7 @@ func (c *Catalog) Resolve(jobID, workflowName string, inputs map[string]string) 
 			e.Personas[s.Persona] = c.personas[s.Persona]
 		}
 	}
-	// Round-trip both freezes all nested maps/slices and yields deterministic JSON
-	// hashing independent of map iteration or configuration filenames.
-	encoded, err := json.Marshal(e)
-	if err != nil {
-		return e, err
-	}
-	if len(encoded) > 1024*1024 {
-		return e, fmt.Errorf("resolved snapshot exceeds 1 MiB")
-	}
-	sum := sha256.Sum256(encoded)
-	var frozen contracts.Execution
-	if err := json.Unmarshal(encoded, &frozen); err != nil {
-		return e, err
-	}
-	frozen.Digest = hex.EncodeToString(sum[:])
-	return frozen, nil
+	return Freeze(e)
 }
 
 func (c *Catalog) validateDefinition(d contracts.Definition) error {

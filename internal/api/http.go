@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/software-factory/internal/artifact"
 	"example.com/software-factory/internal/contracts"
 	"github.com/a2aproject/a2a-go/a2asrv"
 )
@@ -30,6 +32,7 @@ type Jobs interface {
 type Config struct {
 	PublicURL string
 	DataDir   string
+	Artifacts *artifact.Store
 }
 
 type server struct {
@@ -107,6 +110,23 @@ var patchFilename = regexp.MustCompile(`^round-[1-5]\.patch$`)
 
 func (server *server) artifact(w http.ResponseWriter, r *http.Request) {
 	id, name := r.PathValue("id"), r.PathValue("file")
+	if contracts.ValidJobID(id) && server.config.Artifacts != nil && len(name) == 64 {
+		ref, err := server.config.Artifacts.Reference(id, name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		reader, err := server.config.Artifacts.Open(r.Context(), id, ref)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, fmt.Errorf("artifact unavailable"))
+			return
+		}
+		defer reader.Close()
+		w.Header().Set("Content-Type", ref.MediaType)
+		w.Header().Set("Content-Disposition", "attachment; filename="+name)
+		_, _ = io.Copy(w, reader)
+		return
+	}
 	if !contracts.ValidJobID(id) || !patchFilename.MatchString(name) {
 		http.NotFound(w, r)
 		return
@@ -133,8 +153,16 @@ func (server *server) index(w http.ResponseWriter, r *http.Request) {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, value any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	return json.NewDecoder(r.Body).Decode(value)
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(value); err != nil {
+		return err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return fmt.Errorf("expected one JSON value")
+	}
+	return nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, value any) {

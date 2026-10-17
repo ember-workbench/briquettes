@@ -39,7 +39,14 @@ func (client *jobClient) submit(ctx context.Context, job contracts.Job) (contrac
 		return submission, err
 	}
 
-	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: job.Task})
+	text := job.Task
+	if text == "" {
+		text = job.Inputs["task"]
+	}
+	if text == "" {
+		text = "Start workflow " + job.Workflow
+	}
+	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: text})
 	if job.ID != "" {
 		message.ID = job.ID
 	}
@@ -48,8 +55,10 @@ func (client *jobClient) submit(ctx context.Context, job contracts.Job) (contrac
 		Message: message,
 		Config:  &a2a.MessageSendConfig{Blocking: &blocking},
 		Metadata: map[string]any{"factory": struct {
-			MaxRounds int `json:"max_rounds"`
-		}{MaxRounds: job.MaxRounds}},
+			MaxRounds int               `json:"max_rounds"`
+			Workflow  string            `json:"workflow,omitempty"`
+			Inputs    map[string]string `json:"inputs,omitempty"`
+		}{MaxRounds: job.MaxRounds, Workflow: job.Workflow, Inputs: job.Inputs}},
 	})
 	if err != nil {
 		return contracts.Submission{}, err

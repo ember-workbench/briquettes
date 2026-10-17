@@ -87,12 +87,13 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 		}
 	}
 	prompt := strings.Join(parts, "\n")
-	if strings.TrimSpace(prompt) == "" {
-		return contracts.Job{}, fmt.Errorf("text is required: %w", a2a.ErrInvalidParams)
-	}
-
 	var options struct {
-		MaxRounds int `json:"max_rounds"`
+		MaxRounds int               `json:"max_rounds"`
+		Workflow  string            `json:"workflow"`
+		Inputs    map[string]string `json:"inputs"`
+	}
+	if strings.TrimSpace(prompt) == "" && len(options.Inputs) == 0 {
+		return contracts.Job{}, fmt.Errorf("text or workflow inputs are required: %w", a2a.ErrInvalidParams)
 	}
 	if value, exists := params.Metadata["factory"]; exists {
 		encoded, err := json.Marshal(value)
@@ -106,9 +107,11 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 	// Stable IDs make a retransmitted message address the original workflow.
 	sum := sha256.Sum256([]byte("factory:" + params.Message.ID))
 	return contracts.Job{
-		ID:        hex.EncodeToString(sum[:16]),
-		Task:      prompt,
-		MaxRounds: options.MaxRounds,
+		ID:          hex.EncodeToString(sum[:16]),
+		MessageText: prompt,
+		MaxRounds:   options.MaxRounds,
+		Workflow:    options.Workflow,
+		Inputs:      options.Inputs,
 	}, nil
 }
 
@@ -120,8 +123,14 @@ func taskFromStatus(status contracts.JobStatus) (*a2a.Task, error) {
 		Status:    a2a.TaskStatus{State: taskState(status.State), Timestamp: &now},
 		Metadata:  map[string]any{"factory": status},
 	}
-	if status.Result != nil {
-		report, err := json.Marshal(status.Result)
+	if status.Result != nil || status.ExecutionResult != nil {
+		var report []byte
+		var err error
+		if status.ExecutionResult != nil {
+			report, err = json.Marshal(status.ExecutionResult)
+		} else {
+			report, err = json.Marshal(status.Result)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -161,7 +170,7 @@ func a2aError(err error) error {
 func agentCard(publicURL string) *a2a.AgentCard {
 	return &a2a.AgentCard{
 		Name:               "software_factory",
-		Description:        "Implement and review a change to the demo Go project.",
+		Description:        "Run configured durable workflows using ordinary activities and agent personas.",
 		Version:            "1.0.0",
 		ProtocolVersion:    "0.3.0",
 		URL:                strings.TrimRight(publicURL, "/") + "/a2a",
@@ -171,7 +180,7 @@ func agentCard(publicURL string) *a2a.AgentCard {
 		Skills: []a2a.AgentSkill{{
 			ID:          "implement",
 			Name:        "Implement and review",
-			Description: "Run a durable coder/reviewer workflow and return a candidate patch.",
+			Description: "Select a configured workflow through factory metadata and return its durable results.",
 			Tags:        []string{"coding", "review"},
 		}},
 	}
