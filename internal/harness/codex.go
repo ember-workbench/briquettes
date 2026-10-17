@@ -29,9 +29,10 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 	}
 	args = append(args, briquettes.codexProviderArgs()...)
 
-	if reviewing {
+	schema := request.ResultSchema
+	if len(schema) > 0 {
 		schemaPath := filepath.Join(scratch, "review-schema.json")
-		if err := os.WriteFile(schemaPath, reviewSchema, 0600); err != nil {
+		if err := os.WriteFile(schemaPath, schema, 0600); err != nil {
 			return "", fmt.Errorf("write review schema: %w", err)
 		}
 		args = append(args, "--output-schema", schemaPath)

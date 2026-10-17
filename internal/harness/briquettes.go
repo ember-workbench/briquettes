@@ -19,15 +19,23 @@ type Config struct {
 	APIKey          string
 	KeyVariable     string
 	ExternalSandbox bool
+	Command         string
+	NativeConfigDir string
+	PassEnv         []string
+	ReadOnly        bool
 }
 
 // Request describes one fresh harness invocation. No conversation is resumed
 // after a worker crash; the activity retries from the last completed candidate.
 type Request struct {
-	Prompt  string
-	Repo    string
-	LogPath string
-	Round   int
+	Prompt         string
+	Repo           string
+	LogPath        string
+	Round          int
+	SessionDir     string
+	ResultSchema   []byte
+	ResultContract string
+	ReadOnly       bool
 }
 
 type Briquettes struct {
@@ -47,7 +55,27 @@ func (briquettes *Briquettes) Code(ctx context.Context, request Request) (string
 	return briquettes.run(ctx, request, false)
 }
 
+// Run starts a new conversation while leaving the caller's repository intact.
+// The temporary home contains approved native configuration, never old sessions.
+func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string, error) {
+	var err error
+	if request.SessionDir == "" {
+		request.SessionDir, err = os.MkdirTemp("", "factory-session-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(request.SessionDir)
+	}
+	if err := briquettes.prepareSession(request.SessionDir); err != nil {
+		return "", err
+	}
+	return briquettes.run(ctx, request, request.ReadOnly || briquettes.config.ReadOnly)
+}
+
 func (briquettes *Briquettes) Review(ctx context.Context, request Request) (contracts.Review, error) {
+	if len(request.ResultSchema) == 0 {
+		request.ResultSchema = reviewSchema
+	}
 	answer, err := briquettes.run(ctx, request, true)
 	if err != nil {
 		return contracts.Review{}, err
@@ -79,11 +107,17 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 	// CommandContext uses the activity's context and deadline. The Go worker
 	// starts the harness; Codex/Claude still owns all model/tool execution.
 	command := exec.CommandContext(ctx, name, args...)
+	if briquettes.config.Command != "" {
+		command = exec.CommandContext(ctx, briquettes.config.Command, args...)
+	}
 	command.Dir = request.Repo
 	command.Stdin = strings.NewReader(request.Prompt)
 	command.Stdout = log
 	command.Stderr = log
-	if err := command.Run(); err != nil {
+	if request.SessionDir != "" {
+		command.Env = briquettes.sessionEnvironment(request.SessionDir)
+	}
+	if err := runProcess(ctx, command); err != nil {
 		return fmt.Errorf("%s failed: %w; log: %s", name, err, request.LogPath)
 	}
 	return nil
