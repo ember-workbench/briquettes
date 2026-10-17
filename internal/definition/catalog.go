@@ -101,6 +101,11 @@ func Load(workflowDir, workerDir, personaDir string) (*Catalog, error) {
 			}
 		}
 	}
+	for _, d := range c.workflows {
+		if err := c.validateDefinition(d); err != nil {
+			return nil, fmt.Errorf("workflow %s: %w", d.Name, err)
+		}
+	}
 	return c, nil
 }
 
