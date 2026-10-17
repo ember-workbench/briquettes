@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"encoding/json"
 	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/testsuite"
 )
@@ -20,6 +22,8 @@ type configuredScenario struct {
 	implementations, pushes, polls               int
 	rejectCI, rejectReview, pending, pushFailure bool
 	neverReady                                   bool
+	prFailure                                    bool
+	prs                                          int
 	feedback                                     []string
 	checkVisits                                  []int
 }
@@ -58,6 +62,18 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 		}
 		return contracts.PushResult{Outcome: "completed", Repository: i.Candidate.Repository, WorkingBranch: i.Candidate.WorkingBranch, Commit: i.Candidate.Commit}, nil
 	}, activity.RegisterOptions{Name: "PushCandidateV1"})
+	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.PRInput) (contracts.PRResult, error) {
+		s.calls = append(s.calls, "pr")
+		s.prs++
+		if s.prFailure && s.prs == 1 {
+			return contracts.PRResult{}, errors.New("PR network error")
+		}
+		return contracts.PRResult{Outcome: "completed", URL: "https://github.com/a/b/pull/1"}, nil
+	}, activity.RegisterOptions{Name: "CreateGitHubPRV1"})
+	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.ReportInput) (contracts.ReportResult, error) {
+		s.calls = append(s.calls, "report")
+		return contracts.ReportResult{Outcome: "completed", Summary: "investigated", Report: contracts.ArtifactRef{ID: "report"}}, nil
+	}, activity.RegisterOptions{Name: "ReportV1"})
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CIInput) (contracts.CIResult, error) {
 		s.calls = append(s.calls, "checks")
 		s.polls++
@@ -73,6 +89,21 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 		}
 		return contracts.CIResult{Outcome: out, Checks: contracts.CICheckReport{Status: out, CandidateCommit: i.Candidate.Commit, Workflow: i.Workflow, Feedback: feedback}, Feedback: feedback}, nil
 	}, activity.RegisterOptions{Name: "InspectGitHubCIV1"})
+	env.RegisterActivityWithOptions(func(ctx context.Context, i contracts.CommitCIInput) (contracts.CIResult, error) {
+		s.calls = append(s.calls, "checks")
+		s.polls++
+		s.checkVisits = append(s.checkVisits, i.Visit)
+		out, feedback := "passed", ""
+		if s.neverReady || (s.pending && s.polls < 3) {
+			out = "pending"
+		}
+		if s.rejectCI {
+			out = "failed"
+			feedback = "CI failed"
+		}
+		return contracts.CIResult{Outcome: out, Checks: contracts.CICheckReport{Status: out, CandidateCommit: i.Candidate.Commit, Feedback: feedback}, Feedback: feedback}, nil
+	}, activity.RegisterOptions{Name: "InspectGitHubCIV2"})
+
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.AgentReviewInput) (contracts.AgentReviewResult, error) {
 		s.calls = append(s.calls, "review")
 		out, feedback := "approved", "looks good"
@@ -102,7 +133,7 @@ func TestConfiguredSerialOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Outcome != "approved" || !reflect.DeepEqual(s.calls, []string{"prepare", "implement", "push", "checks", "review"}) {
+	if result.Outcome != "approved" || !reflect.DeepEqual(s.calls, []string{"prepare", "implement", "push", "pr", "checks", "review"}) {
 		t.Fatalf("%+v %v", result, s.calls)
 	}
 }
@@ -139,7 +170,7 @@ func TestConfiguredPolling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.polls != 3 || !reflect.DeepEqual(s.checkVisits, []int{1, 1, 1}) || len(result.History) != 5 {
+	if s.polls != 3 || !reflect.DeepEqual(s.checkVisits, []int{1, 1, 1}) || len(result.History) != 6 {
 		t.Fatalf("polls %v history %d", s.checkVisits, len(result.History))
 	}
 }
@@ -149,7 +180,11 @@ func TestConfiguredPollingDeadline(t *testing.T) {
 	env := suite.NewTestWorkflowEnvironment()
 	s.register(env)
 	e := configuredExecution(t)
-	e.Definition.Steps[3].Poll.Timeout = "45s"
+	for n := range e.Definition.Steps {
+		if e.Definition.Steps[n].ID == "checks" {
+			e.Definition.Steps[n].Poll.Timeout = "45s"
+		}
+	}
 	env.SetTestTimeout(10 * time.Second)
 	env.ExecuteWorkflow(Workflow, e)
 	if env.GetWorkflowError() == nil {
@@ -173,4 +208,50 @@ func TestConfiguredCancelPolling(t *testing.T) {
 	if s.polls != 1 || s.implementations != 1 {
 		t.Fatalf("cancellation scheduled more work: polls=%d implementations=%d", s.polls, s.implementations)
 	}
+}
+
+func TestConfiguredPRRetry(t *testing.T) {
+	s := &configuredScenario{prFailure: true}
+	r, err := runConfigured(t, s)
+	require.NoError(t, err)
+	require.Equal(t, 1, s.implementations)
+	require.Equal(t, 1, s.pushes)
+	require.Equal(t, 2, s.prs)
+	for _, v := range r.History {
+		if v.Invocation.StepID == "pull-request" {
+			require.JSONEq(t, `"https://github.com/a/b/pull/1"`, string(v.Result.Exports["url"]))
+		}
+	}
+}
+func TestFrozenLegacyCISchedulesV1(t *testing.T) {
+	data, err := os.ReadFile("testdata/legacy-software-change.yaml")
+	require.NoError(t, err)
+	d, err := definition.Parse(data)
+	require.NoError(t, err)
+	e := configuredExecution(t)
+	e.Definition = d
+	s := &configuredScenario{}
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	s.register(env)
+	env.ExecuteWorkflow(Workflow, e)
+	require.NoError(t, env.GetWorkflowError())
+	require.Equal(t, []string{"prepare", "implement", "push", "checks", "review"}, s.calls)
+}
+func TestConfiguredPRPlacement(t *testing.T) {
+	e := configuredExecution(t)
+	for n := range e.Definition.Steps {
+		if e.Definition.Steps[n].ID == "push" {
+			e.Definition.Steps[n].Routes["completed"] = "investigate"
+		}
+	}
+	val := func(v string) contracts.Binding { b, _ := json.Marshal(v); return contracts.Binding{Value: b} }
+	e.Definition.Steps = append(e.Definition.Steps, contracts.Step{ID: "investigate", Operation: "agent.run", Worker: "coder", Persona: "coder", With: map[string]contracts.Binding{"result_contract": val("report"), "instructions": val("Investigate"), "task": val("task")}, Routes: map[string]string{"completed": "pull-request"}})
+	s := &configuredScenario{}
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	s.register(env)
+	env.ExecuteWorkflow(Workflow, e)
+	require.NoError(t, env.GetWorkflowError())
+	require.Equal(t, []string{"prepare", "implement", "push", "report", "pr", "checks", "review"}, s.calls)
 }

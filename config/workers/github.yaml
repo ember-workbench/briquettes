@@ -1,4 +1,4 @@
 id: github
 queue: factory-v1-github
 revision: "1"
-operations: [github.ci.inspect]
+operations: [github.pr.create, github.ci.inspect]

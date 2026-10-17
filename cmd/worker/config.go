@@ -11,6 +11,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/ember-workbench/briquettes/internal/githubpr"
 	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/workspace"
@@ -25,6 +26,7 @@ type configuration struct {
 	Git        *gitops.Activities
 	Agent      *agent.Activities
 	GitHub     *githubci.Activities
+	PR         *githubpr.Activities
 }
 
 func loadConfig() (configuration, error) {
@@ -47,7 +49,7 @@ func loadConfig() (configuration, error) {
 		switch operation {
 		case "workspace.prepare", "git.commit", "git.push", "patch.export", "agent.run":
 			needsWorkspace = true
-		case "github.ci.inspect":
+		case "github.ci.inspect", "github.pr.create":
 		default:
 			return c, fmt.Errorf("unknown worker operation %s", operation)
 		}
@@ -86,6 +88,9 @@ func loadConfig() (configuration, error) {
 	}
 	if slices.Contains(descriptor.Operations, "github.ci.inspect") {
 		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv("GH_COMMAND")}}, Artifacts: c.Artifacts}
+	}
+	if slices.Contains(descriptor.Operations, "github.pr.create") {
+		c.PR = &githubpr.Activities{Command: githubci.CLI{Binary: os.Getenv("GH_COMMAND")}}
 	}
 	return c, nil
 }

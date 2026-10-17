@@ -63,6 +63,18 @@ steps:
     with:
       candidate: {from: steps.implement.candidate}
     routes:
+      completed: pull-request
+
+  - id: pull-request
+    operation: github.pr.create
+    worker: github
+    max_visits: 3
+    with:
+      candidate: {from: steps.implement.candidate}
+      base_branch: {from: inputs.base_branch}
+      title: {from: inputs.task}
+      body: {from: steps.implement.summary}
+    routes:
       completed: checks
 
   - id: checks
@@ -77,9 +89,6 @@ steps:
       timeout: 30m
     with:
       candidate: {from: steps.implement.candidate}
-      workflow: {value: ci.yml}
-      event: {value: push}
-      required_jobs: {value: [test]}
     routes:
       passed: review
       failed: implement

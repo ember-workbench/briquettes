@@ -65,8 +65,19 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.NotNil(t, status.ExecutionResult)
 	require.Equal(t, "approved", status.ExecutionResult.Outcome)
 	implementations := 0
+	var prURLs []string
 	var candidate contracts.CandidateRef
 	for _, visit := range status.ExecutionResult.History {
+		if visit.Invocation.StepID == "pull-request" {
+			var u string
+			require.NoError(t, json.Unmarshal(visit.Result.Exports["url"], &u))
+			prURLs = append(prURLs, u)
+		}
+		if visit.Invocation.StepID == "checks" {
+			var report contracts.CICheckReport
+			require.NoError(t, json.Unmarshal(visit.Result.Exports["checks"], &report))
+			require.Equal(t, candidate.Commit, report.CandidateCommit)
+		}
 		if visit.Invocation.StepID == "implement" {
 			implementations++
 		}
@@ -75,6 +86,8 @@ func TestFactoryMockRecovery(t *testing.T) {
 		}
 	}
 	require.Equal(t, 2, implementations)
+	require.Len(t, prURLs, 2)
+	require.Equal(t, prURLs[0], prURLs[1])
 	require.Equal(t, candidate.Commit, trim(compose(t, "exec", "-T", "coder", "git", "--git-dir=/fixtures/repository.git", "rev-parse", "refs/heads/factory/"+id)))
 	require.Contains(t, compose(t, "exec", "-T", "coder", "sh", "-c", "cd "+originalWorkspace+" && go test ./..."), "ok")
 	// The remote rejects the first push. Temporal retries only push, not implement.

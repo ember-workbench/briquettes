@@ -42,3 +42,23 @@ func TestWorkerRejectsWrongInvocation(t *testing.T) {
 		t.Fatal("valid task rejected", err)
 	}
 }
+
+func TestPRWorkersNeedNoHarness(t *testing.T) {
+	for _, ops := range []string{"[github.pr.create]", "[github.pr.create, github.ci.inspect]"} {
+		t.Run(ops, func(t *testing.T) {
+			root := t.TempDir()
+			file := filepath.Join(root, "github.yaml")
+			os.WriteFile(file, []byte("id: github\nqueue: github\nrevision: '1'\noperations: "+ops+"\n"), 0600)
+			t.Setenv("WORKER_DESCRIPTOR_FILE", file)
+			t.Setenv("ARTIFACT_DIR", filepath.Join(root, "artifacts"))
+			t.Setenv("AGENT_BACKEND", "unsupported")
+			c, err := loadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Agent != nil || c.Workspaces != nil {
+				t.Fatal("loaded agent dependencies")
+			}
+		})
+	}
+}

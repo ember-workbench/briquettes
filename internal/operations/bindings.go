@@ -90,6 +90,16 @@ func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.B
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
 		return c.Activity, v, err
+	case "CreateGitHubPRV1":
+		var v contracts.PRInput
+		err = json.Unmarshal(encoded, &v)
+		v.Invocation = inv
+		return c.Activity, v, err
+	case "InspectGitHubCIV2":
+		var v contracts.CommitCIInput
+		err = json.Unmarshal(encoded, &v)
+		v.Invocation = inv
+		return c.Activity, v, err
 	case "InspectGitHubCIV1":
 		var v contracts.CIInput
 		err = json.Unmarshal(encoded, &v)

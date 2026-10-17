@@ -216,7 +216,8 @@ Each activity result has `outcome` plus its operation's typed exported fields:
 | `agent.run` (review) | `instructions`, `task`, `candidate`, optional `issue_url`, `checks` | `approved`, `changes_requested` | `summary`, `feedback` |
 | `agent.run` (report) | `instructions`, `task`, optional `issue_url`, `feedback` | `completed` | `summary`, `report` |
 | `git.commit` | `commit_message` | `completed` | `candidate` |
-| `github.ci.inspect` | `candidate`, `workflow`, `event`, `required_jobs` | `pending`, `passed`, `failed` | `checks`, `feedback` |
+| `github.pr.create` | `candidate`, `base_branch`, `title`, `body` | `completed` | `url` |
+| `github.ci.inspect` | `candidate` | `pending`, `passed`, `failed` | `checks`, `feedback` |
 | `patch.export` | `candidate` | `completed` | `patch` |
 | `git.push` | `candidate` | `completed` | `repository`, `working_branch`, `commit` |
 
@@ -244,42 +245,36 @@ do not introduce reflection, dynamic Go plugins, or a universal worker manager.
 Small maps in the YAML representation describe author-defined inputs and routes;
 they do not replace concrete Git/harness/check contracts throughout the code.
 
-## GitHub CI inspection through gh
+## GitHub publication and CI through gh
 
-The example assumes GitHub Actions runs on job-branch pushes. It inspects
-`ci.yml` and requires a job named `test`; these are example repository settings,
-not hardcoded application values. The worker uses `gh run list` and `gh run view`
-with JSON output and explicit repository arguments. It passes command arguments
-directly, not through a shell. A dedicated deployment-supplied `gh` credential
-provides read access to the relevant Actions runs/jobs. Neither the Git proxy
-nor a persona prompt supplies that access.
+`github.pr.create` consumes an already-pushed exact candidate and explicit PR
+metadata. It checks the branch SHA and reconciles matching repository/head/base
+PRs before creating. Lost replies and concurrent duplicate creation reconcile to
+the existing open PR URL. Closed, merged, ambiguous, or mismatched PRs fail;
+no force push, branch deletion, or merge is performed. Title uses the first
+nonblank task line, bounded to 256 runes. Placement belongs to the workflow.
 
-Discovery matches canonical repository, exact candidate commit SHA, working
-branch, configured workflow file/ID, and event. Paginate/filter results instead
-of treating an arbitrary recent-results window as proof that no run exists.
-If multiple runs match, inspect the newest by creation time, with run ID as a
-tie-breaker, and its latest attempt. Within one inspection, read job details
-for that selected attempt and return its identity in the report. Never accept
-an unrelated green run or another commit. Once the step completes, its recorded
-result is the decision used by later steps; later GitHub reruns do not silently
-rewrite history.
+`github.ci.inspect` accepts only `candidate` and schedules `InspectGitHubCIV2`.
+It paginates reported check runs, suites, and commit statuses for the exact SHA.
+Latest check execution within app/suite/name and latest status per context win.
+An observed failure returns `failed`; absent or unfinished checks return
+`pending`; a nonempty set of all-success results returns `passed` only when
+no discovered suite is pending or failed. Skipped/neutral/cancelled checks do
+not count as success. Unknown states and authentication/configuration problems
+are errors; transport/rate-limit failures retry. Failure feedback contains
+check names, URLs, available annotations, and bounded failed Actions logs.
 
-No run, a queued run, or an in-progress run returns `pending`. `passed` requires
-a completed successful workflow and successful completion of every configured
-required job; missing required jobs and skipped/neutral conclusions cannot
-produce approval. A completed failure produces `failed` with a concise summary
-and run/job URLs. A cancelled run, authentication failure, or missing required
-job in an otherwise successful completed run is an explicit operational/config
-failure, not a reason to ask an agent to revise code. Transport/rate-limit
-failures use the activity retry policy. Failed-job log excerpts may be published
-as bounded artifacts and included in feedback when available; a CI failure
-remains reportable when logs cannot be retrieved.
+This intentionally simple policy cannot determine whether an expected check is
+still undiscovered or will appear later. It neither reads required-check rules
+nor needs a repository policy file. Bounded workflow polling handles pending;
+inspection never dispatches workflows or reruns. Completed results are recorded
+in Temporal and later external changes do not rewrite them. Old frozen V1
+activity calls retain their original inputs for replay; newly loaded workflow
+configuration rejects `workflow`, `event`, and `required_jobs`.
 
-Discovery/polling only reads results; it does not dispatch CI or request reruns.
-The polling deadline also covers workflows that never start due to branch/path
-filters or require a PR event. Cancellation stops local inspection/polling; it
-does not cancel the GitHub run. Adding a different CI implementation is a new
-typed operation, not a change to the engine's bindings/routes/retry model.
+The separate GitHub worker needs contents/checks/statuses/Actions read access
+and pull requests read/write access. The coder does not receive that token.
+See the [revision design](2026-10-17-deployment-revisions-design.md) for scope.
 
 ## Results and limits
 

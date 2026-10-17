@@ -41,9 +41,19 @@ func Describe(step contracts.Step) (Contract, error) {
 		c.Activity = contracts.ExportPatchActivity
 		c.Inputs = fields("candidate", "candidate")
 		c.Outputs = outputs("patch", "artifact")
+	case "github.pr.create":
+		c.Activity = contracts.CreateGitHubPRActivity
+		c.Inputs = fields("candidate", "candidate", "base_branch", "string", "title", "string", "body", "string")
+		c.Outputs = outputs("url", "string")
 	case "github.ci.inspect":
-		c.Activity = contracts.InspectGitHubCIActivity
-		c.Inputs = fields("candidate", "candidate", "workflow", "string", "event", "string", "required_jobs", "strings")
+		c.Activity = contracts.InspectGitHubCommitCIActivity
+		c.Inputs = fields("candidate", "candidate")
+		// Frozen V1 definitions must retain their recorded scheduling decisions.
+		// New catalogs reject these fields at ValidateStep below.
+		if legacyCI(step) {
+			c.Activity = contracts.InspectGitHubCIActivity
+			c.Inputs = fields("candidate", "candidate", "workflow", "string", "event", "string", "required_jobs", "strings")
+		}
 		c.Outputs = outputs("checks", "checks", "feedback", "string")
 		c.Outcomes = []string{"pending", "passed", "failed"}
 	case "agent.run":
@@ -93,6 +103,13 @@ func outputs(pairs ...string) map[string]string {
 }
 
 func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescriptor, personas map[string]contracts.PersonaDescriptor) error {
+	if step.Operation == "github.ci.inspect" {
+		for _, key := range []string{"workflow", "event", "required_jobs"} {
+			if _, ok := step.With[key]; ok {
+				return fmt.Errorf("CI input %s is no longer supported; bind candidate only", key)
+			}
+		}
+	}
 	c, err := Describe(step)
 	if err != nil {
 		return err
@@ -178,4 +195,13 @@ func ValidateValue(kind string, raw json.RawMessage) error {
 		return fmt.Errorf("expected %s: %w", kind, err)
 	}
 	return nil
+}
+
+func legacyCI(step contracts.Step) bool {
+	for _, key := range []string{"workflow", "event", "required_jobs"} {
+		if _, ok := step.With[key]; !ok {
+			return false
+		}
+	}
+	return true
 }

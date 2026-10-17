@@ -23,7 +23,7 @@ func testCatalog(t *testing.T) *Catalog {
 	return &Catalog{workflows: map[string]contracts.Definition{d.Name: d}, workers: map[string]contracts.WorkerDescriptor{
 		"coder":    {ID: "coder", Queue: "coder", Revision: "1", WorkspaceOwner: "coder", Personas: []string{"coder"}, Operations: []string{"workspace.prepare", "agent.run", "git.commit", "git.push"}},
 		"reviewer": {ID: "reviewer", Queue: "reviewer", Revision: "1", WorkspaceOwner: "reviewer", Personas: []string{"reviewer"}, Operations: []string{"agent.run"}},
-		"github":   {ID: "github", Queue: "github", Revision: "1", Operations: []string{"github.ci.inspect"}},
+		"github":   {ID: "github", Queue: "github", Revision: "1", Operations: []string{"github.ci.inspect", "github.pr.create"}},
 	}, personas: map[string]contracts.PersonaDescriptor{
 		"coder":    {ID: "coder", Revision: "1", Instructions: "Implement", ResultContracts: []string{"implementation", "report"}},
 		"reviewer": {ID: "reviewer", Revision: "1", Instructions: "Review", ResultContracts: []string{"review"}},
@@ -97,7 +97,11 @@ func TestResolveRejectsInvalidContract(t *testing.T) {
 			case "binding":
 				d.Steps[1].With["task"] = contracts.Binding{From: "steps.review.feedback"}
 			case "route":
-				delete(d.Steps[3].Routes, "passed")
+				for n := range d.Steps {
+					if d.Steps[n].ID == "checks" {
+						delete(d.Steps[n].Routes, "passed")
+					}
+				}
 			case "bounds":
 				d.Steps[1].MaxVisits = 101
 			case "message_type":

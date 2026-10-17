@@ -36,7 +36,10 @@ func registerActivities(executor worker.Worker, c configuration) error {
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Push), activity.RegisterOptions{Name: contracts.PushCandidateActivity})
 		case "patch.export":
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.ExportPatch), activity.RegisterOptions{Name: contracts.ExportPatchActivity})
+		case "github.pr.create":
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.PR.Create), activity.RegisterOptions{Name: contracts.CreateGitHubPRActivity})
 		case "github.ci.inspect":
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.GitHub.InspectCommit), activity.RegisterOptions{Name: contracts.InspectGitHubCommitCIActivity})
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.GitHub.Inspect), activity.RegisterOptions{Name: contracts.InspectGitHubCIActivity})
 		case "agent.run":
 			for _, contract := range c.Agent.Persona.ResultContracts {

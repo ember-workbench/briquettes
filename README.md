@@ -7,19 +7,25 @@ Codex or Claude with a configured persona.
 The [software-change workflow](config/workflows/software-change.yaml) runs:
 
 ```text
-prepare → code + commit → push → GitHub CI → review → approved
+prepare → code + commit → push → PR → GitHub CI → review → approved
               ↑                         │          │
               └──── actionable feedback ─┴──────────┘
 ```
 
 Revisions are bounded. Infrastructure failures retry the failed activity; a push
 failure does not repeat implementation. CI inspections return pending and the
-workflow waits using durable Temporal timers. The example requires the `test` job
-in `ci.yml` for the exact pushed commit, branch, event and run attempt.
+workflow waits using durable Temporal timers. The CI activity inspects reported check runs, suites, and commit statuses for
+the exact candidate SHA. No checks or unfinished checks remain pending; all
+reported checks must succeed. This simple gate cannot detect expected checks
+that GitHub has not reported.
 
 [Platform triage](config/workflows/platform-triage.yaml) reuses the coder persona
 for a report-only workflow, without requiring a repository. New operations are
 ordinary typed Go activities added to the explicit operation registry.
+
+The bundled `config/` files remain complete standalone defaults for local and
+Compose use. Homelab independently owns its deployment configuration and mounts
+it read-only; the application has no dependency on that repository.
 
 ## Run with real agents
 
@@ -29,9 +35,11 @@ Copy `.env.example` to `.env` if needed. The intended Codex gateway is
 slash to change it. Submitted and persisted repository URLs remain canonical
 GitHub HTTPS URLs.
 
-Supply `GH_TOKEN` to the GitHub worker with access to read Actions runs and logs.
-The application inspects existing GitHub Actions runs; it does not dispatch them.
-The target repository must run the configured CI workflow on branch pushes.
+Supply `GH_TOKEN` only to the GitHub worker with contents, checks, commit statuses,
+and Actions read access, plus pull requests read/write access. The configured
+PR operation opens or reuses a PR before CI inspection. The target repository
+must trigger checks on PR creation/updates or candidate branch pushes; the
+application does not dispatch workflows or reruns.
 
 ```sh
 docker compose up --build -d --wait
@@ -156,7 +164,10 @@ on its PVC. After an agent interruption, a fresh session sees partial edits. Aft
 an answer is accepted, retries skip the agent and recover the prepared commit. Its
 SHA is recorded and pinned in the existing Git object database before the branch
 moves; a retry recognizes the same commit after a lost reply. Unexpected edits or
-branch movement fail without overwriting work. PR creation is not implemented.
+branch movement fail without overwriting work. `github.pr.create` reconciles an
+existing matching open PR before creating one and exports its URL. A retry after
+a lost response reuses the created PR. Closed, ambiguous, or mismatched PRs fail
+explicitly. Its placement is controlled by workflow YAML.
 
 | Entry point / package | Responsibility |
 | --- | --- |
