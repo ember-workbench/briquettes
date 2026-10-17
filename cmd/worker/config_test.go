@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {

@@ -5,8 +5,8 @@ import (
 	"net/url"
 	"strings"
 
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/operations"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
 func (c *Catalog) Resolve(jobID, workflowName string, inputs map[string]string) (contracts.Execution, error) {

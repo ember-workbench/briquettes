@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"time"
 
-	"example.com/software-factory/internal/artifact"
-	"example.com/software-factory/internal/contracts"
 	"github.com/a2aproject/a2a-go/a2asrv"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 // Jobs is the application boundary used by both transports. The implementation

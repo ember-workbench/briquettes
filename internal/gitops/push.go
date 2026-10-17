@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"example.com/software-factory/internal/artifact"
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 func (a *Activities) Push(ctx context.Context, input contracts.PushInput) (contracts.PushResult, error) {

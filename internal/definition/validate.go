@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)

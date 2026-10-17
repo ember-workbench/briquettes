@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"example.com/software-factory/internal/contracts"
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2asrv"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 // a2aHandler adapts the SDK's typed requests to our application service. It uses

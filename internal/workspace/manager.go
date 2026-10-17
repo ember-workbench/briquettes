@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 // Manager owns one deployment-assigned persona storage root. It never infers

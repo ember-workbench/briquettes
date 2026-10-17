@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/software-factory/internal/artifact"
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/harness"
-	"example.com/software-factory/internal/workspace"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/harness"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 type fakeHarness struct {

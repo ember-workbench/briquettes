@@ -6,14 +6,14 @@ import (
 	"slices"
 	"strings"
 
-	"example.com/software-factory/internal/agent"
-	"example.com/software-factory/internal/artifact"
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/definition"
-	"example.com/software-factory/internal/githubci"
-	"example.com/software-factory/internal/gitops"
-	"example.com/software-factory/internal/harness"
-	"example.com/software-factory/internal/workspace"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/ember-workbench/briquettes/internal/gitops"
+	"github.com/ember-workbench/briquettes/internal/harness"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 // Configuration is the worker's composition root. Public descriptors never

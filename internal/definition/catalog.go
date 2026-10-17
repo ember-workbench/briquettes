@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 type Catalog struct {

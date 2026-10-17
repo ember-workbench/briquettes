@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/operations"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
 func testCatalog(t *testing.T) *Catalog {

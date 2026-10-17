@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"example.com/software-factory/internal/contracts"
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2aclient"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 type jobClient struct {

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 func BuildPrompt(input contracts.AgentContext, runtime contracts.InvocationContext) string {

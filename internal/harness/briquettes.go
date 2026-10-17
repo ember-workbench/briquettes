@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"example.com/software-factory/internal/process"
+	"github.com/ember-workbench/briquettes/internal/process"
 )
 
 type Config struct {

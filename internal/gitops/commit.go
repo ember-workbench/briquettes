@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"example.com/software-factory/internal/artifact"
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 type commitIntent struct{ InputDigest, Parent, Timestamp string }

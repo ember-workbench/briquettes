@@ -1,4 +1,4 @@
-module example.com/software-factory
+module github.com/ember-workbench/briquettes
 
 go 1.26.0
 

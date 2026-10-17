@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 type Store struct{ root string }

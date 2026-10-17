@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"os"
 
-	"example.com/software-factory/internal/temporalconfig"
+	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 )

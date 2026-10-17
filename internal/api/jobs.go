@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/definition"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"

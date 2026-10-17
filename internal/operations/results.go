@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 func DecodeResult(step contracts.Step, raw json.RawMessage) (contracts.StepResult, error) {

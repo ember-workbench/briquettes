@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 type receipt struct {

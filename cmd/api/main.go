@@ -12,10 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"example.com/software-factory/internal/api"
-	"example.com/software-factory/internal/artifact"
-	"example.com/software-factory/internal/definition"
-	"example.com/software-factory/internal/temporalconfig"
+	"github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 
 	"go.temporal.io/sdk/client"
 )

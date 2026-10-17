@@ -5,8 +5,8 @@ import (
 	"maps"
 	"strings"
 
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/operations"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
 func validateBindings(d contracts.Definition) error {

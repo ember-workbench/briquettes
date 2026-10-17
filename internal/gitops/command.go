@@ -3,8 +3,8 @@ package gitops
 import (
 	"bytes"
 	"context"
-	"example.com/software-factory/internal/process"
 	"fmt"
+	"github.com/ember-workbench/briquettes/internal/process"
 	"os"
 	"os/exec"
 	"strings"

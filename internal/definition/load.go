@@ -9,7 +9,7 @@ import (
 	"io"
 	"os"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 	"gopkg.in/yaml.v3"
 )
 

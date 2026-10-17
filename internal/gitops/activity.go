@@ -9,9 +9,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"example.com/software-factory/internal/artifact"
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/workspace"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 	"go.temporal.io/sdk/temporal"
 )
 

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
-	"example.com/software-factory/internal/artifact"
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 func (a *Activities) Report(ctx context.Context, input contracts.ReportInput) (contracts.ReportResult, error) {

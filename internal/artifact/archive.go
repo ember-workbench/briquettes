@@ -12,8 +12,8 @@ import (
 	"strings"
 	"syscall"
 
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/filetree"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/filetree"
 )
 
 func reserved(name string) bool {

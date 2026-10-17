@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 // Materializer fetches an exact published candidate into any receiving worker's

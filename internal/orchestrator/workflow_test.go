@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/definition"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/testsuite"
 )

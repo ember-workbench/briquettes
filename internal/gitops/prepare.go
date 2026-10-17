@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"example.com/software-factory/internal/artifact"
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/filetree"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/filetree"
 )
 
 func (a *Activities) Prepare(ctx context.Context, input contracts.PrepareInput) (contracts.PrepareResult, error) {

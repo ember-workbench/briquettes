@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 // Freeze deep-copies normalized configuration and hashes it independently of a

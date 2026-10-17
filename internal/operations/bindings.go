@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 func ResolveBinding(b contracts.Binding, state contracts.BindingState) (json.RawMessage, bool, error) {

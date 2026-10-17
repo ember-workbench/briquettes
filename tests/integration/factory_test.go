@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/orchestrator"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/orchestrator"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"

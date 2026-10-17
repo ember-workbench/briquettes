@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"example.com/software-factory/internal/api"
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 type acceptingJobs struct{ received contracts.Job }

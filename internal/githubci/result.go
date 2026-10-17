@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 	"go.temporal.io/sdk/temporal"
 )
 
