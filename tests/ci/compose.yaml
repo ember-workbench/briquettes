@@ -1,0 +1,125 @@
+# No checkout bind mounts or host ports: works with a remote Docker daemon.
+x-worker: &worker
+  image: ${FACTORY_IMAGE:?set FACTORY_IMAGE}
+  init: true
+  command: [worker]
+  depends_on:
+    temporal:
+      condition: service_healthy
+  environment: &worker-env
+    TEMPORAL_ADDRESS: temporal:7233
+    ARTIFACT_DIR: /artifacts
+    WORKSPACE_ROOT: /workspaces
+  volumes:
+    - artifacts:/artifacts
+
+services:
+  temporal:
+    image: temporalio/temporal:latest
+    command: [server, start-dev, --ip, 0.0.0.0, --db-filename, /home/temporal/temporal.db]
+    volumes:
+      - temporal-data:/home/temporal
+    healthcheck:
+      test: [CMD, temporal, operator, cluster, health, --address, '127.0.0.1:7233']
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  api:
+    <<: *worker
+    command: [api]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      PUBLIC_URL: http://api:8000
+      ARTIFACT_DIR: /artifacts
+    volumes:
+      - artifacts:/artifacts:ro
+    healthcheck:
+      test: [CMD, curl, -fsS, 'http://localhost:8000/health']
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  orchestrator:
+    <<: *worker
+    command: [orchestrator]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    volumes: []
+
+  seed:
+    image: ${FACTORY_IMAGE:?set FACTORY_IMAGE}
+    entrypoint: [sh, /opt/factory/tests/integration/seed.sh]
+    volumes:
+      - mock-git:/fixtures
+
+  coder:
+    <<: *worker
+    depends_on:
+      temporal:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    environment:
+      <<: *worker-env
+      WORKER_DESCRIPTOR_FILE: /opt/factory/config/workers/coder.yaml
+      PERSONA_FILE: /opt/factory/config/personas/coder.yaml
+      AGENT_BACKEND: mock
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
+      GIT_CONFIG_VALUE_0: https://github.com/example/project.git
+    volumes:
+      - artifacts:/artifacts
+      - coder-workspaces:/workspaces
+      - mock-git:/fixtures
+
+  reviewer:
+    <<: *worker
+    environment:
+      <<: *worker-env
+      WORKER_DESCRIPTOR_FILE: /opt/factory/config/workers/reviewer.yaml
+      PERSONA_FILE: /opt/factory/config/personas/reviewer.yaml
+      AGENT_BACKEND: mock
+    volumes:
+      - artifacts:/artifacts
+      - reviewer-workspaces:/workspaces
+
+  github:
+    <<: *worker
+    depends_on:
+      temporal:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    environment:
+      <<: *worker-env
+      WORKER_DESCRIPTOR_FILE: /opt/factory/config/workers/github.yaml
+      GH_COMMAND: /opt/factory/tests/integration/gh
+    volumes:
+      - artifacts:/artifacts
+      - mock-git:/fixtures:ro
+      - mock-ci:/mock-state
+
+  tests:
+    image: ${FACTORY_TEST_IMAGE:?set FACTORY_TEST_IMAGE}
+    init: true
+    profiles: [tools]
+    environment:
+      FACTORY_INTEGRATION: '1'
+      FACTORY_URL: http://api:8000
+      TEMPORAL_ADDRESS: temporal:7233
+      FACTORY_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
+      FACTORY_COMPOSE_FILES: ../ci/compose.yaml
+      FACTORY_IMAGE: ${FACTORY_IMAGE}
+      FACTORY_TEST_IMAGE: ${FACTORY_TEST_IMAGE}
+      DOCKER_HOST: unix:///var/run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  temporal-data:
+  artifacts:
+  coder-workspaces:
+  reviewer-workspaces:
+  mock-git:
+  mock-ci:

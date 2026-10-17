@@ -159,7 +159,11 @@ func TestContainerReplacementStopsChildren(t *testing.T) {
 }
 
 func composeArgs(args ...string) []string {
-	base := []string{"compose", "-p", env("FACTORY_COMPOSE_PROJECT", "briquettes-test"), "-f", "../../compose.yaml", "-f", "../../compose.mock.yaml"}
+	base := []string{"compose", "-p", env("FACTORY_COMPOSE_PROJECT", "briquettes-test")}
+	files := strings.Fields(env("FACTORY_COMPOSE_FILES", "../../compose.yaml ../../compose.mock.yaml"))
+	for _, file := range files {
+		base = append(base, "-f", file)
+	}
 	return append(base, args...)
 }
 

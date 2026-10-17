@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api \
     && CGO_ENABLED=0 go build -o /out/worker ./cmd/worker \
     && CGO_ENABLED=0 go build -o /out/submit ./cmd/submit
 
-FROM node:22-bookworm-slim
+FROM node:22-bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
@@ -32,3 +32,9 @@ RUN useradd --uid 10001 --create-home worker \
     && mkdir -p /workspaces /artifacts /fixtures /mock-state && chown -R worker:worker /workspaces /artifacts /fixtures /mock-state /home/worker
 USER worker
 CMD ["api"]
+
+# The production image stays free of CI controller tools and mock executables.
+FROM runtime AS integration
+COPY tests/integration ./tests/integration
+
+FROM runtime AS production

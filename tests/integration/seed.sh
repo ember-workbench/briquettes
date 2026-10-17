@@ -10,5 +10,6 @@ if [ ! -d /fixtures/repository.git ]; then
   git -C /tmp/seed push origin main
   git --git-dir=/fixtures/repository.git symbolic-ref HEAD refs/heads/main
 fi
-cp /mock/reject-once.sh /fixtures/repository.git/hooks/pre-receive
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+cp "$script_dir/reject-once.sh" /fixtures/repository.git/hooks/pre-receive
 chmod +x /fixtures/repository.git/hooks/pre-receive

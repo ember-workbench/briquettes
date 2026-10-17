@@ -175,3 +175,17 @@ workspace PVC and artifact location. Workers create their directories themselves
 no init container is required. Native CLIs run noninteractively with fresh session
 homes. Relative and dangling source symlinks are supported when their resolved
 targets remain inside the source tree; escaping links are rejected.
+
+GitHub Actions runs the [CI workflow](.github/workflows/ci.yml) on pull request
+creation/updates/reopening and pushes to `main`, using the same self-hosted runner
+scale set as Trollee. Go tests, race checks and vet run on the briquettes. The
+[integration script](scripts/ci-integration.sh) builds the application and runs
+mock recovery/replay beside the Docker daemon, so remote Docker needs no checkout
+bind mounts or host port forwarding. Each run owns separate images, volumes and
+network resources; cleanup never prunes the shared daemon.
+
+Successful pushes to `main` publish one shared runtime image, tagged with the full
+commit SHA. The registry/image path and briquettes label are defined in the workflow.
+Registry access follows Trollee's existing no-login setup; tests need no model,
+GitHub, or registry credentials. Reproduce the integration job locally with
+`TEST_NAMESPACE=local-check scripts/ci-integration.sh`.
