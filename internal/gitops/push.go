@@ -8,6 +8,9 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// Push publishes the recorded candidate separately from coding. Before recording
+// completion it reconciles the remote tip, accepts an already-published candidate,
+// and rejects unexpected movement without force-pushing.
 func (a *Activities) Push(ctx context.Context, input contracts.PushInput) (contracts.PushResult, error) {
 	var result contracts.PushResult
 	lease, err := a.acquire(ctx, input.Invocation)

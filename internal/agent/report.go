@@ -9,6 +9,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// Report runs an investigative persona without requiring a prepared Git repository.
+// It saves the report as an artifact and reconciles completion through a receipt.
 func (a *Activities) Report(ctx context.Context, input contracts.ReportInput) (contracts.ReportResult, error) {
 	var result contracts.ReportResult
 	lease, err := a.acquire(ctx, input.Invocation, input.AgentIdentity, input.AgentContext, "report")

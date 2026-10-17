@@ -11,6 +11,9 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// Implement holds the workspace lease through agent execution and mechanical
+// commit. Before answer acceptance, retries start a fresh agent on retained files;
+// after acceptance, they recover the saved answer and commit without another agent.
 func (a *Activities) Implement(ctx context.Context, input contracts.ImplementationInput) (contracts.ImplementationResult, error) {
 	var result contracts.ImplementationResult
 	lease, err := a.acquire(ctx, input.Invocation, input.AgentIdentity, input.AgentContext, "implementation")

@@ -15,6 +15,9 @@ type Field struct {
 	Kind     string
 	Optional bool
 }
+
+// Contract is the fixed vocabulary shared by validation and dispatch. A workflow
+// selects and connects these interfaces; it cannot invent new activity payloads.
 type Contract struct {
 	Activity string
 	Inputs   map[string]Field
@@ -22,6 +25,9 @@ type Contract struct {
 	Outcomes []string
 }
 
+// Describe maps a configured operation to its typed activity, fields, and outcomes.
+// Legacy CI fields select the historical activity only for frozen executions;
+// ValidateStep rejects them in newly loaded configuration.
 func Describe(step contracts.Step) (Contract, error) {
 	c := Contract{Outcomes: []string{"completed"}}
 	switch step.Operation {
@@ -102,6 +108,8 @@ func outputs(pairs ...string) map[string]string {
 	return out
 }
 
+// ValidateStep checks advertised capability, persona ownership, input shapes, and
+// complete outcome routing. Graph-wide reference availability is checked separately.
 func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescriptor, personas map[string]contracts.PersonaDescriptor) error {
 	if step.Operation == "github.ci.inspect" {
 		for _, key := range []string{"workflow", "event", "required_jobs"} {
@@ -168,6 +176,8 @@ func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescri
 	return nil
 }
 
+// ValidateValue checks a contract field’s JSON shape and rejects unknown fields.
+// Semantic checks such as remote candidate identity belong to the owning activity.
 func ValidateValue(kind string, raw json.RawMessage) error {
 	if string(raw) == "null" {
 		return fmt.Errorf("null is not a %s", kind)

@@ -16,6 +16,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
+// commitIntent records a prepared commit before advancing the working branch.
+// A retry can recover that exact object from either the parent or committed HEAD.
 type commitIntent struct{ InputDigest, Parent, Commit string }
 
 func ValidateCommitMessage(message string) error {

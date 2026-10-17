@@ -13,6 +13,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/filetree"
 )
 
+// Prepare establishes the repository baseline and job branch once. A retry reuses
+// saved initialization state and preserves partial files instead of resetting them.
 func (a *Activities) Prepare(ctx context.Context, input contracts.PrepareInput) (contracts.PrepareResult, error) {
 	var result contracts.PrepareResult
 	if err := validateRepository(input.Repository); err != nil {

@@ -25,6 +25,8 @@ func guard[I invocationInput, O any](descriptor contracts.WorkerDescriptor, call
 	}
 }
 
+// registerActivities exposes only advertised capabilities under stable wire names.
+// Both CI versions remain registered for frozen V1 work; new catalogs select V2.
 func registerActivities(executor worker.Worker, c configuration) error {
 	for _, operation := range c.Descriptor.Operations {
 		switch operation {

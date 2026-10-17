@@ -15,11 +15,15 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
+// Activities exposes versioned CI inspections. Artifacts is optional diagnostic
+// storage; core check results are returned through Temporal.
 type Activities struct {
 	Client    *Client
 	Artifacts *artifact.Store
 }
 
+// Inspect preserves V1 workflow/event/job selection for historical executions.
+// Newly configured workflows dispatch InspectCommit using the V2 activity name.
 func (a Activities) Inspect(ctx context.Context, input contracts.CIInput) (contracts.CIResult, error) {
 	result := contracts.CIResult{Outcome: "pending", Checks: contracts.CICheckReport{Status: "pending", CandidateCommit: input.Candidate.Commit, Workflow: input.Workflow}}
 	u, err := url.Parse(input.Candidate.Repository)

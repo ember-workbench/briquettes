@@ -4,6 +4,10 @@ A small Go application for serial, YAML-defined workflows on Temporal. HTTP and
 A2A submit jobs; ordinary activities handle Git and GitHub CI; selected steps run
 Codex or Claude with a configured persona.
 
+Start with [How briquettes works](docs/how-it-works.md) for architecture,
+workflow, and recovery diagrams, plus the boundaries between retries, sessions,
+and persistent workspaces.
+
 The [software-change workflow](config/workflows/software-change.yaml) runs:
 
 ```text
@@ -15,7 +19,7 @@ prepare → code + commit → push → PR → GitHub CI → review → approved
 Revisions are bounded. Infrastructure failures retry the failed activity; a push
 failure does not repeat implementation. CI inspections return pending and the
 workflow waits using durable Temporal timers. The CI activity inspects reported check runs, suites, and commit statuses for
-the exact candidate SHA. No checks or unfinished checks remain pending; all
+the exact candidate SHA. Absent or unfinished checks remain pending; all
 reported checks must succeed. This simple gate cannot detect expected checks
 that GitHub has not reported.
 

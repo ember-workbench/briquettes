@@ -9,12 +9,16 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// Catalog indexes validated definitions by declared identity, not filename.
+// The API loads it at startup; accepted jobs receive a resolved copy.
 type Catalog struct {
 	workflows map[string]contracts.Definition
 	workers   map[string]contracts.WorkerDescriptor
 	personas  map[string]contracts.PersonaDescriptor
 }
 
+// Load reads the public catalog and validates cross-file references, capabilities,
+// routes, and bindings. Invalid configuration prevents the API from accepting jobs.
 func Load(workflowDir, workerDir, personaDir string) (*Catalog, error) {
 	c := &Catalog{workflows: map[string]contracts.Definition{}, workers: map[string]contracts.WorkerDescriptor{}, personas: map[string]contracts.PersonaDescriptor{}}
 	for kind, dir := range []string{workflowDir, workerDir, personaDir} {
@@ -69,6 +73,8 @@ func Load(workflowDir, workerDir, personaDir string) (*Catalog, error) {
 	return c, nil
 }
 
+// LoadWorker reads one worker’s advertised capabilities without loading a model
+// harness or the rest of the API catalog.
 func LoadWorker(file string) (contracts.WorkerDescriptor, error) {
 	data, err := readWithin(filepath.Dir(file), filepath.Base(file))
 	if err != nil {
@@ -76,6 +82,9 @@ func LoadWorker(file string) (contracts.WorkerDescriptor, error) {
 	}
 	return parseWorker(data)
 }
+
+// LoadPersona resolves instructions relative to the descriptor directory, including
+// contained ConfigMap projection symlinks, and checks the supported result contracts.
 func LoadPersona(file string) (contracts.PersonaDescriptor, error) {
 	data, err := readWithin(filepath.Dir(file), filepath.Base(file))
 	if err != nil {
@@ -169,6 +178,8 @@ func readWithin(root, name string) ([]byte, error) {
 	return data, err
 }
 
+// Workflow looks up a declared workflow name. Call Resolve before submission to
+// validate supplied inputs and freeze the selected configuration.
 func (c *Catalog) Workflow(name string) (contracts.Definition, bool) {
 	d, ok := c.workflows[name]
 	return d, ok

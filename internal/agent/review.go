@@ -12,6 +12,9 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
+// Review fetches the exact published candidate into this persona’s private
+// checkout. Replacing that checkout preserves sibling notes; supplied CI must
+// have passed for the same SHA before it is included in the review prompt.
 func (a *Activities) Review(ctx context.Context, input contracts.AgentReviewInput) (contracts.AgentReviewResult, error) {
 	var result contracts.AgentReviewResult
 	if input.Candidate == nil || a.Candidates == nil {

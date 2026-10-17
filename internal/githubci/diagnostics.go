@@ -24,6 +24,9 @@ func clip(s string, n int) string {
 	}
 	return s[:end] + "\n[truncated]"
 }
+
+// failureDetails gathers bounded, optional annotations and failed Actions logs.
+// A diagnostics outage must not hide the already-determined failure outcome.
 func (a Activities) failureDetails(ctx context.Context, repo, sha string, failed []checkRun) string {
 	var details strings.Builder
 	suites := map[int64]bool{}
@@ -85,6 +88,10 @@ func (a Activities) failureDetails(ctx context.Context, repo, sha string, failed
 	}
 	return clip(details.String(), 8192)
 }
+
+// boundResult trims presentation after every result has influenced the outcome.
+// Check the encoded JSON size: escaping and duplicated feedback can exceed the
+// activity limit even when each source excerpt is individually bounded.
 func boundResult(r *contracts.CIResult) {
 	for i := range r.Checks.Results {
 		c := &r.Checks.Results[i]

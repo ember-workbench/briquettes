@@ -15,6 +15,8 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
+// Activities executes Git under the owning persona’s lease and transport settings.
+// Agents propose a commit message; these methods control commit and push effects.
 type Activities struct {
 	Workspaces              *workspace.Manager
 	Artifacts               *artifact.Store

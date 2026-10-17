@@ -27,6 +27,7 @@ type Config struct {
 
 // Request describes one fresh harness invocation. No conversation is resumed
 // after a worker crash; the activity retries with the existing workspace files.
+// Repo may survive retries; SessionDir must start empty and must not be resumed.
 type Request struct {
 	Prompt         string
 	Repo           string
@@ -38,6 +39,8 @@ type Request struct {
 	ReadOnly       bool
 }
 
+// Briquettes adapts a configured native CLI. Temporal scheduling, workspace locking,
+// result validation, and commit recovery remain with the caller.
 type Briquettes struct {
 	config Config
 }

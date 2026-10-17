@@ -199,7 +199,7 @@ invocation fields; the SDK supplies attempt number and cancellation context.
 | Workspace ID | `job_id`, `persona_id`; resolved to a local path only by its owner |
 | Artifact reference | Opaque `id`, SHA-256 `digest`, `media_type`; no producer-local path |
 | Candidate | `repository`, `base_commit`, `commit`, `working_branch` |
-| Check report | `status`, `feedback`, `candidate_commit`, `workflow`, `run_id`, `run_attempt`, `run_url`, job names/conclusions/URLs |
+| Check report | `status`, `feedback`, `candidate_commit`, `results` containing check/status identities, states, conclusions, and URLs; V1 workflow/run/job fields are retained for historical results |
 
 Shared candidate fields refer to exact immutable commits in the canonical GitHub
 repository. All workers use the same configured Git transport (including proxy

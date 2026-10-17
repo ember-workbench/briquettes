@@ -67,6 +67,10 @@ func aggregate(current, next string) string {
 	}
 	return "passed"
 }
+
+// selectChecks reconciles reruns within an app/suite/name using increasing check IDs.
+// Keeping suites and producers separate prevents an unrelated same-name success
+// from hiding another workflow or app’s failure.
 func selectChecks(checks []checkRun, sha string) ([]checkRun, error) {
 	type identity struct {
 		app, suite int64

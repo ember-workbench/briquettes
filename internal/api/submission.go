@@ -13,6 +13,9 @@ import (
 	"go.temporal.io/sdk/client"
 )
 
+// Submit validates and freezes a job before starting Temporal. Job ID is the
+// Temporal Workflow ID; a valid duplicate acknowledges the original execution
+// rather than replacing its inputs or restarting completed work.
 func (jobs *TemporalJobs) Submit(ctx context.Context, job contracts.Job) (contracts.Submission, error) {
 	execution, err := jobs.prepareSubmission(job)
 	if err != nil {

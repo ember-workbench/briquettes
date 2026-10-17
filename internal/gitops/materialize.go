@@ -15,6 +15,9 @@ type Materializer struct{}
 
 var commitPattern = regexp.MustCompile(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
 
+// Materialize replaces only the supplied candidate checkout, fetches by SHA, and
+// checks baseline ancestry. Its caller keeps persistent review notes outside that
+// disposable destination; no producer workspace path is needed.
 func (m Materializer) Materialize(ctx context.Context, _ string, candidate contracts.CandidateRef, destination string) error {
 	if err := validateRepository(candidate.Repository); err != nil {
 		return err

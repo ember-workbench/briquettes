@@ -11,6 +11,9 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
+// InspectCommit evaluates reported results for one literal candidate SHA. Empty
+// results and unfinished suites cannot pass. It cannot discover an expected check
+// GitHub has not reported; completed decisions are not re-evaluated after return.
 func (a Activities) InspectCommit(ctx context.Context, i contracts.CommitCIInput) (contracts.CIResult, error) {
 	result := contracts.CIResult{Outcome: "pending", Checks: contracts.CICheckReport{Status: "pending", CandidateCommit: i.Candidate.Commit}}
 	u, err := url.Parse(i.Candidate.Repository)

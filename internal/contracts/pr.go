@@ -8,6 +8,8 @@ type PRInput struct {
 	Title      string       `json:"title"`
 	Body       string       `json:"body"`
 }
+
+// PRResult exports the reconciled PR URL for later steps and the job’s history.
 type PRResult struct {
 	Outcome string `json:"outcome"`
 	URL     string `json:"url"`

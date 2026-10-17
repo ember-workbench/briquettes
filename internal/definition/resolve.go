@@ -9,6 +9,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
+// Resolve validates a submission, fills declared defaults, and selects only the
+// workers/personas referenced by its graph. Freeze detaches it from the catalog.
 func (c *Catalog) Resolve(jobID, workflowName string, inputs map[string]string) (contracts.Execution, error) {
 	var e contracts.Execution
 	if !contracts.ValidJobID(jobID) {

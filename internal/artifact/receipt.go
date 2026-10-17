@@ -19,6 +19,8 @@ type receipt struct {
 	Result      json.RawMessage      `json:"result"`
 }
 
+// InputDigest fingerprints the serialized typed request used to reconcile an
+// invocation. Receipts must not be reused when that request changes.
 func InputDigest(input any) (string, error) {
 	data, err := json.Marshal(input)
 	if err != nil {
@@ -39,6 +41,8 @@ func (s *Store) receiptPath(inv contracts.Invocation) (string, error) {
 	return filepath.Join(dir, "receipts", inv.StepID, strconv.Itoa(inv.Visit)+".json"), nil
 }
 
+// LoadReceipt reports an absent completion without error. A saved invocation or
+// input mismatch is an error, not a cache miss that should repeat side effects.
 func (s *Store) LoadReceipt(ctx context.Context, inv contracts.Invocation, inputDigest string, out any) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -67,6 +71,9 @@ func (s *Store) LoadReceipt(ctx context.Context, inv contracts.Invocation, input
 	return true, nil
 }
 
+// SaveReceipt atomically records one immutable completion. Callers must serialize
+// writers for the invocation, normally with its workspace lease; the file rename
+// is not a distributed compare-and-swap or a replacement for that ownership.
 func (s *Store) SaveReceipt(ctx context.Context, inv contracts.Invocation, inputDigest string, result any) error {
 	if err := ctx.Err(); err != nil {
 		return err

@@ -15,6 +15,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// Store keeps job-scoped content-addressed objects and invocation receipts under
+// a supplied root. Deployment decides its durability and which consumers can read it.
 type Store struct{ root string }
 
 var digestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -37,6 +39,8 @@ func (s *Store) jobDir(jobID string) (string, error) {
 	return filepath.Join(s.root, jobID), nil
 }
 
+// Put streams and hashes output before publishing its data and manifest. Object
+// identity includes media type; objects are addressed within the owning job.
 func (s *Store) Put(ctx context.Context, jobID, mediaType string, source io.Reader) (contracts.ArtifactRef, error) {
 	var ref contracts.ArtifactRef
 	dir, err := s.jobDir(jobID)
@@ -77,6 +81,8 @@ func (s *Store) Put(ctx context.Context, jobID, mediaType string, source io.Read
 	return ref, nil
 }
 
+// Open verifies the trusted manifest and all stored bytes before returning a reader.
+// A missing or corrupt object fails explicitly rather than yielding partial output.
 func (s *Store) Open(ctx context.Context, jobID string, ref contracts.ArtifactRef) (io.ReadCloser, error) {
 	dir, err := s.jobDir(jobID)
 	if err != nil {

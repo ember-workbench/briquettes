@@ -8,8 +8,9 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
-// Workflow makes only durable scheduling/routing decisions. All
-// configuration, inputs and persona instructions are frozen in execution.
+// Workflow interprets the frozen serial graph using Temporal’s deterministic APIs.
+// It performs no file, Git, network, or model work: those effects belong to
+// activities. Retry attempts and polling do not consume additional graph visits.
 func Workflow(ctx workflow.Context, execution contracts.Execution) (contracts.ExecutionResult, error) {
 	result := contracts.ExecutionResult{}
 	progress := contracts.ExecutionProgress{Workflow: execution.Definition.Name, Digest: execution.Digest, Stage: "queued"}
@@ -42,6 +43,8 @@ func Workflow(ctx workflow.Context, execution contracts.Execution) (contracts.Ex
 			return result, fmt.Errorf("step %s visit %d: %w", step.ID, invocation.Visit, err)
 		}
 		result.History = append(result.History, contracts.VisitResult{Invocation: invocation, Result: output})
+		// Feedback follows the edge just taken; named outputs retain their latest
+		// completed visit without replacing the separate chronological result history.
 		state.Incoming = output
 		state.Outputs[step.ID] = output
 		next, ok = step.Routes[output.Outcome]

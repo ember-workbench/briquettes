@@ -1,5 +1,6 @@
-// Package githubci inspects GitHub Actions through gh. It does not invoke
-// agents, mutate repositories, or sleep while waiting for external runs.
+// Package githubci inspects reported GitHub checks and statuses through gh.
+// It does not invoke agents, mutate repositories, or sleep while waiting;
+// pending outcomes are polled by the Temporal workflow.
 package githubci
 
 import (
@@ -14,10 +15,15 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
+// Commander isolates the external gh process boundary so API responses and
+// transport failures can be tested without live GitHub access.
 type Commander interface {
 	Output(context.Context, ...string) ([]byte, error)
 }
 type Client struct{ Command Commander }
+
+// CLI invokes gh directly with argv, preserving caller-supplied text as data.
+// GitHub authentication comes from the worker environment, separate from Git proxy auth.
 type CLI struct {
 	Binary      string
 	Environment []string

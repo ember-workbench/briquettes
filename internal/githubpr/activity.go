@@ -17,6 +17,9 @@ import (
 type Commander interface {
 	Output(context.Context, ...string) ([]byte, error)
 }
+
+// Activities publishes through the GitHub API with no checkout or model harness.
+// Its worker needs PR permissions independently of any persona’s Git transport.
 type Activities struct{ Command Commander }
 type pullRequest struct {
 	Number   int     `json:"number"`
@@ -38,6 +41,9 @@ func invalid(message string) error {
 	return temporal.NewNonRetryableApplicationError(message, "InvalidGitHubPR", nil)
 }
 
+// Create reconciles a matching open PR for an already-pushed candidate and returns
+// its URL. Branch/SHA checks prevent publishing a different candidate; uncertain
+// creation responses are followed by lookup before an activity retry can create.
 func (a Activities) Create(ctx context.Context, i contracts.PRInput) (contracts.PRResult, error) {
 	var zero contracts.PRResult
 	u, err := url.Parse(i.Candidate.Repository)

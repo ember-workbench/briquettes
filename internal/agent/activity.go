@@ -18,17 +18,24 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
+// Harness runs one agent invocation. It receives explicit prompt data and a
+// session directory, while the activity retains ownership of the workspace lease.
 type Harness interface {
 	Run(context.Context, harness.Request) (string, error)
 }
 type CandidateReader interface {
 	Materialize(context.Context, string, contracts.CandidateRef, string) error
 }
+
+// WorkspaceCommitter lets implementation commit under its existing lease, avoiding
+// a second acquisition of the same lock. Success includes a clean candidate check.
 type WorkspaceCommitter interface {
 	CommitWorkspace(context.Context, contracts.CommitInput, *workspace.Lease) (contracts.CommitResult, error)
 	VerifyCandidate(context.Context, contracts.CandidateRef, *workspace.Lease) error
 }
 
+// Activities binds one private persona workspace and harness to typed agent work.
+// Worker routing alone does not grant this persona another worker’s credentials.
 type Activities struct {
 	Committer  WorkspaceCommitter
 	Harness    Harness
@@ -45,6 +52,9 @@ func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation, id c
 	return a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: inv.JobID, PersonaID: id.PersonaID})
 }
 
+// invoke creates an independent session home beside the persistent workspace.
+// The session is removed on return; its invocation log stays for diagnosis.
+// A retry can inspect partial working files without resuming a conversation.
 func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv contracts.Invocation, input contracts.AgentContext) (string, error) {
 	logs, err := os.MkdirTemp(filepath.Dir(lease.Path()), fmt.Sprintf(".invoke-%s-%d-", inv.StepID, inv.Visit))
 	if err != nil {

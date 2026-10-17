@@ -8,6 +8,9 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// BuildPrompt assembles the bound task, current feedback, and invocation context.
+// Prior session logs are not loaded; only explicit inputs and retained files can
+// inform the new agent. Prompt text cannot grant deployment-level permissions.
 func BuildPrompt(input contracts.AgentContext, runtime contracts.InvocationContext) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Persona instructions:\n%s\n\nStep instructions:\n%s\n\nTask data:\n%s\n", input.PersonaInstructions, input.Instructions, input.Task)

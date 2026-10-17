@@ -9,6 +9,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// DecodeResult enforces size, field, and outcome contracts before an activity’s
+// output can control routing. A missing or unexpected export is an error.
 func DecodeResult(step contracts.Step, raw json.RawMessage) (contracts.StepResult, error) {
 	result := contracts.StepResult{Exports: map[string]json.RawMessage{}}
 	if len(raw) > 64*1024 {

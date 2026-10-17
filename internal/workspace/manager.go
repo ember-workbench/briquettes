@@ -13,11 +13,16 @@ import (
 // Manager owns one deployment-assigned persona storage root. It never infers
 // identity from a pod name or deletes a workspace during an activity retry.
 type Manager struct{ root, owner string }
+
+// Lease holds the workspace’s OS file lock. Callers must finish or stop writable
+// subprocesses before closing it, so a retry cannot overlap an old writer.
 type Lease struct {
 	path string
 	lock *os.File
 }
 
+// New binds a storage root to one deployment-selected persona. The caller must
+// provide durable storage and enforce its access/fencing across worker instances.
 func New(root, owner string) (*Manager, error) {
 	if !contracts.ValidJobID(owner) {
 		return nil, fmt.Errorf("invalid workspace owner")
@@ -34,6 +39,9 @@ func New(root, owner string) (*Manager, error) {
 
 func (m *Manager) Owner() string { return m.owner }
 
+// Acquire waits for exclusive access and verifies the saved workspace identity.
+// Existing files are retained; an established but missing checkout is an error,
+// not permission to silently recreate lost work.
 func (m *Manager) Acquire(ctx context.Context, id contracts.WorkspaceID) (*Lease, error) {
 	if !contracts.ValidJobID(id.JobID) || id.PersonaID != m.owner {
 		return nil, fmt.Errorf("workspace identity does not match worker owner")

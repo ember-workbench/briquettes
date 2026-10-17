@@ -8,6 +8,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// ResolveBinding reads declared inputs, the incoming result, or a named step’s
+// latest output. It reports absence separately so optional inputs stay optional.
 func ResolveBinding(b contracts.Binding, state contracts.BindingState) (json.RawMessage, bool, error) {
 	if b.From == "" {
 		return b.Value, len(b.Value) > 0, nil
@@ -35,8 +37,9 @@ func ResolveBinding(b contracts.Binding, state contracts.BindingState) (json.Raw
 	return raw, ok, nil
 }
 
-// any exists only at the Temporal SDK argument boundary. Every returned value
-// is an explicit operation input, never an untyped activity payload.
+// BuildInput resolves bindings into the operation’s concrete request type and
+// adds worker/persona identity from the frozen execution. The any return value
+// exists only at the Temporal SDK boundary; it is never an arbitrary task payload.
 func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.BindingState) (string, any, error) {
 	c, err := Describe(step)
 	if err != nil {

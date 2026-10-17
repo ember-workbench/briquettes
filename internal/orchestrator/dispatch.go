@@ -11,6 +11,9 @@ import (
 	"go.temporal.io/sdk/workflow"
 )
 
+// executeStep keeps resolved inputs fixed across retries and polls. Temporal owns
+// activity retries; this loop creates new inspection activities after pending
+// outcomes and waits with workflow timers, within one visit’s polling deadline.
 func executeStep(ctx workflow.Context, step contracts.Step, policy contracts.StepPolicy, inv contracts.Invocation, state contracts.BindingState) (contracts.StepResult, error) {
 	activityName, input, err := operations.BuildInput(step, inv, state)
 	if err != nil {
@@ -37,6 +40,8 @@ func executeStep(ctx workflow.Context, step contracts.Step, policy contracts.Ste
 		deadline = workflow.Now(ctx).Add(wait)
 	}
 	for poll := 1; ; poll++ {
+		// The poll number distinguishes scheduled inspections. Temporal attempts
+		// reuse an ActivityID, while invocation receipts are keyed by step/visit.
 		options := workflow.ActivityOptions{ActivityID: fmt.Sprintf("%s/%d/%d", step.ID, inv.Visit, poll), TaskQueue: w.Queue, StartToCloseTimeout: timeout, ScheduleToCloseTimeout: schedule, WaitForCancellation: true, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: int32(policy.Attempts)}}
 		if step.Operation == "agent.run" {
 			options.HeartbeatTimeout = time.Minute

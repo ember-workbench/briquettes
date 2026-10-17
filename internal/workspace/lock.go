@@ -10,6 +10,9 @@ import (
 	"time"
 )
 
+// acquireLock polls a nonblocking flock so cancellation can stop a waiting retry.
+// The lock is owned by the open descriptor, not the continued existence of its
+// marker file. Cross-node fencing still depends on deployment/storage semantics.
 func acquireLock(ctx context.Context, path string) (*os.File, error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
