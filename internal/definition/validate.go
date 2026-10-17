@@ -45,7 +45,7 @@ func validate(d contracts.Definition) error {
 		if (s.Operation == "agent.run") != (s.Persona != "") {
 			return fmt.Errorf("step %s: persona is required only for agent.run", s.ID)
 		}
-		p := Policy(d.Defaults, s.StepPolicy)
+		p := contracts.EffectivePolicy(d.Defaults, s.StepPolicy)
 		if p.Attempts < 1 || p.Attempts > 10 || p.MaxVisits < 1 || p.MaxVisits > 100 {
 			return fmt.Errorf("step %s: invalid attempts or visits", s.ID)
 		}
@@ -80,29 +80,6 @@ func validate(d contracts.Definition) error {
 		}
 	}
 	return nil
-}
-
-// Policy merges nonzero overrides with the documented defaults.
-func Policy(defaults, overrides contracts.StepPolicy) contracts.StepPolicy {
-	p := contracts.StepPolicy{Timeout: "15m", ScheduleTimeout: "45m", Attempts: 2, MaxVisits: 1, OnLimit: "end:changes_requested"}
-	for _, v := range []contracts.StepPolicy{defaults, overrides} {
-		if v.Timeout != "" {
-			p.Timeout = v.Timeout
-		}
-		if v.ScheduleTimeout != "" {
-			p.ScheduleTimeout = v.ScheduleTimeout
-		}
-		if v.Attempts != 0 {
-			p.Attempts = v.Attempts
-		}
-		if v.MaxVisits != 0 {
-			p.MaxVisits = v.MaxVisits
-		}
-		if v.OnLimit != "" {
-			p.OnLimit = v.OnLimit
-		}
-	}
-	return p
 }
 
 func contains(values []string, value string) bool { return slices.Contains(values, value) }

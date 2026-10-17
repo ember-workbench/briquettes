@@ -33,6 +33,7 @@ func run() error {
 	// This process polls only its own queue. Temporal delivers the work.
 	temporalWorker := worker.New(temporalClient, contracts.OrchestratorQueue, worker.Options{})
 	temporalWorker.RegisterWorkflowWithOptions(orchestrator.Workflow, workflow.RegisterOptions{Name: contracts.WorkflowName})
+	temporalWorker.RegisterWorkflowWithOptions(orchestrator.ConfiguredWorkflow, workflow.RegisterOptions{Name: contracts.ConfiguredWorkflowName})
 	slog.Info("starting orchestrator", "task_queue", contracts.OrchestratorQueue)
 	return temporalWorker.Run(worker.InterruptCh())
 }
