@@ -9,14 +9,15 @@ type CIInput struct {
 }
 
 type CICheckReport struct {
-	Status          string  `json:"status"`
-	Feedback        string  `json:"feedback"`
-	CandidateCommit string  `json:"candidate_commit"`
-	Workflow        string  `json:"workflow"`
-	RunID           int64   `json:"run_id,omitempty"`
-	RunAttempt      int     `json:"run_attempt,omitempty"`
-	RunURL          string  `json:"run_url,omitempty"`
-	Jobs            []CIJob `json:"jobs,omitempty"`
+	Status          string       `json:"status"`
+	Feedback        string       `json:"feedback"`
+	CandidateCommit string       `json:"candidate_commit"`
+	Workflow        string       `json:"workflow"`
+	RunID           int64        `json:"run_id,omitempty"`
+	RunAttempt      int          `json:"run_attempt,omitempty"`
+	RunURL          string       `json:"run_url,omitempty"`
+	Jobs            []CIJob      `json:"jobs,omitempty"`
+	LogArtifact     *ArtifactRef `json:"log_artifact,omitempty"`
 }
 type CIJob struct {
 	Name       string `json:"name"`
