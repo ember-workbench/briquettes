@@ -12,17 +12,18 @@ type runPage struct {
 	Runs []run `json:"workflow_runs"`
 }
 type run struct {
-	ID         int64  `json:"id"`
-	WorkflowID int64  `json:"workflow_id"`
-	Path       string `json:"path"`
-	HeadSHA    string `json:"head_sha"`
-	HeadBranch string `json:"head_branch"`
-	Event      string `json:"event"`
-	CreatedAt  string `json:"created_at"`
-	Attempt    int    `json:"run_attempt"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	URL        string `json:"html_url"`
+	CheckSuiteID int64  `json:"check_suite_id"`
+	ID           int64  `json:"id"`
+	WorkflowID   int64  `json:"workflow_id"`
+	Path         string `json:"path"`
+	HeadSHA      string `json:"head_sha"`
+	HeadBranch   string `json:"head_branch"`
+	Event        string `json:"event"`
+	CreatedAt    string `json:"created_at"`
+	Attempt      int    `json:"run_attempt"`
+	Status       string `json:"status"`
+	Conclusion   string `json:"conclusion"`
+	URL          string `json:"html_url"`
 }
 type runView struct {
 	ID         int64  `json:"databaseId"`
