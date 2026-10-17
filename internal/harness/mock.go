@@ -2,6 +2,8 @@ package harness
 
 import (
 	_ "embed"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -15,22 +17,35 @@ var brokenImplementation []byte
 //go:embed fixtures/slugify_fixed.go.txt
 var fixedImplementation []byte
 
-func runMock(request Request, reviewing bool) (string, error) {
-	err := os.WriteFile(request.LogPath, []byte("Mock backend; no model was called.\n"), 0644)
-	if err != nil {
-		return "", err
+func runStructuredMock(request Request) (string, error) {
+	switch request.ResultContract {
+	case "implementation":
+		if err := os.WriteFile(request.LogPath, []byte("Mock implementation; no model was called.\n"), 0600); err != nil {
+			return "", err
+		}
+		implementation := fixedImplementation
+		if request.Round == 1 {
+			implementation = brokenImplementation
+		}
+		if err := os.WriteFile(filepath.Join(request.Repo, "slugify.go"), implementation, 0644); err != nil {
+			return "", err
+		}
+		data, err := json.Marshal(struct {
+			Summary       string `json:"summary"`
+			CommitMessage string `json:"commit_message"`
+		}{"Implemented the fixture task", "fix: implement slugify requirements"})
+		return string(data), err
+	case "review":
+		if err := os.WriteFile(request.LogPath, []byte("Mock review; no model was called.\n"), 0600); err != nil {
+			return "", err
+		}
+		return `{"summary":"Reviewed the candidate","approved":true,"feedback":"Mock review approved the candidate after CI."}`, nil
+	case "report":
+		if err := os.WriteFile(request.LogPath, []byte("Mock investigation; no model was called.\n"), 0600); err != nil {
+			return "", err
+		}
+		return `{"summary":"Investigation completed","report":"Mock investigation report from explicit task context."}`, nil
+	default:
+		return "", fmt.Errorf("unsupported mock result contract %s", request.ResultContract)
 	}
-	if reviewing {
-		return `{"approved":true,"feedback":"Mock review; acceptance checks decide."}`, nil
-	}
-
-	// A deliberate first-round defect makes the feedback loop observable.
-	implementation := fixedImplementation
-	if request.Round == 1 {
-		implementation = brokenImplementation
-	}
-	if err := os.WriteFile(filepath.Join(request.Repo, "slugify.go"), implementation, 0644); err != nil {
-		return "", err
-	}
-	return "Implemented demo task using the mock backend.", nil
 }

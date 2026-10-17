@@ -1,0 +1,4 @@
+id: coder
+revision: "1"
+instructions_file: coder.md
+result_contracts: [implementation, report]

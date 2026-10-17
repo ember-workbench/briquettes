@@ -1,0 +1,373 @@
+package gitops
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"errors"
+	"fmt"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/workspace"
+	"go.temporal.io/sdk/temporal"
+)
+
+func testGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = dir
+	data, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %s %v", args, data, err)
+	}
+	return strings.TrimSpace(string(data))
+}
+func fixture(t *testing.T) (*Activities, string) {
+	t.Helper()
+	root := t.TempDir()
+	remote := filepath.Join(root, "remote.git")
+	testGit(t, root, "init", "--bare", "--initial-branch=main", remote)
+	seed := filepath.Join(root, "seed")
+	testGit(t, root, "init", "--initial-branch=main", seed)
+	os.WriteFile(filepath.Join(seed, "code.txt"), []byte("baseline"), 0644)
+	testGit(t, seed, "add", ".")
+	testGit(t, seed, "commit", "-m", "baseline")
+	testGit(t, seed, "push", remote, "main")
+	manager, _ := workspace.New(filepath.Join(root, "workspaces"), "coder")
+	store, _ := artifact.New(filepath.Join(root, "artifacts"))
+	a := &Activities{Workspaces: manager, Artifacts: store, GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}
+	return a, remote
+}
+func invocation(step string) contracts.Invocation {
+	return contracts.Invocation{JobID: "job", StepID: step, Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
+}
+func prepare(t *testing.T, a *Activities) contracts.PrepareResult {
+	t.Helper()
+	out, err := a.Prepare(context.Background(), contracts.PrepareInput{Invocation: invocation("prepare"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+func changeWorkspace(t *testing.T, a *Activities) {
+	t.Helper()
+	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	if err := os.WriteFile(filepath.Join(lease.Path(), "code.txt"), []byte("implemented"), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPreparePreservesPartialWork(t *testing.T) {
+	a, _ := fixture(t)
+	first := prepare(t, a)
+	changeWorkspace(t, a)
+	second := prepare(t, a)
+	if first.BaseCommit != second.BaseCommit {
+		t.Fatal("baseline changed")
+	}
+	lease, _ := a.Workspaces.Acquire(context.Background(), first.Workspace)
+	defer lease.Close()
+	data, _ := os.ReadFile(filepath.Join(lease.Path(), "code.txt"))
+	if string(data) != "implemented" {
+		t.Fatal("partial work overwritten")
+	}
+}
+
+func TestCommitLostReply(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	ctx := context.Background()
+	changeWorkspace(t, a)
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task\n\nPreserve $(commands) and --flags as text."}
+	first, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Model a lost activity reply: the durable workspace still contains the commit.
+	second, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Candidate.Commit != second.Candidate.Commit {
+		t.Fatal("retry created another commit")
+	}
+	lease, _ := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	defer lease.Close()
+	if got := testGit(t, lease.Path(), "log", "-1", "--format=%B"); got != input.CommitMessage {
+		t.Fatalf("message changed: %q", got)
+	}
+	if got := testGit(t, lease.Path(), "rev-list", "--count", first.Candidate.BaseCommit+"..HEAD"); got != "1" {
+		t.Fatal("extra commits:", got)
+	}
+	lease.Close()
+	input.CommitMessage = "different"
+	if _, err := a.Commit(ctx, input); err == nil {
+		t.Fatal("changed message reused invocation")
+	}
+}
+
+func TestPushLostReplyAndConflict(t *testing.T) {
+	a, remote := fixture(t)
+	prepare(t, a)
+	ctx := context.Background()
+	changeWorkspace(t, a)
+	candidate, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := contracts.PushInput{Invocation: invocation("push"), Candidate: candidate.Candidate}
+	if _, err := a.Push(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(filepath.Dir(remote), "artifacts", "job", "receipts", "push", "1.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Push(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	if got := testGit(t, remote, "rev-parse", "refs/heads/factory/job"); got != candidate.Candidate.Commit {
+		t.Fatal(got)
+	}
+	testGit(t, remote, "update-ref", "refs/heads/factory/job", candidate.Candidate.BaseCommit)
+	input.Visit = 2
+	if _, err := a.Push(ctx, input); err == nil {
+		t.Fatal("unexpected remote movement accepted")
+	}
+}
+
+func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
+	a, remote := fixture(t)
+	prepare(t, a)
+	ctx := context.Background()
+	changeWorkspace(t, a)
+	result, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: candidate"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate := contracts.CandidateRef{Repository: result.Candidate.Repository, BaseCommit: result.Candidate.BaseCommit, Commit: result.Candidate.Commit, WorkingBranch: result.Candidate.WorkingBranch}
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url."+remote+".insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/example/project.git")
+	reader := Materializer{}
+	checkout := filepath.Join(t.TempDir(), "candidate")
+	if err := reader.Materialize(ctx, "job", candidate, checkout); err == nil {
+		t.Fatal("review accepted an unpublished commit")
+	}
+	if _, err := a.Push(ctx, contracts.PushInput{Invocation: invocation("push"), Candidate: candidate}); err != nil {
+		t.Fatal(err)
+	}
+	// Advance the published branch after CI: review must still inspect the exact candidate SHA.
+	newer := testGit(t, remote, "commit-tree", candidate.Commit+"^{tree}", "-p", candidate.Commit, "-m", "later commit")
+	testGit(t, remote, "update-ref", "refs/heads/"+candidate.WorkingBranch, newer)
+	if err := reader.Materialize(ctx, "job", candidate, checkout); err != nil {
+		t.Fatal(err)
+	}
+	if head := testGit(t, checkout, "rev-parse", "HEAD"); head != candidate.Commit {
+		t.Fatalf("reviewed %s instead of %s", head, candidate.Commit)
+	}
+	if origin := testGit(t, checkout, "remote", "get-url", "origin"); origin != remote {
+		t.Fatal(origin)
+	}
+	data, err := os.ReadFile(filepath.Join(checkout, "code.txt"))
+	if err != nil || string(data) != "implemented" {
+		t.Fatal(string(data), err)
+	}
+	if err := os.WriteFile(filepath.Join(checkout, "stale.txt"), []byte("old review"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Materialize(ctx, "job", candidate, checkout); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(checkout, "stale.txt")); !os.IsNotExist(err) {
+		t.Fatal("stale candidate files survived", err)
+	}
+	for _, bad := range []contracts.CandidateRef{
+		{Repository: "file:///tmp/untrusted", BaseCommit: candidate.BaseCommit, Commit: candidate.Commit},
+		{Repository: candidate.Repository, BaseCommit: candidate.BaseCommit, Commit: "--upload-pack=bad"},
+		{Repository: candidate.Repository, BaseCommit: "invalid", Commit: candidate.Commit},
+	} {
+		if err := reader.Materialize(ctx, "job", bad, checkout); err == nil {
+			t.Fatal("invalid candidate accepted")
+		}
+	}
+	if head := testGit(t, checkout, "rev-parse", "HEAD"); head != candidate.Commit {
+		t.Fatal("invalid input replaced checkout")
+	}
+}
+
+func TestRejectInvalidCommitMessages(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	for _, message := range []string{" ", "bad\x00text", string([]byte{0xff}), strings.Repeat("x", 8193)} {
+		if _, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: message}); err == nil {
+			t.Fatal("invalid message accepted")
+		}
+	}
+}
+
+func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	ctx := context.Background()
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: prepared candidate"}
+	first, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := lease.Path()
+	// Recreate the durable state just before the branch update: only the internal ref pins C.
+	testGit(t, repo, "update-ref", "refs/heads/"+first.Candidate.WorkingBranch, first.Candidate.BaseCommit)
+	testGit(t, repo, "reflog", "expire", "--expire=now", "--all")
+	testGit(t, repo, "gc", "--prune=now")
+	lease.Close()
+	// Commit identity must come from the saved object, not reconstructed environment.
+	a.AuthorName = "Changed worker identity"
+	second, err := a.Commit(ctx, input)
+	if err != nil || first.Candidate != second.Candidate {
+		t.Fatal("prepared commit changed", err, first, second)
+	}
+	if got := testGit(t, repo, "status", "--porcelain"); got != "" {
+		t.Fatal("dirty recovery", got)
+	}
+}
+
+func TestCommitRetryRejectsNewEditsWithoutErasingThem(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	ctx := context.Background()
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"}
+	first, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := lease.Path()
+	if err := os.WriteFile(filepath.Join(repo, "code.txt"), []byte("unexpected edits"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lease.Close()
+	if _, err := a.Commit(ctx, input); err == nil {
+		t.Fatal("retry silently accepted changed files")
+	}
+	if got := testGit(t, repo, "rev-parse", "HEAD"); got != first.Candidate.Commit {
+		t.Fatal("retry changed commit", got)
+	}
+	if data, err := os.ReadFile(filepath.Join(repo, "code.txt")); err != nil || string(data) != "unexpected edits" {
+		t.Fatal("retry erased edits", string(data), err)
+	}
+}
+
+func TestCommitRetryPreservesUnexpectedStagedChanges(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	ctx := context.Background()
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"}
+	first, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := lease.Path()
+	file := filepath.Join(repo, "code.txt")
+	if err := os.WriteFile(file, []byte("staged change"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	testGit(t, repo, "add", "code.txt")
+	if err := os.WriteFile(file, []byte("implemented"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	lease.Close()
+	if _, err := a.Commit(ctx, input); err == nil {
+		t.Fatal("retry discarded staged changes")
+	}
+	if got := testGit(t, repo, "show", ":code.txt"); got != "staged change" {
+		t.Fatal("staged content lost", got)
+	}
+	if got := testGit(t, repo, "rev-parse", "HEAD"); got != first.Candidate.Commit {
+		t.Fatal("HEAD changed", got)
+	}
+}
+
+func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	ctx := context.Background()
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: prepared candidate"}
+	prepared, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := lease.Path()
+	// Recreate a crash after pinning C but before saving intent: HEAD is still P.
+	testGit(t, repo, "update-ref", "refs/heads/"+prepared.Candidate.WorkingBranch, prepared.Candidate.BaseCommit)
+	if err := os.Remove(filepath.Join(filepath.Dir(repo), "intents", "standalone", "commit-1.json")); err != nil {
+		t.Fatal(err)
+	}
+	lease.Close()
+	result, err := a.Commit(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := testGit(t, repo, "rev-list", "--count", result.Candidate.BaseCommit+"..HEAD"); got != "1" {
+		t.Fatal("duplicated prepared commit", got)
+	}
+	if got := testGit(t, repo, "status", "--porcelain"); got != "" {
+		t.Fatal("dirty result", got)
+	}
+}
+
+func TestCommitOperationalDiffFailureRemainsRetryable(t *testing.T) {
+	a, _ := fixture(t)
+	prepare(t, a)
+	changeWorkspace(t, a)
+	ctx := context.Background()
+	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"}
+	if _, err := a.Commit(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	binary, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := t.TempDir()
+	script := fmt.Sprintf("#!/bin/sh\nfor arg do\n if [ \"$arg\" = diff ]; then exit 128; fi\ndone\nexec %q \"$@\"\n", binary)
+	if err := os.WriteFile(filepath.Join(tools, "git"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
+	_, err = a.Commit(ctx, input)
+	if err == nil {
+		t.Fatal("missing Git failure")
+	}
+	var application *temporal.ApplicationError
+	if errors.As(err, &application) && application.NonRetryable() {
+		t.Fatal("operational Git failure marked nonretryable", err)
+	}
+}

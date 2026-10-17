@@ -28,8 +28,9 @@ func (briquettes *Briquettes) runClaude(ctx context.Context, request Request, re
 		"--tools", tools,
 		"--allowedTools", tools,
 	}
-	if reviewing {
-		args = append(args, "--json-schema", string(reviewSchema))
+	schema := request.ResultSchema
+	if len(schema) > 0 {
+		args = append(args, "--json-schema", string(schema))
 	}
 	if briquettes.config.Model != "" {
 		args = append(args, "--model", briquettes.config.Model)
@@ -42,7 +43,7 @@ func (briquettes *Briquettes) runClaude(ctx context.Context, request Request, re
 	if err != nil {
 		return "", fmt.Errorf("read Claude response: %w", err)
 	}
-	return decodeClaudeResult(output, reviewing)
+	return decodeClaudeResult(output, len(schema) > 0)
 }
 
 func decodeClaudeResult(output []byte, reviewing bool) (string, error) {

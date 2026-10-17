@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -11,7 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"example.com/software-factory/internal/api"
+	"github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 
 	"go.temporal.io/sdk/client"
 )
@@ -24,19 +28,31 @@ func main() {
 }
 
 func run() error {
-	address := os.Getenv("TEMPORAL_ADDRESS")
-	if address == "" {
-		address = "localhost:7233"
+	catalog, err := definition.Load(setting("WORKFLOW_DIR", "config/workflows"), setting("WORKER_DESCRIPTOR_DIR", "config/workers"), setting("PERSONA_DIR", "config/personas"))
+	if err != nil {
+		return fmt.Errorf("load configuration: %w", err)
 	}
-	temporalClient, err := client.Dial(client.Options{HostPort: address})
+	defaultWorkflow := setting("DEFAULT_WORKFLOW", "software-change")
+	if _, ok := catalog.Workflow(defaultWorkflow); !ok {
+		return fmt.Errorf("default workflow %q is not configured", defaultWorkflow)
+	}
+	store, err := artifact.New(setting("ARTIFACT_DIR", "output/artifacts"))
+	if err != nil {
+		return err
+	}
+	deadline, err := time.ParseDuration(setting("JOB_EXECUTION_TIMEOUT", "24h"))
+	if err != nil || deadline <= 0 {
+		return fmt.Errorf("JOB_EXECUTION_TIMEOUT must be a positive duration")
+	}
+	temporalClient, err := client.Dial(temporalconfig.Options())
 	if err != nil {
 		return err
 	}
 	defer temporalClient.Close()
-	return serveHTTP(&api.TemporalJobs{Client: temporalClient})
+	return serveHTTP(&api.TemporalJobs{Client: temporalClient, Catalog: catalog, DefaultWorkflow: defaultWorkflow, ExecutionTimeout: deadline}, store)
 }
 
-func serveHTTP(jobs *api.TemporalJobs) error {
+func serveHTTP(jobs *api.TemporalJobs, store *artifact.Store) error {
 	publicURL := os.Getenv("PUBLIC_URL")
 	if publicURL == "" {
 		publicURL = "http://localhost:8000"
@@ -45,7 +61,7 @@ func serveHTTP(jobs *api.TemporalJobs) error {
 		Addr: ":8000",
 		Handler: api.NewHandler(jobs, api.Config{
 			PublicURL: publicURL,
-			DataDir:   "/data/jobs",
+			Artifacts: store,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -66,4 +82,11 @@ func serveHTTP(jobs *api.TemporalJobs) error {
 		return nil
 	}
 	return err
+}
+
+func setting(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
 }

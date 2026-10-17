@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"strings"
 
-	"example.com/software-factory/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/process"
 )
 
 type Config struct {
@@ -19,17 +19,28 @@ type Config struct {
 	APIKey          string
 	KeyVariable     string
 	ExternalSandbox bool
+	Command         string
+	NativeConfigDir string
+	PassEnv         []string
+	ReadOnly        bool
 }
 
 // Request describes one fresh harness invocation. No conversation is resumed
-// after a worker crash; the activity retries from the last completed candidate.
+// after a worker crash; the activity retries with the existing workspace files.
+// Repo may survive retries; SessionDir must start empty and must not be resumed.
 type Request struct {
-	Prompt  string
-	Repo    string
-	LogPath string
-	Round   int
+	Prompt         string
+	Repo           string
+	LogPath        string
+	Round          int
+	SessionDir     string
+	ResultSchema   []byte
+	ResultContract string
+	ReadOnly       bool
 }
 
+// Briquettes adapts a configured native CLI. Temporal scheduling, workspace locking,
+// result validation, and commit recovery remain with the caller.
 type Briquettes struct {
 	config Config
 }
@@ -43,21 +54,26 @@ func New(config Config) (*Briquettes, error) {
 	return &Briquettes{config: config}, nil
 }
 
-func (briquettes *Briquettes) Code(ctx context.Context, request Request) (string, error) {
-	return briquettes.run(ctx, request, false)
-}
-
-func (briquettes *Briquettes) Review(ctx context.Context, request Request) (contracts.Review, error) {
-	answer, err := briquettes.run(ctx, request, true)
-	if err != nil {
-		return contracts.Review{}, err
+// Run starts a new conversation while leaving the caller's repository intact.
+// The temporary home contains approved native configuration, never old sessions.
+func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string, error) {
+	var err error
+	if request.SessionDir == "" {
+		request.SessionDir, err = os.MkdirTemp("", "factory-session-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(request.SessionDir)
 	}
-	return parseReview(answer)
+	if err := briquettes.prepareSession(request.SessionDir); err != nil {
+		return "", err
+	}
+	return briquettes.run(ctx, request, request.ReadOnly || briquettes.config.ReadOnly)
 }
 
 func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewing bool) (string, error) {
 	if briquettes.config.Backend == "mock" {
-		return runMock(request, reviewing)
+		return runStructuredMock(request)
 	}
 	if briquettes.config.APIKey == "" {
 		return "", fmt.Errorf("set %s for the %s backend", briquettes.config.KeyVariable, briquettes.config.Backend)
@@ -79,11 +95,17 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 	// CommandContext uses the activity's context and deadline. The Go worker
 	// starts the harness; Codex/Claude still owns all model/tool execution.
 	command := exec.CommandContext(ctx, name, args...)
+	if briquettes.config.Command != "" {
+		command = exec.CommandContext(ctx, briquettes.config.Command, args...)
+	}
 	command.Dir = request.Repo
 	command.Stdin = strings.NewReader(request.Prompt)
 	command.Stdout = log
 	command.Stderr = log
-	if err := command.Run(); err != nil {
+	if request.SessionDir != "" {
+		command.Env = briquettes.sessionEnvironment(request.SessionDir)
+	}
+	if err := process.Run(ctx, command); err != nil {
 		return fmt.Errorf("%s failed: %w; log: %s", name, err, request.LogPath)
 	}
 	return nil

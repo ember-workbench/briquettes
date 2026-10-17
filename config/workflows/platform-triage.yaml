@@ -1,0 +1,25 @@
+schema_version: 1
+name: platform-triage
+start: investigate
+outcomes: [reported]
+inputs:
+  task: {type: string, required: true}
+  issue_url: {type: url}
+defaults:
+  on_limit: end:reported
+steps:
+  - id: investigate
+    operation: agent.run
+    worker: coder
+    persona: coder
+    with:
+      result_contract: {value: report}
+      instructions:
+        value: >-
+          Investigate the task using the configured tools. Read the Trollee issue
+          if supplied and accessible. Produce findings and recommended next
+          steps as a report. Do not modify infrastructure or update the issue.
+      task: {from: inputs.task}
+      issue_url: {from: inputs.issue_url, default: ""}
+    routes:
+      completed: end:reported

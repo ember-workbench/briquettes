@@ -1,9 +1,0 @@
-{
-  "type": "object",
-  "additionalProperties": false,
-  "properties": {
-    "approved": {"type": "boolean"},
-    "feedback": {"type": "string"}
-  },
-  "required": ["approved", "feedback"]
-}

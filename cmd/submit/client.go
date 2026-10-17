@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"example.com/software-factory/internal/contracts"
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2aclient"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 type jobClient struct {
@@ -39,7 +39,8 @@ func (client *jobClient) submit(ctx context.Context, job contracts.Job) (contrac
 		return submission, err
 	}
 
-	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: job.Task})
+	text := job.Inputs["task"]
+	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: text})
 	if job.ID != "" {
 		message.ID = job.ID
 	}
@@ -48,8 +49,9 @@ func (client *jobClient) submit(ctx context.Context, job contracts.Job) (contrac
 		Message: message,
 		Config:  &a2a.MessageSendConfig{Blocking: &blocking},
 		Metadata: map[string]any{"factory": struct {
-			MaxRounds int `json:"max_rounds"`
-		}{MaxRounds: job.MaxRounds}},
+			Workflow string            `json:"workflow,omitempty"`
+			Inputs   map[string]string `json:"inputs,omitempty"`
+		}{Workflow: job.Workflow, Inputs: job.Inputs}},
 	})
 	if err != nil {
 		return contracts.Submission{}, err

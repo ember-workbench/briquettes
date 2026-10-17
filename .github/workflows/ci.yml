@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: docker/setup-compose-action@v2
+      - name: Check formatting
+        run: |
+          files="$(gofmt -l cmd internal tests/integration)"
+          if [ -n "$files" ]; then
+            printf 'Run gofmt on:\n%s\n' "$files"
+            exit 1
+          fi
+      - name: Run tests
+        run: go test ./... -timeout 90s
+      - name: Ensure the race detector has a C compiler
+        run: |
+          if ! command -v gcc >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y gcc libc6-dev
+          fi
+      - name: Run race checks
+        run: go test -race ./internal/... -timeout 90s
+      - name: Run vet
+        run: go vet ./...
+      - name: Build image and verify recovery and replay
+        run: |
+          log_file="${RUNNER_TEMP}/factory-integration.log"
+          if ! scripts/ci-integration.sh >"$log_file" 2>&1; then
+            cat "$log_file"
+            exit 1
+          fi
+          echo 'Image build and integration tests passed.'
+      - name: Clean integration resources
+        if: always()
+        run: |
+          log_file="${RUNNER_TEMP}/factory-cleanup.log"
+          if ! scripts/ci-integration.sh cleanup >"$log_file" 2>&1; then
+            cat "$log_file"
+            exit 1
+          fi
+
+  image:
+    if: >-
+      github.event_name == 'push' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE_REPOSITORY: ocr.dergito.com/briquettes/briquettes
+      EVENT_NAME: ${{ github.event_name }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Build and push the shared runtime image
+        run: |
+          revision="$(git rev-parse HEAD)"
+          short_sha="${revision:0:7}"
+          tags=("${IMAGE_REPOSITORY}:sha-${short_sha}")
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            tags+=("${IMAGE_REPOSITORY}:dev-pr-${PR_NUMBER}-${short_sha}")
+          else
+            tags+=("${IMAGE_REPOSITORY}:0.${BUILD_NUMBER}.0" "${IMAGE_REPOSITORY}:latest")
+          fi
+          args=(
+            --platform linux/amd64
+            --target production
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
+            --label "org.opencontainers.image.revision=${revision}"
+            --output "type=image,push=true,oci-mediatypes=true"
+          )
+          for tag in "${tags[@]}"; do args+=(--tag "$tag"); done
+          log_file="${RUNNER_TEMP}/factory-image.log"
+          if ! docker buildx build "${args[@]}" . >"$log_file" 2>&1; then
+            cat "$log_file"
+            exit 1
+          fi
+          printf 'Published: %s\n' "${tags[@]}" >> "$GITHUB_STEP_SUMMARY"

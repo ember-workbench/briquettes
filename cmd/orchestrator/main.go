@@ -5,8 +5,9 @@ import (
 	"log/slog"
 	"os"
 
-	"example.com/software-factory/internal/contracts"
-	"example.com/software-factory/internal/orchestrator"
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/orchestrator"
+	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
@@ -21,11 +22,7 @@ func main() {
 }
 
 func run() error {
-	address := os.Getenv("TEMPORAL_ADDRESS")
-	if address == "" {
-		address = "localhost:7233"
-	}
-	temporalClient, err := client.Dial(client.Options{HostPort: address})
+	temporalClient, err := client.Dial(temporalconfig.Options())
 	if err != nil {
 		return err
 	}

@@ -6,14 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"regexp"
-	"strings"
-)
-
-const (
-	DefaultRounds = 3
-	MaximumRounds = 5
 )
 
 var (
@@ -26,31 +19,29 @@ func ValidJobID(id string) bool {
 	return jobIDPattern.MatchString(id)
 }
 
-// PrepareJob fills optional fields and validates the submitted request.
-func PrepareJob(job Job) (Job, error) {
-	if job.ID == "" {
-		var id [16]byte
-		if _, err := rand.Read(id[:]); err != nil {
-			return Job{}, fmt.Errorf("generate job ID: %w", err)
-		}
-		job.ID = hex.EncodeToString(id[:])
+// Job selects a configured workflow and supplies only its declared inputs.
+type Job struct {
+	ID          string            `json:"job_id,omitempty"`
+	Workflow    string            `json:"workflow,omitempty"`
+	Inputs      map[string]string `json:"inputs,omitempty"`
+	MessageText string            `json:"-"`
+}
+
+type JobStatus struct {
+	ID                string             `json:"job_id"`
+	State             string             `json:"state"`
+	Error             string             `json:"error,omitempty"`
+	ExecutionResult   *ExecutionResult   `json:"execution_result,omitempty"`
+	ExecutionProgress *ExecutionProgress `json:"execution_progress,omitempty"`
+}
+
+// NewJobID generates the same bounded ID format accepted by both transports.
+func NewJobID() (string, error) {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", err
 	}
-	if !ValidJobID(job.ID) {
-		return Job{}, fmt.Errorf("%w: job_id must contain 1–80 letters, digits, underscores, or hyphens", ErrInvalidJob)
-	}
-	if strings.TrimSpace(job.Task) == "" {
-		job.Task = DefaultTask
-	}
-	if len(job.Task) > 16000 {
-		return Job{}, fmt.Errorf("%w: task exceeds 16000 bytes", ErrInvalidJob)
-	}
-	if job.MaxRounds == 0 {
-		job.MaxRounds = DefaultRounds
-	}
-	if job.MaxRounds < 1 || job.MaxRounds > MaximumRounds {
-		return Job{}, fmt.Errorf("%w: max_rounds must be between 1 and %d", ErrInvalidJob, MaximumRounds)
-	}
-	return job, nil
+	return hex.EncodeToString(id[:]), nil
 }
 
 // Submission acknowledges durable acceptance, not completion of the job.

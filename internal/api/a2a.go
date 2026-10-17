@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"example.com/software-factory/internal/contracts"
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2asrv"
+	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 // a2aHandler adapts the SDK's typed requests to our application service. It uses
@@ -35,9 +36,9 @@ func (handler *a2aHandler) OnSendMessage(ctx context.Context, params *a2a.Messag
 		return nil, a2aError(err)
 	}
 	return taskFromStatus(contracts.JobStatus{
-		ID:       submission.JobID,
-		State:    "running",
-		Progress: &contracts.Progress{Stage: "queued"},
+		ID:                submission.JobID,
+		State:             "running",
+		ExecutionProgress: &contracts.ExecutionProgress{Stage: "queued"},
 	})
 }
 
@@ -87,28 +88,29 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 		}
 	}
 	prompt := strings.Join(parts, "\n")
-	if strings.TrimSpace(prompt) == "" {
-		return contracts.Job{}, fmt.Errorf("text is required: %w", a2a.ErrInvalidParams)
+	var options struct {
+		Workflow string            `json:"workflow"`
+		Inputs   map[string]string `json:"inputs"`
 	}
 
-	var options struct {
-		MaxRounds int `json:"max_rounds"`
-	}
 	if value, exists := params.Metadata["factory"]; exists {
 		encoded, err := json.Marshal(value)
 		if err != nil {
 			return contracts.Job{}, a2a.ErrInvalidParams
 		}
-		if err := json.Unmarshal(encoded, &options); err != nil {
+		decoder := json.NewDecoder(bytes.NewReader(encoded))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&options); err != nil {
 			return contracts.Job{}, a2a.ErrInvalidParams
 		}
 	}
 	// Stable IDs make a retransmitted message address the original workflow.
 	sum := sha256.Sum256([]byte("factory:" + params.Message.ID))
 	return contracts.Job{
-		ID:        hex.EncodeToString(sum[:16]),
-		Task:      prompt,
-		MaxRounds: options.MaxRounds,
+		ID:          hex.EncodeToString(sum[:16]),
+		MessageText: prompt,
+		Workflow:    options.Workflow,
+		Inputs:      options.Inputs,
 	}, nil
 }
 
@@ -120,8 +122,8 @@ func taskFromStatus(status contracts.JobStatus) (*a2a.Task, error) {
 		Status:    a2a.TaskStatus{State: taskState(status.State), Timestamp: &now},
 		Metadata:  map[string]any{"factory": status},
 	}
-	if status.Result != nil {
-		report, err := json.Marshal(status.Result)
+	if status.ExecutionResult != nil {
+		report, err := json.Marshal(status.ExecutionResult)
 		if err != nil {
 			return nil, err
 		}
@@ -161,7 +163,7 @@ func a2aError(err error) error {
 func agentCard(publicURL string) *a2a.AgentCard {
 	return &a2a.AgentCard{
 		Name:               "software_factory",
-		Description:        "Implement and review a change to the demo Go project.",
+		Description:        "Run configured durable workflows using ordinary activities and agent personas.",
 		Version:            "1.0.0",
 		ProtocolVersion:    "0.3.0",
 		URL:                strings.TrimRight(publicURL, "/") + "/a2a",
@@ -171,7 +173,7 @@ func agentCard(publicURL string) *a2a.AgentCard {
 		Skills: []a2a.AgentSkill{{
 			ID:          "implement",
 			Name:        "Implement and review",
-			Description: "Run a durable coder/reviewer workflow and return a candidate patch.",
+			Description: "Select a configured workflow through factory metadata and return its durable results.",
 			Tags:        []string{"coding", "review"},
 		}},
 	}

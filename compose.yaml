@@ -8,14 +8,25 @@ x-service: &service
       condition: service_healthy
   environment: &temporal-env
     TEMPORAL_ADDRESS: temporal:7233
+    TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
+
+x-agent-env: &agent-env
+  <<: *temporal-env
+  ARTIFACT_DIR: /artifacts
+  WORKSPACE_ROOT: /workspaces
+  CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
+  ANTHROPIC_BASE_URL: ${CLAUDE_BASE_URL:-}
+  CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
 
 services:
   temporal:
     image: temporalio/temporal:latest
     command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/temporal.db", "--ui-ip", "0.0.0.0"]
     ports:
-      - "127.0.0.1:7233:7233"
-      - "127.0.0.1:8233:8233"
+      - "127.0.0.1:${TEMPORAL_PORT:-7233}:7233"
+      - "127.0.0.1:${TEMPORAL_UI_PORT:-8233}:8233"
     volumes:
       - temporal-data:/home/temporal
     healthcheck:
@@ -30,11 +41,16 @@ services:
     command: ["api"]
     environment:
       <<: *temporal-env
-      PUBLIC_URL: http://localhost:8000
+      PUBLIC_URL: http://localhost:${API_PORT:-8000}
+      WORKFLOW_DIR: /config/workflows
+      WORKER_DESCRIPTOR_DIR: /config/workers
+      PERSONA_DIR: /config/personas
+      ARTIFACT_DIR: /artifacts
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
-      - factory-data:/data:ro
+      - ./config:/config:ro
+      - artifacts:/artifacts:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 5s
@@ -44,41 +60,54 @@ services:
   orchestrator:
     <<: *service
     command: ["orchestrator"]
-    environment:
-      <<: *temporal-env
-    volumes: []
 
-  # The coder publishes repositories; reviewer and API mount them read-only.
   coder:
     <<: *service
-    command: ["coder"]
+    command: ["worker"]
     environment:
-      <<: *temporal-env
+      <<: *agent-env
       AGENT_BACKEND: ${CODER_BACKEND:-codex}
       AGENT_MODEL: ${CODER_MODEL:-}
-      CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
-      ANTHROPIC_BASE_URL: ${CLAUDE_BASE_URL:-}
-      CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
+      WORKER_DESCRIPTOR_FILE: /config/workers/coder.yaml
+      PERSONA_FILE: /config/personas/coder.yaml
+      GIT_AUTHOR_NAME: ${FACTORY_GIT_NAME:-Factory}
+      GIT_AUTHOR_EMAIL: ${FACTORY_GIT_EMAIL:-factory@example.invalid}
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
+      GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
-      - factory-data:/data
+      - ./config:/config:ro
+      - coder-workspaces:/workspaces
+      - artifacts:/artifacts
 
   reviewer:
     <<: *service
-    command: ["reviewer"]
+    command: ["worker"]
     environment:
-      <<: *temporal-env
+      <<: *agent-env
       AGENT_BACKEND: ${REVIEWER_BACKEND:-codex}
       AGENT_MODEL: ${REVIEWER_MODEL:-}
-      CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
-      ANTHROPIC_BASE_URL: ${CLAUDE_BASE_URL:-}
-      CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
+      WORKER_DESCRIPTOR_FILE: /config/workers/reviewer.yaml
+      PERSONA_FILE: /config/personas/reviewer.yaml
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
+      GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
-      - factory-data:/data:ro
-      - review-data:/reviews
+      - ./config:/config:ro
+      - reviewer-workspaces:/workspaces
+      - artifacts:/artifacts
+
+  github:
+    <<: *service
+    command: ["worker"]
+    environment:
+      <<: *temporal-env
+      WORKER_DESCRIPTOR_FILE: /config/workers/github.yaml
+      ARTIFACT_DIR: /artifacts
+      GH_TOKEN: ${GH_TOKEN:-}
+    volumes:
+      - ./config:/config:ro
+      - artifacts:/artifacts
 
   client:
     image: local/software-factory
@@ -90,5 +119,6 @@ services:
 
 volumes:
   temporal-data:
-  factory-data:
-  review-data:
+  artifacts:
+  coder-workspaces:
+  reviewer-workspaces:

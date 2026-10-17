@@ -1,286 +1,229 @@
-# Local software factory: Go + Temporal + Codex / Claude
+# Configurable software factory
 
-A small factory with separate Go services for HTTP/A2A ingress, orchestration,
-coding, and review. The coder and reviewer invoke the existing Codex or Claude
-Code harness; this project does not implement another model/tool loop.
+A small Go application for serial, YAML-defined workflows on Temporal. HTTP and
+A2A submit jobs; ordinary activities handle Git and GitHub CI; selected steps run
+Codex or Claude with a configured persona.
+
+Start with [How briquettes works](docs/how-it-works.md) for architecture,
+workflow, and recovery diagrams, plus the boundaries between retries, sessions,
+and persistent workspaces.
+
+The [software-change workflow](config/workflows/software-change.yaml) runs:
 
 ```text
-curl / Go client / A2A client
-             |
-             v
-         API ingress ------> Temporal (durable workflow + task queues)
-                                 |
-                           orchestrator worker
-                                 |
-                      coder -> reviewer -> approved patch
-                        ^          |
-                        +-- feedback, up to max_rounds
+prepare → code + commit → push → PR → GitHub CI → review → approved
+              ↑                         │          │
+              └──── actionable feedback ─┴──────────┘
 ```
 
-The included project is deliberately small: a Go `Slugify` function that needs
-implementing. Each job gets its own Git repository in a Docker volume. The
-reviewer reads a copy of the candidate, restores the original acceptance test
-from the image, and runs it. The test and function live together in `demo/`;
-`go.work` exposes both modules to Go editors.
-The result is a local commit and downloadable patch. Nothing is pushed, merged,
-or deployed.
+Revisions are bounded. Infrastructure failures retry the failed activity; a push
+failure does not repeat implementation. CI inspections return pending and the
+workflow waits using durable Temporal timers. The CI activity inspects reported check runs, suites, and commit statuses for
+the exact candidate SHA. Absent or unfinished checks remain pending; all
+reported checks must succeed. This simple gate cannot detect expected checks
+that GitHub has not reported.
 
-## Start with real agents
+[Platform triage](config/workflows/platform-triage.yaml) reuses the coder persona
+for a report-only workflow, without requiring a repository. New operations are
+ordinary typed Go activities added to the explicit operation registry.
 
-Start Docker Desktop or OrbStack. Copy the settings if you don't already have a
-`.env`, then edit it:
+The bundled `config/` files remain complete standalone defaults for local and
+Compose use. Homelab independently owns its deployment configuration and mounts
+it read-only; the application has no dependency on that repository.
 
-```sh
-cp -n .env.example .env
-```
+## Run with real agents
 
-The included `.env` is configured for **Codex coder + Codex reviewer** through
-`https://service-01.example.invalid/llm/codex/v1`, with a placeholder key. You do not
-need to supply OpenAI or Anthropic credentials for this gateway. Both roles use `gpt-6.1-sol`; change `CODER_MODEL` and `REVIEWER_MODEL`
-to select another model offered by the gateway.
+Copy `.env.example` to `.env` if needed. The intended Codex gateway is
+`https://service-01.example.invalid/llm/codex/v1`; the default Git rewrite points at
+`https://service-01.example.invalid/git/`. Set `GIT_PROXY_BASE_URL` with a trailing
+slash to change it. Submitted and persisted repository URLs remain canonical
+GitHub HTTPS URLs.
 
-Codex is configured with an explicit custom Responses API provider, including
-the `/v1` prefix. `/llm/ollama` is not used by these workers.
-
-To use Claude instead, select `claude` for either backend and configure
-`ANTHROPIC_API_KEY` and optionally `CLAUDE_BASE_URL` for an Anthropic-compatible
-provider. To call OpenAI directly, set `CODEX_BASE_URL=https://api.openai.com/v1`
-and replace `CODEX_API_KEY` with your API key.
+Supply `GH_TOKEN` only to the GitHub worker with contents, checks, commit statuses,
+and Actions read access, plus pull requests read/write access. The configured
+PR operation opens or reuses a PR before CI inspection. The target repository
+must trigger checks on PR creation/updates or candidate branch pushes; the
+application does not dispatch workflows or reruns.
 
 ```sh
 docker compose up --build -d --wait
-docker compose run --rm client --wait
+docker compose run --rm client \
+  --workflow software-change \
+  --repository https://github.com/OWNER/REPOSITORY.git \
+  --base-branch main \
+  --issue-url https://trollee.example/issues/123 --wait \
+  'Implement the requested change'
 ```
 
-The client shows progress and prints the result, including commit SHA, reviewer
-feedback, each round, and a `patch_url`. Live runs use your configured gateway.
+Use `--a2a` for A2A submission. `--branch` optionally sets the working branch;
+otherwise it is `factory/<job_id>`. The optional issue URL is explicit prompt
+context. A persona accesses it only through tools supplied by its deployment.
 
-Open:
+Factory API: <http://localhost:8000>; Temporal UI: <http://localhost:8233>.
 
-- Factory API: <http://localhost:8000>
-- Temporal UI and execution history: <http://localhost:8233>
-- A2A agent card: <http://localhost:8000/.well-known/agent-card.json>
+All services use `TEMPORAL_ADDRESS` and `TEMPORAL_NAMESPACE`. The application
+defaults to namespace `briquettes`; provision it on your Temporal server
+before starting services. The Compose stacks explicitly select the development
+server's existing `default` namespace. Keep all clients, including replay tools,
+on the same namespace.
 
-Compose starts four distinct executables: `api`, `orchestrator`, `coder`, and
-`reviewer`. There is no role switch. They share a build image; coder and reviewer
-choose their CLI backend using configuration. All four connect to Temporal over
-gRPC at `temporal:7233`; they do not call one another over HTTP.
+## Run the isolated mock demonstration
 
-## See the pipeline without credentials
-
-This mode exercises the same Temporal workflow and filesystem activities, but
-uses a deterministic fake agent instead of calling a model. Its first candidate
-intentionally fails acceptance; the second fixes it so you see a revision cycle.
+This stack calls no model or GitHub endpoint. A local bare repository receives
+real commits and pushes. A deterministic `gh` fixture simulates pending, failed,
+and passing CI; the first push is deliberately rejected once. The integration
+test restarts the coder, checks its preserved workspace, validates the final
+candidate, submits triage through A2A, and replays configured workflow histories.
+Docker Compose 2.24.4 or newer is needed for the override file's `!override` tags.
 
 ```sh
-CODER_BACKEND=mock REVIEWER_BACKEND=mock docker compose up --build -d --wait
-docker compose run --rm client --wait
+docker compose -p briquettes-test -f compose.yaml -f compose.mock.yaml \
+  up --build -d --wait
+FACTORY_INTEGRATION=1 go test ./tests/integration -v -timeout 5m
+# Stop this test stack while retaining its data:
+docker compose -p briquettes-test -f compose.yaml -f compose.mock.yaml \
+  down
 ```
 
-To switch back, configure credentials and run `docker compose up -d --wait`
-without those overrides. Existing jobs retain their completed results; submit a
-new job to try the changed configuration.
+Mock ports are 18000 (API), 17233 (Temporal), and 18233 (UI). Ordinary `go test
+./...` skips this integration test. The nested `tests/fixtures/slug-project` module deliberately starts
+with an unimplemented function; acceptance tests run on the generated candidate.
 
-## Start a job over HTTP
+## Submit over HTTP or A2A
 
 ```sh
-curl -fsS http://localhost:8000/jobs \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "job_id": "slug-demo-1",
-    "task": "Implement Slugify in slugify.go according to the README.",
-    "max_rounds": 3
-  }'
+curl -fsS http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{
+  "job_id": "change-1",
+  "workflow": "software-change",
+  "inputs": {
+    "task": "Implement the requested change",
+    "repository": "https://github.com/OWNER/REPOSITORY.git",
+    "base_branch": "main",
+    "issue_url": "https://trollee.example/issues/123"
+  }
+}'
+curl -fsS http://localhost:8000/jobs/change-1
+curl -fsS -X POST http://localhost:8000/jobs/change-1/cancel
 ```
 
-This returns HTTP 202 immediately. Poll:
+Submission returns 202 after Temporal accepts it. Status exposes
+`execution_progress` while running and `execution_result` after completion.
+A completed workflow can end in `changes_requested`; exhausted operational retries
+fail the execution. Each history entry contains its typed exported results.
+Artifacts download through `/jobs/<job_id>/artifacts/<artifact_id>`.
+
+Reusing a job ID addresses the first accepted execution, even if the new body
+differs. Temporal's history retention bounds this deduplication window.
+
+The A2A agent card is at `/.well-known/agent-card.json`. A2A 0.3 supports
+`message/send`, `tasks/get`, and `tasks/cancel`, asynchronously. Supply
+`metadata.factory.workflow` and `metadata.factory.inputs` in `message/send`;
+message text supplies `task` only when that input is declared and not explicit.
+Reusing a `messageId` produces the same job ID. Result metadata contains the same
+factory status as HTTP.
+
+## Configuration and responsibility boundaries
+
+The API loads ordinary YAML files at startup from `WORKFLOW_DIR`,
+`WORKER_DESCRIPTOR_DIR`, and `PERSONA_DIR` (defaults under `config/`). ConfigMaps
+can mount these directories; the application has no Kubernetes API dependency.
+Restart the API after changing the catalog. Each accepted job stores an immutable
+resolved snapshot in Temporal, including public persona instructions and worker
+revisions. Changes affect later submissions. Keep workers for older revisions
+available while their executions remain active.
+
+Workers load `WORKER_DESCRIPTOR_FILE`, and agent workers also load `PERSONA_FILE`.
+Descriptors advertise operations, result contracts, queues and workspace owners.
+Private model configuration, credentials and tool access belong to deployments,
+not workflow YAML. `AGENT_NATIVE_CONFIG_DIR` supplies selected native settings;
+`AGENT_PASS_ENV` explicitly permits extra variables in agent processes. Settings
+are copied into a fresh session home for every invocation; conversation histories
+are never copied. Adding a persona means supplying its descriptor, instructions,
+worker deployment and matching catalog entries.
+
+A workspace is identified by `(job_id, persona_id)` under `WORKSPACE_ROOT`.
+Attempts and revision visits reuse its files with a new agent session. A filesystem
+lock serializes writers; deployment owns storage fencing across nodes and must
+terminate the complete container/process tree when replacing a crashed worker.
+Coder and reviewer have separate volumes. Reviewer candidates live under `candidate/`;
+its persistent `notes/` directory survives candidate replacement. Candidates cross worker boundaries as canonical repository, branch, baseline and
+commit references. A receiving worker fetches the exact published SHA through the
+same configured Git transport used by prepare and push; it never substitutes a
+moving branch tip or implicitly publishes an unpublished candidate. Workflow YAML
+must put `git.push` before a remote candidate consumer. Logs, reports
+and completion receipts use `ARTIFACT_DIR`; producer-local checkout paths do not
+travel in workflow messages. Temporal persists references and outputs, while
+the artifact store and workspace volumes persist files. Back up all three.
+
+The implementation agent proposes a structured summary and commit message.
+Worker code records that accepted answer, commits the owned workspace, and verifies
+that HEAD is the returned candidate and the working tree has no tracked or
+nonignored untracked changes before reporting success. Ignored build products may
+remain. Push is a separate activity consuming that exact SHA. No full-worktree
+archive or Git bundle is created. A standalone `git.commit` operation remains
+available for other workspace-modifying activities.
+
+Accepted answers and prepared commit intents live beside the job/persona workspace
+on its PVC. After an agent interruption, a fresh session sees partial edits. After
+an answer is accepted, retries skip the agent and recover the prepared commit. Its
+SHA is recorded and pinned in the existing Git object database before the branch
+moves; a retry recognizes the same commit after a lost reply. Unexpected edits or
+branch movement fail without overwriting work. `github.pr.create` reconciles an
+existing matching open PR before creating one and exports its URL. A retry after
+a lost response reuses the created PR. Closed, ambiguous, or mismatched PRs fail
+explicitly. Its placement is controlled by workflow YAML.
+
+| Entry point / package | Responsibility |
+| --- | --- |
+| `cmd/api`, `internal/api` | HTTP/A2A translation, catalog resolution, submission/status/cancel |
+| `cmd/orchestrator`, `internal/orchestrator` | Serial routes, visit limits, retries and polling timers |
+| `cmd/worker` | Compose only advertised typed activities and private worker dependencies |
+| `internal/definition`, `internal/operations` | Strict YAML, graph/binding validation, typed dispatch metadata |
+| `internal/agent`, `internal/harness` | Persona prompts and result validation; native CLI/session/process lifetime |
+| `internal/gitops`, `internal/githubci` | Mechanical Git operations and short `gh` inspections |
+| `internal/workspace`, `internal/artifact` | Workspace ownership; immutable objects and durable receipts |
+
+The orchestrator has no repository mount, model key, GitHub token or harness.
+A GitHub-only worker needs no model configuration. The original fixed demo
+pipeline and its compatibility services have been removed.
+`tests/fixtures/slug-project` is used only by the mock integration stack.
+
+Detailed contracts: [design](docs/superpowers/specs/2026-10-17-configurable-factory-design.md)
+and [workflow contract](docs/superpowers/specs/2026-10-17-workflow-contract.md).
+The CLI's [`gh run view`](https://cli.github.com/manual/gh_run_view) and
+[paginated API](https://cli.github.com/manual/gh_api) supply exact CI run data.
+
+## Verify
 
 ```sh
-curl -fsS http://localhost:8000/jobs/slug-demo-1
+go test ./...
+go test -race ./internal/...
+go vet ./...
+docker compose config --quiet
 ```
 
-Once complete, `result.outcome` is `approved` or `changes_requested`. A workflow
-that finishes its review budget is completed even if the final candidate wasn't
-approved. Infrastructure or harness failures instead fail the workflow after its
-activity retry policy is exhausted; inspect Temporal UI and worker logs.
+The shared worker image includes Git, `gh`, Go, Node.js/npm, curl, and the Codex
+and Claude CLIs. Deployment manifests can select an extended image when a persona
+needs additional runtimes. Mount configuration read-only and supply a writable
+workspace PVC and artifact location. Workers create their directories themselves;
+no init container is required. Native CLIs run noninteractively with fresh session
+homes. Relative and dangling source symlinks are supported when their resolved
+targets remain inside the source tree; escaping links are rejected.
 
-Download the patch using the round in the result, for example:
+GitHub Actions runs the [CI workflow](.github/workflows/ci.yml) on pull request
+creation/updates/reopening and pushes to `main`, using the same self-hosted runner
+scale set as Trollee. Go tests, race checks and vet run on the briquettes. The
+[integration script](scripts/ci-integration.sh) builds the application and runs
+mock recovery/replay beside the Docker daemon, so remote Docker needs no checkout
+bind mounts or host port forwarding. Each run owns separate images, volumes and
+network resources; cleanup never prunes the shared daemon.
 
-```sh
-curl -fsS http://localhost:8000/jobs/slug-demo-1/artifacts/round-1.patch -o candidate.patch
-```
-
-Cancel a running job:
-
-```sh
-curl -fsS -X POST http://localhost:8000/jobs/slug-demo-1/cancel
-```
-
-A `job_id` is an idempotency key: repeated submissions address the original job,
-even if the new body differs. Omit it to generate a fresh ID, or change it to run
-again. Temporal's configured history retention bounds this deduplication window.
-
-## Start the same flow over A2A
-
-Use the bundled Go client:
-
-```sh
-docker compose run --rm client --a2a --wait
-```
-
-Or submit A2A 0.3 JSON-RPC directly:
-
-```sh
-curl -fsS http://localhost:8000/a2a \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "jsonrpc": "2.0",
-    "id": "submit-1",
-    "method": "message/send",
-    "params": {
-      "message": {
-        "kind": "message",
-        "messageId": "slug-a2a-1",
-        "role": "user",
-        "parts": [{"kind": "text", "text": "Implement Slugify according to the README."}]
-      },
-      "configuration": {"blocking": false},
-      "metadata": {"factory": {"max_rounds": 3}}
-    }
-  }'
-```
-
-Take the task ID from `result.id`, then poll it:
-
-```sh
-curl -fsS http://localhost:8000/a2a \
-  -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":"poll-1","method":"tasks/get","params":{"id":"TASK_ID"}}'
-```
-
-`tasks/cancel` uses the same parameters and requests cooperative cancellation;
-poll to observe the terminal state. Reusing `messageId` deduplicates submission.
-
-The official A2A Go SDK handles JSON-RPC and protocol types on both sides.
-Our Temporal-backed adapter supports this async A2A 0.3 subset: `message/send`, `tasks/get`, and
-`tasks/cancel`. It doesn't support streaming, push notifications, multi-turn
-input, or blocking requests. Final A2A artifacts contain the factory report and
-patch URL. A2A is an ingress adapter, not the internal task transport.
-
-## What Temporal does here
-
-Temporal stores workflow history and distributes activities to the coder and
-reviewer task queues. The orchestrator is ordinary Go workflow code, not an LLM.
-Completed activity results are recorded in Temporal history. There are no
-manual heartbeats: a lost activity is detected by its 15-minute execution timeout. An incomplete activity may execute again; each
-retry uses a fresh workspace based on the last completed candidate. There is no
-custom task queue, completion-receipt cache, or file-lock scheduler.
-
-Temporal does not accept arbitrary webhooks or subscribe to NATS subjects by
-itself. This API is the ingress adapter: it calls `ExecuteWorkflow`. A webhook
-handler or NATS consumer would do the same thing, using an upstream event ID as
-the workflow ID and acknowledging delivery after Temporal accepts it. No NATS
-server is needed for this example.
-
-Temporal history and candidate repositories persist across `docker compose down`
-and worker restarts. This doesn't resume a killed harness midway through its
-conversation: an interrupted activity can rerun and repeat model calls. Completed
-activity results are reused by Temporal during workflow replay. Candidate files
-must remain available in their Docker volume.
-
-## Configuration and boundaries
-
-- `CODEX_BASE_URL` must expose the OpenAI **Responses API**. The original Ollama
-  **Chat Completions** endpoint isn't a drop-in replacement.
-- `CLAUDE_BASE_URL` must expose the Anthropic **Messages API**.
-- API keys are supplied through `.env`; host login files are not mounted.
-- The demo uses non-root Docker containers as the Codex execution boundary
-  (`CODEX_EXTERNAL_SANDBOX=true`). Set it to `false` to use Codex's nested sandbox
-  if your Docker environment supports it. No host project or Docker socket is
-  mounted. This is a local trusted-workload demo, not isolation for hostile code.
-- Claude's coder gets read/write/edit tools; its reviewer gets read/search tools.
-  The worker runs acceptance checks, so Claude doesn't need shell access here.
-- The reviewer's candidate volume is read-only. Review scratch files and harness
-  logs live separately. Coder logs live beside the candidate repositories.
-- Temporal runs its SQLite-backed development server with persistent storage.
-  All published ports bind to localhost. The API is unauthenticated for local use.
-- Factory history and patches may contain code or task details. Keep credentials
-  out of tasks and repositories.
-
-To target your own project, replace `demo/` (including its acceptance test) and rebuild. The
-current API intentionally starts jobs on this bundled project; it does not clone
-arbitrary remote repositories or open PRs. Add required build tools to the image
-when expanding beyond a standard-library Go project.
-
-## Service boundaries in the code
-
-Start at the `main.go` for the container you want to understand. Each entry point
-wires only that service; there is no shared startup dispatcher or combined
-coder/reviewer activity struct.
-
-| Container | Entry point | Implementation | Responsibility |
-| --- | --- | --- | --- |
-| API | `cmd/api/main.go` | `internal/api/` | HTTP/A2A handlers and Temporal submit/query/cancel client |
-| Orchestrator | `cmd/orchestrator/main.go` | `internal/orchestrator/workflow.go` | Durable code → review → revise or finish decisions |
-| Coder | `cmd/coder/main.go` | `internal/coder/` | Coding prompt, candidate workspace, harness invocation, Git commit and patch |
-| Reviewer | `cmd/reviewer/main.go` | `internal/reviewer/` | Review prompt, acceptance checks and independent harness review |
-| Client | `cmd/submit/main.go` | `cmd/submit/` | Submit and poll over HTTP or A2A |
-
-Service packages do not import one another. The API starts the workflow by its
-stable name, and the orchestrator schedules activities by their stable names.
-These names and task queues live in `internal/contracts/temporal.go`; the messages
-passed between services live alongside them. Keeping those names unchanged also
-preserves compatibility with existing Temporal histories.
-
-Only three packages are shared:
-
-- `internal/contracts/`: message types, job validation, and Temporal names; no SDK dependencies.
-- `internal/harness/`: Codex/Claude CLI adapters and their configuration, used by coder and reviewer.
-- `internal/workspace/`: the file-copy helper used to prepare coding and review workspaces.
-
-The orchestrator never runs a harness or accesses a repository. The API never
-executes workflows or activities. Coder and reviewer own their own prompts and
-dependencies. Candidate files cross the service boundary through the shared
-Docker volume; Temporal carries candidate paths, commits, and review results.
-
-Temporal provides history storage, task queues, replay, timeouts, cancellation,
-and activity retries. It does not implement our business transitions, Git
-operations, or coding harness invocation. Codex and Claude provide the model/tool
-loops; our Go code does not interpret or execute individual model tool calls.
-
-Fiber could replace the plain HTTP routing without changing the workflow or
-activities. Its handlers would call the same `api.Jobs` application
-boundary. An HTTP framework, a durable workflow runtime, and a coding harness
-have separate responsibilities.
-
-Comments explain these boundaries at the package and function level, including
-what happens after crashes and what an activity retry can repeat.
-
-Temporal supplies the 15-minute activity timeout and up to two attempts. The
-application does not add heartbeat loops, custom process-group management,
-completion-receipt caching, file locks, or another startup retry loop. Cancelling
-a workflow requests cancellation; without activity heartbeats, the current
-harness invocation may continue until it finishes or its activity deadline expires.
-
-```sh
-docker compose logs -f coder reviewer orchestrator
-# Pause a worker, submit a job, then start it again to observe queued work:
-docker compose stop coder
-docker compose start coder
-# Stop containers while retaining data:
-docker compose down
-# Delete local job history and artifacts too (destructive):
-docker compose down -v
-```
-
-The client can also run on your host:
-
-```sh
-go run ./cmd/submit --wait
-```
-
-References: [Official A2A Go SDK](https://github.com/a2aproject/a2a-go/tree/v0.3.15),
-[Temporal Go SDK](https://docs.temporal.io/develop/go),
-[Temporal local Compose example](https://github.com/temporalio/samples-server/blob/main/compose/docker-compose-dev.yml),
-[Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode),
-[Claude programmatic execution](https://code.claude.com/docs/en/headless).
+After tests pass, same-repository PRs publish the shared runtime image with
+`dev-pr-<number>-<short-sha>` and `sha-<short-sha>` tags. Main publishes
+`0.<run-number>.0`, `latest`, and `sha-<short-sha>`, matching homelab-images' tag
+pattern. Fork PRs run tests and image-build validation without publishing.
+The registry/image path and briquettes label are defined in the workflow.
+Registry access follows Trollee's existing no-login setup; tests need no model,
+GitHub, or registry credentials. Verbose build/integration output is printed only
+on failure. Reproduce the integration job locally with
+`TEST_NAMESPACE=local-check scripts/ci-integration.sh`.
