@@ -2,6 +2,9 @@
 
 Status: implemented initial design; see the final scope amendment in the implementation plan.
 
+The [deployment revisions](2026-10-17-deployment-revisions-design.md) supersede
+this historical design’s deferred PR creation and workflow-specific CI policy.
+
 ## Goal
 
 Evolve the Go/Temporal starter into a small configurable factory. YAML composes

@@ -10,6 +10,8 @@
 
 **Spec:** [Approved deployment revisions design](../specs/2026-10-17-deployment-revisions-design.md)
 
+**Execution record:** [Local verification and review results](../verification/2026-10-17-deployment-revisions.md). The original task checklists below are retained as the approved plan; the execution record lists the deferred minor test improvement.
+
 ## Global Constraints
 
 - Execute graph steps serially; retain routing, activity retries, polling, and bounded loops. Retain implementation, review, and report result contracts.
