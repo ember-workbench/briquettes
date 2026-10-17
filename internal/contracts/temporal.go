@@ -14,6 +14,7 @@ const (
 	PushCandidateActivity    = "PushCandidateV1"
 	ExportPatchActivity      = "ExportPatchV1"
 	InspectGitHubCIActivity  = "InspectGitHubCIV1"
+	CreateGitHubPRActivity   = "CreateGitHubPRV1"
 	ImplementActivity        = "ImplementV1"
 	AgentReviewActivity      = "ReviewV1"
 	ReportActivity           = "ReportV1"
