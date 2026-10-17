@@ -184,8 +184,12 @@ mock recovery/replay beside the Docker daemon, so remote Docker needs no checkou
 bind mounts or host port forwarding. Each run owns separate images, volumes and
 network resources; cleanup never prunes the shared daemon.
 
-Successful pushes to `main` publish one shared runtime image, tagged with the full
-commit SHA. The registry/image path and briquettes label are defined in the workflow.
+After tests pass, same-repository PRs publish the shared runtime image with
+`dev-pr-<number>-<short-sha>` and `sha-<short-sha>` tags. Main publishes
+`0.<run-number>.0`, `latest`, and `sha-<short-sha>`, matching homelab-images' tag
+pattern. Fork PRs run tests and image-build validation without publishing.
+The registry/image path and briquettes label are defined in the workflow.
 Registry access follows Trollee's existing no-login setup; tests need no model,
-GitHub, or registry credentials. Reproduce the integration job locally with
+GitHub, or registry credentials. Verbose build/integration output is printed only
+on failure. Reproduce the integration job locally with
 `TEST_NAMESPACE=local-check scripts/ci-integration.sh`.

@@ -60,3 +60,24 @@ for traceability.
 
 Unused ignored PoC exports (`output/candidate.patch` and `output/slugify.go`)
 were moved intact to `/private/tmp/briquettes-poc-output-kyf9t3rj` during cleanup.
+
+## GitHub CI follow-up
+
+pull request adds native Go tests/race/vet on `ubuntu-24.04`, plus remote-Docker
+integration without briquettes bind mounts or host ports. The local CI integration
+path passed, and workflow linting passed. A focused read-only CI review found no
+Important/Critical findings; manual cleanup must reuse the original
+`TEST_NAMESPACE`, as documented.
+
+The first live run (`39048956528`, commit `51ac24d`) passed Go tests, race checks,
+vet and image builds. Integration could not start: Temporal reported SQLite
+“database or disk is full,” and the Git fixture reported “No space left on
+device.” Both failures occurred on writes to remote Docker volumes. Its own
+containers, volumes and temporary image tags were cleaned up; no shared-daemon
+pruning was performed. The Docker host subsequently showed 3.3 GB available on
+its 20 GB root filesystem; inode usage and peak storage need checking.
+
+Follow-up configuration uses failure-only verbose build/integration logging and
+publishes same-repository PR image tags matching homelab-images. Publication
+still depends on test success. Neither the new PR-image path nor registry push
+permissions have been verified until the next successful live run.

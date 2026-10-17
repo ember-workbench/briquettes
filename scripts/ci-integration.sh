@@ -38,6 +38,11 @@ finish() {
   trap - EXIT
   if (( result != 0 )); then
     compose logs --no-color >&2 || true
+    # Report storage only when something failed. The daemon is shared; leave
+    # cleanup of unrelated images, volumes and build caches to its operator.
+    docker system df >&2 || true
+    compose run --rm --no-deps -T --entrypoint sh seed \
+      -c 'df -h /fixtures; df -i /fixtures' >&2 || true
   fi
   cleanup || true
   exit "$result"
