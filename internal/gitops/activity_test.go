@@ -180,6 +180,17 @@ func TestPortableCandidateReconstructsExactCommits(t *testing.T) {
 	if err != nil || string(data) != "implemented" {
 		t.Fatal(string(data), err)
 	}
+	reader := Materializer{Artifacts: a.Artifacts}
+	separate := filepath.Join(t.TempDir(), "checkout")
+	if err := reader.Materialize(ctx, "job", result.Candidate, separate); err != nil {
+		t.Fatal(err)
+	}
+	if got := testGit(t, separate, "rev-parse", "HEAD"); got != result.Candidate.Commit {
+		t.Fatal(got)
+	}
+	if err := reader.Materialize(ctx, "other", result.Candidate, separate); err == nil {
+		t.Fatal("cross-job candidate imported")
+	}
 }
 
 func TestRejectInvalidCommitMessages(t *testing.T) {

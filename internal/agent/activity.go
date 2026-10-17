@@ -1,0 +1,83 @@
+// Package agent owns fresh persona invocations and their durable handoffs.
+// Mechanical Git and publishing operations are separate activities.
+package agent
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"example.com/software-factory/internal/artifact"
+	"example.com/software-factory/internal/contracts"
+	"example.com/software-factory/internal/harness"
+	"example.com/software-factory/internal/workspace"
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
+)
+
+type Harness interface {
+	Run(context.Context, harness.Request) (string, error)
+}
+type CandidateReader interface {
+	Materialize(context.Context, string, contracts.CandidateRef, string) error
+}
+type Activities struct {
+	Harness    Harness
+	Workspaces *workspace.Manager
+	Artifacts  *artifact.Store
+	Persona    contracts.PersonaDescriptor
+	Candidates CandidateReader
+}
+
+func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation, id contracts.AgentIdentity, input contracts.AgentContext, contract string) (*workspace.Lease, error) {
+	if id.PersonaID != a.Persona.ID || id.PersonaRevision != a.Persona.Revision || input.PersonaInstructions != a.Persona.Instructions || input.ResultContract != contract || !slices.Contains(a.Persona.ResultContracts, contract) {
+		return nil, temporal.NewNonRetryableApplicationError("persona, revision, instructions or result contract mismatch", "InvalidPersona", nil)
+	}
+	return a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: inv.JobID, PersonaID: id.PersonaID})
+}
+
+func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv contracts.Invocation, input contracts.AgentContext) (string, error) {
+	logs, err := os.MkdirTemp(filepath.Dir(lease.Path()), fmt.Sprintf(".invoke-%s-%d-", inv.StepID, inv.Visit))
+	if err != nil {
+		return "", err
+	}
+	session := filepath.Join(logs, "session")
+	defer os.RemoveAll(session)
+	attempt := 1
+	if activity.IsActivity(ctx) {
+		attempt = int(activity.GetInfo(ctx).Attempt)
+	}
+	stop := heartbeat(ctx)
+	defer stop()
+	schema, err := responseSchema(input.ResultContract)
+	if err != nil {
+		return "", err
+	}
+	return a.Harness.Run(ctx, harness.Request{Repo: lease.Path(), SessionDir: session, LogPath: filepath.Join(logs, "harness.log"), Round: inv.Visit, Prompt: BuildPrompt(input, contracts.InvocationContext{Workspace: lease.Path(), Visit: inv.Visit, Attempt: attempt, ResultContract: input.ResultContract}), ResultSchema: schema, ResultContract: input.ResultContract, ReadOnly: input.ResultContract == "review"})
+}
+
+func heartbeat(ctx context.Context) func() {
+	if !activity.IsActivity(ctx) {
+		return func() {}
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for {
+			activity.RecordHeartbeat(ctx, "agent invocation running")
+			select {
+			case <-stop:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return func() { close(stop); <-done }
+}
