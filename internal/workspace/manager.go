@@ -1,0 +1,99 @@
+package workspace
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"example.com/software-factory/internal/contracts"
+)
+
+// Manager owns one deployment-assigned persona storage root. It never infers
+// identity from a pod name or deletes a workspace during an activity retry.
+type Manager struct{ root, owner string }
+type Lease struct {
+	path string
+	lock *os.File
+}
+
+func New(root, owner string) (*Manager, error) {
+	if !contracts.ValidJobID(owner) {
+		return nil, fmt.Errorf("invalid workspace owner")
+	}
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(absolute, 0700); err != nil {
+		return nil, err
+	}
+	return &Manager{root: absolute, owner: owner}, nil
+}
+
+func (m *Manager) Owner() string { return m.owner }
+
+func (m *Manager) Acquire(ctx context.Context, id contracts.WorkspaceID) (*Lease, error) {
+	if !contracts.ValidJobID(id.JobID) || id.PersonaID != m.owner {
+		return nil, fmt.Errorf("workspace identity does not match worker owner")
+	}
+	dir := filepath.Join(m.root, "jobs", id.JobID, m.owner)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	lock, err := acquireLock(ctx, filepath.Join(dir, ".lock"))
+	if err != nil {
+		return nil, err
+	}
+	lease := &Lease{path: filepath.Join(dir, "workspace"), lock: lock}
+	marker := filepath.Join(dir, "identity.json")
+	data, err := os.ReadFile(marker)
+	if os.IsNotExist(err) {
+		data, _ = json.Marshal(id)
+		file, createErr := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if createErr != nil {
+			lease.Close()
+			return nil, createErr
+		}
+		_, err = file.Write(data)
+		if err == nil {
+			err = file.Sync()
+		}
+		closeErr := file.Close()
+		if err == nil {
+			err = closeErr
+		}
+	} else if err == nil {
+		var saved contracts.WorkspaceID
+		err = json.Unmarshal(data, &saved)
+		if err == nil && saved != id {
+			err = fmt.Errorf("workspace identity changed")
+		}
+		if err == nil {
+			info, statErr := os.Stat(lease.path)
+			if statErr != nil || !info.IsDir() {
+				err = fmt.Errorf("established workspace is unavailable: %s", lease.path)
+			}
+		}
+	}
+	if err != nil {
+		lease.Close()
+		return nil, err
+	}
+	if err := os.MkdirAll(lease.path, 0700); err != nil {
+		lease.Close()
+		return nil, err
+	}
+	return lease, nil
+}
+
+func (l *Lease) Path() string { return l.path }
+func (l *Lease) Close() error {
+	if l.lock == nil {
+		return nil
+	}
+	err := l.lock.Close()
+	l.lock = nil
+	return err
+}
