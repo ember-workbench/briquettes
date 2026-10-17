@@ -1,0 +1,6 @@
+id: reviewer
+queue: factory-v1-reviewer
+revision: "1"
+workspace_owner: reviewer
+personas: [reviewer]
+operations: [agent.run]

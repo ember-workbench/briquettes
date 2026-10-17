@@ -2,6 +2,8 @@ package harness
 
 import (
 	_ "embed"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -33,4 +35,31 @@ func runMock(request Request, reviewing bool) (string, error) {
 		return "", err
 	}
 	return "Implemented demo task using the mock backend.", nil
+}
+
+func runStructuredMock(request Request) (string, error) {
+	switch request.ResultContract {
+	case "implementation":
+		summary, err := runMock(request, false)
+		if err != nil {
+			return "", err
+		}
+		data, err := json.Marshal(struct {
+			Summary       string `json:"summary"`
+			CommitMessage string `json:"commit_message"`
+		}{summary, "fix: implement slugify requirements"})
+		return string(data), err
+	case "review":
+		if _, err := runMock(request, true); err != nil {
+			return "", err
+		}
+		return `{"summary":"Reviewed the candidate","approved":true,"feedback":"Mock review approved the candidate after CI."}`, nil
+	case "report":
+		if err := os.WriteFile(request.LogPath, []byte("Mock investigation; no model was called.\n"), 0600); err != nil {
+			return "", err
+		}
+		return `{"summary":"Investigation completed","report":"Mock investigation report from explicit task context."}`, nil
+	default:
+		return "", fmt.Errorf("unsupported mock result contract %s", request.ResultContract)
+	}
 }

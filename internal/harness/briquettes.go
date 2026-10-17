@@ -85,6 +85,9 @@ func (briquettes *Briquettes) Review(ctx context.Context, request Request) (cont
 
 func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewing bool) (string, error) {
 	if briquettes.config.Backend == "mock" {
+		if request.ResultContract != "" {
+			return runStructuredMock(request)
+		}
 		return runMock(request, reviewing)
 	}
 	if briquettes.config.APIKey == "" {

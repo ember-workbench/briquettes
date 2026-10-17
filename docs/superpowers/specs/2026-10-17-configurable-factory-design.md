@@ -113,7 +113,7 @@ The example issue URL is illustrative; the application must not hardcode a
 Trollee hostname or assume an issue URL path shape. The proposed
 [workflow and worker contract](2026-10-17-workflow-contract.md) defines the YAML,
 bindings, prompt composition, and operation messages. Its
-[complete development example](examples/software-change.yaml) includes bounded
+[complete development example](../../../config/workflows/software-change.yaml) includes bounded
 revision routes and a push before GitHub CI inspection. Patch export is an
 optional operation for manual handoff, not part of this development workflow.
 

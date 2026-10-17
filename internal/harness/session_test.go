@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -132,5 +133,23 @@ printf '%s' '{"is_error":false,"structured_output":{"summary":"report","report":
 	}
 	if strings.Contains(args, "Write,Edit") || !strings.Contains(response, `"report":"details"`) {
 		t.Fatalf("%s %s", args, response)
+	}
+}
+
+func TestStructuredMockResponses(t *testing.T) {
+	briquettes, _ := New(Config{Backend: "mock"})
+	for _, contract := range []string{"implementation", "review", "report"} {
+		answer, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), LogPath: filepath.Join(t.TempDir(), "log"), Round: 2, ResultContract: contract})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(answer), &result); err != nil {
+			t.Fatal("mock did not satisfy structured response", contract, answer)
+		}
+		key := map[string]string{"implementation": "commit_message", "review": "approved", "report": "report"}[contract]
+		if len(result[key]) == 0 {
+			t.Fatal("missing mock output", contract, key)
+		}
 	}
 }

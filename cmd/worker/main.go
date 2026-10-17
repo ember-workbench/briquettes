@@ -1,0 +1,35 @@
+// worker polls one configured activity queue. Personas are configuration, not
+// service-role switches; this executable never serves API or workflow tasks.
+package main
+
+import (
+	"log/slog"
+	"os"
+
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/worker"
+)
+
+func main() {
+	if err := run(); err != nil {
+		slog.Error("worker stopped", "error", err)
+		os.Exit(1)
+	}
+}
+func run() error {
+	c, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	connection, err := client.Dial(client.Options{HostPort: setting("TEMPORAL_ADDRESS", "localhost:7233")})
+	if err != nil {
+		return err
+	}
+	defer connection.Close()
+	executor := worker.New(connection, c.Descriptor.Queue, worker.Options{MaxConcurrentActivityExecutionSize: 1})
+	if err := registerActivities(executor, c); err != nil {
+		return err
+	}
+	slog.Info("starting configured worker", "worker", c.Descriptor.ID, "revision", c.Descriptor.Revision, "queue", c.Descriptor.Queue)
+	return executor.Run(worker.InterruptCh())
+}

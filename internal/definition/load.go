@@ -54,6 +54,31 @@ func decode(data []byte, out any) error {
 	if err := strict.Decode(out); err != nil {
 		return fmt.Errorf("configuration schema: %w", err)
 	}
+	if _, ok := out.(*contracts.Definition); ok {
+		return validateExplicitPolicies(encoded)
+	}
+	return nil
+}
+
+func validateExplicitPolicies(data []byte) error {
+	type explicitPolicy struct {
+		Attempts  *int    `json:"attempts"`
+		MaxVisits *int    `json:"max_visits"`
+		Timeout   *string `json:"timeout"`
+		Schedule  *string `json:"schedule_timeout"`
+	}
+	var d struct {
+		Defaults explicitPolicy   `json:"defaults"`
+		Steps    []explicitPolicy `json:"steps"`
+	}
+	if err := json.Unmarshal(data, &d); err != nil {
+		return err
+	}
+	for _, p := range append(d.Steps, d.Defaults) {
+		if (p.Attempts != nil && *p.Attempts <= 0) || (p.MaxVisits != nil && *p.MaxVisits <= 0) || (p.Timeout != nil && *p.Timeout == "") || (p.Schedule != nil && *p.Schedule == "") {
+			return fmt.Errorf("explicit step policy values must be positive and nonempty")
+		}
+	}
 	return nil
 }
 

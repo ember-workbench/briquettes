@@ -3,7 +3,6 @@ package definition
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -81,5 +80,3 @@ func validate(d contracts.Definition) error {
 	}
 	return nil
 }
-
-func contains(values []string, value string) bool { return slices.Contains(values, value) }

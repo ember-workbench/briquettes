@@ -26,23 +26,23 @@ func Describe(step contracts.Step) (Contract, error) {
 	c := Contract{Outcomes: []string{"completed"}}
 	switch step.Operation {
 	case "workspace.prepare":
-		c.Activity = "PrepareWorkspaceV1"
+		c.Activity = contracts.PrepareWorkspaceActivity
 		c.Inputs = fields("repository", "string", "base_branch", "string", "working_branch", "string")
 		c.Outputs = outputs("workspace", "workspace", "base_commit", "string")
 	case "git.commit":
-		c.Activity = "CommitCheckpointV1"
+		c.Activity = contracts.CommitCheckpointActivity
 		c.Inputs = fields("checkpoint", "artifact", "commit_message", "string")
 		c.Outputs = outputs("candidate", "candidate")
 	case "git.push":
-		c.Activity = "PushCandidateV1"
+		c.Activity = contracts.PushCandidateActivity
 		c.Inputs = fields("candidate", "candidate")
 		c.Outputs = outputs("repository", "string", "working_branch", "string", "commit", "string")
 	case "patch.export":
-		c.Activity = "ExportPatchV1"
+		c.Activity = contracts.ExportPatchActivity
 		c.Inputs = fields("candidate", "candidate")
 		c.Outputs = outputs("patch", "artifact")
 	case "github.ci.inspect":
-		c.Activity = "InspectGitHubCIV1"
+		c.Activity = contracts.InspectGitHubCIActivity
 		c.Inputs = fields("candidate", "candidate", "workflow", "string", "event", "string", "required_jobs", "strings")
 		c.Outputs = outputs("checks", "checks", "feedback", "string")
 		c.Outcomes = []string{"pending", "passed", "failed"}
@@ -55,17 +55,17 @@ func Describe(step contracts.Step) (Contract, error) {
 		c.Inputs["issue_url"] = Field{"string", true}
 		switch kind {
 		case "implementation":
-			c.Activity = "ImplementV1"
+			c.Activity = contracts.ImplementActivity
 			c.Inputs["feedback"] = Field{"string", true}
 			c.Outputs = outputs("summary", "string", "commit_message", "string", "checkpoint", "artifact")
 		case "review":
-			c.Activity = "ReviewV1"
+			c.Activity = contracts.AgentReviewActivity
 			c.Inputs["candidate"] = Field{"candidate", false}
 			c.Inputs["checks"] = Field{"checks", true}
 			c.Outputs = outputs("summary", "string", "feedback", "string")
 			c.Outcomes = []string{"approved", "changes_requested"}
 		case "report":
-			c.Activity = "ReportV1"
+			c.Activity = contracts.ReportActivity
 			c.Inputs["feedback"] = Field{"string", true}
 			c.Outputs = outputs("summary", "string", "report", "artifact")
 		default:

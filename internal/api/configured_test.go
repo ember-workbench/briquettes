@@ -73,7 +73,7 @@ func configuredJobs(t *testing.T) (*TemporalJobs, *captureTemporal) {
 	for _, dir := range []string{"workflows", "workers", "personas"} {
 		os.Mkdir(filepath.Join(root, dir), 0700)
 	}
-	workflow, err := os.ReadFile("../../docs/superpowers/specs/examples/software-change.yaml")
+	workflow, err := os.ReadFile("../../config/workflows/software-change.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,5 +246,17 @@ func TestJobOuterDeadlineIsDeploymentOwned(t *testing.T) {
 	}
 	if capture.options.WorkflowExecutionTimeout != 72*time.Hour {
 		t.Fatal(capture.options.WorkflowExecutionTimeout)
+	}
+}
+
+func TestA2AInputsWithoutText(t *testing.T) {
+	message := a2a.NewMessage(a2a.MessageRoleUser)
+	message.ID = "inputs-only"
+	job, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"workflow": "software-change", "inputs": configuredInputs()}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job.Inputs["task"] != "fix" {
+		t.Fatal(job)
 	}
 }

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go (module floor 1.26), existing Temporal Go SDK, existing A2A Go SDK, `gopkg.in/yaml.v3`, Git CLI, GitHub CLI, existing Codex/Claude adapters, Docker Compose for the local demonstration.
 
-**Spec:** [Factory design](../specs/2026-10-17-configurable-factory-design.md), [workflow contract](../specs/2026-10-17-workflow-contract.md), and [approved example](../specs/examples/software-change.yaml). Read all three before execution.
+**Spec:** [Factory design](../specs/2026-10-17-configurable-factory-design.md), [workflow contract](../specs/2026-10-17-workflow-contract.md), and [approved example](../../../config/workflows/software-change.yaml). Read all three before execution.
 
 ## Global Constraints
 

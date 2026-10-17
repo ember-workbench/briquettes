@@ -11,3 +11,14 @@ const (
 	ReviewerActivity  = "ReviewCandidate"
 	StatusQuery       = "status"
 )
+
+const (
+	PrepareWorkspaceActivity = "PrepareWorkspaceV1"
+	CommitCheckpointActivity = "CommitCheckpointV1"
+	PushCandidateActivity    = "PushCandidateV1"
+	ExportPatchActivity      = "ExportPatchV1"
+	InspectGitHubCIActivity  = "InspectGitHubCIV1"
+	ImplementActivity        = "ImplementV1"
+	AgentReviewActivity      = "ReviewV1"
+	ReportActivity           = "ReportV1"
+)

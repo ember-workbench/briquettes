@@ -22,6 +22,8 @@ type Invocation struct {
 	WorkflowDigest string `json:"workflow_digest"`
 }
 
+func (i Invocation) GetInvocation() Invocation { return i }
+
 type StepResult struct {
 	Outcome string                     `json:"outcome"`
 	Exports map[string]json.RawMessage `json:"exports"`

@@ -92,9 +92,7 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 		Workflow  string            `json:"workflow"`
 		Inputs    map[string]string `json:"inputs"`
 	}
-	if strings.TrimSpace(prompt) == "" && len(options.Inputs) == 0 {
-		return contracts.Job{}, fmt.Errorf("text or workflow inputs are required: %w", a2a.ErrInvalidParams)
-	}
+
 	if value, exists := params.Metadata["factory"]; exists {
 		encoded, err := json.Marshal(value)
 		if err != nil {
@@ -103,6 +101,9 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 		if err := json.Unmarshal(encoded, &options); err != nil {
 			return contracts.Job{}, a2a.ErrInvalidParams
 		}
+	}
+	if strings.TrimSpace(prompt) == "" && len(options.Inputs) == 0 {
+		return contracts.Job{}, fmt.Errorf("text or workflow inputs are required: %w", a2a.ErrInvalidParams)
 	}
 	// Stable IDs make a retransmitted message address the original workflow.
 	sum := sha256.Sum256([]byte("factory:" + params.Message.ID))

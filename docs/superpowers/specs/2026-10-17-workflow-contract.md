@@ -2,7 +2,7 @@
 
 Status: proposed contract for design review, not implemented. This supplements
 the [factory design](2026-10-17-configurable-factory-design.md).
-The [development workflow example](examples/software-change.yaml) is the complete
+The [development workflow example](../../../config/workflows/software-change.yaml) is the complete
 proposed YAML shape. These files define the initial language; they are not a
 general-purpose workflow framework.
 

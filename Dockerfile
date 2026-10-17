@@ -9,10 +9,16 @@ RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api \
     && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator \
     && CGO_ENABLED=0 go build -o /out/coder ./cmd/coder \
     && CGO_ENABLED=0 go build -o /out/reviewer ./cmd/reviewer \
+    && CGO_ENABLED=0 go build -o /out/worker ./cmd/worker \
     && CGO_ENABLED=0 go build -o /out/submit ./cmd/submit
 
 FROM node:22-bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl
+RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
+    && apt-get update && apt-get install -y --no-install-recommends gh \
+    && rm -rf /var/lib/apt/lists/*
 ARG CODEX_VERSION=0.162.1
 ARG CLAUDE_VERSION=2.1.287
 RUN npm install -g @openai/codex@${CODEX_VERSION} @anthropic-ai/claude-code@${CLAUDE_VERSION}
@@ -23,7 +29,8 @@ COPY --from=build /out/ /usr/local/bin/
 ENV PATH=/usr/local/go/bin:$PATH HOME=/home/worker GOCACHE=/tmp/go-cache GOMODCACHE=/tmp/go-mod
 WORKDIR /opt/factory
 COPY demo ./demo
+COPY config ./config
 RUN useradd --uid 10001 --create-home worker \
-    && mkdir -p /data/jobs /reviews && chown -R worker:worker /data /reviews /home/worker
+    && mkdir -p /data/jobs /reviews /workspaces /artifacts /fixtures /mock-state && chown -R worker:worker /data /reviews /workspaces /artifacts /fixtures /mock-state /home/worker
 USER worker
 CMD ["api"]

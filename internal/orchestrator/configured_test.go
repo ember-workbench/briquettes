@@ -26,7 +26,7 @@ type configuredScenario struct {
 
 func configuredExecution(t *testing.T) contracts.Execution {
 	t.Helper()
-	data, err := os.ReadFile("../../docs/superpowers/specs/examples/software-change.yaml")
+	data, err := os.ReadFile("../../config/workflows/software-change.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

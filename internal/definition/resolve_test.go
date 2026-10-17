@@ -12,7 +12,7 @@ import (
 
 func testCatalog(t *testing.T) *Catalog {
 	t.Helper()
-	data, err := os.ReadFile("../../docs/superpowers/specs/examples/software-change.yaml")
+	data, err := os.ReadFile("../../config/workflows/software-change.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
