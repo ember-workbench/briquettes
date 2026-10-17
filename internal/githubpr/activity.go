@@ -88,7 +88,9 @@ func (a Activities) Create(ctx context.Context, i contracts.PRInput) (contracts.
 		// another attempt may have won a duplicate-create race.
 		recovered, lookupErr := a.find(ctx, repo, parts[0], i)
 		if lookupErr != nil {
-			return zero, fmt.Errorf("PR creation: %w; reconciliation: %v", createErr, lookupErr)
+			// Retry classification follows the reconciliation failure: a duplicate
+			// POST response does not make a subsequent rate-limited read permanent.
+			return zero, fmt.Errorf("PR creation: %v; reconciliation: %w", createErr, lookupErr)
 		}
 		if recovered == nil {
 			return zero, createErr

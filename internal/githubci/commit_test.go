@@ -204,3 +204,13 @@ func TestCommitCIErrors(t *testing.T) {
 	_, err := (Activities{Client: &Client{Command: &commitCLI{}}}).InspectCommit(ctx, commitInput())
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+func TestCommitCIIncludesThirdPartyDiagnosticText(t *testing.T) {
+	c := check(1, "failure")
+	c["app"] = map[string]any{"id": 2, "slug": "external-check"}
+	c["output"] = map[string]any{"title": "Validation failed", "summary": "See diagnostic output", "text": "src/parser.go:42: expected closing bracket before EOF", "annotations_count": 0}
+	r := inspectCommit(t, &commitCLI{checks: [][]map[string]any{{c}}})
+	require.Equal(t, "failed", r.Outcome)
+	require.Contains(t, r.Feedback, "src/parser.go:42: expected closing bracket before EOF")
+	require.Equal(t, r.Feedback, r.Checks.Feedback)
+}

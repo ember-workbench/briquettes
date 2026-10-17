@@ -167,3 +167,41 @@ func TestCreateInvalidInput(t *testing.T) {
 		})
 	}
 }
+
+// A concurrent creation can return 422 while the subsequent read is rate limited.
+// The next activity attempt must be allowed to reconcile the existing PR.
+type duplicateThenTransient struct {
+	fake
+	lookupFailed bool
+}
+
+func (f *duplicateThenTransient) Output(ctx context.Context, args ...string) ([]byte, error) {
+	endpoint := ""
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "repos/") {
+			endpoint = arg
+			break
+		}
+	}
+	if strings.Contains(endpoint, "/pulls?") && f.creates > 0 && !f.lookupFailed {
+		f.lookupFailed = true
+		return nil, errors.New("HTTP 429 rate limit")
+	}
+	data, err := f.fake.Output(ctx, args...)
+	if err == nil && strings.HasSuffix(endpoint, "/pulls") {
+		return nil, errors.New("HTTP 422: a pull request already exists")
+	}
+	return data, err
+}
+func TestCreateRetriesTransientReconciliationAfterDuplicate(t *testing.T) {
+	f := &duplicateThenTransient{}
+	a := Activities{Command: f}
+	_, err := a.Create(context.Background(), input())
+	require.Error(t, err)
+	var app *temporal.ApplicationError
+	require.False(t, errors.As(err, &app) && app.NonRetryable(), "a transient reconciliation failure must permit retry")
+	r, err := a.Create(context.Background(), input())
+	require.NoError(t, err)
+	require.Equal(t, prURL, r.URL)
+	require.Equal(t, 1, f.creates)
+}

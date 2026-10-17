@@ -82,7 +82,7 @@ func (a Activities) InspectCommit(ctx context.Context, i contracts.CommitCIInput
 		result.Checks.Results = append(result.Checks.Results, publicCheck(c))
 		if state == "failed" {
 			failed = append(failed, c)
-			details = append(details, fmt.Sprintf("%s: %s %s\n%s\n%s", clip(c.Name, 512), c.Conclusion, clip(c.URL, 2048), clip(c.Output.Title, 1024), clip(c.Output.Summary, 2048)))
+			details = append(details, fmt.Sprintf("%s: %s %s\n%s\n%s\n%s", clip(c.Name, 512), c.Conclusion, clip(c.URL, 2048), clip(c.Output.Title, 1024), clip(c.Output.Summary, 2048), clip(c.Output.Text, 8192)))
 		}
 	}
 	for _, p := range suitePages {
