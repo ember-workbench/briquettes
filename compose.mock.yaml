@@ -35,6 +35,11 @@ services:
       AGENT_BACKEND: mock
       CODEX_API_KEY: ""
       ANTHROPIC_API_KEY: ""
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
+      GIT_CONFIG_VALUE_0: https://github.com/example/project.git
+    volumes:
+      - mock-git:/fixtures:ro
   github:
     depends_on:
       seed:

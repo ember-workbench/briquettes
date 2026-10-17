@@ -49,6 +49,12 @@ context. A persona accesses it only through tools supplied by its deployment.
 
 Factory API: <http://localhost:8000>; Temporal UI: <http://localhost:8233>.
 
+All services use `TEMPORAL_ADDRESS` and `TEMPORAL_NAMESPACE`. The application
+defaults to namespace `briquettes`; provision it on your Temporal server
+before starting services. The Compose stacks explicitly select the development
+server's existing `default` namespace. Keep all clients, including replay tools,
+on the same namespace.
+
 ## Run the isolated mock demonstration
 
 This stack calls no model or GitHub endpoint. A local bare repository receives
@@ -128,9 +134,13 @@ Attempts and revision visits reuse its files with a new agent session. A filesys
 lock serializes writers; deployment owns storage fencing across nodes and must
 terminate the complete container/process tree when replacing a crashed worker.
 Coder and reviewer have separate volumes. Reviewer candidates live under `candidate/`;
-its persistent `notes/` directory survives candidate replacement. Portable checkpoints and Git bundles
-cross persona boundaries through `ARTIFACT_DIR`; producer-local checkout paths do
-not travel in workflow messages. Temporal persists references and outputs, while
+its persistent `notes/` directory survives candidate replacement. Candidates cross worker boundaries as canonical repository, branch, baseline and
+commit references. A receiving worker fetches the exact published SHA through the
+same configured Git transport used by prepare and push; it never substitutes a
+moving branch tip or implicitly publishes an unpublished candidate. Workflow YAML
+must put `git.push` before a remote candidate consumer. Checkpoints, logs, reports
+and recovery receipts use `ARTIFACT_DIR`; producer-local checkout paths do not
+travel in workflow messages. Temporal persists references and outputs, while
 the artifact store and workspace volumes persist files. Back up all three.
 
 The implementation agent proposes a structured summary and commit message.

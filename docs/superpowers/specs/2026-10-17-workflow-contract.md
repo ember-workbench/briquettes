@@ -191,11 +191,15 @@ invocation fields; the SDK supplies attempt number and cancellation context.
 | Agent identity | `persona_id`, `persona_revision`; included only in agent inputs |
 | Workspace ID | `job_id`, `persona_id`; resolved to a local path only by its owner |
 | Artifact reference | Opaque `id`, SHA-256 `digest`, `media_type`; no producer-local path |
-| Candidate | `repository`, `base_commit`, `commit`, `working_branch`, portable `git_artifact` |
+| Candidate | `repository`, `base_commit`, `commit`, `working_branch` |
 | Check report | `status`, `feedback`, `candidate_commit`, `workflow`, `run_id`, `run_attempt`, `run_url`, job names/conclusions/URLs |
 
-Shared candidate fields refer to exact immutable commits. The portable Git
-artifact contains the objects needed to materialize them on another worker.
+Shared candidate fields refer to exact immutable commits in the canonical GitHub
+repository. All workers use the same configured Git transport (including proxy
+rewrites). A receiving worker fetches the candidate SHA and checks out that SHA
+detached, verifying the recorded baseline is an ancestor. Publishing remains an
+explicit `git.push` step: remote consumers require it to have completed and never
+fall back to a moving branch tip, an implicit push, or a Git bundle.
 Each activity result has `outcome` plus its operation's typed exported fields:
 
 | Operation | Input fields under `with` | Outcomes | Exported fields |

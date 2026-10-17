@@ -223,7 +223,10 @@ exact outputs, validates the message as data, and returns the resulting commit.
 Push consumes that exact commit and the configured job branch. It does not
 regenerate a message, re-query an agent, or accept agent-generated Git commands.
 
-A reviewer imports a specific checkpoint into its own workspace. It does not
+A candidate consumer fetches the exact published commit into its own workspace
+using the same Git transport as prepare and push. Publishing is an explicit
+workflow operation; consumers never implicitly push or use a moving branch tip.
+A reviewer does not
 mount the coder's writable workspace. Later candidates replace the review
 checkout while reviewer notes remain separate. Handoffs exclude session homes,
 credentials, and harness configuration. Local producer filesystem paths are not
@@ -258,7 +261,7 @@ keep reconciliation and idempotency requirements even though no model is used.
 | --- | --- |
 | Prepare workspace | Workspace identity and recorded repository baseline |
 | Run agent | Structured response and immutable checkpoint |
-| Commit checkpoint | Candidate/base commits and portable Git artifact |
+| Commit checkpoint | Canonical repository, branch, and candidate/base commits |
 | Inspect GitHub CI | Pending/pass/fail, run identity, feedback, and run/job links |
 | Push branch | Canonical repository, job branch, and published commit |
 | Export patch (optional) | Patch artifact for identified commits |

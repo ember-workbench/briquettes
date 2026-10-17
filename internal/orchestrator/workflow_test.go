@@ -52,7 +52,7 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 	}, activity.RegisterOptions{Name: "ImplementV1"})
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CommitInput) (contracts.CommitResult, error) {
 		s.calls = append(s.calls, "commit")
-		return contracts.CommitResult{Outcome: "completed", Candidate: contracts.CandidateRef{Repository: "https://github.com/a/b.git", Commit: fmt.Sprintf("commit-%d", i.Visit), BaseCommit: "base", WorkingBranch: "factory/job", GitArtifact: contracts.ArtifactRef{ID: "git", Digest: "digest", MediaType: "application/x-git-bundle"}}}, nil
+		return contracts.CommitResult{Outcome: "completed", Candidate: contracts.CandidateRef{Repository: "https://github.com/a/b.git", Commit: fmt.Sprintf("commit-%d", i.Visit), BaseCommit: "base", WorkingBranch: "factory/job"}}, nil
 	}, activity.RegisterOptions{Name: "CommitCheckpointV1"})
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.PushInput) (contracts.PushResult, error) {
 		s.calls = append(s.calls, "push")

@@ -116,10 +116,7 @@ func (a *Activities) Commit(ctx context.Context, input contracts.CommitInput) (c
 			return result, err
 		}
 	}
-	bundle, err := a.bundle(ctx, input.JobID, repo)
-	if err != nil {
-		return result, err
-	}
-	result = contracts.CommitResult{Outcome: "completed", Candidate: contracts.CandidateRef{Repository: state.Repository, BaseCommit: state.BaseCommit, Commit: commit, WorkingBranch: state.WorkingBranch, GitArtifact: bundle}}
+
+	result = contracts.CommitResult{Outcome: "completed", Candidate: contracts.CandidateRef{Repository: state.Repository, BaseCommit: state.BaseCommit, Commit: commit, WorkingBranch: state.WorkingBranch}}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
 }

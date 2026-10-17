@@ -82,7 +82,7 @@ func loadConfig() (configuration, error) {
 		if err != nil {
 			return c, err
 		}
-		c.Agent = &agent.Activities{Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts, Persona: persona, Candidates: gitops.Materializer{Artifacts: c.Artifacts}}
+		c.Agent = &agent.Activities{Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts, Persona: persona, Candidates: gitops.Materializer{}}
 	}
 	if slices.Contains(descriptor.Operations, "github.ci.inspect") {
 		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv("GH_COMMAND")}}, Artifacts: c.Artifacts}

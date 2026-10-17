@@ -15,9 +15,8 @@ import (
 
 func (a *Activities) Prepare(ctx context.Context, input contracts.PrepareInput) (contracts.PrepareResult, error) {
 	var result contracts.PrepareResult
-	u, err := url.Parse(input.Repository)
-	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(strings.Split(strings.Trim(u.Path, "/"), "/")) != 2 {
-		return result, invalid("expected canonical GitHub repository")
+	if err := validateRepository(input.Repository); err != nil {
+		return result, err
 	}
 	if input.BaseBranch == input.WorkingBranch || strings.HasPrefix(input.BaseBranch, "-") || strings.HasPrefix(input.WorkingBranch, "-") {
 		return result, invalid("invalid base or working branch")
@@ -103,4 +102,12 @@ func (a *Activities) Prepare(ctx context.Context, input contracts.PrepareInput) 
 	}
 	result = contracts.PrepareResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: input.JobID, PersonaID: a.Workspaces.Owner()}, BaseCommit: state.BaseCommit}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
+}
+
+func validateRepository(repository string) error {
+	u, err := url.Parse(repository)
+	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(strings.Split(strings.Trim(u.Path, "/"), "/")) != 2 {
+		return invalid("expected canonical GitHub repository")
+	}
+	return nil
 }

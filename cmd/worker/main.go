@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 
+	"example.com/software-factory/internal/temporalconfig"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 )
@@ -21,7 +22,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	connection, err := client.Dial(client.Options{HostPort: setting("TEMPORAL_ADDRESS", "localhost:7233")})
+	connection, err := client.Dial(temporalconfig.Options())
 	if err != nil {
 		return err
 	}

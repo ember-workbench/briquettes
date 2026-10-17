@@ -2,7 +2,6 @@ package gitops
 
 import (
 	"context"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -146,50 +145,62 @@ func TestPushLostReplyAndConflict(t *testing.T) {
 	}
 }
 
-func TestPortableCandidateReconstructsExactCommits(t *testing.T) {
-	a, _ := fixture(t)
+func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
+	a, remote := fixture(t)
 	prepare(t, a)
 	ctx := context.Background()
-	result, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), Checkpoint: changedCheckpoint(t, a), CommitMessage: "fix: portable"})
+	result, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), Checkpoint: changedCheckpoint(t, a), CommitMessage: "fix: candidate"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := a.Artifacts.Open(ctx, "job", result.Candidate.GitArtifact)
-	if err != nil {
+	candidate := contracts.CandidateRef{Repository: result.Candidate.Repository, BaseCommit: result.Candidate.BaseCommit, Commit: result.Candidate.Commit, WorkingBranch: result.Candidate.WorkingBranch}
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "url."+remote+".insteadOf")
+	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/example/project.git")
+	reader := Materializer{}
+	checkout := filepath.Join(t.TempDir(), "candidate")
+	if err := reader.Materialize(ctx, "job", candidate, checkout); err == nil {
+		t.Fatal("review accepted an unpublished commit")
+	}
+	if _, err := a.Push(ctx, contracts.PushInput{Invocation: invocation("push"), Candidate: candidate}); err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	dir := t.TempDir()
-	bundle := filepath.Join(dir, "candidate.bundle")
-	file, err := os.Create(bundle)
-	if err != nil {
+	// Advance the published branch after CI: review must still inspect the exact candidate SHA.
+	newer := testGit(t, remote, "commit-tree", candidate.Commit+"^{tree}", "-p", candidate.Commit, "-m", "later commit")
+	testGit(t, remote, "update-ref", "refs/heads/"+candidate.WorkingBranch, newer)
+	if err := reader.Materialize(ctx, "job", candidate, checkout); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := io.Copy(file, r); err != nil {
-		t.Fatal(err)
+	if head := testGit(t, checkout, "rev-parse", "HEAD"); head != candidate.Commit {
+		t.Fatalf("reviewed %s instead of %s", head, candidate.Commit)
 	}
-	file.Close()
-	checkout := filepath.Join(dir, "review")
-	testGit(t, dir, "clone", "--no-checkout", bundle, checkout)
-	testGit(t, checkout, "checkout", "--detach", result.Candidate.Commit)
-	if head := testGit(t, checkout, "rev-parse", "HEAD"); head != result.Candidate.Commit {
-		t.Fatal(head)
+	if origin := testGit(t, checkout, "remote", "get-url", "origin"); origin != remote {
+		t.Fatal(origin)
 	}
-	testGit(t, checkout, "cat-file", "-e", result.Candidate.BaseCommit+"^{commit}")
 	data, err := os.ReadFile(filepath.Join(checkout, "code.txt"))
 	if err != nil || string(data) != "implemented" {
 		t.Fatal(string(data), err)
 	}
-	reader := Materializer{Artifacts: a.Artifacts}
-	separate := filepath.Join(t.TempDir(), "checkout")
-	if err := reader.Materialize(ctx, "job", result.Candidate, separate); err != nil {
+	if err := os.WriteFile(filepath.Join(checkout, "stale.txt"), []byte("old review"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := testGit(t, separate, "rev-parse", "HEAD"); got != result.Candidate.Commit {
-		t.Fatal(got)
+	if err := reader.Materialize(ctx, "job", candidate, checkout); err != nil {
+		t.Fatal(err)
 	}
-	if err := reader.Materialize(ctx, "other", result.Candidate, separate); err == nil {
-		t.Fatal("cross-job candidate imported")
+	if _, err := os.Stat(filepath.Join(checkout, "stale.txt")); !os.IsNotExist(err) {
+		t.Fatal("stale candidate files survived", err)
+	}
+	for _, bad := range []contracts.CandidateRef{
+		{Repository: "file:///tmp/untrusted", BaseCommit: candidate.BaseCommit, Commit: candidate.Commit},
+		{Repository: candidate.Repository, BaseCommit: candidate.BaseCommit, Commit: "--upload-pack=bad"},
+		{Repository: candidate.Repository, BaseCommit: "invalid", Commit: candidate.Commit},
+	} {
+		if err := reader.Materialize(ctx, "job", bad, checkout); err == nil {
+			t.Fatal("invalid candidate accepted")
+		}
+	}
+	if head := testGit(t, checkout, "rev-parse", "HEAD"); head != candidate.Commit {
+		t.Fatal("invalid input replaced checkout")
 	}
 }
 

@@ -1,12 +1,11 @@
 package contracts
 
-// CandidateRef identifies an exact commit and a portable Git bundle.
+// CandidateRef identifies an exact commit in a Git repository.
 type CandidateRef struct {
-	Repository    string      `json:"repository"`
-	BaseCommit    string      `json:"base_commit"`
-	Commit        string      `json:"commit"`
-	WorkingBranch string      `json:"working_branch"`
-	GitArtifact   ArtifactRef `json:"git_artifact"`
+	Repository    string `json:"repository"`
+	BaseCommit    string `json:"base_commit"`
+	Commit        string `json:"commit"`
+	WorkingBranch string `json:"working_branch"`
 }
 
 type PrepareInput struct {

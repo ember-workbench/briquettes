@@ -8,6 +8,7 @@ x-service: &service
       condition: service_healthy
   environment: &temporal-env
     TEMPORAL_ADDRESS: temporal:7233
+    TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
 
 x-agent-env: &agent-env
   <<: *temporal-env
@@ -88,6 +89,9 @@ services:
       AGENT_MODEL: ${REVIEWER_MODEL:-}
       WORKER_DESCRIPTOR_FILE: /config/workers/reviewer.yaml
       PERSONA_FILE: /config/personas/reviewer.yaml
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
+      GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
       - ./config:/config:ro
       - reviewer-workspaces:/workspaces

@@ -79,7 +79,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.Contains(t, compose(t, "exec", "-T", "coder", "sh", "-c", "cd "+originalWorkspace+" && go test ./..."), "ok")
 	// The remote rejects the first push. Temporal retries only push, not implement.
 	require.Equal(t, "rejected-once", trim(compose(t, "exec", "-T", "coder", "cat", "/fixtures/rejected-"+id)))
-	temporalClient, err := client.Dial(client.Options{HostPort: env("TEMPORAL_ADDRESS", "localhost:17233")})
+	temporalClient, err := client.Dial(client.Options{HostPort: env("TEMPORAL_ADDRESS", "localhost:17233"), Namespace: env("TEMPORAL_NAMESPACE", "default")})
 	require.NoError(t, err)
 	defer temporalClient.Close()
 	replay(t, ctx, temporalClient, id)

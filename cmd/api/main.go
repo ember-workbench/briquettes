@@ -15,6 +15,7 @@ import (
 	"example.com/software-factory/internal/api"
 	"example.com/software-factory/internal/artifact"
 	"example.com/software-factory/internal/definition"
+	"example.com/software-factory/internal/temporalconfig"
 
 	"go.temporal.io/sdk/client"
 )
@@ -43,11 +44,7 @@ func run() error {
 	if err != nil || deadline <= 0 {
 		return fmt.Errorf("JOB_EXECUTION_TIMEOUT must be a positive duration")
 	}
-	address := os.Getenv("TEMPORAL_ADDRESS")
-	if address == "" {
-		address = "localhost:7233"
-	}
-	temporalClient, err := client.Dial(client.Options{HostPort: address})
+	temporalClient, err := client.Dial(temporalconfig.Options())
 	if err != nil {
 		return err
 	}

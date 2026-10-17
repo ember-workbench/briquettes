@@ -8,6 +8,7 @@ x-worker: &worker
       condition: service_healthy
   environment: &worker-env
     TEMPORAL_ADDRESS: temporal:7233
+    TEMPORAL_NAMESPACE: default
     ARTIFACT_DIR: /artifacts
     WORKSPACE_ROOT: /workspaces
   volumes:
@@ -30,6 +31,7 @@ services:
     command: [api]
     environment:
       TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
       PUBLIC_URL: http://api:8000
       ARTIFACT_DIR: /artifacts
     volumes:
@@ -45,6 +47,7 @@ services:
     command: [orchestrator]
     environment:
       TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
     volumes: []
 
   seed:
@@ -80,9 +83,13 @@ services:
       WORKER_DESCRIPTOR_FILE: /opt/factory/config/workers/reviewer.yaml
       PERSONA_FILE: /opt/factory/config/personas/reviewer.yaml
       AGENT_BACKEND: mock
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
+      GIT_CONFIG_VALUE_0: https://github.com/example/project.git
     volumes:
       - artifacts:/artifacts
       - reviewer-workspaces:/workspaces
+      - mock-git:/fixtures:ro
 
   github:
     <<: *worker
@@ -108,6 +115,7 @@ services:
       FACTORY_INTEGRATION: '1'
       FACTORY_URL: http://api:8000
       TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
       FACTORY_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
       FACTORY_COMPOSE_FILES: ../ci/compose.yaml
       FACTORY_IMAGE: ${FACTORY_IMAGE}
