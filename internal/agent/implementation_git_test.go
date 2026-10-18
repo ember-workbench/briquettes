@@ -46,8 +46,8 @@ func implementationFixture(t *testing.T) (*Activities, *fakeHarness, contracts.I
 	gitCommand(t, seed, "add", ".")
 	gitCommand(t, seed, "commit", "-m", "baseline")
 	gitCommand(t, seed, "push", remote, "main")
-	git := &gitops.Activities{Workspaces: a.Workspaces, Artifacts: store, GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}
-	a.Checkouts = git
+	git := &gitops.Activities{Workspaces: a.Workspaces, Artifacts: store, Client: &gitops.Client{GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}}
+	a.Checkouts = git.Client
 	input.Workspace = contracts.WorkspaceFor(input.Invocation, a.Workspaces.Owner())
 	input.Repository = "https://github.com/example/project.git"
 	input.BaseBranch = "main"
@@ -133,7 +133,7 @@ func gitCommandWithEnv(t *testing.T, git *gitops.Activities, dir string, args ..
 	t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), git.GitEnv...)
+	cmd.Env = append(os.Environ(), git.Client.GitEnv...)
 	data, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %s %v", args, data, err)

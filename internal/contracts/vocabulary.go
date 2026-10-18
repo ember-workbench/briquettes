@@ -87,13 +87,10 @@ const (
 	FieldBody             = "body"
 	FieldURL              = "url"
 	FieldReport           = "report"
-	FieldEvent            = "event"
-	FieldRequiredJobs     = "required_jobs"
 )
 
 const (
 	ValueKindString           = "string"
-	ValueKindStrings          = "strings"
 	ValueKindCandidate        = "candidate"
 	ValueKindChecks           = "checks"
 	ValueKindArtifact         = "artifact"

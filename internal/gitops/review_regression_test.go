@@ -107,7 +107,7 @@ func TestGitCancellationStopsHelperTree(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { _, err := (&Activities{}).git(ctx, root, nil, "fetch"); done <- err }()
+	go func() { _, err := (&Client{}).git(ctx, root, "fetch"); done <- err }()
 	var pid int
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {

@@ -3,16 +3,34 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// CompleteCodeResult exports a published candidate and validates the whole
+// operation result before the configured graph can route on it.
+func CompleteCodeResult(step contracts.Step, answer contracts.StepResult, candidate contracts.CandidateRef) (contracts.StepResult, error) {
+	fields := maps.Clone(answer.Exports)
+	if fields == nil {
+		fields = map[string]json.RawMessage{}
+	}
+	fields[contracts.FieldCandidate], _ = json.Marshal(candidate)
+	fields[contracts.FieldWorkingBranch], _ = json.Marshal(candidate.WorkingBranch)
+	fields[contracts.FieldOutcome], _ = json.Marshal(answer.Outcome)
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		return contracts.StepResult{}, err
+	}
+	return DecodeResult(step, raw)
+}
+
 // DecodeResult enforces size, field, and outcome contracts before an activity’s
 // output can control routing. A missing or unexpected export is an error.
 func DecodeResult(step contracts.Step, raw json.RawMessage) (contracts.StepResult, error) {
-	c, err := contracts.DescribeOperation(step)
+	c, err := Describe(step)
 	if err != nil {
 		return contracts.StepResult{}, err
 	}
@@ -22,18 +40,15 @@ func DecodeResult(step contracts.Step, raw json.RawMessage) (contracts.StepResul
 // DecodeActivityResult checks the agent's answer before publication. Candidate
 // and branch exports are supplied by the fixed commit/push completion sequence.
 func DecodeActivityResult(step contracts.Step, raw json.RawMessage) (contracts.StepResult, error) {
-	c, err := contracts.DescribeOperation(step)
+	c, err := Describe(step)
 	if err != nil {
 		return contracts.StepResult{}, err
 	}
-	if c.Activity == contracts.ImplementActivity || c.Activity == contracts.AgentReviewActivity {
-		delete(c.Outputs, contracts.FieldCandidate)
-		delete(c.Outputs, contracts.FieldWorkingBranch)
-	}
+	c.Outputs = c.ActivityOutputs
 	return decodeResult(c, raw)
 }
 
-func decodeResult(c contracts.OperationContract, raw json.RawMessage) (contracts.StepResult, error) {
+func decodeResult(c Contract, raw json.RawMessage) (contracts.StepResult, error) {
 	result := contracts.StepResult{Exports: map[string]json.RawMessage{}}
 	if len(raw) > contracts.OperationResultLimit {
 		return result, fmt.Errorf("activity result exceeds 64 KiB")
@@ -56,7 +71,7 @@ func decodeResult(c contracts.OperationContract, raw json.RawMessage) (contracts
 		if !ok {
 			return result, fmt.Errorf("unexpected result field %s", key)
 		}
-		if err := contracts.ValidateOperationValue(kind, value); err != nil {
+		if err := ValidateValue(kind, value); err != nil {
 			return result, err
 		}
 		result.Exports[key] = value

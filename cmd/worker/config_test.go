@@ -7,13 +7,35 @@ import (
 	"testing"
 
 	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/worker"
 )
+
+type recordingWorker struct {
+	worker.Worker
+	names []string
+}
+
+func (w *recordingWorker) RegisterActivityWithOptions(_ any, options activity.RegisterOptions) {
+	w.names = append(w.names, options.Name)
+}
+
+func TestCIActivityHasSingleRegistration(t *testing.T) {
+	w := &recordingWorker{}
+	err := registerActivities(w, configuration{Descriptor: contracts.WorkerDescriptor{Operations: []string{"github.ci.inspect"}}, GitHub: &githubci.Activities{}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"InspectGitHubCIV1"}, w.names)
+}
 
 func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
 	root := t.TempDir()
+	blockedStore := filepath.Join(root, "not-a-directory")
+	require.NoError(t, os.WriteFile(blockedStore, []byte("unused"), 0600))
 	t.Setenv("WORKER_ID", "github")
 	t.Setenv("WORKER_DIR", "../../config/workers")
-	t.Setenv("ARTIFACT_DIR", filepath.Join(root, "artifacts"))
+	t.Setenv("ARTIFACT_DIR", blockedStore)
 	t.Setenv("AGENT_BACKEND", "unsupported-on-purpose")
 	t.Setenv("CODEX_API_KEY", "")
 	config, err := loadConfig()
@@ -23,6 +45,7 @@ func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
 	if config.Descriptor.ID != "github" || config.Workspaces != nil || config.Agent != nil {
 		t.Fatalf("CI worker loaded agent dependencies: %+v", config)
 	}
+	require.Nil(t, config.Artifacts)
 }
 
 func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
@@ -44,6 +67,7 @@ func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
 	if c.Agent == nil || c.Workspaces.Owner() != "investigation-files" {
 		t.Fatal("agent worker failed to use its configured workspace owner")
 	}
+	require.Same(t, c.Git.Client, c.Agent.Checkouts)
 }
 
 func TestWorkerRejectsWrongInvocation(t *testing.T) {

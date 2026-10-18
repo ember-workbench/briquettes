@@ -15,7 +15,7 @@ import (
 // activity retries; this loop creates new inspection activities after pending
 // outcomes and waits with workflow timers, within one visit’s polling deadline.
 func executeStep(ctx workflow.Context, step contracts.Step, policy contracts.StepPolicy, inv contracts.Invocation, state contracts.BindingState) (contracts.StepResult, error) {
-	activityName, input, err := operations.BuildInput(step, inv, state)
+	operation, input, err := operations.BuildInput(step, inv, state)
 	if err != nil {
 		return contracts.StepResult{}, err
 	}
@@ -54,12 +54,12 @@ func executeStep(ctx workflow.Context, step contracts.Step, policy contracts.Ste
 			options.StartToCloseTimeout = min(timeout, remaining)
 			options.ScheduleToCloseTimeout = min(schedule, remaining)
 		}
-		if activityName == contracts.ImplementActivity || activityName == contracts.AgentReviewActivity {
-			return executeCodeVisit(ctx, step, options, inv, input, w.WorkspaceOwner)
+		if operation.Execution == operations.ExecutionCodeVisit {
+			return executeCodeVisit(ctx, step, operation, options, inv, input, w.WorkspaceOwner)
 		}
 		callCtx := workflow.WithActivityOptions(ctx, options)
 		var raw json.RawMessage
-		if err := workflow.ExecuteActivity(callCtx, activityName, input).Get(ctx, &raw); err != nil {
+		if err := workflow.ExecuteActivity(callCtx, operation.Activity, input).Get(ctx, &raw); err != nil {
 			return contracts.StepResult{}, err
 		}
 		output, err := operations.DecodeActivityResult(step, raw)

@@ -1,0 +1,90 @@
+package operations
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+
+	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/stretchr/testify/require"
+)
+
+func TestActivityAndOperationResultsAreDistinct(t *testing.T) {
+	for _, mode := range []string{"implementation", "review", "report"} {
+		step := contracts.Step{Operation: "agent.run", With: map[string]contracts.Binding{"result_contract": literal(mode)}}
+		descriptor, err := Describe(step)
+		require.NoError(t, err)
+		if mode == "report" {
+			require.Equal(t, ExecutionActivity, descriptor.Execution)
+			continue
+		}
+		require.Equal(t, ExecutionCodeVisit, descriptor.Execution)
+		require.Equal(t, "candidate", descriptor.Outputs["candidate"])
+		require.NotContains(t, descriptor.ActivityOutputs, "candidate")
+		require.NotContains(t, descriptor.ActivityOutputs, "working_branch")
+		delete(descriptor.ActivityOutputs, "summary")
+		require.Equal(t, "string", descriptor.Outputs["summary"])
+	}
+	step := contracts.Step{Operation: "agent.run", With: map[string]contracts.Binding{"result_contract": literal("implementation")}}
+	raw := json.RawMessage(`{"outcome":"completed","summary":"done","commit_message":"fix: task"}`)
+	_, err := DecodeActivityResult(step, raw)
+	require.NoError(t, err)
+	_, err = DecodeResult(step, raw)
+	require.Error(t, err)
+}
+
+func TestCIChecksRejectRemovedReportFields(t *testing.T) {
+	for _, field := range []string{"workflow", "run_id", "run_attempt", "run_url", "jobs"} {
+		raw, err := json.Marshal(map[string]any{field: nil})
+		require.NoError(t, err)
+		require.Error(t, ValidateValue("checks", raw))
+	}
+}
+
+func TestImplementationOperationContract(t *testing.T) {
+	step := contracts.Step{Operation: "agent.run", With: map[string]contracts.Binding{"result_contract": {Value: json.RawMessage(`"implementation"`)}}}
+	contract, err := Describe(step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if contract.Activity != "ImplementV1" {
+		t.Fatal(contract.Activity)
+	}
+	required := map[string]string{}
+	optional := map[string]string{}
+	for name, field := range contract.Inputs {
+		if field.Optional {
+			optional[name] = field.Kind
+		} else {
+			required[name] = field.Kind
+		}
+	}
+	if want := map[string]string{"result_contract": "string", "task": "string", "repository": "string", "base_branch": "string", "working_branch": "string"}; !reflect.DeepEqual(want, required) {
+		t.Fatalf("required fields: %v", required)
+	}
+	if want := map[string]string{"instructions": "string", "instruction_files": "instruction_files", "issue_url": "string", "candidate": "candidate", "feedback": "string"}; !reflect.DeepEqual(want, optional) {
+		t.Fatalf("optional fields: %v", optional)
+	}
+	if want := map[string]string{"summary": "string", "commit_message": "string", "candidate": "candidate", "working_branch": "string"}; !reflect.DeepEqual(want, contract.Outputs) {
+		t.Fatalf("outputs: %v", contract.Outputs)
+	}
+	if !reflect.DeepEqual([]string{"completed"}, contract.Outcomes) {
+		t.Fatal(contract.Outcomes)
+	}
+}
+
+func TestOperationContractDescriptionsAreIndependent(t *testing.T) {
+	step := contracts.Step{Operation: "agent.run", With: map[string]contracts.Binding{"result_contract": {Value: json.RawMessage(`"review"`)}}}
+	first, err := Describe(step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(first.Outputs, "candidate")
+	second, err := Describe(step)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Outputs["candidate"] != "candidate" {
+		t.Fatal("operation contract shares mutable exports")
+	}
+}

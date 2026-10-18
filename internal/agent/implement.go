@@ -8,7 +8,6 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/contracts"
-	"github.com/ember-workbench/briquettes/internal/gitops"
 )
 
 // Implement accepts a durable agent answer and leaves edits for the workflow's
@@ -20,7 +19,7 @@ func (a *Activities) Implement(ctx context.Context, input contracts.Implementati
 		return result, err
 	}
 	defer lease.Close()
-	if err := a.Checkouts.VerifyCheckout(ctx, *input.Candidate, lease); err != nil {
+	if err := a.verifyCheckout(ctx, *input.Candidate, lease); err != nil {
 		return result, err
 	}
 	digest, err := artifact.InputDigest(input)
@@ -53,7 +52,7 @@ func (a *Activities) Implement(ctx context.Context, input contracts.Implementati
 		if err := decodeResponse(response, &answer); err != nil {
 			return result, err
 		}
-		if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > contracts.SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
+		if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > contracts.SummaryLimit || contracts.ValidateCommitMessage(answer.CommitMessage) != nil {
 			return result, fmt.Errorf("agent must return a summary and valid commit_message")
 		}
 		if err := accepted.SaveReceipt(ctx, input.Invocation, digest, answer); err != nil {

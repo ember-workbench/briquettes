@@ -9,13 +9,12 @@ const (
 )
 
 const (
-	CheckoutActivity              = "CheckoutV1"
-	CommitWorkspaceActivity       = "CommitWorkspaceV1"
-	PushCandidateActivity         = "PushCandidateV1"
-	InspectGitHubCIActivity       = "InspectGitHubCIV1"
-	InspectGitHubCommitCIActivity = "InspectGitHubCIV2"
-	CreateGitHubPRActivity        = "CreateGitHubPRV1"
-	ImplementActivity             = "ImplementV1"
-	AgentReviewActivity           = "ReviewV1"
-	ReportActivity                = "ReportV1"
+	CheckoutActivity        = "CheckoutV1"
+	CommitWorkspaceActivity = "CommitWorkspaceV1"
+	PushCandidateActivity   = "PushCandidateV1"
+	InspectGitHubCIActivity = "InspectGitHubCIV1"
+	CreateGitHubPRActivity  = "CreateGitHubPRV1"
+	ImplementActivity       = "ImplementV1"
+	AgentReviewActivity     = "ReviewV1"
+	ReportActivity          = "ReportV1"
 )

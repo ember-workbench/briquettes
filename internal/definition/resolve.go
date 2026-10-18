@@ -118,7 +118,7 @@ func validateDefinition(d contracts.Definition, workers map[string]contracts.Wor
 		}
 	}
 	for _, s := range d.Steps {
-		if err := contracts.ValidateOperationStep(s, workers); err != nil {
+		if err := validateOperationStep(s, workers); err != nil {
 			return fmt.Errorf("step %s: %w", s.ID, err)
 		}
 	}
@@ -135,11 +135,16 @@ func validateInput(kind, value string) error {
 			return fmt.Errorf("expected an absolute HTTP(S) URL without credentials")
 		}
 		if kind == contracts.InputTypeRepositoryURL {
+			u, err := contracts.ParseGitHubURL(value)
+			if err != nil {
+				return fmt.Errorf("expected a canonical GitHub HTTPS repository URL")
+			}
 			parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-			if u.Scheme != "https" || u.Host != "github.com" || len(parts) != 2 || parts[0] == "" || parts[1] == "" || u.RawQuery != "" || u.Fragment != "" {
+			if len(parts) != 2 || parts[0] == "" || parts[1] == "" || u.RawQuery != "" || u.Fragment != "" {
 				return fmt.Errorf("expected a canonical GitHub HTTPS repository URL")
 			}
 		}
+
 	case contracts.InputTypeGitBranch:
 		if !contracts.ValidBranch(value) {
 			return fmt.Errorf("invalid Git branch")

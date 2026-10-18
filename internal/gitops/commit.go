@@ -2,52 +2,29 @@ package gitops
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
-// commitIntent records a prepared commit before advancing the working branch.
-// A retry can recover that exact object from either the parent or committed HEAD.
-type commitIntent struct{ InputDigest, Parent, Commit string }
-
-func ValidateCommitMessage(message string) error {
-	if !utf8.ValidString(message) || strings.TrimSpace(message) == "" || len(message) > contracts.CommitMessageLimit || strings.ContainsRune(message, 0) {
-		return invalid("commit_message must be nonblank UTF-8 text, at most 8 KiB, without NUL bytes")
-	}
-	return nil
-}
-
-// Commit is the independently retried completion activity for an owned workspace.
-func (a *Activities) Commit(ctx context.Context, input contracts.CommitInput) (contracts.CommitResult, error) {
-	lease, err := a.acquire(ctx, input.Invocation, input.Workspace, contracts.PhaseCommit)
-	if err != nil {
-		return contracts.CommitResult{}, err
-	}
-	defer lease.Close()
-	return a.commitLocked(ctx, input, lease, commitIntentScope)
-}
-
-func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInput, lease *workspace.Lease, scope string) (contracts.CommitResult, error) {
+// commit recovers the accepted commit intent before advancing the working branch.
+func (c *Client) commit(ctx context.Context, input contracts.CommitInput, lease *workspace.Lease) (contracts.CommitResult, error) {
 	var result contracts.CommitResult
-	if err := ValidateCommitMessage(input.CommitMessage); err != nil {
-		return result, err
+	if err := contracts.ValidateCommitMessage(input.CommitMessage); err != nil {
+		return result, invalid("%v", err)
 	}
 	repo := lease.Path()
 	state, err := readState(repo)
 	if err != nil {
 		return result, err
 	}
-	branch, err := a.git(ctx, repo, nil, "symbolic-ref", "HEAD")
+	branch, err := c.git(ctx, repo, "symbolic-ref", "HEAD")
 	if err != nil {
 		return result, err
 	}
@@ -58,30 +35,24 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 	if err != nil {
 		return result, err
 	}
-	intentPath := filepath.Join(lease.Dir(), intentsDirectory, scope, fmt.Sprintf("%s-%d.json", input.StepID, input.Visit))
-	var intent commitIntent
-	if data, err := os.ReadFile(intentPath); err == nil {
-		if err := json.Unmarshal(data, &intent); err != nil {
-			return result, err
-		}
-		if intent.InputDigest != digest {
-			return result, invalid("commit invocation inputs changed")
-		}
-	} else if !os.IsNotExist(err) {
+	intentPath := filepath.Join(lease.Dir(), intentsDirectory, commitIntentScope, fmt.Sprintf("%s-%d.json", input.StepID, input.Visit))
+	intent, found, err := readCommitIntent(intentPath, digest)
+	if err != nil {
 		return result, err
-	} else {
-		parent, err := a.git(ctx, repo, nil, "rev-parse", "HEAD")
+	}
+	if !found {
+		parent, err := c.git(ctx, repo, "rev-parse", "HEAD")
 		if err != nil {
 			return result, err
 		}
 		// Rebuild the index from the parent, respecting normal Git ignore behavior.
-		if _, err := a.git(ctx, repo, nil, "read-tree", parent); err != nil {
+		if _, err := c.git(ctx, repo, "read-tree", parent); err != nil {
 			return result, err
 		}
-		if _, err := a.git(ctx, repo, nil, "add", "-A", "--", "."); err != nil {
+		if _, err := c.git(ctx, repo, "add", "-A", "--", "."); err != nil {
 			return result, err
 		}
-		tree, err := a.git(ctx, repo, nil, "write-tree")
+		tree, err := c.git(ctx, repo, "write-tree")
 		if err != nil {
 			return result, err
 		}
@@ -97,21 +68,21 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 		if err := message.Close(); err != nil {
 			return result, err
 		}
-		parentTree, err := a.git(ctx, repo, nil, "rev-parse", parent+"^{tree}")
+		parentTree, err := c.git(ctx, repo, "rev-parse", parent+"^{tree}")
 		if err != nil {
 			return result, err
 		}
 		commit := parent
 		if tree != parentTree {
-			commit, err = a.git(ctx, repo, nil, "commit-tree", tree, "-p", parent, "-F", message.Name())
+			commit, err = c.git(ctx, repo, "commit-tree", tree, "-p", parent, "-F", message.Name())
 		}
 		if err != nil {
 			return result, err
 		}
 		// Pin the prepared commit before recording its identity or advancing HEAD.
 		// Git reuses unchanged objects; no archive or second worktree is created.
-		ref := fmt.Sprintf("refs/factory/intents/%s/%s/%d", scope, input.StepID, input.Visit)
-		if _, err := a.git(ctx, repo, nil, "update-ref", ref, commit); err != nil {
+		ref := fmt.Sprintf("refs/factory/intents/%s/%s/%d", commitIntentScope, input.StepID, input.Visit)
+		if _, err := c.git(ctx, repo, "update-ref", ref, commit); err != nil {
 			return result, err
 		}
 		intent = commitIntent{InputDigest: digest, Parent: parent, Commit: commit}
@@ -119,12 +90,12 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 			return result, err
 		}
 	}
-	if !commitPattern.MatchString(intent.Parent) || !commitPattern.MatchString(intent.Commit) {
+	if !contracts.ValidGitCommit(intent.Parent) || !contracts.ValidGitCommit(intent.Commit) {
 		return result, invalid("invalid saved commit intent")
 	}
 	var parent string
 	if intent.Commit != intent.Parent {
-		parent, err = a.git(ctx, repo, nil, "rev-parse", intent.Commit+"^")
+		parent, err = c.git(ctx, repo, "rev-parse", intent.Commit+"^")
 		if err != nil {
 			return result, err
 		}
@@ -132,7 +103,7 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 			return result, invalid("prepared commit parent changed")
 		}
 	}
-	head, err := a.git(ctx, repo, nil, "rev-parse", "HEAD")
+	head, err := c.git(ctx, repo, "rev-parse", "HEAD")
 	if err != nil {
 		return result, err
 	}
@@ -140,13 +111,13 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 		return result, invalid("workspace commit changed unexpectedly")
 	}
 	// Detect new edits before changing the branch; never erase or silently commit them on retry.
-	if err := a.requireNoDiff(ctx, repo, "index differs from prepared commit", "--cached", "--quiet", intent.Commit, "--"); err != nil {
+	if err := c.requireNoDiff(ctx, repo, "index differs from prepared commit", "--cached", "--quiet", intent.Commit, "--"); err != nil {
 		return result, err
 	}
-	if err := a.requireNoDiff(ctx, repo, "workspace differs from prepared commit", "--quiet", intent.Commit, "--"); err != nil {
+	if err := c.requireNoDiff(ctx, repo, "workspace differs from prepared commit", "--quiet", intent.Commit, "--"); err != nil {
 		return result, err
 	}
-	untracked, err := a.git(ctx, repo, nil, "ls-files", "--others", "--exclude-standard")
+	untracked, err := c.git(ctx, repo, "ls-files", "--others", "--exclude-standard")
 	if err != nil {
 		return result, err
 	}
@@ -154,46 +125,16 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 		return result, invalid("workspace has uncommitted files after commit preparation")
 	}
 	if head == intent.Parent {
-		if _, err := a.git(ctx, repo, nil, "update-ref", branch, intent.Commit, intent.Parent); err != nil {
+		if _, err := c.git(ctx, repo, "update-ref", branch, intent.Commit, intent.Parent); err != nil {
 			return result, err
 		}
 	}
 	result = contracts.CommitResult{Outcome: contracts.OutcomeCompleted, Candidate: contracts.CandidateRef{Repository: state.Repository, BaseCommit: state.BaseCommit, Commit: intent.Commit, WorkingBranch: state.WorkingBranch}}
-	return result, a.VerifyCandidate(ctx, result.Candidate, lease)
+	return result, c.verifyCandidate(ctx, result.Candidate, lease)
 }
 
-// VerifyCandidate prevents a successful coding result with dirty files or a different HEAD.
-func (a *Activities) VerifyCandidate(ctx context.Context, candidate contracts.CandidateRef, lease *workspace.Lease) error {
-	state, err := readState(lease.Path())
-	if err != nil {
-		return err
-	}
-	if err := checkCandidate(candidate, state); err != nil {
-		return err
-	}
-	head, err := a.git(ctx, lease.Path(), nil, "rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
-	branch, err := a.git(ctx, lease.Path(), nil, "symbolic-ref", "HEAD")
-	if err != nil {
-		return err
-	}
-	if head != candidate.Commit || branch != contracts.GitBranchRefPrefix+candidate.WorkingBranch {
-		return invalid("workspace no longer matches committed candidate")
-	}
-	status, err := a.git(ctx, lease.Path(), nil, "status", "--porcelain", "--untracked-files=all")
-	if err != nil {
-		return err
-	}
-	if status != "" {
-		return invalid("coding workspace has uncommitted changes")
-	}
-	return nil
-}
-
-func (a *Activities) requireNoDiff(ctx context.Context, repo, reason string, args ...string) error {
-	_, err := a.git(ctx, repo, nil, append([]string{"diff"}, args...)...)
+func (c *Client) requireNoDiff(ctx context.Context, repo, reason string, args ...string) error {
+	_, err := c.git(ctx, repo, append([]string{"diff"}, args...)...)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
 		return invalid("%s", reason)

@@ -4,20 +4,22 @@ import (
 	"context"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
-// Push publishes the recorded candidate separately from coding. Before recording
-// completion it reconciles the remote tip, accepts an already-published candidate,
-// and rejects unexpected movement without force-pushing.
-func (a *Activities) Push(ctx context.Context, input contracts.PushInput) (contracts.PushResult, error) {
-	var result contracts.PushResult
-	lease, err := a.acquire(ctx, input.Invocation, input.Workspace, contracts.PhasePush)
+// validatePush checks local identity before an activity can trust its saved receipt.
+func (c *Client) validatePush(input contracts.PushInput, lease *workspace.Lease) error {
+	state, err := readState(lease.Path())
 	if err != nil {
-		return result, err
+		return err
 	}
-	defer lease.Close()
+	return checkCandidate(input.Candidate, state)
+}
+
+// push reconciles the exact committed candidate without force-pushing unexpected remote movement.
+func (c *Client) push(ctx context.Context, input contracts.PushInput, lease *workspace.Lease) (contracts.PushResult, error) {
+	var result contracts.PushResult
 	repo := lease.Path()
 	state, err := readState(repo)
 	if err != nil {
@@ -26,15 +28,8 @@ func (a *Activities) Push(ctx context.Context, input contracts.PushInput) (contr
 	if err := checkCandidate(input.Candidate, state); err != nil {
 		return result, err
 	}
-	digest, err := artifact.InputDigest(input)
-	if err != nil {
-		return result, err
-	}
-	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
-		return result, err
-	}
 	ref := contracts.GitBranchRefPrefix + state.WorkingBranch
-	remote, err := a.git(ctx, repo, nil, "ls-remote", "--heads", state.Repository, ref)
+	remote, err := c.git(ctx, repo, "ls-remote", "--heads", state.Repository, ref)
 	if err != nil {
 		return result, err
 	}
@@ -47,10 +42,10 @@ func (a *Activities) Push(ctx context.Context, input contracts.PushInput) (contr
 		if tip != state.LastPushed {
 			return result, invalid("remote job branch changed unexpectedly")
 		}
-		if _, err := a.git(ctx, repo, nil, "push", "--", state.Repository, input.Candidate.Commit+":"+ref); err != nil {
+		if _, err := c.git(ctx, repo, "push", "--", state.Repository, input.Candidate.Commit+":"+ref); err != nil {
 			return result, err
 		}
-		remote, err = a.git(ctx, repo, nil, "ls-remote", "--heads", state.Repository, ref)
+		remote, err = c.git(ctx, repo, "ls-remote", "--heads", state.Repository, ref)
 		if err != nil {
 			return result, err
 		}
@@ -64,5 +59,5 @@ func (a *Activities) Push(ctx context.Context, input contracts.PushInput) (contr
 		return result, err
 	}
 	result = contracts.PushResult{Outcome: contracts.OutcomeCompleted, Repository: state.Repository, WorkingBranch: state.WorkingBranch, Commit: input.Candidate.Commit}
-	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
+	return result, nil
 }

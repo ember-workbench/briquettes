@@ -2,17 +2,19 @@ package gitops
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"errors"
-	"fmt"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/workspace"
+	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -39,7 +41,7 @@ func fixture(t *testing.T) (*Activities, string) {
 	testGit(t, seed, "push", remote, "main")
 	manager, _ := workspace.New(filepath.Join(root, "workspaces"), "coder")
 	store, _ := artifact.New(filepath.Join(root, "artifacts"))
-	a := &Activities{Workspaces: manager, Artifacts: store, GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}
+	a := &Activities{Workspaces: manager, Artifacts: store, Client: &Client{GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}}
 	return a, remote
 }
 func invocation(step string) contracts.Invocation {
@@ -187,6 +189,50 @@ func TestPushLostReplyAndConflict(t *testing.T) {
 	}
 }
 
+func TestPushReceiptDoesNotBypassCheckoutIdentity(t *testing.T) {
+	a, _ := fixture(t)
+	out := checkoutCodingRepository(t, a)
+	committed, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), Workspace: out.Workspace, CommitMessage: "fix: task"})
+	require.NoError(t, err)
+	input := contracts.PushInput{Invocation: invocation("push"), Workspace: out.Workspace, Candidate: committed.Candidate}
+	_, err = a.Push(context.Background(), input)
+	require.NoError(t, err)
+	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
+	require.NoError(t, err)
+	state, err := readState(lease.Path())
+	require.NoError(t, err)
+	state.Repository = "https://github.com/other/repository.git"
+	require.NoError(t, saveJSON(statePath(lease.Path()), state))
+	require.NoError(t, lease.Close())
+	_, err = a.Push(context.Background(), input)
+	require.ErrorContains(t, err, "mismatch")
+}
+
+func TestGitRecoveryRecordFormats(t *testing.T) {
+	a, _ := fixture(t)
+	out := checkoutCodingRepository(t, a)
+	_, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), Workspace: out.Workspace, CommitMessage: "fix: task"})
+	require.NoError(t, err)
+	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
+	require.NoError(t, err)
+	defer lease.Close()
+	for name, keys := range map[string][]string{
+		"initialization.json":  {"input_digest", "source", "state", "initialized"},
+		"prepared-source.json": {"repository", "base_commit", "commit", "working_branch"},
+		"factory-state.json":   {"repository", "base_branch", "base_commit", "working_branch"},
+		filepath.Join("intents", "standalone", invocation("commit").StepID+"-1.json"): {"InputDigest", "Parent", "Commit"},
+	} {
+		data, err := os.ReadFile(filepath.Join(lease.Dir(), name))
+		require.NoError(t, err)
+		var record map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(data, &record))
+		require.Len(t, record, len(keys))
+		for _, key := range keys {
+			require.Contains(t, record, key)
+		}
+	}
+}
+
 func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	a, remote := fixture(t)
 	checkoutCodingRepository(t, a)
@@ -202,7 +248,7 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/example/project.git")
 	reader := a
 	checkout := filepath.Join(t.TempDir(), "candidate")
-	if err := reader.materialize(ctx, candidate, checkout); err == nil {
+	if err := reader.Client.materialize(ctx, candidate, checkout); err == nil {
 		t.Fatal("review accepted an unpublished commit")
 	}
 	if _, err := a.Push(ctx, contracts.PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: candidate}); err != nil {
@@ -211,7 +257,7 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	// Advance the published branch after CI: review must still inspect the exact candidate SHA.
 	newer := testGit(t, remote, "commit-tree", candidate.Commit+"^{tree}", "-p", candidate.Commit, "-m", "later commit")
 	testGit(t, remote, "update-ref", "refs/heads/"+candidate.WorkingBranch, newer)
-	if err := reader.materialize(ctx, candidate, checkout); err != nil {
+	if err := reader.Client.materialize(ctx, candidate, checkout); err != nil {
 		t.Fatal(err)
 	}
 	if head := testGit(t, checkout, "rev-parse", "HEAD"); head != candidate.Commit {
@@ -227,7 +273,7 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(checkout, "stale.txt"), []byte("old review"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := reader.materialize(ctx, candidate, checkout); err != nil {
+	if err := reader.Client.materialize(ctx, candidate, checkout); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(checkout, "stale.txt")); !os.IsNotExist(err) {
@@ -238,7 +284,7 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 		{Repository: candidate.Repository, BaseCommit: candidate.BaseCommit, Commit: "--upload-pack=bad"},
 		{Repository: candidate.Repository, BaseCommit: "invalid", Commit: candidate.Commit},
 	} {
-		if err := reader.materialize(ctx, bad, checkout); err == nil {
+		if err := reader.Client.materialize(ctx, bad, checkout); err == nil {
 			t.Fatal("invalid candidate accepted")
 		}
 	}
@@ -279,7 +325,7 @@ func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T)
 	testGit(t, repo, "gc", "--prune=now")
 	lease.Close()
 	// Commit identity must come from the saved object, not reconstructed environment.
-	a.AuthorName = "Changed worker identity"
+	a.Client.AuthorName = "Changed worker identity"
 	second, err := a.Commit(ctx, input)
 	if err != nil || first.Candidate != second.Candidate {
 		t.Fatal("prepared commit changed", err, first, second)

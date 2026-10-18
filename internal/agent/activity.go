@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -112,4 +113,13 @@ func heartbeat(ctx context.Context) func() {
 		}
 	}()
 	return func() { close(stop); <-done }
+}
+
+func (a *Activities) verifyCheckout(ctx context.Context, source contracts.CandidateRef, lease *workspace.Lease) error {
+	err := a.Checkouts.VerifyCheckout(ctx, source, lease)
+	var validation *contracts.GitValidationError
+	if errors.As(err, &validation) {
+		return temporal.NewNonRetryableApplicationError(validation.Error(), contracts.GitValidationErrorType, nil)
+	}
+	return err
 }

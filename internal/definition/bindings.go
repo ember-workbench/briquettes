@@ -6,13 +6,14 @@ import (
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
 func validateBindings(d contracts.Definition) error {
-	specs := map[string]contracts.OperationContract{}
+	specs := map[string]operations.Contract{}
 	pred := map[string][]string{}
 	for _, s := range d.Steps {
-		c, _ := contracts.DescribeOperation(s)
+		c, _ := operations.Describe(s)
 		specs[s.ID] = c
 		for _, target := range s.Routes {
 			if !strings.HasPrefix(target, contracts.TerminalRoutePrefix) {

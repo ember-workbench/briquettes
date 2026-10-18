@@ -7,7 +7,6 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/contracts"
-	"github.com/ember-workbench/briquettes/internal/gitops"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -26,7 +25,7 @@ func (a *Activities) Review(ctx context.Context, input contracts.AgentReviewInpu
 		return result, err
 	}
 	defer lease.Close()
-	if err := a.Checkouts.VerifyCheckout(ctx, *input.Candidate, lease); err != nil {
+	if err := a.verifyCheckout(ctx, *input.Candidate, lease); err != nil {
 		return result, err
 	}
 	digest, err := artifact.InputDigest(input)
@@ -49,7 +48,7 @@ func (a *Activities) Review(ctx context.Context, input contracts.AgentReviewInpu
 	if err := decodeResponse(response, &answer); err != nil {
 		return result, err
 	}
-	if answer.Approved == nil || strings.TrimSpace(answer.Summary) == "" || (!*answer.Approved && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > contracts.ReviewFeedbackLimit || len(answer.Summary) > contracts.SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
+	if answer.Approved == nil || strings.TrimSpace(answer.Summary) == "" || (!*answer.Approved && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > contracts.ReviewFeedbackLimit || len(answer.Summary) > contracts.SummaryLimit || contracts.ValidateCommitMessage(answer.CommitMessage) != nil {
 		return result, fmt.Errorf("invalid review decision, summary or feedback")
 	}
 	outcome := contracts.ReviewOutcomeChangesRequested

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/operations"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
@@ -64,7 +65,9 @@ func TestCodeVisitPhaseRetries(t *testing.T) {
 				env.ExecuteWorkflow(func(ctx workflow.Context) (contracts.StepResult, error) {
 					step := contracts.Step{ID: inv.StepID, Operation: contracts.OperationAgent, With: map[string]contracts.Binding{"result_contract": {Value: json.RawMessage(`"implementation"`)}}}
 					options := workflow.ActivityOptions{TaskQueue: "worker", StartToCloseTimeout: time.Minute, ScheduleToCloseTimeout: time.Hour, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 2}}
-					return executeCodeVisit(ctx, step, options, inv, contracts.ImplementationInput{Invocation: inv, AgentContext: contracts.AgentContext{Repository: source.Repository, BaseBranch: "main", WorkingBranch: source.WorkingBranch}}, "files")
+					descriptor, err := operations.Describe(step)
+					require.NoError(t, err)
+					return executeCodeVisit(ctx, step, descriptor, options, inv, contracts.ImplementationInput{Invocation: inv, AgentContext: contracts.AgentContext{Repository: source.Repository, BaseBranch: "main", WorkingBranch: source.WorkingBranch}}, "files")
 				})
 				if mode != "retry" {
 					require.Error(t, env.GetWorkflowError())

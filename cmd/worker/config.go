@@ -46,10 +46,6 @@ func loadConfig() (configuration, error) {
 		return c, fmt.Errorf("unknown worker %q", id)
 	}
 	c.Descriptor = descriptor
-	c.Artifacts, err = artifact.New(setting(artifact.EnvDirectory, artifact.DefaultDirectory))
-	if err != nil {
-		return c, err
-	}
 	needsWorkspace := false
 	for _, operation := range descriptor.Operations {
 		switch operation {
@@ -61,11 +57,15 @@ func loadConfig() (configuration, error) {
 		}
 	}
 	if needsWorkspace {
+		c.Artifacts, err = artifact.New(setting(artifact.EnvDirectory, artifact.DefaultDirectory))
+		if err != nil {
+			return c, err
+		}
 		c.Workspaces, err = workspace.New(setting(workspace.EnvRoot, workspace.DefaultRoot), descriptor.WorkspaceOwner)
 		if err != nil {
 			return c, err
 		}
-		c.Git = &gitops.Activities{Workspaces: c.Workspaces, Artifacts: c.Artifacts, AuthorName: os.Getenv(gitops.EnvAuthorName), AuthorEmail: os.Getenv(gitops.EnvAuthorEmail)}
+		c.Git = &gitops.Activities{Workspaces: c.Workspaces, Artifacts: c.Artifacts, Client: &gitops.Client{AuthorName: os.Getenv(gitops.EnvAuthorName), AuthorEmail: os.Getenv(gitops.EnvAuthorEmail)}}
 	}
 	if slices.Contains(descriptor.Operations, contracts.OperationAgent) {
 		native, err := harness.LoadConfig()
@@ -79,10 +79,10 @@ func loadConfig() (configuration, error) {
 		if err != nil {
 			return c, err
 		}
-		c.Agent = &agent.Activities{Checkouts: c.Git, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts}
+		c.Agent = &agent.Activities{Checkouts: c.Git.Client, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts}
 	}
 	if slices.Contains(descriptor.Operations, contracts.OperationInspectCI) {
-		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}, Artifacts: c.Artifacts}
+		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}}
 	}
 	if slices.Contains(descriptor.Operations, contracts.OperationCreatePR) {
 		c.PR = &githubpr.Activities{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}

@@ -8,6 +8,14 @@ Start with [How briquettes works](docs/how-it-works.md) for architecture,
 workflow, and recovery diagrams, plus the boundaries between retries, sessions,
 and persistent workspaces.
 
+A **step** is a configured graph node: its YAML chooses an operation, worker,
+inputs, routes, and execution limits. An **operation** defines the supported work
+and its input/output contract. An **activity** performs one independently retried
+effect. Implementation and review each complete one step through four activities:
+checkout → agent → commit → push. Report steps run without that Git sequence.
+Different configured steps can reuse the same operation with different inputs
+and instructions.
+
 The example [software-change workflow](config/workflows/software-change.yaml) runs:
 
 ```text
@@ -26,6 +34,9 @@ workflow waits using durable Temporal timers. The CI activity inspects reported 
 the exact candidate SHA. Absent or unfinished checks remain pending; all
 reported checks must succeed. This simple gate cannot detect expected checks
 that GitHub has not reported.
+
+There is one CI activity, `InspectGitHubCIV1`, which accepts the candidate.
+Workflow, event, and required-job selection are not supported.
 
 
 The image bundles worker defaults in `config/workers/`. Workflow files in
@@ -247,11 +258,24 @@ explicitly. Its placement is controlled by workflow YAML.
 | `cmd/api`, `internal/api` | HTTP/A2A translation, repository workflow loading, submission/status/cancel |
 | `cmd/orchestrator`, `internal/orchestrator` | Serial routes, visit limits, retries and polling timers |
 | `cmd/worker` | Compose only advertised typed activities and private worker dependencies |
-| `internal/contracts` | Typed payloads, operation declarations, field kinds, outcomes and contract validation |
-| `internal/definition`, `internal/operations` | Strict YAML, graph validation, binding resolution and result decoding |
-| `internal/agent`, `internal/harness` | Persona prompts and result validation; native CLI/session/process lifetime |
-| `internal/gitops`, `internal/githubci` | Mechanical Git operations and short `gh` inspections |
-| `internal/workspace`, `internal/artifact` | Workspace ownership; immutable objects and durable receipts |
+| `internal/contracts` | Shared payloads, stable protocol vocabulary and pure value validation |
+| `internal/definition` | Strict YAML, configured-step and graph validation, input resolution and freezing |
+| `internal/operations` | Operation declarations, execution kinds, bindings and activity/complete result contracts |
+| `internal/agent` | Prompt context, harness invocation and accepted agent answers |
+| `internal/harness` | Native coding CLI adapters and fresh session setup |
+| `internal/gitops` | Leased checkout preparation, verification, commit and push recovery; Temporal activity adapters |
+| `internal/repositoryworkflow` | Temporary workflow fetch and immutable configuration source |
+| `internal/githubpr`, `internal/githubci` | PR reconciliation and exact-commit check/status inspection |
+| `internal/workspace` | Visit identity, directory addressing and exclusive leases |
+| `internal/artifact` | Immutable outputs and invocation receipts |
+| `internal/process` | Subprocess-group lifetime shared by Git, workflow fetching and harnesses |
+
+Within `gitops`, start at [activity.go](internal/gitops/activity.go) for leases,
+receipts and Temporal errors, [client.go](internal/gitops/client.go) for the Git
+implementation dependency, and [state.go](internal/gitops/state.go) for recovery
+records. Checkout copying is private to Git preparation in
+[copy.go](internal/gitops/copy.go); it replaces partial destination entries
+without following their symlinks.
 
 The orchestrator has no repository mount, model key, GitHub token or harness.
 A GitHub-only worker needs no model configuration. The original fixed demo

@@ -25,7 +25,7 @@ func TestCandidateCheckoutRetriesPreserveFilesAndNewVisitsAreFresh(t *testing.T)
 	require.NoError(t, err)
 	manager, err := workspace.New(t.TempDir(), "reviewer")
 	require.NoError(t, err)
-	reviewer := &Activities{Workspaces: manager, Artifacts: coder.Artifacts, GitEnv: coder.GitEnv}
+	reviewer := &Activities{Workspaces: manager, Artifacts: coder.Artifacts, Client: &Client{GitEnv: coder.Client.GitEnv}}
 	in := contracts.CheckoutInput{Invocation: invocation("checkout-reviewer"), Workspace: testWorkspace("checkout-reviewer"), Candidate: &committed.Candidate}
 	in.WorkerID = "reviewer"
 	_, err = reviewer.Checkout(ctx, in)
@@ -128,7 +128,7 @@ func TestCheckoutVerificationOperationalErrorsRemainRetryable(t *testing.T) {
 			lease, err := a.Workspaces.Acquire(context.Background(), testWorkspace("implement"))
 			require.NoError(t, err)
 			defer lease.Close()
-			err = a.VerifyCheckout(context.Background(), preparedSource(t, a, lease.Path()), lease)
+			err = a.Client.VerifyCheckout(context.Background(), preparedSource(t, a, lease.Path()), lease)
 			require.Error(t, err)
 			var application *temporal.ApplicationError
 			if errors.As(err, &application) && application.NonRetryable() {
@@ -146,7 +146,7 @@ func TestCheckoutVerificationPreservesCancellation(t *testing.T) {
 	defer lease.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	require.ErrorIs(t, a.VerifyCheckout(ctx, preparedSource(t, a, lease.Path()), lease), context.Canceled)
+	require.ErrorIs(t, a.Client.VerifyCheckout(ctx, preparedSource(t, a, lease.Path()), lease), context.Canceled)
 }
 
 func TestBranchCheckoutIsShallow(t *testing.T) {
@@ -154,7 +154,7 @@ func TestBranchCheckoutIsShallow(t *testing.T) {
 	seed := filepath.Join(filepath.Dir(remote), "seed")
 	testGit(t, seed, "commit", "--allow-empty", "-m", "more history")
 	testGit(t, seed, "push", remote, "main")
-	a.GitEnv[1] = "GIT_CONFIG_KEY_0=url.file://" + remote + ".insteadOf"
+	a.Client.GitEnv[1] = "GIT_CONFIG_KEY_0=url.file://" + remote + ".insteadOf"
 	out := checkoutCodingRepository(t, a)
 	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
 	require.NoError(t, err)
@@ -177,7 +177,7 @@ func TestCandidateCheckoutFetchesOnlyShallowHistory(t *testing.T) {
 	_, err = a.Push(context.Background(), contracts.PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: committed.Candidate})
 	require.NoError(t, err)
 	destination := filepath.Join(t.TempDir(), "candidate")
-	require.NoError(t, a.materialize(context.Background(), committed.Candidate, destination))
+	require.NoError(t, a.Client.materialize(context.Background(), committed.Candidate, destination))
 	require.Equal(t, "true", testGit(t, destination, "rev-parse", "--is-shallow-repository"))
 	require.Equal(t, "2", testGit(t, destination, "rev-list", "--count", "HEAD"))
 	require.Equal(t, "factory/job", testGit(t, destination, "branch", "--show-current"))
@@ -240,6 +240,34 @@ func TestPreparationRecoveryPinsSourceAndRejectsChangedInputs(t *testing.T) {
 	input.BaseBranch = "other"
 	_, err = a.Checkout(context.Background(), input)
 	require.ErrorContains(t, err, "inputs changed")
+}
+
+func TestPreparationRecoveryReplacesDestinationLink(t *testing.T) {
+	a, _ := fixture(t)
+	out := checkoutCodingRepository(t, a)
+	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
+	require.NoError(t, err)
+	data, err := os.ReadFile(filepath.Join(lease.Dir(), "initialization.json"))
+	require.NoError(t, err)
+	var prep preparation
+	require.NoError(t, json.Unmarshal(data, &prep))
+	prep.Initialized = false
+	require.NoError(t, saveJSON(filepath.Join(lease.Dir(), "initialization.json"), prep))
+	require.NoError(t, os.Remove(filepath.Join(lease.Dir(), "factory-state.json")))
+	outside := filepath.Join(t.TempDir(), "sentinel")
+	require.NoError(t, os.WriteFile(outside, []byte("untouched"), 0600))
+	target := filepath.Join(lease.Path(), "code.txt")
+	require.NoError(t, os.Remove(target))
+	require.NoError(t, os.Symlink(outside, target))
+	require.NoError(t, lease.Close())
+	retry := checkoutCodingRepository(t, a)
+	require.Equal(t, out, retry)
+	data, err = os.ReadFile(outside)
+	require.NoError(t, err)
+	require.Equal(t, "untouched", string(data))
+	data, err = os.ReadFile(target)
+	require.NoError(t, err)
+	require.Equal(t, "baseline", string(data))
 }
 
 func TestPrivateGitRejectsAnotherVisit(t *testing.T) {

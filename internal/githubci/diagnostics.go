@@ -11,6 +11,17 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// runPage and run carry only the Actions identity needed for failure logs.
+type runPage struct {
+	Runs []run `json:"workflow_runs"`
+}
+type run struct {
+	CheckSuiteID int64  `json:"check_suite_id"`
+	ID           int64  `json:"id"`
+	HeadSHA      string `json:"head_sha"`
+	Attempt      int    `json:"run_attempt"`
+}
+
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s

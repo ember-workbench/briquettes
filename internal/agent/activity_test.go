@@ -15,7 +15,27 @@ import (
 	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/temporal"
 )
+
+type rejectingCheckout struct{ err error }
+
+func (v rejectingCheckout) VerifyCheckout(context.Context, contracts.CandidateRef, *workspace.Lease) error {
+	return v.err
+}
+
+func TestCheckoutValidationErrorIsNonRetryable(t *testing.T) {
+	a, fake, input := agentFixture(t)
+	input.Workspace = contracts.WorkspaceFor(input.Invocation, "coder")
+	input.Candidate = &contracts.CandidateRef{}
+	a.Checkouts = rejectingCheckout{&contracts.GitValidationError{Message: "wrong source"}}
+	_, err := a.Implement(context.Background(), input)
+	var app *temporal.ApplicationError
+	require.ErrorAs(t, err, &app)
+	require.Equal(t, "InvalidGitOperation", app.Type())
+	require.True(t, app.NonRetryable())
+	require.Empty(t, fake.requests)
+}
 
 type fakeHarness struct {
 	requests []harness.Request
@@ -141,7 +161,7 @@ func TestAgentRejectsWrongModeAndMessage(t *testing.T) {
 
 func TestReviewDoesNotPrepareMissingCheckout(t *testing.T) {
 	a, fake, input := agentFixture(t)
-	a.Checkouts = &gitops.Activities{Workspaces: a.Workspaces, Artifacts: a.Artifacts}
+	a.Checkouts = &gitops.Client{}
 	fake.response = `{"commit_message":"fix: review","summary":"reviewed","approved":true}`
 	review := contracts.AgentReviewInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	review.ResultContract = "review"
@@ -168,8 +188,8 @@ func reviewFixture(t *testing.T) (*Activities, *fakeHarness, contracts.AgentRevi
 	manager, err := workspace.New(t.TempDir(), "reviewer")
 	require.NoError(t, err)
 	a.Workspaces = manager
-	reviewer := &gitops.Activities{Workspaces: manager, Artifacts: a.Artifacts, GitEnv: coder.GitEnv}
-	a.Checkouts = reviewer
+	reviewer := &gitops.Activities{Workspaces: manager, Artifacts: a.Artifacts, Client: &gitops.Client{GitEnv: coder.Client.GitEnv}}
+	a.Checkouts = reviewer.Client
 	inv.WorkerID = "reviewer"
 	inv.StepID = "review"
 	checkout, err := reviewer.Checkout(ctx, contracts.CheckoutInput{Invocation: contracts.PhaseInvocation(inv, contracts.PhaseCheckout), Workspace: contracts.WorkspaceFor(inv, inv.WorkerID), Candidate: &committed.Candidate})
@@ -303,8 +323,8 @@ func TestReviewRejectsMissingOrWrongCheckout(t *testing.T) {
 
 func TestImplementationRejectsUnpreparedWorkspaceBeforeAgent(t *testing.T) {
 	a, fake, input := agentFixture(t)
-	git := &gitops.Activities{Workspaces: a.Workspaces, Artifacts: a.Artifacts}
-	a.Checkouts = git
+	git := &gitops.Activities{Workspaces: a.Workspaces, Artifacts: a.Artifacts, Client: &gitops.Client{}}
+	a.Checkouts = git.Client
 	input.Workspace = contracts.WorkspaceFor(input.Invocation, a.Workspaces.Owner())
 	_, err := a.Implement(context.Background(), input)
 	require.Error(t, err)
@@ -364,7 +384,7 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 	// A distinct coder workspace receives the reviewer's exact published changes.
 	manager, err := workspace.New(t.TempDir(), "coder")
 	require.NoError(t, err)
-	coder := &gitops.Activities{Workspaces: manager, Artifacts: a.Artifacts, GitEnv: git.GitEnv}
+	coder := &gitops.Activities{Workspaces: manager, Artifacts: a.Artifacts, Client: &gitops.Client{GitEnv: git.Client.GitEnv}}
 	inv = input.Invocation
 	inv.WorkerID, inv.StepID = "coder", "revision"
 	checkout, err := coder.Checkout(ctx, contracts.CheckoutInput{Invocation: contracts.PhaseInvocation(inv, contracts.PhaseCheckout), Workspace: contracts.WorkspaceFor(inv, "coder"), Candidate: &committed.Candidate})

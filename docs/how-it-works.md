@@ -135,11 +135,24 @@ A retry retains partial work; a loop back to coding prepares a fresh checkout
 from the candidate explicitly bound by the workflow. No completion modifies
 another visit's files or inserts additional business routes or CI gates.
 
-Operations have fixed typed inputs, exports, and outcomes. The workflow binds
-values into those inputs; it cannot invent arbitrary agent decision outcomes.
-An `agent.run` step selects the `implementation`, `review`, or `report` result
-contract. Adding an operation requires a typed contract and worker registration;
-connecting existing operations does not require changing the interpreter.
+A configured **step** chooses an operation, worker, bindings, routes, polling,
+and execution limits. Names such as `implement` and `review` come from the
+template; the interpreter does not attach behavior to those names. Several
+steps can reuse the same operation with different instructions and inputs.
+
+An **operation** has fixed typed inputs, exports, outcomes, and an execution
+kind. An `agent.run` step selects the `implementation`, `review`, or `report`
+result contract. Implementation and review use the fixed code-visit sequence;
+report, PR, and CI each use a single activity. An **activity** is one scheduled
+effect with its own retries. Workflow YAML connects operations; application code
+defines their execution.
+
+To follow a step in the code, start at
+[configured-step validation](../internal/definition/operations.go), then
+[operation declarations](../internal/operations/contracts.go),
+[binding construction](../internal/operations/bindings.go), and
+[execution dispatch](../internal/orchestrator/dispatch.go). Code-producing
+operations continue through [the code-visit sequence](../internal/orchestrator/code_visit.go).
 
 Agent steps can also bind `instruction_files` to an ordered list of paths relative
 to `.midnight/instructions/`, such as `[IMPLEMENT.md]`. The activity reads
@@ -165,7 +178,7 @@ such as `steps.review.feedback` could instead name an older visit; explicit
 incoming bindings prevent that stale-feedback mistake. Named step outputs keep
 their latest completed visit, while the returned history retains every visit.
 
-Sources: [typed operations](../internal/contracts/operations.go),
+Sources: [typed operations](../internal/operations/contracts.go),
 [bindings](../internal/operations/bindings.go), and
 [result validation](../internal/operations/results.go).
 
@@ -211,6 +224,16 @@ only after successful publication. The step exports the published candidate,
 working branch and proposed commit message together with the accepted answer.
 Report-only agents have no Git completion sequence.
 
+`operations` validates the agent activity's answer against its own result
+shape. After push, it validates the complete operation result, including the
+published candidate and branch, before the graph can route to another step.
+
+The [Git activity adapters](../internal/gitops/activity.go) acquire leases,
+handle invocation receipts, and map invalid input to Temporal errors. The
+concrete [Git client](../internal/gitops/client.go) owns Git commands and
+recovery under those leases. Agents receive its narrow checkout-verification
+interface and do not call Git activities directly.
+
 A candidate contains the canonical repository, baseline SHA, candidate SHA, and
 working branch. Each code visit fetches that exact published SHA into private
 storage on the supplied working branch and checks its baseline ancestry. Initial
@@ -231,6 +254,20 @@ Sources: [implementation](../internal/agent/implement.go),
 [push](../internal/gitops/push.go),
 [candidate fetch](../internal/gitops/materialize.go), and
 [PR reconciliation](../internal/githubpr/activity.go).
+
+Git storage has three lifetimes. A **workflow fetch** is temporary bare storage
+used only to read the selected YAML file. A **preparation staging directory**
+exists while initializing a visit. The **visit checkout** persists across that
+visit's activity retries. The workflow source records the configuration commit;
+the prepared source records where editing starts; the committed candidate
+records its result; the expected published tip controls safe branch advancement.
+
+The [Git recovery records](../internal/gitops/state.go) live beside the checkout.
+The [private checkout copier](../internal/gitops/copy.go) preserves contained
+relative and dangling links and safely replaces partial destination entries.
+Process-group cancellation is shared through
+[process.Run](../internal/process/run.go), used by Git, workflow loading, and
+harness execution so descendants stop before a lease is released.
 
 ## What survives a worker replacement
 
@@ -291,7 +328,8 @@ Sources: [workspace leases](../internal/workspace/manager.go),
 
 ## CI results and feedback
 
-The current CI operation inspects reported check runs, suites, and commit
+The sole CI activity, `InspectGitHubCIV1`, accepts an exact candidate and inspects
+reported check runs, suites, and commit
 statuses for the literal candidate SHA. It never chooses a recent green run on
 another commit. Check runs select the newest result within each app/suite/name
 identity, keeping distinct apps and suites separate. Commit statuses select the
@@ -314,7 +352,7 @@ predict a check created after the inspection completes. It does not query branch
 protection or require a separate repository policy file. Completed workflow
 results are not automatically reopened by later external reruns.
 
-Sources: [commit CI](../internal/githubci/commit.go) and
+Sources: [CI inspection](../internal/githubci/activity.go) and
 [bounded diagnostics](../internal/githubci/diagnostics.go).
 
 ## Standalone configuration and homelab

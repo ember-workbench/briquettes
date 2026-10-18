@@ -49,8 +49,8 @@ func TestCodeVisitsPublishReviewerChangesIntoFreshCoder(t *testing.T) {
 	reviewerManager, err := workspace.New(filepath.Join(root, "reviewer"), "reviewer")
 	require.NoError(t, err)
 	gitEnv := []string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/a/b.git"}
-	coderGit := &gitops.Activities{Workspaces: coderManager, Artifacts: store, GitEnv: gitEnv}
-	reviewerGit := &gitops.Activities{Workspaces: reviewerManager, Artifacts: store, GitEnv: gitEnv}
+	coderGit := &gitops.Activities{Workspaces: coderManager, Artifacts: store, Client: &gitops.Client{GitEnv: gitEnv}}
+	reviewerGit := &gitops.Activities{Workspaces: reviewerManager, Artifacts: store, Client: &gitops.Client{GitEnv: gitEnv}}
 	var firstPath, reviewCommit string
 	codeCalls, reviewCalls := 0, 0
 	briquettes := visitHarness(func(_ context.Context, r harness.Request) (string, error) {
@@ -81,8 +81,8 @@ func TestCodeVisitsPublishReviewerChangesIntoFreshCoder(t *testing.T) {
 			return "", errors.New("unexpected agent mode")
 		}
 	})
-	coder := &agent.Activities{Harness: briquettes, Workspaces: coderManager, Artifacts: store, Checkouts: coderGit}
-	reviewer := &agent.Activities{Harness: briquettes, Workspaces: reviewerManager, Artifacts: store, Checkouts: reviewerGit}
+	coder := &agent.Activities{Harness: briquettes, Workspaces: coderManager, Artifacts: store, Checkouts: coderGit.Client}
+	reviewer := &agent.Activities{Harness: briquettes, Workspaces: reviewerManager, Artifacts: store, Checkouts: reviewerGit.Client}
 	selectGit := func(worker string) *gitops.Activities {
 		if worker == "coder" {
 			return coderGit
@@ -131,9 +131,9 @@ func TestCodeVisitsPublishReviewerChangesIntoFreshCoder(t *testing.T) {
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.PRInput) (contracts.PRResult, error) {
 		return contracts.PRResult{Outcome: "completed", URL: "https://github.com/a/b/pull/1"}, nil
 	}, activity.RegisterOptions{Name: contracts.CreateGitHubPRActivity})
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CommitCIInput) (contracts.CIResult, error) {
+	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CIInput) (contracts.CIResult, error) {
 		return contracts.CIResult{Outcome: "passed", Candidate: i.Candidate, Checks: contracts.CICheckReport{Status: "passed", CandidateCommit: i.Candidate.Commit}}, nil
-	}, activity.RegisterOptions{Name: contracts.InspectGitHubCommitCIActivity})
+	}, activity.RegisterOptions{Name: contracts.InspectGitHubCIActivity})
 	execution := configuredExecution(t)
 	for n := range execution.Definition.Steps {
 		delete(execution.Definition.Steps[n].With, "instruction_files")

@@ -3,7 +3,6 @@ package githubpr
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -45,16 +44,12 @@ func invalid(message string) error {
 // creation responses are followed by lookup before an activity retry can create.
 func (a Activities) Create(ctx context.Context, i contracts.PRInput) (contracts.PRResult, error) {
 	var zero contracts.PRResult
-	u, err := url.Parse(i.Candidate.Repository)
-	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return zero, invalid("PR requires a canonical GitHub repository")
-	}
-	repo := strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
-	parts := strings.Split(repo, "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(repo, "%?#\\") {
+	repo, err := contracts.GitHubRepositoryName(i.Candidate.Repository)
+	if err != nil {
 		return zero, invalid("invalid GitHub repository")
 	}
-	if _, err := hex.DecodeString(i.Candidate.Commit); err != nil || len(i.Candidate.Commit) != contracts.GitSHA1HexLength {
+	parts := strings.Split(repo, "/")
+	if !contracts.ValidGitHubCommit(i.Candidate.Commit) {
 		return zero, invalid("PR requires an exact GitHub commit SHA")
 	}
 	if !contracts.ValidBranch(i.Candidate.WorkingBranch) || !contracts.ValidBranch(i.BaseBranch) || i.Candidate.WorkingBranch == i.BaseBranch {

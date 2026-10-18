@@ -2,14 +2,15 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
-	"encoding/json"
 	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/stretchr/testify/require"
@@ -100,22 +101,7 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 		s.calls = append(s.calls, "report")
 		return contracts.ReportResult{Outcome: "completed", Summary: "investigated", Report: contracts.ArtifactRef{ID: "report"}}, nil
 	}, activity.RegisterOptions{Name: "ReportV1"})
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CIInput) (contracts.CIResult, error) {
-		s.calls = append(s.calls, "checks")
-		s.polls++
-		s.checkVisits = append(s.checkVisits, i.Visit)
-		out := "passed"
-		feedback := ""
-		if s.neverReady || (s.pending && s.polls < 3) {
-			out = "pending"
-		}
-		if s.rejectCI {
-			out = "failed"
-			feedback = "CI failed"
-		}
-		return contracts.CIResult{Candidate: i.Candidate, Outcome: out, Checks: contracts.CICheckReport{Status: out, CandidateCommit: i.Candidate.Commit, Workflow: i.Workflow, Feedback: feedback}, Feedback: feedback}, nil
-	}, activity.RegisterOptions{Name: "InspectGitHubCIV1"})
-	env.RegisterActivityWithOptions(func(ctx context.Context, i contracts.CommitCIInput) (contracts.CIResult, error) {
+	env.RegisterActivityWithOptions(func(ctx context.Context, i contracts.CIInput) (contracts.CIResult, error) {
 		s.calls = append(s.calls, "checks")
 		s.polls++
 		s.checkVisits = append(s.checkVisits, i.Visit)
@@ -128,7 +114,7 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 			feedback = "CI failed"
 		}
 		return contracts.CIResult{Candidate: i.Candidate, Outcome: out, Checks: contracts.CICheckReport{Status: out, CandidateCommit: i.Candidate.Commit, Feedback: feedback}, Feedback: feedback}, nil
-	}, activity.RegisterOptions{Name: "InspectGitHubCIV2"})
+	}, activity.RegisterOptions{Name: "InspectGitHubCIV1"})
 
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.AgentReviewInput) (contracts.AgentReviewResult, error) {
 		s.reviewFiles = append(s.reviewFiles, i.InstructionFiles)
@@ -167,6 +153,52 @@ func TestConfiguredSerialOrder(t *testing.T) {
 	if result.Outcome != "approved" || !reflect.DeepEqual(s.calls, []string{"checkout-coder", "implement", "commit", "push", "pr", "checks", "checkout-reviewer", "review", "commit", "push"}) {
 		t.Fatalf("%+v %v", result, s.calls)
 	}
+}
+
+func TestConfiguredStepNamesDoNotSelectBehavior(t *testing.T) {
+	e := configuredExecution(t)
+	names := map[string]string{"implement": "edit-source", "pull-request": "publish-request", "checks": "validate-source", "review": "assess-source"}
+	e.Definition.Start = names[e.Definition.Start]
+	for i := range e.Definition.Steps {
+		s := &e.Definition.Steps[i]
+		s.ID = names[s.ID]
+		for outcome, target := range s.Routes {
+			if name, ok := names[target]; ok {
+				s.Routes[outcome] = name
+			}
+		}
+		for key, binding := range s.With {
+			for old, name := range names {
+				binding.From = strings.ReplaceAll(binding.From, "steps."+old+".", "steps."+name+".")
+			}
+			s.With[key] = binding
+		}
+	}
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	s := &configuredScenario{}
+	s.register(env)
+	env.ExecuteWorkflow(Workflow, e)
+	require.NoError(t, env.GetWorkflowError())
+	var result contracts.ExecutionResult
+	require.NoError(t, env.GetWorkflowResult(&result))
+	require.Equal(t, "approved", result.Outcome)
+	require.Equal(t, []string{"checkout-coder", "implement", "commit", "push", "pr", "checks", "checkout-reviewer", "review", "commit", "push"}, s.calls)
+	require.Equal(t, "edit-source", s.preparations[0].Workspace.StepID)
+	require.Equal(t, "assess-source", s.preparations[1].Workspace.StepID)
+}
+
+func TestReportOperationSkipsGitActivities(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	env.RegisterActivityWithOptions(func(context.Context, contracts.ReportInput) (contracts.ReportResult, error) {
+		return contracts.ReportResult{Outcome: "completed", Summary: "done", Report: contracts.ArtifactRef{ID: "report"}}, nil
+	}, activity.RegisterOptions{Name: "ReportV1"})
+	e := configuredExecution(t)
+	e.Definition.Start = "investigate"
+	e.Definition.Steps = []contracts.Step{{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]contracts.Binding{"result_contract": {Value: json.RawMessage(`"report"`)}, "task": {Value: json.RawMessage(`"investigate"`)}}, Routes: map[string]string{"completed": "end:done"}}}
+	env.ExecuteWorkflow(Workflow, e)
+	require.NoError(t, env.GetWorkflowError())
 }
 
 func TestConfiguredProjectInstructionFiles(t *testing.T) {
