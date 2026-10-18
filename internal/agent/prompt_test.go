@@ -13,7 +13,7 @@ func TestPromptWithOptionalInlineInstructions(t *testing.T) {
 		prompt := BuildPrompt(contracts.AgentContext{Instructions: inline, Task: "Requested task"}, contracts.InvocationContext{
 			InstructionFiles: []contracts.InstructionFile{{Path: "IMPLEMENT.md", Content: "Project-only guidance"}},
 		})
-		require.Contains(t, prompt, ".workflow/IMPLEMENT.md")
+		require.Contains(t, prompt, ".midnight/instructions/IMPLEMENT.md")
 		require.Contains(t, prompt, "Project-only guidance")
 		require.Contains(t, prompt, "Requested task")
 		if inline == "" {

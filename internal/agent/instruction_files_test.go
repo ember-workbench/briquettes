@@ -15,7 +15,7 @@ func TestImplementationLoadsArbitraryInstructionFilesInOrderOnRetry(t *testing.T
 	a, fake, input, _, _ := implementationFixture(t)
 	lease, err := a.Workspaces.Acquire(context.Background(), *input.Checkout)
 	require.NoError(t, err)
-	root := filepath.Join(lease.Path(), ".workflow")
+	root := filepath.Join(lease.Path(), ".midnight/instructions")
 	lease.Close()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "team"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "guide.txt"), []byte("shared project guidance"), 0600))
@@ -31,7 +31,7 @@ func TestImplementationLoadsArbitraryInstructionFilesInOrderOnRetry(t *testing.T
 	require.Len(t, fake.requests, 2)
 	first, retry := fake.requests[0].Prompt, fake.requests[1].Prompt
 	require.Contains(t, first, "guide.txt")
-	require.Contains(t, first, ".workflow/guide.txt")
+	require.Contains(t, first, ".midnight/instructions/guide.txt")
 	require.Contains(t, first, "team/build-notes")
 	require.Contains(t, first, "shared project guidance")
 	require.Less(t, strings.Index(first, "shared project guidance"), strings.Index(first, "specific build guidance"))
@@ -47,9 +47,9 @@ func TestReviewLoadsInstructionsFromCandidateCheckout(t *testing.T) {
 	// Publish a candidate whose instruction file differs from the workspace root.
 	seed := filepath.Join(t.TempDir(), "seed")
 	gitCommand(t, filepath.Dir(seed), "clone", "--branch", review.Candidate.WorkingBranch, remote, seed)
-	require.NoError(t, os.Mkdir(filepath.Join(seed, ".workflow"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(seed, ".workflow", "review-guide.txt"), []byte("review this exact candidate"), 0600))
-	gitCommand(t, seed, "add", ".workflow/review-guide.txt")
+	require.NoError(t, os.MkdirAll(filepath.Join(seed, ".midnight/instructions"), 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(seed, ".midnight/instructions", "review-guide.txt"), []byte("review this exact candidate"), 0600))
+	gitCommand(t, seed, "add", ".midnight/instructions/review-guide.txt")
 	gitCommand(t, seed, "commit", "-m", "project review instructions")
 	next := *review.Candidate
 	next.Commit = gitCommand(t, seed, "rev-parse", "HEAD")
@@ -61,8 +61,8 @@ func TestReviewLoadsInstructionsFromCandidateCheckout(t *testing.T) {
 	require.NoError(t, err)
 	lease, err := a.Workspaces.Acquire(context.Background(), *review.Checkout)
 	require.NoError(t, err)
-	require.NoError(t, os.Mkdir(filepath.Join(lease.Path(), ".workflow"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(lease.Path(), ".workflow", "review-guide.txt"), []byte("wrong workspace instructions"), 0600))
+	require.NoError(t, os.MkdirAll(filepath.Join(lease.Path(), ".midnight/instructions"), 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(lease.Path(), ".midnight/instructions", "review-guide.txt"), []byte("wrong workspace instructions"), 0600))
 	lease.Close()
 	review.Visit++
 	review.Candidate = &next
@@ -79,7 +79,7 @@ func TestInstructionFileFailurePreventsAgentInvocation(t *testing.T) {
 	a, fake, input, _, _ := implementationFixture(t)
 	lease, err := a.Workspaces.Acquire(context.Background(), *input.Checkout)
 	require.NoError(t, err)
-	require.NoError(t, os.Mkdir(filepath.Join(lease.Path(), ".workflow"), 0700))
+	require.NoError(t, os.MkdirAll(filepath.Join(lease.Path(), ".midnight/instructions"), 0700))
 	lease.Close()
 	input.InstructionFiles = []string{"missing.md"}
 	_, err = a.Implement(context.Background(), input)
@@ -89,8 +89,8 @@ func TestInstructionFileFailurePreventsAgentInvocation(t *testing.T) {
 
 func TestInstructionFilesStayWithinWorkflowDirectory(t *testing.T) {
 	repo := t.TempDir()
-	root := filepath.Join(repo, ".workflow")
-	require.NoError(t, os.Mkdir(root, 0700))
+	root := filepath.Join(repo, ".midnight/instructions")
+	require.NoError(t, os.MkdirAll(root, 0700))
 	out := filepath.Join(t.TempDir(), "outside.md")
 	require.NoError(t, os.WriteFile(out, []byte("outside content"), 0600))
 	require.NoError(t, os.Symlink(out, filepath.Join(root, "escape.md")))
@@ -107,9 +107,9 @@ func TestInstructionFilesStayWithinWorkflowDirectory(t *testing.T) {
 
 func TestInstructionFilesRequireBoundedText(t *testing.T) {
 	repo := t.TempDir()
-	root := filepath.Join(repo, ".workflow")
-	require.NoError(t, os.Mkdir(root, 0700))
-	require.NoError(t, os.Mkdir(filepath.Join(root, "directory"), 0700))
+	root := filepath.Join(repo, ".midnight/instructions")
+	require.NoError(t, os.MkdirAll(root, 0700))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "directory"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "binary"), []byte{0xff}, 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "large"), []byte(strings.Repeat("a", 64*1024+1)), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "half"), []byte(strings.Repeat("b", 32*1024+1)), 0600))
@@ -124,14 +124,14 @@ func TestInstructionFilesRequireBoundedText(t *testing.T) {
 
 func TestInstructionFilesResolveOnlyUnderWorkflowRoot(t *testing.T) {
 	repo := t.TempDir()
-	require.NoError(t, os.Mkdir(filepath.Join(repo, ".workflow"), 0700))
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, ".midnight/instructions"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(repo, "IMPLEMENT.md"), []byte("wrong root"), 0600))
-	require.NoError(t, os.WriteFile(filepath.Join(repo, ".workflow", "IMPLEMENT.md"), []byte("workflow root"), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, ".midnight/instructions", "IMPLEMENT.md"), []byte("workflow root"), 0600))
 	files, err := loadInstructionFiles(repo, []string{"IMPLEMENT.md"})
 	require.NoError(t, err)
 	require.Equal(t, []contracts.InstructionFile{{Path: "IMPLEMENT.md", Content: "workflow root"}}, files)
-	// Staying inside the repository is insufficient: files must stay in .workflow.
-	require.NoError(t, os.Symlink("../IMPLEMENT.md", filepath.Join(repo, ".workflow", "escape.md")))
+	// Staying inside the repository is insufficient: files must stay in .midnight/instructions.
+	require.NoError(t, os.Symlink("../IMPLEMENT.md", filepath.Join(repo, ".midnight/instructions", "escape.md")))
 	_, err = loadInstructionFiles(repo, []string{"escape.md"})
 	require.Error(t, err)
 }
@@ -140,7 +140,16 @@ func TestWorkflowRootCannotEscapeRepository(t *testing.T) {
 	repo, outside := t.TempDir(), t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(repo, "IMPLEMENT.md"), []byte("wrong root"), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(outside, "IMPLEMENT.md"), []byte("outside"), 0600))
-	require.NoError(t, os.Symlink(outside, filepath.Join(repo, ".workflow")))
+	require.NoError(t, os.MkdirAll(filepath.Join(repo, ".midnight"), 0700))
+	require.NoError(t, os.Symlink(outside, filepath.Join(repo, ".midnight/instructions")))
+	_, err := loadInstructionFiles(repo, []string{"IMPLEMENT.md"})
+	require.Error(t, err)
+}
+
+func TestOldWorkflowDirectoryDoesNotSupplyInstructions(t *testing.T) {
+	repo := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(repo, ".workflow"), 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, ".workflow", "IMPLEMENT.md"), []byte("old"), 0600))
 	_, err := loadInstructionFiles(repo, []string{"IMPLEMENT.md"})
 	require.Error(t, err)
 }

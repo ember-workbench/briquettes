@@ -11,6 +11,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+// Field describes the JSON value kind and optionality of an operation input.
 type Field struct {
 	Kind     string
 	Optional bool
@@ -31,66 +32,66 @@ type Contract struct {
 func Describe(step contracts.Step) (Contract, error) {
 	c := Contract{Outcomes: []string{"completed"}}
 	switch step.Operation {
-	case "git.checkout":
+	case contracts.OperationCheckout:
 		c.Activity = contracts.CheckoutActivity
-		c.Inputs = fields("repository", "string", "base_branch", "string", "working_branch", "string")
+		c.Inputs = fields(contracts.FieldRepository, contracts.InputTypeString, contracts.FieldBaseBranch, contracts.InputTypeString, "working_branch", contracts.InputTypeString)
 		if _, ok := step.With["candidate"]; ok {
 			c.Inputs = fields("candidate", "candidate")
 		}
-		c.Outputs = outputs("workspace", "workspace", "base_commit", "string")
-	case "git.commit":
+		c.Outputs = outputs("workspace", "workspace", "base_commit", contracts.InputTypeString)
+	case contracts.OperationCommit:
 		c.Activity = contracts.CommitWorkspaceActivity
-		c.Inputs = fields("commit_message", "string")
+		c.Inputs = fields("commit_message", contracts.InputTypeString)
 		c.Outputs = outputs("candidate", "candidate")
-	case "git.push":
+	case contracts.OperationPush:
 		c.Activity = contracts.PushCandidateActivity
 		c.Inputs = fields("candidate", "candidate")
-		c.Outputs = outputs("repository", "string", "working_branch", "string", "commit", "string")
-	case "patch.export":
+		c.Outputs = outputs(contracts.FieldRepository, contracts.InputTypeString, "working_branch", contracts.InputTypeString, "commit", contracts.InputTypeString)
+	case contracts.OperationExportPatch:
 		c.Activity = contracts.ExportPatchActivity
 		c.Inputs = fields("candidate", "candidate")
 		c.Outputs = outputs("patch", "artifact")
-	case "github.pr.create":
+	case contracts.OperationCreatePR:
 		c.Activity = contracts.CreateGitHubPRActivity
-		c.Inputs = fields("candidate", "candidate", "base_branch", "string", "title", "string", "body", "string")
-		c.Outputs = outputs("url", "string")
-	case "github.ci.inspect":
+		c.Inputs = fields("candidate", "candidate", contracts.FieldBaseBranch, contracts.InputTypeString, "title", contracts.InputTypeString, "body", contracts.InputTypeString)
+		c.Outputs = outputs("url", contracts.InputTypeString)
+	case contracts.OperationInspectCI:
 		c.Activity = contracts.InspectGitHubCommitCIActivity
 		c.Inputs = fields("candidate", "candidate")
 		// Frozen V1 definitions must retain their recorded scheduling decisions.
 		// New catalogs reject these fields at ValidateStep below.
 		if legacyCI(step) {
 			c.Activity = contracts.InspectGitHubCIActivity
-			c.Inputs = fields("candidate", "candidate", "workflow", "string", "event", "string", "required_jobs", "strings")
+			c.Inputs = fields("candidate", "candidate", contracts.FieldWorkflow, contracts.InputTypeString, "event", contracts.InputTypeString, "required_jobs", "strings")
 		}
-		c.Outputs = outputs("checks", "checks", "feedback", "string")
+		c.Outputs = outputs("checks", "checks", "feedback", contracts.InputTypeString)
 		c.Outcomes = []string{"pending", "passed", "failed"}
-	case "agent.run":
+	case contracts.OperationAgent:
 		var kind string
 		if err := json.Unmarshal(step.With["result_contract"].Value, &kind); err != nil {
 			return c, fmt.Errorf("agent result_contract must be a literal")
 		}
-		c.Inputs = fields("result_contract", "string", "task", "string")
-		c.Inputs["instructions"] = Field{"string", true}
-		c.Inputs["issue_url"] = Field{"string", true}
+		c.Inputs = fields("result_contract", contracts.InputTypeString, contracts.FieldTask, contracts.InputTypeString)
+		c.Inputs["instructions"] = Field{contracts.InputTypeString, true}
+		c.Inputs["issue_url"] = Field{contracts.InputTypeString, true}
 		c.Inputs["instruction_files"] = Field{"instruction_files", true}
 		switch kind {
-		case "implementation":
+		case contracts.ResultImplementation:
 			c.Inputs["checkout"] = Field{"workspace", false}
 			c.Activity = contracts.ImplementActivity
-			c.Inputs["feedback"] = Field{"string", true}
-			c.Outputs = outputs("summary", "string", "commit_message", "string", "candidate", "candidate")
-		case "review":
+			c.Inputs["feedback"] = Field{contracts.InputTypeString, true}
+			c.Outputs = outputs("summary", contracts.InputTypeString, "commit_message", contracts.InputTypeString, "candidate", "candidate")
+		case contracts.ResultReview:
 			c.Inputs["checkout"] = Field{"workspace", false}
 			c.Activity = contracts.AgentReviewActivity
 			c.Inputs["candidate"] = Field{"candidate", false}
 			c.Inputs["checks"] = Field{"checks", true}
-			c.Outputs = outputs("summary", "string", "feedback", "string")
+			c.Outputs = outputs("summary", contracts.InputTypeString, "feedback", contracts.InputTypeString)
 			c.Outcomes = []string{"approved", "changes_requested"}
-		case "report":
+		case contracts.ResultReport:
 			c.Activity = contracts.ReportActivity
-			c.Inputs["feedback"] = Field{"string", true}
-			c.Outputs = outputs("summary", "string", "report", "artifact")
+			c.Inputs["feedback"] = Field{contracts.InputTypeString, true}
+			c.Outputs = outputs("summary", contracts.InputTypeString, contracts.ResultReport, "artifact")
 		default:
 			return c, fmt.Errorf("unknown agent result_contract %q", kind)
 		}
@@ -118,8 +119,8 @@ func outputs(pairs ...string) map[string]string {
 // ValidateStep checks advertised capability, workspace ownership, input shapes, and
 // complete outcome routing. Graph-wide reference availability is checked separately.
 func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescriptor) error {
-	if step.Operation == "github.ci.inspect" {
-		for _, key := range []string{"workflow", "event", "required_jobs"} {
+	if step.Operation == contracts.OperationInspectCI {
+		for _, key := range []string{contracts.FieldWorkflow, "event", "required_jobs"} {
 			if _, ok := step.With[key]; ok {
 				return fmt.Errorf("CI input %s is no longer supported; bind candidate only", key)
 			}
@@ -133,7 +134,7 @@ func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescri
 	if !ok || !slices.Contains(w.Operations, step.Operation) {
 		return fmt.Errorf("worker %s cannot run %s", step.Worker, step.Operation)
 	}
-	if step.Operation == "agent.run" && !contracts.ValidJobID(w.WorkspaceOwner) {
+	if step.Operation == contracts.OperationAgent && !contracts.ValidJobID(w.WorkspaceOwner) {
 		return fmt.Errorf("worker %s requires a workspace owner for agent.run", step.Worker)
 	}
 
@@ -187,7 +188,7 @@ func ValidateValue(kind string, raw json.RawMessage) error {
 	}
 	var out any
 	switch kind {
-	case "string":
+	case contracts.InputTypeString:
 		out = new(string)
 	case "strings", "instruction_files":
 		out = new([]string)
@@ -214,7 +215,7 @@ func ValidateValue(kind string, raw json.RawMessage) error {
 }
 
 func legacyCI(step contracts.Step) bool {
-	for _, key := range []string{"workflow", "event", "required_jobs"} {
+	for _, key := range []string{contracts.FieldWorkflow, "event", "required_jobs"} {
 		if _, ok := step.With[key]; !ok {
 			return false
 		}

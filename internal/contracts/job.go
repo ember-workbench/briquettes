@@ -10,23 +10,28 @@ import (
 )
 
 var (
-	ErrInvalidJob  = errors.New("invalid job")
+	// ErrInvalidJob identifies a submission that fails request or workflow validation.
+	ErrInvalidJob = errors.New("invalid job")
+	// ErrJobNotFound identifies a job absent from retained Temporal history.
 	ErrJobNotFound = errors.New("job not found")
 	jobIDPattern   = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
 )
 
+// ValidJobID reports whether an identifier is safe for job and workspace addressing.
 func ValidJobID(id string) bool {
 	return jobIDPattern.MatchString(id)
 }
 
-// Job selects a configured workflow and supplies only its declared inputs.
+// Job locates a repository workflow and supplies only its declared inputs.
 type Job struct {
-	ID          string            `json:"job_id,omitempty"`
-	Workflow    string            `json:"workflow,omitempty"`
-	Inputs      map[string]string `json:"inputs,omitempty"`
-	MessageText string            `json:"-"`
+	ID         string            `json:"job_id,omitempty"`
+	Repository string            `json:"repository"`
+	BaseBranch string            `json:"base_branch"`
+	Workflow   string            `json:"workflow,omitempty"`
+	Inputs     map[string]string `json:"inputs,omitempty"`
 }
 
+// JobStatus exposes persisted execution state, progress, and any final result.
 type JobStatus struct {
 	ID                string             `json:"job_id"`
 	State             string             `json:"state"`

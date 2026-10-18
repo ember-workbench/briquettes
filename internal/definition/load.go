@@ -13,10 +13,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// MaxFileSize limits the encoded bytes in a workflow or worker configuration file.
 const MaxFileSize = 256 * 1024
 
-// Parse checks one workflow’s YAML/schema and graph shape. Catalog loading adds
-// worker and binding validation, which require the complete graph.
+// Parse checks one workflow’s YAML/schema and graph shape. Resolve adds
+// worker capability and binding validation against deployment descriptors.
 func Parse(data []byte) (contracts.Definition, error) {
 	var d contracts.Definition
 	if err := decode(data, &d); err != nil {

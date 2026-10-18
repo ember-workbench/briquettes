@@ -75,9 +75,9 @@ func validateBindings(d contracts.Definition) error {
 		}
 	}
 	for _, s := range d.Steps {
-		if checkout, ok := s.With["checkout"]; ok && s.Operation == "agent.run" {
+		if checkout, ok := s.With["checkout"]; ok && s.Operation == contracts.OperationAgent {
 			parts := strings.Split(checkout.From, ".")
-			if len(parts) != 3 || parts[0] != "steps" || parts[2] != "workspace" || len(checkout.Default) > 0 {
+			if len(parts) != 3 || parts[0] != contracts.ReferenceSteps || parts[2] != "workspace" || len(checkout.Default) > 0 {
 				return fmt.Errorf("step %s: checkout must reference a git.checkout workspace without a fallback", s.ID)
 			}
 			var source *contracts.Step
@@ -86,7 +86,7 @@ func validateBindings(d contracts.Definition) error {
 					source = &d.Steps[n]
 				}
 			}
-			if source == nil || source.Operation != "git.checkout" || source.Worker != s.Worker {
+			if source == nil || source.Operation != contracts.OperationCheckout || source.Worker != s.Worker {
 				return fmt.Errorf("step %s: checkout must run on the same worker", s.ID)
 			}
 			_, candidateCheckout := source.With["candidate"]
@@ -105,21 +105,28 @@ func validateBindings(d contracts.Definition) error {
 			var kind string
 			available := true
 			switch {
-			case len(parts) == 2 && parts[0] == "inputs":
+			case len(parts) == 2 && parts[0] == contracts.ReferenceRequest:
+				switch parts[1] {
+				case contracts.FieldRepository, contracts.FieldBaseBranch, contracts.FieldWorkflow:
+					kind = contracts.InputTypeString
+				default:
+					return fmt.Errorf("unknown reference %s", b.From)
+				}
+			case len(parts) == 2 && parts[0] == contracts.ReferenceInputs:
 				input, ok := d.Inputs[parts[1]]
 				if !ok {
 					return fmt.Errorf("unknown reference %s", b.From)
 				}
-				kind = "string"
+				kind = contracts.InputTypeString
 				available = input.Required || input.Default != nil || input.DefaultFrom != ""
-			case len(parts) == 3 && parts[0] == "steps":
+			case len(parts) == 3 && parts[0] == contracts.ReferenceSteps:
 				source, ok := specs[parts[1]]
 				if !ok {
 					return fmt.Errorf("unknown step reference %s", b.From)
 				}
 				kind = source.Outputs[parts[2]]
 				available = dom[s.ID][parts[1]] && s.ID != parts[1]
-			case len(parts) == 2 && parts[0] == "incoming":
+			case len(parts) == 2 && parts[0] == contracts.ReferenceIncoming:
 				available = s.ID != d.Start
 				for _, p := range pred[s.ID] {
 					k := specs[p].Outputs[parts[1]]

@@ -22,7 +22,7 @@ func Workflow(ctx workflow.Context, execution contracts.Execution) (contracts.Ex
 		steps[step.ID] = step
 	}
 	visits := map[string]int{}
-	state := contracts.BindingState{Inputs: execution.Inputs, Workers: execution.Workers, Outputs: map[string]contracts.StepResult{}}
+	state := contracts.BindingState{Request: execution.Request, Inputs: execution.Inputs, Workers: execution.Workers, Outputs: map[string]contracts.StepResult{}}
 	next := execution.Definition.Start
 	for !strings.HasPrefix(next, "end:") {
 		step, ok := steps[next]

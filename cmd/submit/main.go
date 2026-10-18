@@ -30,26 +30,29 @@ func run() (int, error) {
 	url := flag.String("url", baseURL, "Factory API URL")
 	useA2A := flag.Bool("a2a", false, "Use the official A2A client for submission and polling")
 	wait := flag.Bool("wait", false, "Wait for completion")
-	workflowName := flag.String("workflow", "", "Configured workflow name")
-	repository := flag.String("repository", "", "Canonical GitHub HTTPS repository URL")
+	workflowName := flag.String(contracts.FieldWorkflow, "", "Workflow name under .midnight/workflows/")
+	repository := flag.String(contracts.FieldRepository, "", "Canonical GitHub HTTPS repository URL")
 	baseBranch := flag.String("base-branch", "", "Starting repository branch")
 	workingBranch := flag.String("branch", "", "Job working branch (default factory/<job-id>)")
 	issueURL := flag.String("issue-url", "", "Trollee issue URL")
 	id := flag.String("id", "", "Stable HTTP job ID or A2A message ID for deduplication")
 	flag.Parse()
 
+	if *repository == "" || *baseBranch == "" || *workflowName == "" {
+		return 0, fmt.Errorf("--repository, --base-branch and --workflow are required")
+	}
 	task := strings.Join(flag.Args(), " ")
 	jobs := newJobClient(*url, *useA2A)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
 	defer cancel()
 
 	inputs := map[string]string{}
-	for key, value := range map[string]string{"task": task, "repository": *repository, "base_branch": *baseBranch, "working_branch": *workingBranch, "issue_url": *issueURL} {
+	for key, value := range map[string]string{contracts.FieldTask: task, "working_branch": *workingBranch, "issue_url": *issueURL} {
 		if value != "" {
 			inputs[key] = value
 		}
 	}
-	submission, err := jobs.submit(ctx, contracts.Job{ID: *id, Workflow: *workflowName, Inputs: inputs})
+	submission, err := jobs.submit(ctx, contracts.Job{ID: *id, Repository: *repository, BaseBranch: *baseBranch, Workflow: *workflowName, Inputs: inputs})
 	if err != nil {
 		return 0, err
 	}

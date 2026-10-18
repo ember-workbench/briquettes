@@ -2,6 +2,7 @@ package definition
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -9,17 +10,37 @@ import (
 	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
-func testCatalog(t *testing.T) *Catalog {
+type fixtureCatalog struct {
+	workflows map[string]contracts.Definition
+	workers   map[string]contracts.WorkerDescriptor
+}
+
+func testCatalog(t *testing.T) *fixtureCatalog {
 	t.Helper()
-	c, err := Load("../../config/workflows")
+	workers, err := LoadWorkers("../../config/workers")
 	if err != nil {
 		t.Fatal(err)
 	}
+	c := &fixtureCatalog{workers: workers, workflows: map[string]contracts.Definition{}}
+	for _, name := range []string{"software-change", "platform-triage"} {
+		data, err := os.ReadFile("../../config/workflows/" + name + ".yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.workflows[name] = d
+	}
 	return c
+}
+func (c *fixtureCatalog) Resolve(id, name string, inputs map[string]string) (contracts.Execution, error) {
+	return Resolve(contracts.Job{ID: id, Workflow: name, Repository: "https://github.com/example/project.git", BaseBranch: "main", Inputs: inputs}, c.workflows[name], contracts.WorkflowSource{}, c.workers)
 }
 
 func jobInputs() map[string]string {
-	return map[string]string{"task": "fix", "repository": "https://github.com/example/project.git", "base_branch": "main"}
+	return map[string]string{"task": "fix"}
 }
 
 func TestResolveJobDefaults(t *testing.T) {
@@ -79,9 +100,9 @@ func TestResolveRejectsInvalidContract(t *testing.T) {
 			case "unknown":
 				in["typo"] = "value"
 			case "missing":
-				delete(in, "repository")
+				delete(in, "task")
 			case "capability":
-				delete(d.Workers, "github")
+				delete(c.workers, "github")
 			case "binding":
 				d.Steps[1].With["task"] = contracts.Binding{From: "steps.review.feedback"}
 			case "route":
@@ -131,7 +152,7 @@ func TestCodeRequiresPriorCheckoutOnItsOwnWorker(t *testing.T) {
 					}
 				}
 				if invalid == "wrong_mode" && s.ID == "checkout-reviewer" {
-					s.With = map[string]contracts.Binding{"repository": {From: "inputs.repository"}, "base_branch": {From: "inputs.base_branch"}, "working_branch": {From: "inputs.working_branch"}}
+					s.With = map[string]contracts.Binding{"repository": {From: "request.repository"}, "base_branch": {From: "request.base_branch"}, "working_branch": {From: "inputs.working_branch"}}
 				}
 				if invalid == "bypassed" && s.ID == "checks" {
 					s.Routes["passed"] = "review"

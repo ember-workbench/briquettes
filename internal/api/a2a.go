@@ -26,6 +26,7 @@ type a2aHandler struct {
 
 var _ a2asrv.RequestHandler = (*a2aHandler)(nil)
 
+// OnSendMessage submits explicit factory metadata as an asynchronous job.
 func (handler *a2aHandler) OnSendMessage(ctx context.Context, params *a2a.MessageSendParams) (a2a.SendMessageResult, error) {
 	job, err := jobFromMessage(params)
 	if err != nil {
@@ -42,6 +43,7 @@ func (handler *a2aHandler) OnSendMessage(ctx context.Context, params *a2a.Messag
 	})
 }
 
+// OnGetTask translates the persisted job status into an A2A task.
 func (handler *a2aHandler) OnGetTask(ctx context.Context, params *a2a.TaskQueryParams) (*a2a.Task, error) {
 	if params == nil {
 		return nil, a2a.ErrInvalidParams
@@ -53,6 +55,7 @@ func (handler *a2aHandler) OnGetTask(ctx context.Context, params *a2a.TaskQueryP
 	return taskFromStatus(status)
 }
 
+// OnCancelTask requests cancellation and returns the observed job status.
 func (handler *a2aHandler) OnCancelTask(ctx context.Context, params *a2a.TaskIDParams) (*a2a.Task, error) {
 	if params == nil {
 		return nil, a2a.ErrInvalidParams
@@ -81,16 +84,11 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 		return contracts.Job{}, fmt.Errorf("use blocking:false and poll tasks/get: %w", a2a.ErrInvalidParams)
 	}
 
-	var parts []string
-	for _, part := range params.Message.Parts {
-		if text, ok := part.(a2a.TextPart); ok {
-			parts = append(parts, text.Text)
-		}
-	}
-	prompt := strings.Join(parts, "\n")
 	var options struct {
-		Workflow string            `json:"workflow"`
-		Inputs   map[string]string `json:"inputs"`
+		Repository string            `json:"repository"`
+		BaseBranch string            `json:"base_branch"`
+		Workflow   string            `json:"workflow"`
+		Inputs     map[string]string `json:"inputs"`
 	}
 
 	if value, exists := params.Metadata["factory"]; exists {
@@ -107,10 +105,11 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 	// Stable IDs make a retransmitted message address the original workflow.
 	sum := sha256.Sum256([]byte("factory:" + params.Message.ID))
 	return contracts.Job{
-		ID:          hex.EncodeToString(sum[:16]),
-		MessageText: prompt,
-		Workflow:    options.Workflow,
-		Inputs:      options.Inputs,
+		ID:         hex.EncodeToString(sum[:16]),
+		Repository: options.Repository,
+		BaseBranch: options.BaseBranch,
+		Workflow:   options.Workflow,
+		Inputs:     options.Inputs,
 	}, nil
 }
 

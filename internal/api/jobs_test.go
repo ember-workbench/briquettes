@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,6 +18,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
+	"github.com/stretchr/testify/require"
 	commonpb "go.temporal.io/api/common/v1"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -60,51 +62,61 @@ func (c *captureTemporal) ExecuteWorkflow(_ context.Context, options client.Star
 	return nil, nil
 }
 
+type fixtureLoader struct {
+	definitions map[string]contracts.Definition
+	err         error
+	calls       int
+	request     contracts.RequestContext
+	commit      string
+}
+
+func (l *fixtureLoader) Load(_ context.Context, repository, baseBranch, name string) (repositoryworkflow.Loaded, error) {
+	l.calls++
+	l.request = contracts.RequestContext{Repository: repository, BaseBranch: baseBranch, Workflow: name}
+	if l.err != nil {
+		return repositoryworkflow.Loaded{}, l.err
+	}
+	d, ok := l.definitions[name]
+	if !ok {
+		return repositoryworkflow.Loaded{}, repositoryworkflow.ErrInvalidSource
+	}
+	commit := l.commit
+	if commit == "" {
+		commit = "abc123"
+	}
+	return repositoryworkflow.Loaded{Definition: d, Source: contracts.WorkflowSource{Repository: repository, BaseBranch: baseBranch, Commit: commit, Path: ".midnight/workflows/" + name + ".yaml"}}, nil
+}
 func configuredJobs(t *testing.T) (*TemporalJobs, *captureTemporal) {
 	t.Helper()
-	root := t.TempDir()
-	for _, dir := range []string{"workflows"} {
-		os.Mkdir(filepath.Join(root, dir), 0700)
+	workers, err := definition.LoadWorkers("../../config/workers")
+	require.NoError(t, err)
+	loader := &fixtureLoader{definitions: map[string]contracts.Definition{}}
+	for _, name := range []string{"software-change", "platform-triage"} {
+		data, err := os.ReadFile("../../config/workflows/" + name + ".yaml")
+		require.NoError(t, err)
+		d, err := definition.Parse(data)
+		require.NoError(t, err)
+		loader.definitions[name] = d
 	}
-	workflow, err := os.ReadFile("../../config/workflows/software-change.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.WriteFile(filepath.Join(root, "workflows", "software.yaml"), workflow, 0600)
-	os.WriteFile(filepath.Join(root, "workflows", "triage.yaml"), []byte(`schema_version: 1
-name: triage
-start: investigate
-outcomes: [reported]
-inputs:
-  issue_url: {type: url, required: true}
-defaults: {on_limit: 'end:reported'}
-workers:
-  coder: {queue: factory-v1-coder, revision: '1', workspace_owner: coder}
-steps:
-  - id: investigate
-    operation: agent.run
-    worker: coder
-    with:
-      result_contract: {value: report}
-      instructions: {value: Investigate the supplied issue}
-      task: {from: inputs.issue_url}
-    routes: {completed: 'end:reported'}
-`), 0600)
-	catalog, err := definition.Load(filepath.Join(root, "workflows"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	triage := loader.definitions["platform-triage"]
+	triage.Name = "triage"
+	triage.Inputs = map[string]contracts.InputDeclaration{"issue_url": {Type: "url", Required: true}}
+	triage.Steps[0].With["task"] = contracts.Binding{From: "inputs.issue_url"}
+	loader.definitions["triage"] = triage
 	temporal := &captureTemporal{}
-	return &TemporalJobs{Client: temporal, Catalog: catalog, DefaultWorkflow: "software-change"}, temporal
+	return &TemporalJobs{Client: temporal, Loader: loader, Workers: workers}, temporal
+}
+func configuredJob(id, name string, inputs map[string]string) contracts.Job {
+	return contracts.Job{ID: id, Repository: "https://github.com/example/project.git", BaseBranch: "main", Workflow: name, Inputs: inputs}
 }
 
 func configuredInputs() map[string]string {
-	return map[string]string{"task": "fix", "repository": "https://github.com/example/project.git", "base_branch": "main", "issue_url": "https://trollee.example/issues/123"}
+	return map[string]string{"task": "fix", "issue_url": "https://trollee.example/issues/123"}
 }
 
 func TestTransportInputParity(t *testing.T) {
 	jobs, capture := configuredJobs(t)
-	job := contracts.Job{ID: "http-job", Workflow: "software-change", Inputs: configuredInputs()}
+	job := configuredJob("http-job", "software-change", configuredInputs())
 	body, _ := json.Marshal(job)
 	request := httptest.NewRequest(http.MethodPost, "/jobs", bytes.NewReader(body))
 	response := httptest.NewRecorder()
@@ -114,7 +126,7 @@ func TestTransportInputParity(t *testing.T) {
 	}
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: "ignored because task input exists"})
 	message.ID = "a2a-message"
-	translated, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"workflow": "software-change", "inputs": configuredInputs()}}})
+	translated, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "https://github.com/example/project.git", "base_branch": "main", "workflow": "software-change", "inputs": configuredInputs()}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,14 +148,30 @@ func TestTransportInputParity(t *testing.T) {
 
 func TestConfiguredDuplicatePreservesFirstSubmission(t *testing.T) {
 	jobs, capture := configuredJobs(t)
-	job := contracts.Job{ID: "job", Inputs: configuredInputs()}
+	job := configuredJob("job", "software-change", configuredInputs())
 	if _, err := jobs.Submit(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
+	first, err := json.Marshal(capture.executions["job"])
+	require.NoError(t, err)
+	loader := jobs.Loader.(*fixtureLoader)
+	loader.commit = "def456"
+	changed := loader.definitions["software-change"]
+	changed.Steps[1].With["instructions"] = contracts.Binding{Value: json.RawMessage(`"new branch guidance"`)}
+	loader.definitions["software-change"] = changed
+	coder := jobs.Workers["coder"]
+	coder.Queue = "new-coder-queue"
+	coder.Revision = "2"
+	jobs.Workers["coder"] = coder
 	job.Inputs["task"] = "different"
 	if _, err := jobs.Submit(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
+	after, err := json.Marshal(capture.executions["job"])
+	require.NoError(t, err)
+	require.JSONEq(t, string(first), string(after), "duplicate changed the first accepted snapshot")
+	require.Equal(t, "abc123", capture.executions["job"].Source.Commit)
+	require.Equal(t, "factory-v1-coder", capture.executions["job"].Workers["coder"].Queue)
 	if capture.executions["job"].Inputs["task"] != "fix" {
 		t.Fatal("duplicate replaced original")
 	}
@@ -151,7 +179,7 @@ func TestConfiguredDuplicatePreservesFirstSubmission(t *testing.T) {
 
 func TestGenericWorkflowDoesNotManufactureTask(t *testing.T) {
 	jobs, capture := configuredJobs(t)
-	_, err := jobs.Submit(context.Background(), contracts.Job{ID: "triage-job", Workflow: "triage", MessageText: "human message", Inputs: map[string]string{"issue_url": "https://trollee.example/issues/123"}})
+	_, err := jobs.Submit(context.Background(), configuredJob("triage-job", "triage", map[string]string{"issue_url": "https://trollee.example/issues/123"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +219,7 @@ func TestDurableArtifactDownload(t *testing.T) {
 func TestJobOuterDeadlineIsDeploymentOwned(t *testing.T) {
 	jobs, capture := configuredJobs(t)
 	jobs.ExecutionTimeout = 72 * time.Hour
-	if _, err := jobs.Submit(context.Background(), contracts.Job{ID: "long", Inputs: configuredInputs()}); err != nil {
+	if _, err := jobs.Submit(context.Background(), configuredJob("long", "software-change", configuredInputs())); err != nil {
 		t.Fatal(err)
 	}
 	if capture.options.WorkflowExecutionTimeout != 72*time.Hour {
@@ -202,7 +230,7 @@ func TestJobOuterDeadlineIsDeploymentOwned(t *testing.T) {
 func TestA2AInputsWithoutText(t *testing.T) {
 	message := a2a.NewMessage(a2a.MessageRoleUser)
 	message.ID = "inputs-only"
-	job, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"workflow": "software-change", "inputs": configuredInputs()}}})
+	job, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "https://github.com/example/project.git", "base_branch": "main", "workflow": "software-change", "inputs": configuredInputs()}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,14 +240,11 @@ func TestA2AInputsWithoutText(t *testing.T) {
 }
 
 func TestConfiguredSubmissionDoesNotInventDemoTask(t *testing.T) {
-	catalog, err := definition.Load("../../config/workflows")
-	if err != nil {
-		t.Fatal(err)
+	jobs, _ := configuredJobs(t)
+	if _, err := jobs.prepareSubmission(context.Background(), configuredJob("missing-task", "platform-triage", nil)); err == nil {
+		t.Fatal("invented task")
 	}
-	jobs := &TemporalJobs{Catalog: catalog, DefaultWorkflow: "platform-triage"}
-	if _, err := jobs.prepareSubmission(contracts.Job{ID: "missing-task"}); err == nil {
-		t.Fatal("generic submission invented the old Slugify task")
-	}
+
 }
 
 func TestHTTPRejectsRemovedPoCFields(t *testing.T) {
@@ -233,4 +258,36 @@ func TestHTTPRejectsRemovedPoCFields(t *testing.T) {
 			t.Errorf("removed PoC field accepted: %s, %d", field, response.Code)
 		}
 	}
+}
+
+func TestSubmissionLocatorsAndFailureClasses(t *testing.T) {
+	jobs, capture := configuredJobs(t)
+	loader := jobs.Loader.(*fixtureLoader)
+	_, err := jobs.Submit(context.Background(), contracts.Job{ID: "invalid"})
+	require.ErrorIs(t, err, contracts.ErrInvalidJob)
+	require.Zero(t, loader.calls)
+	loader.err = repositoryworkflow.ErrInvalidSource
+	_, err = jobs.Submit(context.Background(), configuredJob("invalid", "software-change", configuredInputs()))
+	require.ErrorIs(t, err, contracts.ErrInvalidJob)
+	loader.err = errors.New("gateway unavailable")
+	_, err = jobs.Submit(context.Background(), configuredJob("invalid", "software-change", configuredInputs()))
+	require.Error(t, err)
+	require.NotErrorIs(t, err, contracts.ErrInvalidJob)
+	require.Empty(t, capture.executions)
+	loader.err = nil
+	_, err = jobs.Submit(context.Background(), configuredJob("valid", "software-change", configuredInputs()))
+	require.NoError(t, err)
+	require.Equal(t, "main", loader.request.BaseBranch)
+	require.Equal(t, "https://github.com/example/project.git", loader.request.Repository)
+	require.Equal(t, "abc123", capture.executions["valid"].Source.Commit)
+	require.NotContains(t, capture.executions["valid"].Inputs, "repository")
+}
+func TestA2ATextDoesNotSupplyDeclaredTask(t *testing.T) {
+	jobs, _ := configuredJobs(t)
+	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: "must not become task"})
+	message.ID = "missing-task"
+	job, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "https://github.com/example/project.git", "base_branch": "main", "workflow": "software-change", "inputs": map[string]string{}}}})
+	require.NoError(t, err)
+	_, err = jobs.Submit(context.Background(), job)
+	require.ErrorIs(t, err, contracts.ErrInvalidJob)
 }

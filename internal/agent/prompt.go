@@ -14,12 +14,12 @@ import (
 func BuildPrompt(input contracts.AgentContext, runtime contracts.InvocationContext) string {
 	var b strings.Builder
 	fmt.Fprint(&b, "Execution protocol:\nReturn the requested structured response. The worker owns commits, pushes, and pull requests; do not perform those operations yourself.\n")
-	if runtime.ResultContract == "review" {
+	if runtime.ResultContract == contracts.ResultReview {
 		fmt.Fprint(&b, "Review the supplied exact candidate without modifying its files.\n")
 	}
 	fmt.Fprintln(&b)
 	for _, file := range runtime.InstructionFiles {
-		fmt.Fprintf(&b, "Project instruction file (.workflow/%s):\n%s\n\n", file.Path, file.Content)
+		fmt.Fprintf(&b, "Project instruction file (%s/%s):\n%s\n\n", contracts.InstructionDirectory, file.Path, file.Content)
 	}
 	if strings.TrimSpace(input.Instructions) != "" {
 		fmt.Fprintf(&b, "Step instructions:\n%s\n\n", input.Instructions)

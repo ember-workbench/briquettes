@@ -1,0 +1,4 @@
+queue: factory-v1-reviewer
+revision: "1"
+workspace_owner: reviewer
+operations: [git.checkout, agent.run]

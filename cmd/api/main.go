@@ -15,6 +15,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/api"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 
 	"go.temporal.io/sdk/client"
@@ -28,19 +29,15 @@ func main() {
 }
 
 func run() error {
-	catalog, err := definition.Load(setting("WORKFLOW_DIR", "config/workflows"))
+	workers, err := definition.LoadWorkers(setting("WORKER_DIR", definition.DefaultWorkerDir))
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
-	}
-	defaultWorkflow := setting("DEFAULT_WORKFLOW", "software-change")
-	if _, ok := catalog.Workflow(defaultWorkflow); !ok {
-		return fmt.Errorf("default workflow %q is not configured", defaultWorkflow)
 	}
 	store, err := artifact.New(setting("ARTIFACT_DIR", "output/artifacts"))
 	if err != nil {
 		return err
 	}
-	deadline, err := time.ParseDuration(setting("JOB_EXECUTION_TIMEOUT", "24h"))
+	deadline, err := time.ParseDuration(setting("JOB_EXECUTION_TIMEOUT", api.DefaultExecutionTimeout.String()))
 	if err != nil || deadline <= 0 {
 		return fmt.Errorf("JOB_EXECUTION_TIMEOUT must be a positive duration")
 	}
@@ -49,7 +46,7 @@ func run() error {
 		return err
 	}
 	defer temporalClient.Close()
-	return serveHTTP(&api.TemporalJobs{Client: temporalClient, Catalog: catalog, DefaultWorkflow: defaultWorkflow, ExecutionTimeout: deadline}, store)
+	return serveHTTP(&api.TemporalJobs{Client: temporalClient, Workers: workers, Loader: &repositoryworkflow.Loader{}, ExecutionTimeout: deadline}, store)
 }
 
 func serveHTTP(jobs *api.TemporalJobs, store *artifact.Store) error {

@@ -31,7 +31,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	defer cancel()
 	api := env("FACTORY_URL", "http://localhost:18000")
 	id := fmt.Sprintf("recovery-%d", time.Now().UnixNano())
-	job := contracts.Job{ID: id, Workflow: "software-change", Inputs: map[string]string{"task": fixtureTask, "repository": "https://github.com/example/project.git", "base_branch": "main"}}
+	job := contracts.Job{ID: id, Repository: "https://github.com/example/project.git", BaseBranch: "main", Workflow: "software-change", Inputs: map[string]string{"task": fixtureTask}}
 	data, err := json.Marshal(job)
 	require.NoError(t, err)
 	response, err := http.Post(api+"/jobs", "application/json", bytes.NewReader(data))
@@ -97,7 +97,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	defer temporalClient.Close()
 	replay(t, ctx, temporalClient, id)
 	// A2A uses the same catalog and another workflow with the same coder worker.
-	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":"Investigate the supplied issue"}]},"metadata":{"factory":{"workflow":"platform-triage","inputs":{"issue_url":"https://trollee.example/issues/123"}}}}}`, id)
+	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":"Investigate the supplied issue"}]},"metadata":{"factory":{"repository":"https://github.com/example/project.git","base_branch":"main","workflow":"platform-triage","inputs":{"task":"Investigate the supplied issue","issue_url":"https://trollee.example/issues/123"}}}}}`, id)
 	response, err = http.Post(api+"/a2a", "application/json", bytes.NewBufferString(message))
 	require.NoError(t, err)
 	var rpc struct {

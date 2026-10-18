@@ -18,15 +18,29 @@ func ResolveBinding(b contracts.Binding, state contracts.BindingState) (json.Raw
 	var raw json.RawMessage
 	var ok bool
 	switch {
-	case len(parts) == 2 && parts[0] == "inputs":
+	case len(parts) == 2 && parts[0] == contracts.ReferenceRequest:
+		var value string
+		switch parts[1] {
+		case contracts.FieldRepository:
+			value = state.Request.Repository
+		case contracts.FieldBaseBranch:
+			value = state.Request.BaseBranch
+		case contracts.FieldWorkflow:
+			value = state.Request.Workflow
+		default:
+			return nil, false, fmt.Errorf("invalid request reference %q", b.From)
+		}
+		raw, _ = json.Marshal(value)
+		ok = true
+	case len(parts) == 2 && parts[0] == contracts.ReferenceInputs:
 		var value string
 		value, ok = state.Inputs[parts[1]]
 		if ok {
 			raw, _ = json.Marshal(value)
 		}
-	case len(parts) == 2 && parts[0] == "incoming":
+	case len(parts) == 2 && parts[0] == contracts.ReferenceIncoming:
 		raw, ok = state.Incoming.Exports[parts[1]]
-	case len(parts) == 3 && parts[0] == "steps":
+	case len(parts) == 3 && parts[0] == contracts.ReferenceSteps:
 		raw, ok = state.Outputs[parts[1]].Exports[parts[2]]
 	default:
 		return nil, false, fmt.Errorf("invalid reference %q", b.From)
@@ -73,37 +87,37 @@ func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.B
 	inv.WorkerID = step.Worker
 	inv.WorkerRevision = state.Workers[step.Worker].Revision
 	switch c.Activity {
-	case "CheckoutV1":
+	case contracts.CheckoutActivity:
 		var v contracts.CheckoutInput
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
 		return c.Activity, v, err
-	case "CommitWorkspaceV1":
+	case contracts.CommitWorkspaceActivity:
 		var v contracts.CommitInput
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
 		return c.Activity, v, err
-	case "PushCandidateV1":
+	case contracts.PushCandidateActivity:
 		var v contracts.PushInput
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
 		return c.Activity, v, err
-	case "ExportPatchV1":
+	case contracts.ExportPatchActivity:
 		var v contracts.ExportInput
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
 		return c.Activity, v, err
-	case "CreateGitHubPRV1":
+	case contracts.CreateGitHubPRActivity:
 		var v contracts.PRInput
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
 		return c.Activity, v, err
-	case "InspectGitHubCIV2":
+	case contracts.InspectGitHubCommitCIActivity:
 		var v contracts.CommitCIInput
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
 		return c.Activity, v, err
-	case "InspectGitHubCIV1":
+	case contracts.InspectGitHubCIActivity:
 		var v contracts.CIInput
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
@@ -114,11 +128,11 @@ func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.B
 			return "", nil, err
 		}
 		switch c.Activity {
-		case "ImplementV1":
+		case contracts.ImplementActivity:
 			return c.Activity, contracts.ImplementationInput{Invocation: inv, AgentContext: context}, nil
-		case "ReviewV1":
+		case contracts.AgentReviewActivity:
 			return c.Activity, contracts.AgentReviewInput{Invocation: inv, AgentContext: context}, nil
-		case "ReportV1":
+		case contracts.ReportActivity:
 			return c.Activity, contracts.ReportInput{Invocation: inv, AgentContext: context}, nil
 		}
 	}
