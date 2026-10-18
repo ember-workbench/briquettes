@@ -11,9 +11,8 @@ import (
 
 func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
 	root := t.TempDir()
-	descriptor := filepath.Join(root, "github.yaml")
-	os.WriteFile(descriptor, []byte("id: github\nqueue: factory-v1-github\nrevision: '1'\noperations: [github.ci.inspect]\n"), 0600)
-	t.Setenv("WORKER_DESCRIPTOR_FILE", descriptor)
+	t.Setenv("WORKER_ID", "github")
+	t.Setenv("WORKFLOW_DIR", "../../config/workflows")
 	t.Setenv("ARTIFACT_DIR", filepath.Join(root, "artifacts"))
 	t.Setenv("AGENT_BACKEND", "unsupported-on-purpose")
 	t.Setenv("CODEX_API_KEY", "")
@@ -23,6 +22,39 @@ func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
 	}
 	if config.Descriptor.ID != "github" || config.Workspaces != nil || config.Agent != nil {
 		t.Fatalf("CI worker loaded agent dependencies: %+v", config)
+	}
+}
+
+func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
+	root := t.TempDir()
+	flow := `schema_version: 1
+name: report
+start: report
+outcomes: [done]
+workers:
+  investigator: {queue: investigate, revision: '1', workspace_owner: investigation-files}
+defaults: {on_limit: 'end:done'}
+steps:
+- id: report
+  operation: agent.run
+  worker: investigator
+  with: {result_contract: {value: report}, task: {value: Investigate}}
+  routes: {completed: 'end:done'}
+`
+	if err := os.WriteFile(filepath.Join(root, "flow.yaml"), []byte(flow), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WORKER_ID", "investigator")
+	t.Setenv("WORKFLOW_DIR", root)
+	t.Setenv("WORKSPACE_ROOT", filepath.Join(root, "workspaces"))
+	t.Setenv("ARTIFACT_DIR", filepath.Join(root, "artifacts"))
+	t.Setenv("AGENT_BACKEND", "mock")
+	c, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Agent == nil || c.Workspaces.Owner() != "investigation-files" {
+		t.Fatal("agent worker failed to use its configured workspace owner")
 	}
 }
 
@@ -43,22 +75,10 @@ func TestWorkerRejectsWrongInvocation(t *testing.T) {
 	}
 }
 
-func TestPRWorkersNeedNoHarness(t *testing.T) {
-	for _, ops := range []string{"[github.pr.create]", "[github.pr.create, github.ci.inspect]"} {
-		t.Run(ops, func(t *testing.T) {
-			root := t.TempDir()
-			file := filepath.Join(root, "github.yaml")
-			os.WriteFile(file, []byte("id: github\nqueue: github\nrevision: '1'\noperations: "+ops+"\n"), 0600)
-			t.Setenv("WORKER_DESCRIPTOR_FILE", file)
-			t.Setenv("ARTIFACT_DIR", filepath.Join(root, "artifacts"))
-			t.Setenv("AGENT_BACKEND", "unsupported")
-			c, err := loadConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if c.Agent != nil || c.Workspaces != nil {
-				t.Fatal("loaded agent dependencies")
-			}
-		})
+func TestWorkerRejectsUnknownIdentity(t *testing.T) {
+	t.Setenv("WORKER_ID", "missing")
+	t.Setenv("WORKFLOW_DIR", "../../config/workflows")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("accepted unknown worker")
 	}
 }

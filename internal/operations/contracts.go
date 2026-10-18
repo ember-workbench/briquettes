@@ -31,9 +31,12 @@ type Contract struct {
 func Describe(step contracts.Step) (Contract, error) {
 	c := Contract{Outcomes: []string{"completed"}}
 	switch step.Operation {
-	case "workspace.prepare":
-		c.Activity = contracts.PrepareWorkspaceActivity
+	case "git.checkout":
+		c.Activity = contracts.CheckoutActivity
 		c.Inputs = fields("repository", "string", "base_branch", "string", "working_branch", "string")
+		if _, ok := step.With["candidate"]; ok {
+			c.Inputs = fields("candidate", "candidate")
+		}
 		c.Outputs = outputs("workspace", "workspace", "base_commit", "string")
 	case "git.commit":
 		c.Activity = contracts.CommitWorkspaceActivity
@@ -67,14 +70,18 @@ func Describe(step contracts.Step) (Contract, error) {
 		if err := json.Unmarshal(step.With["result_contract"].Value, &kind); err != nil {
 			return c, fmt.Errorf("agent result_contract must be a literal")
 		}
-		c.Inputs = fields("result_contract", "string", "instructions", "string", "task", "string")
+		c.Inputs = fields("result_contract", "string", "task", "string")
+		c.Inputs["instructions"] = Field{"string", true}
 		c.Inputs["issue_url"] = Field{"string", true}
+		c.Inputs["instruction_files"] = Field{"instruction_files", true}
 		switch kind {
 		case "implementation":
+			c.Inputs["checkout"] = Field{"workspace", false}
 			c.Activity = contracts.ImplementActivity
 			c.Inputs["feedback"] = Field{"string", true}
 			c.Outputs = outputs("summary", "string", "commit_message", "string", "candidate", "candidate")
 		case "review":
+			c.Inputs["checkout"] = Field{"workspace", false}
 			c.Activity = contracts.AgentReviewActivity
 			c.Inputs["candidate"] = Field{"candidate", false}
 			c.Inputs["checks"] = Field{"checks", true}
@@ -108,9 +115,9 @@ func outputs(pairs ...string) map[string]string {
 	return out
 }
 
-// ValidateStep checks advertised capability, persona ownership, input shapes, and
+// ValidateStep checks advertised capability, workspace ownership, input shapes, and
 // complete outcome routing. Graph-wide reference availability is checked separately.
-func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescriptor, personas map[string]contracts.PersonaDescriptor) error {
+func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescriptor) error {
 	if step.Operation == "github.ci.inspect" {
 		for _, key := range []string{"workflow", "event", "required_jobs"} {
 			if _, ok := step.With[key]; ok {
@@ -126,14 +133,10 @@ func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescri
 	if !ok || !slices.Contains(w.Operations, step.Operation) {
 		return fmt.Errorf("worker %s cannot run %s", step.Worker, step.Operation)
 	}
-	if step.Persona != "" {
-		p, ok := personas[step.Persona]
-		var kind string
-		_ = json.Unmarshal(step.With["result_contract"].Value, &kind)
-		if !ok || !slices.Contains(w.Personas, step.Persona) || w.WorkspaceOwner != step.Persona || !slices.Contains(p.ResultContracts, kind) {
-			return fmt.Errorf("worker/persona/result contract mismatch at %s", step.ID)
-		}
+	if step.Operation == "agent.run" && !contracts.ValidJobID(w.WorkspaceOwner) {
+		return fmt.Errorf("worker %s requires a workspace owner for agent.run", step.Worker)
 	}
+
 	for key, f := range c.Inputs {
 		if _, ok := step.With[key]; !ok && !f.Optional {
 			return fmt.Errorf("step %s: missing input %s", step.ID, key)
@@ -186,7 +189,7 @@ func ValidateValue(kind string, raw json.RawMessage) error {
 	switch kind {
 	case "string":
 		out = new(string)
-	case "strings":
+	case "strings", "instruction_files":
 		out = new([]string)
 	case "artifact":
 		out = new(contracts.ArtifactRef)
@@ -203,6 +206,9 @@ func ValidateValue(kind string, raw json.RawMessage) error {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(out); err != nil {
 		return fmt.Errorf("expected %s: %w", kind, err)
+	}
+	if kind == "instruction_files" {
+		return contracts.ValidateInstructionFiles(*out.(*[]string))
 	}
 	return nil
 }

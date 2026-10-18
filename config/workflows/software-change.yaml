@@ -1,6 +1,6 @@
 schema_version: 1
 name: software-change
-start: prepare
+start: checkout-coder
 outcomes: [approved, changes_requested]
 
 inputs:
@@ -26,9 +26,22 @@ defaults:
   max_visits: 1
   on_limit: end:changes_requested
 
+workers:
+  coder:
+    queue: factory-v1-coder
+    revision: "1"
+    workspace_owner: coder
+  reviewer:
+    queue: factory-v1-reviewer
+    revision: "1"
+    workspace_owner: reviewer
+  github:
+    queue: factory-v1-github
+    revision: "1"
+
 steps:
-  - id: prepare
-    operation: workspace.prepare
+  - id: checkout-coder
+    operation: git.checkout
     worker: coder
     with:
       repository: {from: inputs.repository}
@@ -40,16 +53,11 @@ steps:
   - id: implement
     operation: agent.run
     worker: coder
-    persona: coder
     max_visits: 3
     with:
       result_contract: {value: implementation}
-      instructions:
-        value: >-
-          Implement the requested change in your existing workspace.
-          Address any supplied feedback. Inspect partial work before editing.
-          Do not commit or push yourself; the coding activity commits your changes before it succeeds.
-          Return a summary and proposed commit_message as structured output.
+      checkout: {from: steps.checkout-coder.workspace}
+      instruction_files: {value: [IMPLEMENT.md]}
       task: {from: inputs.task}
       issue_url: {from: inputs.issue_url, default: ""}
       feedback: {from: incoming.feedback, default: ""}
@@ -90,22 +98,26 @@ steps:
     with:
       candidate: {from: steps.implement.candidate}
     routes:
-      passed: review
+      passed: checkout-reviewer
       failed: implement
+
+  - id: checkout-reviewer
+    operation: git.checkout
+    worker: reviewer
+    max_visits: 3
+    with:
+      candidate: {from: steps.implement.candidate}
+    routes:
+      completed: review
 
   - id: review
     operation: agent.run
     worker: reviewer
-    persona: reviewer
     max_visits: 3
     with:
       result_contract: {value: review}
-      instructions:
-        value: >-
-          Review the supplied candidate against the task and GitHub CI results.
-          Do not modify the candidate. Return a review decision with actionable
-          feedback. Read the associated Trollee issue if one is supplied and
-          your configured tools permit access.
+      checkout: {from: steps.checkout-reviewer.workspace}
+      instruction_files: {value: [REVIEW.md]}
       task: {from: inputs.task}
       issue_url: {from: inputs.issue_url, default: ""}
       candidate: {from: steps.implement.candidate}

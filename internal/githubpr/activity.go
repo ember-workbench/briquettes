@@ -19,7 +19,7 @@ type Commander interface {
 }
 
 // Activities publishes through the GitHub API with no checkout or model harness.
-// Its worker needs PR permissions independently of any persona’s Git transport.
+// Its worker needs PR permissions independently of any agent worker’s Git transport.
 type Activities struct{ Command Commander }
 type pullRequest struct {
 	Number   int     `json:"number"`

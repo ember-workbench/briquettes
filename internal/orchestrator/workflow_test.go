@@ -18,11 +18,16 @@ import (
 )
 
 type configuredScenario struct {
+	implementationFiles, reviewFiles             [][]string
 	calls                                        []string
 	implementations, pushes, polls               int
 	rejectCI, rejectReview, pending, pushFailure bool
 	neverReady                                   bool
 	prFailure                                    bool
+	codeFailure, reviewFailure                   bool
+	codeAttempts, reviewAttempts                 int
+	checkoutFailure                              bool
+	checkoutAttempts                             int
 	prs                                          int
 	feedback                                     []string
 	checkVisits                                  []int
@@ -40,16 +45,25 @@ func configuredExecution(t *testing.T) contracts.Execution {
 	}
 	return contracts.Execution{JobID: "job", Digest: "digest", Definition: d, Inputs: map[string]string{"repository": "https://github.com/a/b.git", "base_branch": "main", "working_branch": "factory/job", "task": "fix"}, Workers: map[string]contracts.WorkerDescriptor{
 		"coder": {ID: "coder", Queue: "coder", Revision: "1"}, "reviewer": {ID: "reviewer", Queue: "reviewer", Revision: "1"}, "github": {ID: "github", Queue: "github", Revision: "1"},
-	}, Personas: map[string]contracts.PersonaDescriptor{"coder": {ID: "coder", Revision: "1", Instructions: "Implement"}, "reviewer": {ID: "reviewer", Revision: "1", Instructions: "Review"}}}
+	}}
 }
 
 func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.PrepareInput) (contracts.PrepareResult, error) {
-		s.calls = append(s.calls, "prepare")
-		return contracts.PrepareResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: i.JobID, PersonaID: "coder"}, BaseCommit: "base"}, nil
-	}, activity.RegisterOptions{Name: "PrepareWorkspaceV1"})
+	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CheckoutInput) (contracts.CheckoutResult, error) {
+		s.calls = append(s.calls, i.StepID)
+		s.checkoutAttempts++
+		if s.checkoutFailure && s.checkoutAttempts == 1 {
+			return contracts.CheckoutResult{}, errors.New("checkout interrupted")
+		}
+		return contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: i.JobID, OwnerID: i.WorkerID}, BaseCommit: "base"}, nil
+	}, activity.RegisterOptions{Name: "CheckoutV1"})
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.ImplementationInput) (contracts.ImplementationResult, error) {
+		s.implementationFiles = append(s.implementationFiles, i.InstructionFiles)
 		s.calls = append(s.calls, "implement")
+		s.codeAttempts++
+		if s.codeFailure && s.codeAttempts == 1 {
+			return contracts.ImplementationResult{}, errors.New("agent interrupted")
+		}
 		s.implementations++
 		s.feedback = append(s.feedback, i.Feedback)
 		return contracts.ImplementationResult{Outcome: "completed", Summary: "done", CommitMessage: "fix: task", Candidate: contracts.CandidateRef{Repository: "https://github.com/a/b.git", Commit: fmt.Sprintf("commit-%d", i.Visit), BaseCommit: "base", WorkingBranch: "factory/job"}}, nil
@@ -105,7 +119,12 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 	}, activity.RegisterOptions{Name: "InspectGitHubCIV2"})
 
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.AgentReviewInput) (contracts.AgentReviewResult, error) {
+		s.reviewFiles = append(s.reviewFiles, i.InstructionFiles)
 		s.calls = append(s.calls, "review")
+		s.reviewAttempts++
+		if s.reviewFailure && s.reviewAttempts == 1 {
+			return contracts.AgentReviewResult{}, errors.New("review interrupted")
+		}
 		out, feedback := "approved", "looks good"
 		if s.rejectReview {
 			out, feedback = "changes_requested", "fix the bug"
@@ -133,9 +152,17 @@ func TestConfiguredSerialOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Outcome != "approved" || !reflect.DeepEqual(s.calls, []string{"prepare", "implement", "push", "pr", "checks", "review"}) {
+	if result.Outcome != "approved" || !reflect.DeepEqual(s.calls, []string{"checkout-coder", "implement", "push", "pr", "checks", "checkout-reviewer", "review"}) {
 		t.Fatalf("%+v %v", result, s.calls)
 	}
+}
+
+func TestConfiguredProjectInstructionFiles(t *testing.T) {
+	s := &configuredScenario{}
+	_, err := runConfigured(t, s)
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"IMPLEMENT.md"}}, s.implementationFiles)
+	require.Equal(t, [][]string{{"REVIEW.md"}}, s.reviewFiles)
 }
 func TestConfiguredPushRetry(t *testing.T) {
 	s := &configuredScenario{pushFailure: true}
@@ -146,6 +173,33 @@ func TestConfiguredPushRetry(t *testing.T) {
 	if s.implementations != 1 || s.pushes != 2 {
 		t.Fatalf("implementations=%d pushes=%d", s.implementations, s.pushes)
 	}
+}
+
+func TestAgentRetriesDoNotRepeatCheckout(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		scenario configuredScenario
+		want     []string
+	}{
+		{"coding", configuredScenario{codeFailure: true}, []string{"checkout-coder", "implement", "implement", "push", "pr", "checks", "checkout-reviewer", "review"}},
+		{"review", configuredScenario{reviewFailure: true}, []string{"checkout-coder", "implement", "push", "pr", "checks", "checkout-reviewer", "review", "review"}},
+		{"checkout", configuredScenario{checkoutFailure: true}, []string{"checkout-coder", "checkout-coder", "implement", "push", "pr", "checks", "checkout-reviewer", "review"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			result, err := runConfigured(t, &test.scenario)
+			require.NoError(t, err)
+			require.Equal(t, "approved", result.Outcome)
+			require.Equal(t, test.want, test.scenario.calls)
+		})
+	}
+}
+
+func TestReviewRevisionsCheckoutEachCandidate(t *testing.T) {
+	s := &configuredScenario{rejectReview: true}
+	_, err := runConfigured(t, s)
+	require.NoError(t, err)
+	require.Equal(t, 4, s.checkoutAttempts, "one coder checkout and three candidate checkouts")
+	require.Equal(t, 3, s.reviewAttempts)
 }
 func TestConfiguredBoundedRevision(t *testing.T) {
 	for _, ci := range []bool{false, true} {
@@ -170,7 +224,7 @@ func TestConfiguredPolling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.polls != 3 || !reflect.DeepEqual(s.checkVisits, []int{1, 1, 1}) || len(result.History) != 6 {
+	if s.polls != 3 || !reflect.DeepEqual(s.checkVisits, []int{1, 1, 1}) || len(result.History) != 7 {
 		t.Fatalf("polls %v history %d", s.checkVisits, len(result.History))
 	}
 }
@@ -236,7 +290,7 @@ func TestFrozenLegacyCISchedulesV1(t *testing.T) {
 	s.register(env)
 	env.ExecuteWorkflow(Workflow, e)
 	require.NoError(t, env.GetWorkflowError())
-	require.Equal(t, []string{"prepare", "implement", "push", "checks", "review"}, s.calls)
+	require.Equal(t, []string{"checkout-coder", "implement", "push", "checks", "checkout-reviewer", "review"}, s.calls)
 }
 func TestConfiguredPRPlacement(t *testing.T) {
 	e := configuredExecution(t)
@@ -246,12 +300,12 @@ func TestConfiguredPRPlacement(t *testing.T) {
 		}
 	}
 	val := func(v string) contracts.Binding { b, _ := json.Marshal(v); return contracts.Binding{Value: b} }
-	e.Definition.Steps = append(e.Definition.Steps, contracts.Step{ID: "investigate", Operation: "agent.run", Worker: "coder", Persona: "coder", With: map[string]contracts.Binding{"result_contract": val("report"), "instructions": val("Investigate"), "task": val("task")}, Routes: map[string]string{"completed": "pull-request"}})
+	e.Definition.Steps = append(e.Definition.Steps, contracts.Step{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]contracts.Binding{"result_contract": val("report"), "instructions": val("Investigate"), "task": val("task")}, Routes: map[string]string{"completed": "pull-request"}})
 	s := &configuredScenario{}
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	s.register(env)
 	env.ExecuteWorkflow(Workflow, e)
 	require.NoError(t, env.GetWorkflowError())
-	require.Equal(t, []string{"prepare", "implement", "push", "report", "pr", "checks", "review"}, s.calls)
+	require.Equal(t, []string{"checkout-coder", "implement", "push", "report", "pr", "checks", "checkout-reviewer", "review"}, s.calls)
 }

@@ -3,15 +3,14 @@ package contracts
 import "encoding/json"
 
 // Execution is the resolved start input recorded in Temporal history. Its digest
-// covers the definition, inputs, and selected public worker/persona descriptors;
+// covers the definition, inputs, and selected public worker descriptors;
 // workers receive explicit operation inputs derived from this snapshot.
 type Execution struct {
-	JobID      string                       `json:"job_id"`
-	Definition Definition                   `json:"definition"`
-	Inputs     map[string]string            `json:"inputs"`
-	Workers    map[string]WorkerDescriptor  `json:"workers"`
-	Personas   map[string]PersonaDescriptor `json:"personas"`
-	Digest     string                       `json:"digest"`
+	JobID      string                      `json:"job_id"`
+	Definition Definition                  `json:"definition"`
+	Inputs     map[string]string           `json:"inputs"`
+	Workers    map[string]WorkerDescriptor `json:"workers"`
+	Digest     string                      `json:"digest"`
 }
 
 // Invocation identifies a logical step visit across retries. An activity attempt
@@ -41,7 +40,6 @@ type BindingState struct {
 	Incoming StepResult
 	Outputs  map[string]StepResult
 	Workers  map[string]WorkerDescriptor
-	Personas map[string]PersonaDescriptor
 }
 
 type VisitResult struct {
@@ -63,16 +61,15 @@ type ExecutionProgress struct {
 	Digest   string `json:"digest"`
 	Step     string `json:"step"`
 	Worker   string `json:"worker"`
-	Persona  string `json:"persona,omitempty"`
 	Visit    int    `json:"visit"`
 	Stage    string `json:"stage"`
 }
 
-// WorkspaceID selects persistent files by job and persona, never by activity
-// attempt or pod name. Different personas must have separate storage ownership.
+// WorkspaceID selects persistent files by job and workspace owner, never by activity
+// attempt or pod name. Different owners must have separate storage ownership.
 type WorkspaceID struct {
-	JobID     string `json:"job_id"`
-	PersonaID string `json:"persona_id"`
+	JobID   string `json:"job_id"`
+	OwnerID string `json:"owner_id"`
 }
 
 // ArtifactRef names bytes in a job’s artifact store without exposing a local path.

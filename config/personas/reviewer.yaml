@@ -1,4 +1,0 @@
-id: reviewer
-revision: "1"
-instructions_file: reviewer.md
-result_contracts: [review]

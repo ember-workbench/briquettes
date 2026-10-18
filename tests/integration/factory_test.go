@@ -96,7 +96,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.NoError(t, err)
 	defer temporalClient.Close()
 	replay(t, ctx, temporalClient, id)
-	// A2A uses the same catalog and another workflow with the same coder persona.
+	// A2A uses the same catalog and another workflow with the same coder worker.
 	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":"Investigate the supplied issue"}]},"metadata":{"factory":{"workflow":"platform-triage","inputs":{"issue_url":"https://trollee.example/issues/123"}}}}}`, id)
 	response, err = http.Post(api+"/a2a", "application/json", bytes.NewBufferString(message))
 	require.NoError(t, err)

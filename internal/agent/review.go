@@ -3,8 +3,6 @@ package agent
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
@@ -12,36 +10,29 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
-// Review fetches the exact published candidate into this persona’s private
-// checkout. Replacing that checkout preserves sibling notes; supplied CI must
-// have passed for the same SHA before it is included in the review prompt.
+// Review consumes an explicitly checked-out candidate without fetching or
+// replacing files. Supplied CI must have passed for that exact SHA.
 func (a *Activities) Review(ctx context.Context, input contracts.AgentReviewInput) (contracts.AgentReviewResult, error) {
 	var result contracts.AgentReviewResult
-	if input.Candidate == nil || a.Candidates == nil {
-		return result, temporal.NewNonRetryableApplicationError("review requires a candidate and configured reader", "InvalidReview", nil)
+	if input.Candidate == nil {
+		return result, temporal.NewNonRetryableApplicationError("review requires a candidate", "InvalidReview", nil)
 	}
 	if input.Checks != nil && (input.Checks.CandidateCommit != input.Candidate.Commit || input.Checks.Status != "passed") {
 		return result, temporal.NewNonRetryableApplicationError("CI result must pass for the reviewed commit", "InvalidReview", nil)
 	}
-	lease, err := a.acquire(ctx, input.Invocation, input.AgentIdentity, input.AgentContext, "review")
+	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, "review")
 	if err != nil {
 		return result, err
 	}
 	defer lease.Close()
+	if err := a.Checkouts.VerifyCheckout(ctx, input.Candidate, lease); err != nil {
+		return result, err
+	}
 	digest, err := artifact.InputDigest(input)
 	if err != nil {
 		return result, err
 	}
 	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
-		return result, err
-	}
-	checkout := filepath.Join(lease.Path(), "candidate")
-	for _, dir := range []string{checkout, filepath.Join(lease.Path(), "notes")} {
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			return result, err
-		}
-	}
-	if err := a.Candidates.Materialize(ctx, input.JobID, *input.Candidate, checkout); err != nil {
 		return result, err
 	}
 	response, err := a.invoke(ctx, lease, input.Invocation, input.AgentContext)

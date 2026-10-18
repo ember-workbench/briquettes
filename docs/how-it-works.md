@@ -3,7 +3,7 @@
 Briquettes runs a configured sequence of work on Temporal. A caller chooses
 an available workflow and supplies its inputs. Ordinary Go activities prepare
 repositories, commit, push, create PRs, and inspect CI. Agent activities invoke a
-configured persona to implement, review, or report.
+workflow-defined instructions to implement, review, or report.
 
 This guide describes the current implementation. Start with the diagrams, then
 follow the source links for the recovery and ownership details. For running the
@@ -34,12 +34,13 @@ translates status and cancellation requests. HTTP and A2A use the same job
 service. The **orchestrator** follows graph edges using recorded inputs and
 results. It performs no Git commands, model calls, or filesystem reads.
 
-A **worker** polls an advertised task queue and executes its registered
-activities. A **persona** supplies instructions and allowed agent result
-contracts. They are different concepts: the GitHub worker has no persona or
-model session, while the coder worker runs both agent and mechanical Git work.
-Credentials, native agent settings, and tools come from the worker deployment.
-Selecting a persona in YAML does not grant additional permissions.
+A **worker** polls its declared task queue and executes the operations assigned
+by workflows. Workflow YAML defines coordination and operation inputs; it does
+not describe permissions. Credentials, native agent settings, tools, and storage
+come from the worker deployment. The GitHub worker executes mechanical PR and CI
+operations without loading a model harness. Agent workers invoke a fresh model
+session for implementation, review, or report, using fixed result schemas and
+project instructions selected by the step.
 
 The interpreter waits for one step before proceeding to the next. This is serial
 execution within a job. Separate jobs can be active concurrently; workers apply
@@ -68,14 +69,13 @@ A typical request looks like this:
 
 Inputs belong to the selected workflow. A report-only workflow does not need to
 pretend it has a repository or coding task. Unknown inputs and invalid graph,
-capability, persona, or binding references fail before a new job is accepted.
+worker, operation, or binding references fail before a new job is accepted.
 
 The API fills declared defaults and records a resolved copy of the workflow,
-inputs, referenced workers, and public persona instructions in Temporal. Its
+inputs and referenced worker metadata in Temporal. Its
 digest identifies that complete snapshot, including job-specific inputs. It is
 not merely a workflow file hash. Editing catalog files later cannot rewrite an
-accepted execution; workers still need compatible descriptors and instructions
-for its recorded revisions.
+accepted execution; workers still need compatible worker revisions.
 
 These identifiers have different jobs:
 
@@ -102,13 +102,14 @@ currently follows this path. Every arrow is selected by configuration.
 
 ```mermaid
 flowchart TD
-    Prepare[Prepare workspace] --> Code[Agent implements; activity commits]
+    CheckoutCoder[Checkout coding branch] --> Code[Agent implements; activity commits]
     Code --> Push[Push exact candidate]
     Push --> PR[Create or reuse PR]
     PR --> CI{Inspect candidate CI}
     CI -->|Pending: timer then inspect again| CI
     CI -->|Failed: actionable feedback| Code
-    CI -->|Passed| Review{Agent review}
+    CI -->|Passed| CheckoutReviewer[Checkout exact candidate]
+    CheckoutReviewer --> Review{Agent review}
     Review -->|Changes requested: feedback| Code
     Review -->|Approved| Done[Finish approved]
     Code -.->|Configured visit bound exhausted| Limit[Finish with limit outcome]
@@ -121,11 +122,29 @@ the execution if it cannot be recovered. A completed job can therefore have a
 business outcome such as `changes_requested`, while a failed job reports an
 execution error.
 
+Workspace directories are created automatically when a worker acquires them.
+Repository checkout is a separate activity: coding and review explicitly bind
+the `workspace` output of a preceding `git.checkout` on their own worker. The
+workflow validator rejects paths that could reach either agent without checkout.
+An agent retry reuses that checkout, preserving partial coding work and review
+notes. Feedback returns to coding without checkout; a revised candidate reaching
+review passes through reviewer checkout before the reviewer runs.
+
 Operations have fixed typed inputs, exports, and outcomes. The workflow binds
 values into those inputs; it cannot invent arbitrary agent decision outcomes.
 An `agent.run` step selects the `implementation`, `review`, or `report` result
 contract. Adding an operation requires a typed contract and worker registration;
 connecting existing operations does not require changing the interpreter.
+
+Agent steps can also bind `instruction_files` to an ordered list of paths relative
+to `.workflow/`, such as `[IMPLEMENT.md]`. The activity reads
+`.workflow/IMPLEMENT.md` from its local checkout before starting the agent and
+includes its contents with the execution protocol and task. Optional inline `instructions`
+can add step-specific guidance. Review can select
+`[REVIEW.md]` to read `.workflow/REVIEW.md` from the exact candidate checkout.
+Filenames and subdirectories are configurable within the fixed `.workflow/`
+root. See the [README](../README.md) for configuration
+and file limits.
 
 For example, the PR step binds its candidate from `steps.implement.candidate`
 and exports `url`. The checks step returns `checks` and `feedback`. A failed
@@ -151,7 +170,7 @@ Sources: [typed operations](../internal/operations/contracts.go),
 | --- | --- | --- | --- |
 | Activity retry | Recoverable operation failure or timeout | Resolved request, step visit, receipt/intent identity | Temporal attempt number; a new agent session if agent work must run again |
 | Poll | An inspection returns `pending` | Step visit and bound input | New inspection Activity ID after a durable timer |
-| Revision | A configured failure/rejection edge returns to coding | Job, persona workspace, job branch, existing PR | Visit number, feedback, and eventually candidate commit |
+| Revision | A configured failure/rejection edge returns to coding | Job, worker workspace, job branch, existing PR | Visit number, feedback, and eventually candidate commit |
 
 The interpreter forms Activity IDs from step, visit, and poll number. Temporal
 manages attempts for each scheduled activity. Receipt identity deliberately
@@ -182,8 +201,9 @@ The implementation activity holds a private workspace lease through these stages
    untracked changes remain. Record completion. Pushing happens in its own step.
 
 A candidate contains the canonical repository, baseline SHA, candidate SHA, and
-working branch. Reviewers fetch that exact published SHA into their own private
-checkout and check its baseline ancestry. They do not receive the coder's PVC,
+working branch. Reviewer checkout fetches that exact published SHA into private
+storage and checks its baseline ancestry. The review activity verifies the local
+checkout matches the candidate; it never fetches or replaces files. Reviewers do not receive the coder's PVC,
 a repository archive, or a moving branch tip as a substitute for the candidate.
 
 A successful push reconciles the intended remote branch. PR creation then
@@ -222,7 +242,7 @@ sequenceDiagram
     New-->>T: Return committed candidate
 ```
 
-Temporal keeps scheduling and results; durable persona storage keeps files. A
+Temporal keeps scheduling and results; durable worker storage keeps files. A
 filesystem lock serializes cooperating writers on that storage. Deployment must
 also terminate old processes and provide storage fencing across nodes; the lock
 is not a general distributed fencing service. Cancellation of locally supervised
@@ -231,11 +251,11 @@ Git/agent commands stops their owned subprocess group before the lease is releas
 | State | Owner and lifetime |
 | --- | --- |
 | Frozen execution and activity history | Temporal server |
-| Coding checkout and partial edits | Job/persona workspace on private durable storage |
-| Accepted answer and prepared commit intent | Owning persona storage; used to reconcile retries |
+| Coding checkout and partial edits | Job/worker workspace on private durable storage |
+| Accepted answer and prepared commit intent | Owning worker storage; used to reconcile retries |
 | Completion receipts, reports, artifact bytes | Configured artifact store; durable only if its supplied storage is durable |
 | Agent session home | New directory per invocation; normally removed on return, never reused for recovery |
-| Invocation logs | Retained beside the persona's workspace for diagnosis |
+| Invocation logs | Retained beside the worker's workspace for diagnosis |
 | Reviewer candidate checkout | Replaceable private checkout; sibling reviewer notes survive replacement |
 | Published candidate, PR, and check results | GitHub |
 
@@ -285,19 +305,23 @@ The application's [config directory](../config) contains working standalone
 defaults used by local development and Compose. The API loads its catalog once at
 startup; no hot reload or Kubernetes API integration is needed.
 
-Homelab separately owns its deployment workflow, worker descriptors, persona
-instructions, private settings, and storage. Its ConfigMaps are mounted read-only,
-and generated names roll affected consumers when configuration changes. The API
-needs the full public catalog to validate/freeze submissions. Each persona worker
-mounts only its own descriptor/instructions and native configuration. GitHub has
-its worker descriptor and separate API credential; the orchestrator needs no
-persona files or repository mount.
+The image bundles workflow YAML, including public worker declarations. Both API
+and workers load that catalog; deployments select workers through `WORKER_ID`.
+Operations are inferred from steps, with consistent routing, revisions, and
+workspace ownership required wherever a worker is reused. Each accepted execution
+freezes only the selected workflow's derived workers.
+
+Homelab uses this bundled catalog and owns deployment settings, native agent
+configuration, credentials, and private storage. It does not duplicate workflow,
+worker, or persona files. The orchestrator needs no catalog or repository mount.
+To tune coordination, mount an alternate workflow directory for API and workers;
+to tune project behavior, commit declared instruction files under `.workflow/`.
 
 See the [homelab deployment sources](https://github.com/example-org/project-18/tree/main/apps/base/briquettes)
-for authoritative Kubernetes configuration. New personas using existing result
-contracts can be added through catalog/deployment configuration; new arbitrary
-decision outcomes still require further design. Claude deployment support remains
-deferred even though the repository retains its harness adapter.
+for authoritative Kubernetes configuration. Additional workers using existing
+operations need workflow declarations and a corresponding deployment. New
+operation schemas or decision outcomes require application changes. Claude
+deployment support remains deferred even though its harness adapter is retained.
 
 ## What the tests establish
 

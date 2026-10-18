@@ -15,7 +15,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
-// Activities executes Git under the owning persona’s lease and transport settings.
+// Activities executes Git under the owning worker’s lease and transport settings.
 // Agents propose a commit message; these methods control commit and push effects.
 type Activities struct {
 	Workspaces              *workspace.Manager
@@ -33,7 +33,7 @@ type repositoryState struct {
 }
 
 func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation) (*workspace.Lease, error) {
-	return a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: inv.JobID, PersonaID: a.Workspaces.Owner()})
+	return a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: inv.JobID, OwnerID: a.Workspaces.Owner()})
 }
 func statePath(repo string) string { return filepath.Join(repo, ".git", "factory-state.json") }
 func readState(repo string) (repositoryState, error) {

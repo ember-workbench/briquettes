@@ -41,9 +41,6 @@ func validate(d contracts.Definition) error {
 		if s.Operation == "" || s.Worker == "" {
 			return fmt.Errorf("step %s needs operation and worker", s.ID)
 		}
-		if (s.Operation == "agent.run") != (s.Persona != "") {
-			return fmt.Errorf("step %s: persona is required only for agent.run", s.ID)
-		}
 		p := contracts.EffectivePolicy(d.Defaults, s.StepPolicy)
 		if p.Attempts < 1 || p.Attempts > 10 || p.MaxVisits < 1 || p.MaxVisits > 100 {
 			return fmt.Errorf("step %s: invalid attempts or visits", s.ID)

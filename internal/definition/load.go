@@ -16,7 +16,7 @@ import (
 const MaxFileSize = 256 * 1024
 
 // Parse checks one workflow’s YAML/schema and graph shape. Catalog loading adds
-// worker/persona and binding validation, which require the other descriptors.
+// worker and binding validation, which require the complete graph.
 func Parse(data []byte) (contracts.Definition, error) {
 	var d contracts.Definition
 	if err := decode(data, &d); err != nil {

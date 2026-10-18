@@ -30,8 +30,8 @@ func guard[I invocationInput, O any](descriptor contracts.WorkerDescriptor, call
 func registerActivities(executor worker.Worker, c configuration) error {
 	for _, operation := range c.Descriptor.Operations {
 		switch operation {
-		case "workspace.prepare":
-			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Prepare), activity.RegisterOptions{Name: contracts.PrepareWorkspaceActivity})
+		case "git.checkout":
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Checkout), activity.RegisterOptions{Name: contracts.CheckoutActivity})
 		case "git.commit":
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Commit), activity.RegisterOptions{Name: contracts.CommitWorkspaceActivity})
 		case "git.push":
@@ -44,18 +44,9 @@ func registerActivities(executor worker.Worker, c configuration) error {
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.GitHub.InspectCommit), activity.RegisterOptions{Name: contracts.InspectGitHubCommitCIActivity})
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.GitHub.Inspect), activity.RegisterOptions{Name: contracts.InspectGitHubCIActivity})
 		case "agent.run":
-			for _, contract := range c.Agent.Persona.ResultContracts {
-				switch contract {
-				case "implementation":
-					executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Implement), activity.RegisterOptions{Name: contracts.ImplementActivity})
-				case "review":
-					executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Review), activity.RegisterOptions{Name: contracts.AgentReviewActivity})
-				case "report":
-					executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Report), activity.RegisterOptions{Name: contracts.ReportActivity})
-				default:
-					return fmt.Errorf("unsupported persona result contract %s", contract)
-				}
-			}
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Implement), activity.RegisterOptions{Name: contracts.ImplementActivity})
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Review), activity.RegisterOptions{Name: contracts.AgentReviewActivity})
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Report), activity.RegisterOptions{Name: contracts.ReportActivity})
 		default:
 			return fmt.Errorf("unsupported activity operation %s", operation)
 		}

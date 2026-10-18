@@ -2,7 +2,6 @@ package definition
 
 import (
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
@@ -12,22 +11,11 @@ import (
 
 func testCatalog(t *testing.T) *Catalog {
 	t.Helper()
-	data, err := os.ReadFile("../../config/workflows/software-change.yaml")
+	c, err := Load("../../config/workflows")
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := Parse(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &Catalog{workflows: map[string]contracts.Definition{d.Name: d}, workers: map[string]contracts.WorkerDescriptor{
-		"coder":    {ID: "coder", Queue: "coder", Revision: "1", WorkspaceOwner: "coder", Personas: []string{"coder"}, Operations: []string{"workspace.prepare", "agent.run", "git.commit", "git.push"}},
-		"reviewer": {ID: "reviewer", Queue: "reviewer", Revision: "1", WorkspaceOwner: "reviewer", Personas: []string{"reviewer"}, Operations: []string{"agent.run"}},
-		"github":   {ID: "github", Queue: "github", Revision: "1", Operations: []string{"github.ci.inspect", "github.pr.create"}},
-	}, personas: map[string]contracts.PersonaDescriptor{
-		"coder":    {ID: "coder", Revision: "1", Instructions: "Implement", ResultContracts: []string{"implementation", "report"}},
-		"reviewer": {ID: "reviewer", Revision: "1", Instructions: "Review", ResultContracts: []string{"review"}},
-	}}
+	return c
 }
 
 func jobInputs() map[string]string {
@@ -58,7 +46,7 @@ func TestIncomingFeedback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := contracts.BindingState{Inputs: e.Inputs, Workers: e.Workers, Personas: e.Personas}
+	state := contracts.BindingState{Inputs: e.Inputs, Workers: e.Workers, Outputs: map[string]contracts.StepResult{"checkout-coder": {Exports: map[string]json.RawMessage{"workspace": json.RawMessage(`{"job_id":"job","owner_id":"coder"}`)}}}}
 	_, input, err := operations.BuildInput(e.Definition.Steps[1], contracts.Invocation{JobID: "job"}, state)
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +81,7 @@ func TestResolveRejectsInvalidContract(t *testing.T) {
 			case "missing":
 				delete(in, "repository")
 			case "capability":
-				delete(c.workers, "github")
+				delete(d.Workers, "github")
 			case "binding":
 				d.Steps[1].With["task"] = contracts.Binding{From: "steps.review.feedback"}
 			case "route":
@@ -120,5 +108,39 @@ func TestResolveRejectsOversizeInput(t *testing.T) {
 	in["task"] = strings.Repeat("x", 16*1024+1)
 	if _, err := testCatalog(t).Resolve("job", "software-change", in); err == nil {
 		t.Fatal("accepted oversized input")
+	}
+}
+
+func TestCodeRequiresPriorCheckoutOnItsOwnWorker(t *testing.T) {
+	for _, invalid := range []string{"missing", "literal", "fallback", "other_worker", "wrong_mode", "bypassed"} {
+		t.Run(invalid, func(t *testing.T) {
+			c := testCatalog(t)
+			d := c.workflows["software-change"]
+			for n := range d.Steps {
+				s := &d.Steps[n]
+				if s.ID == "review" {
+					switch invalid {
+					case "missing":
+						delete(s.With, "checkout")
+					case "literal":
+						s.With["checkout"] = contracts.Binding{Value: json.RawMessage(`{"job_id":"job","owner_id":"reviewer"}`)}
+					case "fallback":
+						s.With["checkout"] = contracts.Binding{From: "steps.checkout-reviewer.workspace", Default: json.RawMessage(`{"job_id":"job","owner_id":"reviewer"}`)}
+					case "other_worker":
+						s.With["checkout"] = contracts.Binding{From: "steps.checkout-coder.workspace"}
+					}
+				}
+				if invalid == "wrong_mode" && s.ID == "checkout-reviewer" {
+					s.With = map[string]contracts.Binding{"repository": {From: "inputs.repository"}, "base_branch": {From: "inputs.base_branch"}, "working_branch": {From: "inputs.working_branch"}}
+				}
+				if invalid == "bypassed" && s.ID == "checks" {
+					s.Routes["passed"] = "review"
+				}
+			}
+			c.workflows[d.Name] = d
+			if _, err := c.Resolve("job", d.Name, jobInputs()); err == nil {
+				t.Fatal("code activity accepted without its required checkout")
+			}
+		})
 	}
 }

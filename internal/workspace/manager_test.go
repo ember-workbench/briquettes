@@ -16,7 +16,7 @@ func TestWorkspaceRetryPreservesFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := contracts.WorkspaceID{JobID: "job", PersonaID: "coder"}
+	id := contracts.WorkspaceID{JobID: "job", OwnerID: "coder"}
 	lease, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func TestWorkspaceRetryPreservesFiles(t *testing.T) {
 	if err != nil || lease.Path() != original || string(data) != "unfinished change" {
 		t.Fatalf("%q %v", data, err)
 	}
-	other, err := manager.Acquire(context.Background(), contracts.WorkspaceID{JobID: "other", PersonaID: "coder"})
+	other, err := manager.Acquire(context.Background(), contracts.WorkspaceID{JobID: "other", OwnerID: "coder"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestWorkspaceRetryPreservesFiles(t *testing.T) {
 
 func TestWorkspaceWaitCancellation(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	id := contracts.WorkspaceID{JobID: "job", PersonaID: "coder"}
+	id := contracts.WorkspaceID{JobID: "job", OwnerID: "coder"}
 	first, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestWorkspaceWaitCancellation(t *testing.T) {
 
 func TestWorkspaceRejectsOwnerAndPathTraversal(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	for _, id := range []contracts.WorkspaceID{{JobID: "job", PersonaID: "reviewer"}, {JobID: "../outside", PersonaID: "coder"}} {
+	for _, id := range []contracts.WorkspaceID{{JobID: "job", OwnerID: "reviewer"}, {JobID: "../outside", OwnerID: "coder"}} {
 		if _, err := manager.Acquire(context.Background(), id); err == nil {
 			t.Fatal("accepted invalid workspace", id)
 		}
@@ -76,7 +76,7 @@ func TestWorkspaceRejectsOwnerAndPathTraversal(t *testing.T) {
 
 func TestWorkspaceDoesNotRecreateMissingEstablishedFiles(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	id := contracts.WorkspaceID{JobID: "job", PersonaID: "coder"}
+	id := contracts.WorkspaceID{JobID: "job", OwnerID: "coder"}
 	first, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)

@@ -163,7 +163,7 @@ func a2aError(err error) error {
 func agentCard(publicURL string) *a2a.AgentCard {
 	return &a2a.AgentCard{
 		Name:               "software_factory",
-		Description:        "Run configured durable workflows using ordinary activities and agent personas.",
+		Description:        "Run configured durable workflows using ordinary activities and agent operations.",
 		Version:            "1.0.0",
 		ProtocolVersion:    "0.3.0",
 		URL:                strings.TrimRight(publicURL, "/") + "/a2a",

@@ -10,7 +10,7 @@ import (
 )
 
 // Resolve validates a submission, fills declared defaults, and selects only the
-// workers/personas referenced by its graph. Freeze detaches it from the catalog.
+// workers referenced by its graph. Freeze detaches it from the catalog.
 func (c *Catalog) Resolve(jobID, workflowName string, inputs map[string]string) (contracts.Execution, error) {
 	var e contracts.Execution
 	if !contracts.ValidJobID(jobID) {
@@ -59,12 +59,13 @@ func (c *Catalog) Resolve(jobID, workflowName string, inputs map[string]string) 
 		}
 		normalized[key] = value
 	}
-	e = contracts.Execution{JobID: jobID, Definition: d, Inputs: normalized, Workers: map[string]contracts.WorkerDescriptor{}, Personas: map[string]contracts.PersonaDescriptor{}}
+	workers, err := workflowWorkers(d)
+	if err != nil {
+		return e, err
+	}
+	e = contracts.Execution{JobID: jobID, Definition: d, Inputs: normalized, Workers: map[string]contracts.WorkerDescriptor{}}
 	for _, s := range d.Steps {
-		e.Workers[s.Worker] = c.workers[s.Worker]
-		if s.Persona != "" {
-			e.Personas[s.Persona] = c.personas[s.Persona]
-		}
+		e.Workers[s.Worker] = workers[s.Worker]
 	}
 	return Freeze(e)
 }
@@ -94,8 +95,12 @@ func (c *Catalog) validateDefinition(d contracts.Definition) error {
 			}
 		}
 	}
+	workers, err := workflowWorkers(d)
+	if err != nil {
+		return err
+	}
 	for _, s := range d.Steps {
-		if err := operations.ValidateStep(s, c.workers, c.personas); err != nil {
+		if err := operations.ValidateStep(s, workers); err != nil {
 			return fmt.Errorf("step %s: %w", s.ID, err)
 		}
 	}

@@ -8,13 +8,14 @@ type CandidateRef struct {
 	WorkingBranch string `json:"working_branch"`
 }
 
-type PrepareInput struct {
+type CheckoutInput struct {
 	Invocation
-	Repository    string `json:"repository"`
-	BaseBranch    string `json:"base_branch"`
-	WorkingBranch string `json:"working_branch"`
+	Repository    string        `json:"repository,omitempty"`
+	BaseBranch    string        `json:"base_branch,omitempty"`
+	WorkingBranch string        `json:"working_branch,omitempty"`
+	Candidate     *CandidateRef `json:"candidate,omitempty"`
 }
-type PrepareResult struct {
+type CheckoutResult struct {
 	Outcome    string      `json:"outcome"`
 	Workspace  WorkspaceID `json:"workspace"`
 	BaseCommit string      `json:"base_commit"`

@@ -51,9 +51,11 @@ func implementationFixture(t *testing.T) (*Activities, *fakeHarness, contracts.I
 	gitCommand(t, seed, "push", remote, "main")
 	git := &gitops.Activities{Workspaces: a.Workspaces, Artifacts: store, GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}
 	a.Committer = git
+	a.Checkouts = git
+	input.Checkout = &contracts.WorkspaceID{JobID: input.JobID, OwnerID: a.Workspaces.Owner()}
 	inv := input.Invocation
-	inv.StepID = "prepare"
-	if _, err := git.Prepare(context.Background(), contracts.PrepareInput{Invocation: inv, Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"}); err != nil {
+	inv.StepID = "checkout-coder"
+	if _, err := git.Checkout(context.Background(), contracts.CheckoutInput{Invocation: inv, Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"}); err != nil {
 		t.Fatal(err)
 	}
 	return a, harness, input, git, root
@@ -65,7 +67,7 @@ func TestImplementationReturnsCleanCommittedCandidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: input.JobID, PersonaID: input.PersonaID})
+	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: input.JobID, OwnerID: a.Workspaces.Owner()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +114,7 @@ func TestImplementationLostCompletionDoesNotRepeatAgent(t *testing.T) {
 
 func TestImplementationDoesNotArchiveIgnoredDependencies(t *testing.T) {
 	a, _, input, _, root := implementationFixture(t)
-	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: input.JobID, PersonaID: input.PersonaID})
+	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: input.JobID, OwnerID: a.Workspaces.Owner()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +158,7 @@ func TestImplementationRecoversCommitBeforeCompletion(t *testing.T) {
 	if err != nil || len(harness.requests) != 1 {
 		t.Fatal("commit retry repeated agent", err, len(harness.requests))
 	}
-	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: input.JobID, PersonaID: input.PersonaID})
+	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: input.JobID, OwnerID: a.Workspaces.Owner()})
 	if err != nil {
 		t.Fatal(err)
 	}

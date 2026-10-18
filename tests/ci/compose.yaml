@@ -65,8 +65,7 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *worker-env
-      WORKER_DESCRIPTOR_FILE: /opt/factory/config/workers/coder.yaml
-      PERSONA_FILE: /opt/factory/config/personas/coder.yaml
+      WORKER_ID: coder
       AGENT_BACKEND: mock
       GIT_CONFIG_COUNT: '1'
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
@@ -80,8 +79,7 @@ services:
     <<: *worker
     environment:
       <<: *worker-env
-      WORKER_DESCRIPTOR_FILE: /opt/factory/config/workers/reviewer.yaml
-      PERSONA_FILE: /opt/factory/config/personas/reviewer.yaml
+      WORKER_ID: reviewer
       AGENT_BACKEND: mock
       GIT_CONFIG_COUNT: '1'
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
@@ -100,7 +98,7 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *worker-env
-      WORKER_DESCRIPTOR_FILE: /opt/factory/config/workers/github.yaml
+      WORKER_ID: github
       GH_COMMAND: /opt/factory/tests/integration/gh
     volumes:
       - artifacts:/artifacts
