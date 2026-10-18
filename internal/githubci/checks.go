@@ -46,26 +46,26 @@ type commitStatus struct {
 
 func checkOutcome(status, conclusion string) (string, error) {
 	switch status {
-	case "queued", "in_progress", "pending", "waiting", "requested":
-		return "pending", nil
-	case "completed":
+	case checkStatusQueued, checkStatusInProgress, checkStatusPending, checkStatusWaiting, checkStatusRequested:
+		return contracts.CIOutcomePending, nil
+	case checkStatusCompleted:
 		switch conclusion {
-		case "success":
-			return "passed", nil
-		case "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required", "stale", "startup_failure":
-			return "failed", nil
+		case conclusionSuccess:
+			return contracts.CIOutcomePassed, nil
+		case conclusionFailure, conclusionNeutral, conclusionCancelled, conclusionSkipped, conclusionTimedOut, conclusionActionRequired, conclusionStale, conclusionStartupFailure:
+			return contracts.CIOutcomeFailed, nil
 		}
 	}
 	return "", fmt.Errorf("unrecognized GitHub check state %q/%q", status, conclusion)
 }
 func aggregate(current, next string) string {
-	if current == "failed" || next == "failed" {
-		return "failed"
+	if current == contracts.CIOutcomeFailed || next == contracts.CIOutcomeFailed {
+		return contracts.CIOutcomeFailed
 	}
-	if current == "pending" || next == "pending" {
-		return "pending"
+	if current == contracts.CIOutcomePending || next == contracts.CIOutcomePending {
+		return contracts.CIOutcomePending
 	}
-	return "passed"
+	return contracts.CIOutcomePassed
 }
 
 // selectChecks reconciles reruns within an app/suite/name using increasing check IDs.
@@ -113,5 +113,5 @@ func selectStatuses(statuses []commitStatus) ([]commitStatus, error) {
 	return out, nil
 }
 func publicCheck(c checkRun) contracts.CICheck {
-	return contracts.CICheck{Name: c.Name, Source: "check-run", AppID: c.App.ID, Status: c.Status, Conclusion: c.Conclusion, URL: c.URL}
+	return contracts.CICheck{Name: c.Name, Source: contracts.CheckSourceRun, AppID: c.App.ID, Status: c.Status, Conclusion: c.Conclusion, URL: c.URL}
 }

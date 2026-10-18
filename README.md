@@ -11,23 +11,22 @@ and persistent workspaces.
 The example [software-change workflow](config/workflows/software-change.yaml) runs:
 
 ```text
-checkout coder → code + commit → push → PR → GitHub CI → checkout reviewer → review → approved
-                      ↑                       │                              │
-                      └── actionable feedback ┴──────────────────────────────┘
+implement → PR → CI → review → approved
+    ↑            │       │
+    └────────────┴───────┘ feedback + exact candidate
 ```
 
 Revisions are bounded. Infrastructure failures retry only the failed activity;
-coding and review retries do not repeat checkout. Coding revisions reuse the working
-branch; each candidate reaching review has its own checkout step. CI inspections return pending and the
+coding and review retries do not repeat successful preparation. Commit and push are fixed completion
+activities for both agent modes, with independent retries. A reviewer may edit files;
+its published changes return to a fresh coder visit when the configured review
+route requests revisions. The template ends on review approval; authors control
+any additional CI gates. CI inspections return pending and the
 workflow waits using durable Temporal timers. The CI activity inspects reported check runs, suites, and commit statuses for
 the exact candidate SHA. Absent or unfinished checks remain pending; all
 reported checks must succeed. This simple gate cannot detect expected checks
 that GitHub has not reported.
 
-[Platform triage](config/workflows/platform-triage.yaml) reuses the coder worker
-for a report-only workflow. It needs a repository and base branch to locate its
-workflow, but its agent step does not require a checkout. New operations are
-ordinary typed Go activities added to the explicit operation registry.
 
 The image bundles worker defaults in `config/workers/`. Workflow files in
 `config/workflows/` are templates: commit the ones you need under
@@ -54,12 +53,12 @@ docker compose run --rm client \
   --workflow software-change \
   --repository https://github.com/OWNER/REPOSITORY.git \
   --base-branch main \
+  --branch feature/requested-change \
   --issue-url https://trollee.example/issues/123 --wait \
   'Implement the requested change'
 ```
 
-Use `--a2a` for A2A submission. `--branch` optionally sets the working branch;
-otherwise it is `factory/<job_id>`. The optional issue URL is explicit prompt
+Use `--a2a` for A2A submission. `--branch` is required for every workflow. The optional issue URL is explicit prompt
 context. An agent accesses it only through tools supplied by its deployment.
 
 Factory API: <http://localhost:8000>; Temporal UI: <http://localhost:8233>.
@@ -76,7 +75,7 @@ This stack calls no model or GitHub endpoint. A local bare repository receives
 real commits and pushes. A deterministic `gh` fixture simulates pending, failed,
 and passing CI; the first push is deliberately rejected once. The integration
 test restarts the coder, checks its preserved workspace, validates the final
-candidate, submits triage through A2A, and replays configured workflow histories.
+candidate, submits the coding workflow through A2A, and replays workflow histories.
 Docker Compose 2.24.4 or newer is needed for the override file's `!override` tags.
 
 ```sh
@@ -97,10 +96,11 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 ```sh
 curl -fsS http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{
   "job_id": "change-1",
-  "repository": "https://github.com/OWNER/REPOSITORY.git",
-  "base_branch": "main",
   "workflow": "software-change",
   "inputs": {
+    "repository": "https://github.com/OWNER/REPOSITORY.git",
+    "base_branch": "main",
+    "working_branch": "feature/requested-change",
     "task": "Implement the requested change",
     "issue_url": "https://trollee.example/issues/123"
   }
@@ -120,25 +120,26 @@ differs. Temporal's history retention bounds this deduplication window.
 
 The A2A agent card is at `/.well-known/agent-card.json`. A2A 0.3 supports
 `message/send`, `tasks/get`, and `tasks/cancel`, asynchronously. Supply
-`metadata.factory.repository`, `metadata.factory.base_branch`,
-`metadata.factory.workflow`, and `metadata.factory.inputs` in `message/send`.
+`metadata.factory.workflow` and `metadata.factory.inputs` in `message/send`.
 Inputs are explicit in both transports; message text does not populate `task`.
 Reusing a `messageId` produces the same job ID. Result metadata contains the same
 factory status as HTTP.
 
 ## Configuration and responsibility boundaries
 
-Every submission requires top-level `repository`, `base_branch`, and `workflow`.
-The API reads `.midnight/workflows/<workflow>.yaml` from that exact requested
-branch through the existing Git gateway rewrite. The YAML's `name` must match.
-Missing branches/files and invalid definitions reject submission; there is no
-bundled workflow fallback or default workflow. The API needs no Git token.
+The request root contains `job_id`, `workflow`, and `inputs`. The selected
+workflow declares accepted inputs, their types, requirements, and defaults;
+unknown inputs are rejected. The software-change template requires `repository`,
+`base_branch`, `working_branch`, and `task`. It explicitly binds those values
+through `inputs.*`. The working branch has no generated default, and the PR
+targets the supplied base branch.
 
-The selected workflow declares accepted `inputs`, their types, requirements, and
-defaults. Unknown inputs are rejected. `task` is an ordinary declared input;
-`task: {from: inputs.task}` explicitly binds it to an agent operation. Top-level
-locators are separately available as `request.repository`, `request.base_branch`,
-and `request.workflow` references, including for checkout steps.
+The current repository workflow loader also needs `inputs.repository` and
+`inputs.base_branch` to locate `.midnight/workflows/<workflow>.yaml`, including for
+report-only submissions. That lookup happens before loading the YAML. The YAML's
+`name` must match the request. Missing branches/files and invalid definitions
+reject submission; there is no bundled fallback or default workflow.
+`request.workflow` remains available as execution context.
 
 The API freezes the workflow, source commit/path, request context, normalized
 inputs, and selected worker metadata in Temporal. Branch changes affect later
@@ -150,7 +151,9 @@ Workers load their own handler capabilities, queues, revisions, and workspace
 owners from `WORKER_DIR` (default `config/workers`), selected by `WORKER_ID`.
 The API loads the same deployment-owned descriptors to validate and route steps.
 Neither service loads a workflow catalog at startup. Defaults ship in the image;
-restart API and workers after changing descriptors. Unknown operations, invalid
+restart API and workers after changing descriptors. Repository workflows bind
+`inputs.working_branch`; commit and push are automatic agent completion activities.
+Unknown operations, invalid
 owners, and shared queues prevent startup. Workflows reference workers by ID but
 do not declare deployment routing or grant capabilities. Existing revision guards
 remain; workflow/worker version negotiation is deferred.
@@ -189,35 +192,47 @@ and `REVIEW.md` for review, so its target repository must contain
 `instruction_files` when project files are not needed. The bundled flow supplies
 no default inline instructions.
 
-A workspace is identified by `(job_id, owner_id)` under `WORKSPACE_ROOT`.
-The workspace manager creates its directory automatically on first acquisition.
-`git.checkout` separately initializes the coding branch or checks out an exact
-published candidate for review. Code-consuming agent steps bind `checkout` to
-that step's `workspace` output on the same worker. Workflow validation requires
-checkout to precede the agent on every path; agents verify local checkout state
-and never fetch or repair it themselves.
-Attempts and revision visits reuse its files with a new agent session. A filesystem
-lock serializes writers; deployment owns storage fencing across nodes and must
-terminate the complete container/process tree when replacing a crashed worker.
-Coder and reviewer have separate volumes. Reviewer candidates live under `candidate/`;
-its persistent `notes/` directory survives candidate replacement. Candidates cross worker boundaries as canonical repository, branch, baseline and
-commit references. A receiving worker fetches the exact published SHA through the
-same configured Git transport used by checkout and push; it never substitutes a
-moving branch tip or implicitly publishes an unpublished candidate. Workflow YAML
-must put `git.push` before a remote candidate consumer. Logs, reports
-and completion receipts use `ARTIFACT_DIR`; producer-local checkout paths do not
-travel in workflow messages. Temporal persists references and outputs, while
-the artifact store and workspace volumes persist files. Back up all three.
+A workspace is identified by `(job_id, owner_id, step_id, visit)`. Its path is
+`WORKSPACE_ROOT/jobs/<job>/<owner>/visits/<hash>/workspace`, where `<hash>` is
+16 hexadecimal characters derived from the full identity. `identity.json` stores
+the full identity so mismatches fail. Each new configured step visit gets a fresh
+directory; retries of the same visit retain partial files, dependencies, and
+recovery records. Report visits also get fresh directories.
 
-The implementation agent proposes a structured summary and commit message.
-Worker code records that accepted answer, commits the owned workspace, and verifies
-that HEAD is the returned candidate and the working tree has no tracked or
-nonignored untracked changes before reporting success. Ignored build products may
-remain. Push is a separate activity consuming that exact SHA. No full-worktree
-archive or Git bundle is created. A standalone `git.commit` operation remains
-available for other workspace-modifying activities.
+Implementation and review privately run checkout → agent → commit → push, with
+an independent retry boundary for each phase and one explicit workspace reference
+throughout. The checkout pins an exact source before publishing initialization;
+agents verify that source without fetching or replacing retry edits. Public YAML
+cannot configure checkout, commit, or push as separate steps or pass local paths.
+Implementation binds repository/base/working branch and an optional candidate;
+review binds a required candidate and optional matching passed CI report.
 
-Accepted answers and prepared commit intents live beside the job/owner workspace
+The source repository always lives in `workspace/`. Visit metadata, accepted
+answers, logs, intents, and reviewer `notes/` live beside it. Notes survive retries
+of that visit; they are not carried into another visit. A filesystem lock
+serializes writers for one visit. Deployments own durable volumes and fencing.
+Coder and reviewer have separate volumes and exchange published Git references,
+never local paths or implicit workspace mutations. CI echoes its inspected
+candidate so a configured rejection edge can pass that SHA into a new coder visit.
+
+Implementation and review agents propose a structured summary and commit message.
+Review also returns its approval decision and feedback, and may edit the candidate.
+After the agent answer is durably accepted, the orchestrator always schedules
+mechanical commit and push activities on that worker, each with its own retry
+boundary. Neither operation invokes AI; a commit/push failure does not rerun the
+agent. Workflow YAML cannot configure, omit, or reorder those completion activities.
+Report-only agents do not commit or push. A no-change completion reuses HEAD.
+The completed step exports `candidate`, `commit_message`, and `working_branch`
+alongside the agent's summary and review feedback. The candidate carries the exact
+commit SHA for checks. Commit verifies a clean worktree, while ignored build
+products may remain. No full-worktree archive or Git bundle is created.
+
+Branch checkouts use a depth-one, single-branch clone without tags. Exact-candidate
+checkouts start at depth two and increase the bounded fetch depth only as needed
+to prove baseline ancestry, up to 4096 commits; they fail if that proof cannot be
+established within the limit. The workflow definition fetch is also depth one.
+
+Accepted answers and prepared commit intents live beside the visit workspace
 on its PVC. After an agent interruption, a fresh session sees partial edits. After
 an answer is accepted, retries skip the agent and recover the prepared commit. Its
 SHA is recorded and pinned in the existing Git object database before the branch
@@ -232,7 +247,8 @@ explicitly. Its placement is controlled by workflow YAML.
 | `cmd/api`, `internal/api` | HTTP/A2A translation, repository workflow loading, submission/status/cancel |
 | `cmd/orchestrator`, `internal/orchestrator` | Serial routes, visit limits, retries and polling timers |
 | `cmd/worker` | Compose only advertised typed activities and private worker dependencies |
-| `internal/definition`, `internal/operations` | Strict YAML, graph/binding validation, typed dispatch metadata |
+| `internal/contracts` | Typed payloads, operation declarations, field kinds, outcomes and contract validation |
+| `internal/definition`, `internal/operations` | Strict YAML, graph validation, binding resolution and result decoding |
 | `internal/agent`, `internal/harness` | Persona prompts and result validation; native CLI/session/process lifetime |
 | `internal/gitops`, `internal/githubci` | Mechanical Git operations and short `gh` inspections |
 | `internal/workspace`, `internal/artifact` | Workspace ownership; immutable objects and durable receipts |

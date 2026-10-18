@@ -14,21 +14,19 @@ var (
 	ErrInvalidJob = errors.New("invalid job")
 	// ErrJobNotFound identifies a job absent from retained Temporal history.
 	ErrJobNotFound = errors.New("job not found")
-	jobIDPattern   = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
+	jobIDPattern   = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 )
 
 // ValidJobID reports whether an identifier is safe for job and workspace addressing.
 func ValidJobID(id string) bool {
-	return jobIDPattern.MatchString(id)
+	return len(id) <= JobIDLengthLimit && jobIDPattern.MatchString(id)
 }
 
 // Job locates a repository workflow and supplies only its declared inputs.
 type Job struct {
-	ID         string            `json:"job_id,omitempty"`
-	Repository string            `json:"repository"`
-	BaseBranch string            `json:"base_branch"`
-	Workflow   string            `json:"workflow,omitempty"`
-	Inputs     map[string]string `json:"inputs,omitempty"`
+	ID       string            `json:"job_id,omitempty"`
+	Workflow string            `json:"workflow,omitempty"`
+	Inputs   map[string]string `json:"inputs,omitempty"`
 }
 
 // JobStatus exposes persisted execution state, progress, and any final result.
@@ -54,3 +52,14 @@ type Submission struct {
 	JobID     string `json:"job_id"`
 	StatusURL string `json:"status_url"`
 }
+
+// Job states are separate from step outcomes and workflow progress stages.
+const (
+	JobStateRunning    = "running"
+	JobStateCompleted  = "completed"
+	JobStateFailed     = "failed"
+	JobStateTimedOut   = "timedout"
+	JobStateCanceled   = "canceled"
+	JobStateTerminated = "terminated"
+	JobIDLengthLimit   = 80
+)

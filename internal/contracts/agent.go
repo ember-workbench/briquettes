@@ -8,7 +8,9 @@ type AgentContext struct {
 	Task             string         `json:"task"`
 	IssueURL         string         `json:"issue_url,omitempty"`
 	Feedback         string         `json:"feedback,omitempty"`
-	Checkout         *WorkspaceID   `json:"checkout,omitempty"`
+	Repository       string         `json:"repository,omitempty"`
+	BaseBranch       string         `json:"base_branch,omitempty"`
+	WorkingBranch    string         `json:"working_branch,omitempty"`
 	Candidate        *CandidateRef  `json:"candidate,omitempty"`
 	Checks           *CICheckReport `json:"checks,omitempty"`
 	ResultContract   string         `json:"result_contract"`
@@ -16,10 +18,12 @@ type AgentContext struct {
 
 type ImplementationInput struct {
 	Invocation
+	Workspace WorkspaceID `json:"workspace"`
 	AgentContext
 }
 type AgentReviewInput struct {
 	Invocation
+	Workspace WorkspaceID `json:"workspace"`
 	AgentContext
 }
 type ReportInput struct {
@@ -41,18 +45,24 @@ type InstructionFile struct {
 }
 
 type ImplementationResult struct {
-	Outcome       string       `json:"outcome"`
-	Summary       string       `json:"summary"`
-	CommitMessage string       `json:"commit_message"`
-	Candidate     CandidateRef `json:"candidate"`
+	Outcome       string `json:"outcome"`
+	Summary       string `json:"summary"`
+	CommitMessage string `json:"commit_message"`
 }
 type AgentReviewResult struct {
-	Outcome  string `json:"outcome"`
-	Summary  string `json:"summary"`
-	Feedback string `json:"feedback"`
+	Outcome       string `json:"outcome"`
+	Summary       string `json:"summary"`
+	Feedback      string `json:"feedback"`
+	CommitMessage string `json:"commit_message"`
 }
 type ReportResult struct {
 	Outcome string      `json:"outcome"`
 	Summary string      `json:"summary"`
 	Report  ArtifactRef `json:"report"`
 }
+
+// Agent answer limits are independent fields, even where their current budgets match.
+const (
+	SummaryLimit        = 16 * 1024
+	ReviewFeedbackLimit = 16 * 1024
+)

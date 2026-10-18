@@ -47,7 +47,11 @@ func TestAgentInstructionsAreOptional(t *testing.T) {
 					"result_contract": literal(kind), "task": literal("task"),
 				}, Routes: map[string]string{"completed": "end:done"}}
 				if kind != "report" {
-					step.With["checkout"] = literal(contracts.WorkspaceID{JobID: "job", OwnerID: "files"})
+					if kind == "implementation" {
+						step.With["repository"] = literal("https://github.com/a/b.git")
+						step.With["base_branch"] = literal("main")
+						step.With["working_branch"] = literal("feature")
+					}
 				}
 				if kind == "review" {
 					step.With["candidate"] = literal(contracts.CandidateRef{Commit: "candidate"})
@@ -57,7 +61,7 @@ func TestAgentInstructionsAreOptional(t *testing.T) {
 					step.With["instruction_files"] = literal([]string{"guide.md"})
 				}
 				workers := map[string]contracts.WorkerDescriptor{"worker": {WorkspaceOwner: "files", Operations: []string{"agent.run"}}}
-				require.NoError(t, ValidateStep(step, workers))
+				require.NoError(t, contracts.ValidateOperationStep(step, workers))
 				_, _, err := BuildInput(step, contracts.Invocation{}, contracts.BindingState{Workers: workers})
 				require.NoError(t, err)
 			})

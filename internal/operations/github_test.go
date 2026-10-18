@@ -25,7 +25,7 @@ func TestGitHubOperationContracts(t *testing.T) {
 	require.Error(t, err)
 	workers := map[string]contracts.WorkerDescriptor{"github": {Operations: []string{"github.pr.create", "github.ci.inspect"}}}
 	delete(pr.With, "title")
-	require.Error(t, ValidateStep(pr, workers))
+	require.Error(t, contracts.ValidateOperationStep(pr, workers))
 	ci := contracts.Step{Worker: "github", Operation: "github.ci.inspect", With: map[string]contracts.Binding{"candidate": literal(candidate)}, Routes: map[string]string{"passed": "end:done", "failed": "end:done", "pending": "end:done"}}
 	name, in, err = BuildInput(ci, contracts.Invocation{}, state)
 	require.NoError(t, err)
@@ -34,7 +34,7 @@ func TestGitHubOperationContracts(t *testing.T) {
 	ci.With["workflow"] = literal("ci.yml")
 	ci.With["event"] = literal("push")
 	ci.With["required_jobs"] = literal([]string{"test"})
-	require.Error(t, ValidateStep(ci, workers))
+	require.Error(t, contracts.ValidateOperationStep(ci, workers))
 	name, in, err = BuildInput(ci, contracts.Invocation{}, state)
 	require.NoError(t, err)
 	require.Equal(t, "InspectGitHubCIV1", name)

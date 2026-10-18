@@ -7,25 +7,26 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 	"go.temporal.io/sdk/temporal"
 )
 
-// Review consumes an explicitly checked-out candidate without fetching or
-// replacing files. Supplied CI must have passed for that exact SHA.
+// Review may edit an explicitly checked-out candidate. Supplied CI must have
+// passed for the input SHA; edits are published by separate workflow activities.
 func (a *Activities) Review(ctx context.Context, input contracts.AgentReviewInput) (contracts.AgentReviewResult, error) {
 	var result contracts.AgentReviewResult
 	if input.Candidate == nil {
 		return result, temporal.NewNonRetryableApplicationError("review requires a candidate", "InvalidReview", nil)
 	}
-	if input.Checks != nil && (input.Checks.CandidateCommit != input.Candidate.Commit || input.Checks.Status != "passed") {
+	if input.Checks != nil && (input.Checks.CandidateCommit != input.Candidate.Commit || input.Checks.Status != contracts.CIOutcomePassed) {
 		return result, temporal.NewNonRetryableApplicationError("CI result must pass for the reviewed commit", "InvalidReview", nil)
 	}
-	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, "review")
+	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, input.Workspace, contracts.ResultReview)
 	if err != nil {
 		return result, err
 	}
 	defer lease.Close()
-	if err := a.Checkouts.VerifyCheckout(ctx, input.Candidate, lease); err != nil {
+	if err := a.Checkouts.VerifyCheckout(ctx, *input.Candidate, lease); err != nil {
 		return result, err
 	}
 	digest, err := artifact.InputDigest(input)
@@ -40,20 +41,21 @@ func (a *Activities) Review(ctx context.Context, input contracts.AgentReviewInpu
 		return result, err
 	}
 	var answer struct {
-		Summary  string `json:"summary"`
-		Approved *bool  `json:"approved"`
-		Feedback string `json:"feedback"`
+		Summary       string `json:"summary"`
+		Approved      *bool  `json:"approved"`
+		Feedback      string `json:"feedback"`
+		CommitMessage string `json:"commit_message"`
 	}
 	if err := decodeResponse(response, &answer); err != nil {
 		return result, err
 	}
-	if answer.Approved == nil || strings.TrimSpace(answer.Summary) == "" || (!*answer.Approved && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > 16*1024 || len(answer.Summary) > 16*1024 {
+	if answer.Approved == nil || strings.TrimSpace(answer.Summary) == "" || (!*answer.Approved && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > contracts.ReviewFeedbackLimit || len(answer.Summary) > contracts.SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
 		return result, fmt.Errorf("invalid review decision, summary or feedback")
 	}
-	outcome := "changes_requested"
+	outcome := contracts.ReviewOutcomeChangesRequested
 	if *answer.Approved {
-		outcome = "approved"
+		outcome = contracts.ReviewOutcomeApproved
 	}
-	result = contracts.AgentReviewResult{Outcome: outcome, Summary: answer.Summary, Feedback: answer.Feedback}
+	result = contracts.AgentReviewResult{Outcome: outcome, Summary: answer.Summary, Feedback: answer.Feedback, CommitMessage: answer.CommitMessage}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
 }

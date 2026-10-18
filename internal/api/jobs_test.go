@@ -66,13 +66,13 @@ type fixtureLoader struct {
 	definitions map[string]contracts.Definition
 	err         error
 	calls       int
-	request     contracts.RequestContext
+	request     contracts.WorkflowSource
 	commit      string
 }
 
 func (l *fixtureLoader) Load(_ context.Context, repository, baseBranch, name string) (repositoryworkflow.Loaded, error) {
 	l.calls++
-	l.request = contracts.RequestContext{Repository: repository, BaseBranch: baseBranch, Workflow: name}
+	l.request = contracts.WorkflowSource{Repository: repository, BaseBranch: baseBranch}
 	if l.err != nil {
 		return repositoryworkflow.Loaded{}, l.err
 	}
@@ -91,27 +91,39 @@ func configuredJobs(t *testing.T) (*TemporalJobs, *captureTemporal) {
 	workers, err := definition.LoadWorkers("../../config/workers")
 	require.NoError(t, err)
 	loader := &fixtureLoader{definitions: map[string]contracts.Definition{}}
-	for _, name := range []string{"software-change", "platform-triage"} {
-		data, err := os.ReadFile("../../config/workflows/" + name + ".yaml")
+	for _, name := range []string{"software-change", "report-fixture"} {
+		path := "../../config/workflows/" + name + ".yaml"
+		if name == "report-fixture" {
+			path = "../../tests/fixtures/workflows/report-fixture.yaml"
+		}
+		data, err := os.ReadFile(path)
 		require.NoError(t, err)
 		d, err := definition.Parse(data)
 		require.NoError(t, err)
 		loader.definitions[name] = d
 	}
-	triage := loader.definitions["platform-triage"]
-	triage.Name = "triage"
-	triage.Inputs = map[string]contracts.InputDeclaration{"issue_url": {Type: "url", Required: true}}
-	triage.Steps[0].With["task"] = contracts.Binding{From: "inputs.issue_url"}
-	loader.definitions["triage"] = triage
+	report := loader.definitions["report-fixture"]
+	report.Name = "custom-report"
+	report.Inputs = map[string]contracts.InputDeclaration{"issue_url": {Type: "url", Required: true}, "repository": {Type: "repository_url", Required: true}, "base_branch": {Type: "git_branch", Required: true}}
+	report.Steps[0].With["task"] = contracts.Binding{From: "inputs.issue_url"}
+	loader.definitions["custom-report"] = report
 	temporal := &captureTemporal{}
 	return &TemporalJobs{Client: temporal, Loader: loader, Workers: workers}, temporal
 }
 func configuredJob(id, name string, inputs map[string]string) contracts.Job {
-	return contracts.Job{ID: id, Repository: "https://github.com/example/project.git", BaseBranch: "main", Workflow: name, Inputs: inputs}
+	if inputs == nil {
+		inputs = map[string]string{}
+	}
+	inputs["repository"] = "https://github.com/example/project.git"
+	inputs["base_branch"] = "main"
+	if name == "software-change" {
+		inputs["working_branch"] = "feature/task"
+	}
+	return contracts.Job{ID: id, Workflow: name, Inputs: inputs}
 }
 
 func configuredInputs() map[string]string {
-	return map[string]string{"task": "fix", "issue_url": "https://trollee.example/issues/123"}
+	return map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "working_branch": "feature/task", "task": "fix", "issue_url": "https://trollee.example/issues/123"}
 }
 
 func TestTransportInputParity(t *testing.T) {
@@ -126,7 +138,7 @@ func TestTransportInputParity(t *testing.T) {
 	}
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: "ignored because task input exists"})
 	message.ID = "a2a-message"
-	translated, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "https://github.com/example/project.git", "base_branch": "main", "workflow": "software-change", "inputs": configuredInputs()}}})
+	translated, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"workflow": "software-change", "inputs": configuredInputs()}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,9 +147,8 @@ func TestTransportInputParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, b := capture.executions["http-job"], capture.executions["http-job-2"]
-	// Job-derived branch names differ; explicit workflow inputs must agree.
-	delete(a.Inputs, "working_branch")
-	delete(b.Inputs, "working_branch")
+	require.Equal(t, "feature/task", a.Inputs["working_branch"])
+	require.Equal(t, a.Request, b.Request)
 	if !reflect.DeepEqual(a.Inputs, b.Inputs) {
 		t.Fatalf("HTTP %v A2A %v", a.Inputs, b.Inputs)
 	}
@@ -157,7 +168,7 @@ func TestConfiguredDuplicatePreservesFirstSubmission(t *testing.T) {
 	loader := jobs.Loader.(*fixtureLoader)
 	loader.commit = "def456"
 	changed := loader.definitions["software-change"]
-	changed.Steps[1].With["instructions"] = contracts.Binding{Value: json.RawMessage(`"new branch guidance"`)}
+	changed.Steps[0].With["instructions"] = contracts.Binding{Value: json.RawMessage(`"new branch guidance"`)}
 	loader.definitions["software-change"] = changed
 	coder := jobs.Workers["coder"]
 	coder.Queue = "new-coder-queue"
@@ -179,11 +190,11 @@ func TestConfiguredDuplicatePreservesFirstSubmission(t *testing.T) {
 
 func TestGenericWorkflowDoesNotManufactureTask(t *testing.T) {
 	jobs, capture := configuredJobs(t)
-	_, err := jobs.Submit(context.Background(), configuredJob("triage-job", "triage", map[string]string{"issue_url": "https://trollee.example/issues/123"}))
+	_, err := jobs.Submit(context.Background(), configuredJob("report-job", "custom-report", map[string]string{"issue_url": "https://trollee.example/issues/123"}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := capture.executions["triage-job"].Inputs["task"]; ok {
+	if _, ok := capture.executions["report-job"].Inputs["task"]; ok {
 		t.Fatal("injected undeclared task")
 	}
 }
@@ -230,7 +241,7 @@ func TestJobOuterDeadlineIsDeploymentOwned(t *testing.T) {
 func TestA2AInputsWithoutText(t *testing.T) {
 	message := a2a.NewMessage(a2a.MessageRoleUser)
 	message.ID = "inputs-only"
-	job, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "https://github.com/example/project.git", "base_branch": "main", "workflow": "software-change", "inputs": configuredInputs()}}})
+	job, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"workflow": "software-change", "inputs": configuredInputs()}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,14 +252,14 @@ func TestA2AInputsWithoutText(t *testing.T) {
 
 func TestConfiguredSubmissionDoesNotInventDemoTask(t *testing.T) {
 	jobs, _ := configuredJobs(t)
-	if _, err := jobs.prepareSubmission(context.Background(), configuredJob("missing-task", "platform-triage", nil)); err == nil {
+	if _, err := jobs.prepareSubmission(context.Background(), configuredJob("missing-task", "report-fixture", nil)); err == nil {
 		t.Fatal("invented task")
 	}
 
 }
 
 func TestHTTPRejectsRemovedPoCFields(t *testing.T) {
-	for _, field := range []string{`"task":"fix"`, `"max_rounds":2`} {
+	for _, field := range []string{`"task":"fix"`, `"max_rounds":2`, `"repository":"https://github.com/a/b.git"`, `"base_branch":"main"`, `"working_branch":"feature"`} {
 		jobs, _ := configuredJobs(t)
 		inputs, _ := json.Marshal(configuredInputs())
 		body := fmt.Sprintf(`{"job_id":"job","inputs":%s,%s}`, inputs, field)
@@ -280,14 +291,30 @@ func TestSubmissionLocatorsAndFailureClasses(t *testing.T) {
 	require.Equal(t, "main", loader.request.BaseBranch)
 	require.Equal(t, "https://github.com/example/project.git", loader.request.Repository)
 	require.Equal(t, "abc123", capture.executions["valid"].Source.Commit)
-	require.NotContains(t, capture.executions["valid"].Inputs, "repository")
+	require.Contains(t, capture.executions["valid"].Inputs, "repository")
 }
 func TestA2ATextDoesNotSupplyDeclaredTask(t *testing.T) {
 	jobs, _ := configuredJobs(t)
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: "must not become task"})
 	message.ID = "missing-task"
-	job, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "https://github.com/example/project.git", "base_branch": "main", "workflow": "software-change", "inputs": map[string]string{}}}})
+	job, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"workflow": "software-change", "inputs": map[string]string{}}}})
 	require.NoError(t, err)
 	_, err = jobs.Submit(context.Background(), job)
 	require.ErrorIs(t, err, contracts.ErrInvalidJob)
+}
+
+func TestSoftwareWorkflowRequiresBranchInput(t *testing.T) {
+	for _, branch := range []string{"feature/task", "", "--bad"} {
+		jobs, _ := configuredJobs(t)
+		inputs := configuredInputs()
+		inputs["working_branch"] = branch
+		data, _ := json.Marshal(contracts.Job{ID: "branch-test", Workflow: "software-change", Inputs: inputs})
+		response := httptest.NewRecorder()
+		NewHandler(jobs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/jobs", bytes.NewReader(data)))
+		if branch == "feature/task" {
+			require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
+		} else {
+			require.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+		}
+	}
 }

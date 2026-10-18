@@ -29,11 +29,11 @@ func main() {
 }
 
 func run() error {
-	workers, err := definition.LoadWorkers(setting("WORKER_DIR", definition.DefaultWorkerDir))
+	workers, err := definition.LoadWorkers(setting(definition.EnvWorkerDirectory, definition.DefaultWorkerDir))
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
 	}
-	store, err := artifact.New(setting("ARTIFACT_DIR", "output/artifacts"))
+	store, err := artifact.New(setting(artifact.EnvDirectory, artifact.DefaultDirectory))
 	if err != nil {
 		return err
 	}

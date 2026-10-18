@@ -13,7 +13,7 @@ import (
 
 func TestImplementationLoadsArbitraryInstructionFilesInOrderOnRetry(t *testing.T) {
 	a, fake, input, _, _ := implementationFixture(t)
-	lease, err := a.Workspaces.Acquire(context.Background(), *input.Checkout)
+	lease, err := a.Workspaces.Acquire(context.Background(), input.Workspace)
 	require.NoError(t, err)
 	root := filepath.Join(lease.Path(), ".midnight/instructions")
 	lease.Close()
@@ -55,19 +55,20 @@ func TestReviewLoadsInstructionsFromCandidateCheckout(t *testing.T) {
 	next.Commit = gitCommand(t, seed, "rev-parse", "HEAD")
 	gitCommand(t, seed, "push", "origin", next.WorkingBranch)
 	inv := review.Invocation
-	inv.StepID = "checkout-reviewer"
 	inv.Visit++
-	_, err := checkout.Checkout(context.Background(), contracts.CheckoutInput{Invocation: inv, Candidate: &next})
+	nextWorkspace := contracts.WorkspaceFor(inv, "reviewer")
+	_, err := checkout.Checkout(context.Background(), contracts.CheckoutInput{Invocation: contracts.PhaseInvocation(inv, contracts.PhaseCheckout), Workspace: nextWorkspace, Candidate: &next})
 	require.NoError(t, err)
-	lease, err := a.Workspaces.Acquire(context.Background(), *review.Checkout)
+	lease, err := a.Workspaces.Acquire(context.Background(), review.Workspace)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(lease.Path(), ".midnight/instructions"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(lease.Path(), ".midnight/instructions", "review-guide.txt"), []byte("wrong workspace instructions"), 0600))
 	lease.Close()
 	review.Visit++
+	review.Workspace = nextWorkspace
 	review.Candidate = &next
 	review.InstructionFiles = []string{"review-guide.txt"}
-	fake.response = `{"summary":"reviewed","approved":true}`
+	fake.response = `{"commit_message":"fix: review","summary":"reviewed","approved":true}`
 	_, err = a.Review(context.Background(), review)
 	require.NoError(t, err)
 	require.Len(t, fake.requests, 1)
@@ -77,7 +78,7 @@ func TestReviewLoadsInstructionsFromCandidateCheckout(t *testing.T) {
 
 func TestInstructionFileFailurePreventsAgentInvocation(t *testing.T) {
 	a, fake, input, _, _ := implementationFixture(t)
-	lease, err := a.Workspaces.Acquire(context.Background(), *input.Checkout)
+	lease, err := a.Workspaces.Acquire(context.Background(), input.Workspace)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(lease.Path(), ".midnight/instructions"), 0700))
 	lease.Close()

@@ -13,7 +13,7 @@ import (
 // It saves the report as an artifact and reconciles completion through a receipt.
 func (a *Activities) Report(ctx context.Context, input contracts.ReportInput) (contracts.ReportResult, error) {
 	var result contracts.ReportResult
-	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, "report")
+	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, contracts.WorkspaceFor(input.Invocation, a.Workspaces.Owner()), contracts.ResultReport)
 	if err != nil {
 		return result, err
 	}
@@ -36,13 +36,13 @@ func (a *Activities) Report(ctx context.Context, input contracts.ReportInput) (c
 	if err := decodeResponse(response, &answer); err != nil {
 		return result, err
 	}
-	if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > 16*1024 || strings.TrimSpace(answer.Report) == "" {
+	if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > contracts.SummaryLimit || strings.TrimSpace(answer.Report) == "" {
 		return result, fmt.Errorf("report needs summary and content")
 	}
 	ref, err := a.Artifacts.Put(ctx, input.JobID, "text/markdown", strings.NewReader(answer.Report))
 	if err != nil {
 		return result, err
 	}
-	result = contracts.ReportResult{Outcome: "completed", Summary: answer.Summary, Report: ref}
+	result = contracts.ReportResult{Outcome: contracts.OutcomeCompleted, Summary: answer.Summary, Report: ref}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
 }

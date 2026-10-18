@@ -43,21 +43,32 @@ func (m *Manager) Owner() string { return m.owner }
 // Existing files are retained; an established but missing checkout is an error,
 // not permission to silently recreate lost work.
 func (m *Manager) Acquire(ctx context.Context, id contracts.WorkspaceID) (*Lease, error) {
-	if !contracts.ValidJobID(id.JobID) || id.OwnerID != m.owner {
+	if !contracts.ValidJobID(id.JobID) || id.OwnerID != m.owner || !contracts.ValidJobID(id.StepID) || id.Visit < 1 {
 		return nil, fmt.Errorf("workspace identity does not match worker owner")
 	}
-	dir := filepath.Join(m.root, "jobs", id.JobID, m.owner)
+	dir := visitDirectory(m.root, id)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	lock, err := acquireLock(ctx, filepath.Join(dir, ".lock"))
+	lock, err := acquireLock(ctx, filepath.Join(dir, LockFile))
 	if err != nil {
 		return nil, err
 	}
-	lease := &Lease{path: filepath.Join(dir, "workspace"), lock: lock}
-	marker := filepath.Join(dir, "identity.json")
+	lease := &Lease{path: filepath.Join(dir, WorkspaceDirectory), lock: lock}
+	marker := filepath.Join(dir, IdentityFile)
 	data, err := os.ReadFile(marker)
 	if os.IsNotExist(err) {
+		entries, readErr := os.ReadDir(dir)
+		if readErr != nil {
+			lease.Close()
+			return nil, readErr
+		}
+		for _, entry := range entries {
+			if entry.Name() != LockFile {
+				lease.Close()
+				return nil, fmt.Errorf("established workspace identity is unavailable")
+			}
+		}
 		data, _ = json.Marshal(id)
 		file, createErr := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if createErr != nil {
@@ -97,6 +108,7 @@ func (m *Manager) Acquire(ctx context.Context, id contracts.WorkspaceID) (*Lease
 }
 
 func (l *Lease) Path() string { return l.path }
+func (l *Lease) Dir() string  { return filepath.Dir(l.path) }
 func (l *Lease) Close() error {
 	if l.lock == nil {
 		return nil

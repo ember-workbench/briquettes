@@ -24,7 +24,7 @@ func (*acceptingJobs) Cancel(context.Context, string) error { return nil }
 func (*acceptingJobs) Health(context.Context) error         { return nil }
 
 func TestConfiguredClientTransportParity(t *testing.T) {
-	expected := contracts.Job{ID: "job", Repository: "https://github.com/example/project.git", BaseBranch: "feature/base", Workflow: "triage", Inputs: map[string]string{"task": "investigate", "issue_url": "https://trollee.example/issues/123"}}
+	expected := contracts.Job{ID: "job", Workflow: "triage", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "feature/base", "working_branch": "feature/task", "task": "investigate", "issue_url": "https://trollee.example/issues/123"}}
 	for _, a2a := range []bool{false, true} {
 		jobs := &acceptingJobs{}
 		server := httptest.NewServer(api.NewHandler(jobs, api.Config{}))
@@ -37,7 +37,7 @@ func TestConfiguredClientTransportParity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if jobs.received.Repository != expected.Repository || jobs.received.BaseBranch != expected.BaseBranch || jobs.received.Workflow != expected.Workflow || !reflect.DeepEqual(jobs.received.Inputs, expected.Inputs) {
+		if jobs.received.Workflow != expected.Workflow || !reflect.DeepEqual(jobs.received.Inputs, expected.Inputs) {
 			t.Fatal(jobs.received)
 		}
 		status, err := client.status(context.Background(), submission.JobID)

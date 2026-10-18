@@ -21,10 +21,6 @@ func ResolveBinding(b contracts.Binding, state contracts.BindingState) (json.Raw
 	case len(parts) == 2 && parts[0] == contracts.ReferenceRequest:
 		var value string
 		switch parts[1] {
-		case contracts.FieldRepository:
-			value = state.Request.Repository
-		case contracts.FieldBaseBranch:
-			value = state.Request.BaseBranch
 		case contracts.FieldWorkflow:
 			value = state.Request.Workflow
 		default:
@@ -55,7 +51,7 @@ func ResolveBinding(b contracts.Binding, state contracts.BindingState) (json.Raw
 // adds worker identity from the frozen execution. The any return value
 // exists only at the Temporal SDK boundary; it is never an arbitrary task payload.
 func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.BindingState) (string, any, error) {
-	c, err := Describe(step)
+	c, err := contracts.DescribeOperation(step)
 	if err != nil {
 		return "", nil, err
 	}
@@ -75,7 +71,7 @@ func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.B
 			}
 			return "", nil, fmt.Errorf("missing input %s at %s", key, step.ID)
 		}
-		if err := ValidateValue(field.Kind, raw); err != nil {
+		if err := contracts.ValidateOperationValue(field.Kind, raw); err != nil {
 			return "", nil, err
 		}
 		values[key] = raw
@@ -87,26 +83,6 @@ func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.B
 	inv.WorkerID = step.Worker
 	inv.WorkerRevision = state.Workers[step.Worker].Revision
 	switch c.Activity {
-	case contracts.CheckoutActivity:
-		var v contracts.CheckoutInput
-		err = json.Unmarshal(encoded, &v)
-		v.Invocation = inv
-		return c.Activity, v, err
-	case contracts.CommitWorkspaceActivity:
-		var v contracts.CommitInput
-		err = json.Unmarshal(encoded, &v)
-		v.Invocation = inv
-		return c.Activity, v, err
-	case contracts.PushCandidateActivity:
-		var v contracts.PushInput
-		err = json.Unmarshal(encoded, &v)
-		v.Invocation = inv
-		return c.Activity, v, err
-	case contracts.ExportPatchActivity:
-		var v contracts.ExportInput
-		err = json.Unmarshal(encoded, &v)
-		v.Invocation = inv
-		return c.Activity, v, err
 	case contracts.CreateGitHubPRActivity:
 		var v contracts.PRInput
 		err = json.Unmarshal(encoded, &v)

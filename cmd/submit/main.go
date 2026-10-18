@@ -33,7 +33,7 @@ func run() (int, error) {
 	workflowName := flag.String(contracts.FieldWorkflow, "", "Workflow name under .midnight/workflows/")
 	repository := flag.String(contracts.FieldRepository, "", "Canonical GitHub HTTPS repository URL")
 	baseBranch := flag.String("base-branch", "", "Starting repository branch")
-	workingBranch := flag.String("branch", "", "Job working branch (default factory/<job-id>)")
+	workingBranch := flag.String("branch", "", "Workflow working branch input")
 	issueURL := flag.String("issue-url", "", "Trollee issue URL")
 	id := flag.String("id", "", "Stable HTTP job ID or A2A message ID for deduplication")
 	flag.Parse()
@@ -47,12 +47,12 @@ func run() (int, error) {
 	defer cancel()
 
 	inputs := map[string]string{}
-	for key, value := range map[string]string{contracts.FieldTask: task, "working_branch": *workingBranch, "issue_url": *issueURL} {
+	for key, value := range map[string]string{contracts.FieldTask: task, contracts.FieldIssueURL: *issueURL, contracts.FieldRepository: *repository, contracts.FieldBaseBranch: *baseBranch, contracts.FieldWorkingBranch: *workingBranch} {
 		if value != "" {
 			inputs[key] = value
 		}
 	}
-	submission, err := jobs.submit(ctx, contracts.Job{ID: *id, Repository: *repository, BaseBranch: *baseBranch, Workflow: *workflowName, Inputs: inputs})
+	submission, err := jobs.submit(ctx, contracts.Job{ID: *id, Workflow: *workflowName, Inputs: inputs})
 	if err != nil {
 		return 0, err
 	}
@@ -84,14 +84,14 @@ func waitForJob(ctx context.Context, jobs *jobClient, id string) (int, error) {
 			previous = progress
 		}
 
-		if status.State != "running" {
+		if status.State != contracts.JobStateRunning {
 			if err := printJSON(status); err != nil {
 				return 0, err
 			}
-			if status.State != "completed" {
+			if status.State != contracts.JobStateCompleted {
 				return 1, nil
 			}
-			if status.ExecutionResult != nil && status.ExecutionResult.Outcome == "changes_requested" {
+			if status.ExecutionResult != nil && status.ExecutionResult.Outcome == contracts.ReviewOutcomeChangesRequested {
 				return 2, nil
 			}
 			return 0, nil

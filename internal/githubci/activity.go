@@ -25,7 +25,7 @@ type Activities struct {
 // Inspect preserves V1 workflow/event/job selection for historical executions.
 // Newly configured workflows dispatch InspectCommit using the V2 activity name.
 func (a Activities) Inspect(ctx context.Context, input contracts.CIInput) (contracts.CIResult, error) {
-	result := contracts.CIResult{Outcome: "pending", Checks: contracts.CICheckReport{Status: "pending", CandidateCommit: input.Candidate.Commit, Workflow: input.Workflow}}
+	result := contracts.CIResult{Candidate: input.Candidate, Outcome: contracts.CIOutcomePending, Checks: contracts.CICheckReport{Status: contracts.CIOutcomePending, CandidateCommit: input.Candidate.Commit, Workflow: input.Workflow}}
 	u, err := url.Parse(input.Candidate.Repository)
 	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil || input.Workflow == "" || input.Event == "" || len(input.RequiredJobs) == 0 {
 		return result, temporal.NewNonRetryableApplicationError("invalid GitHub CI configuration", "InvalidCIInput", nil)
@@ -39,10 +39,10 @@ func (a Activities) Inspect(ctx context.Context, input contracts.CIInput) (contr
 			return result, temporal.NewNonRetryableApplicationError("required job names must be nonblank", "InvalidCIInput", nil)
 		}
 	}
-	if _, err := hex.DecodeString(input.Candidate.Commit); err != nil || (len(input.Candidate.Commit) != 40 && len(input.Candidate.Commit) != 64) || input.Candidate.WorkingBranch == "" {
+	if _, err := hex.DecodeString(input.Candidate.Commit); err != nil || (len(input.Candidate.Commit) != contracts.GitSHA1HexLength && len(input.Candidate.Commit) != contracts.GitSHA256HexLength) || input.Candidate.WorkingBranch == "" {
 		return result, temporal.NewNonRetryableApplicationError("CI requires an exact commit and branch", "InvalidCIInput", nil)
 	}
-	query := url.Values{"head_sha": {input.Candidate.Commit}, "branch": {input.Candidate.WorkingBranch}, "event": {input.Event}, "per_page": {"100"}}
+	query := url.Values{"head_sha": {input.Candidate.Commit}, "branch": {input.Candidate.WorkingBranch}, "event": {input.Event}, "per_page": {strconv.Itoa(apiPageSize)}}
 	endpoint := "repos/" + repo + "/actions/workflows/" + url.PathEscape(path.Base(input.Workflow)) + "/runs?" + query.Encode()
 	var pages []runPage
 	if err := a.Client.read(ctx, &pages, "api", "--paginate", "--slurp", endpoint); err != nil {
@@ -80,11 +80,11 @@ func (a Activities) Inspect(ctx context.Context, input contracts.CIInput) (contr
 	if view.ID != selected.ID || view.WorkflowID != selected.WorkflowID || view.Attempt != selected.Attempt || view.HeadSHA != input.Candidate.Commit || view.HeadBranch != input.Candidate.WorkingBranch || view.Event != input.Event {
 		return result, temporal.NewNonRetryableApplicationError("CI run identity changed during inspection", "GitHubRunMismatch", nil)
 	}
-	if view.Status != "completed" {
+	if view.Status != checkStatusCompleted {
 		return summarize(input, view, nil)
 	}
 	var jobPages []jobPage
-	jobsEndpoint := fmt.Sprintf("repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100", repo, view.ID, view.Attempt)
+	jobsEndpoint := fmt.Sprintf("repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=%d", repo, view.ID, view.Attempt, apiPageSize)
 	if err := a.Client.read(ctx, &jobPages, "api", "--paginate", "--slurp", jobsEndpoint); err != nil {
 		return result, err
 	}
@@ -93,7 +93,7 @@ func (a Activities) Inspect(ctx context.Context, input contracts.CIInput) (contr
 		jobs = append(jobs, page.Jobs...)
 	}
 	result, err = summarize(input, view, jobs)
-	if err != nil || result.Outcome != "failed" {
+	if err != nil || result.Outcome != contracts.CIOutcomeFailed {
 		return result, err
 	}
 	logs, logErr := a.Client.Command.Output(ctx, "run", "view", strconv.FormatInt(view.ID, 10), "--repo", repo, "--attempt", strconv.Itoa(view.Attempt), "--log-failed")
@@ -101,8 +101,8 @@ func (a Activities) Inspect(ctx context.Context, input contracts.CIInput) (contr
 		return result, ctx.Err()
 	}
 	if logErr == nil && len(logs) > 0 {
-		if len(logs) > 8192 {
-			logs = logs[:8192]
+		if len(logs) > failedLogExcerptLimit {
+			logs = logs[:failedLogExcerptLimit]
 		}
 		result.Feedback += "\nFailed-job log excerpt:\n" + string(logs)
 		result.Checks.Feedback = result.Feedback

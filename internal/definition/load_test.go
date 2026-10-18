@@ -15,7 +15,7 @@ func TestParseApprovedExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.SchemaVersion != 1 || len(d.Steps) != 7 || d.Steps[4].Operation != "github.ci.inspect" || d.Steps[4].Worker != "github" {
+	if d.SchemaVersion != 1 || len(d.Steps) != 4 || d.Steps[2].Operation != "github.ci.inspect" || d.Steps[2].Worker != "github" {
 		t.Fatalf("wrong definition: %+v", d)
 	}
 	agents := 0

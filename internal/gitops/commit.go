@@ -21,26 +21,20 @@ import (
 type commitIntent struct{ InputDigest, Parent, Commit string }
 
 func ValidateCommitMessage(message string) error {
-	if !utf8.ValidString(message) || strings.TrimSpace(message) == "" || len(message) > 8192 || strings.ContainsRune(message, 0) {
+	if !utf8.ValidString(message) || strings.TrimSpace(message) == "" || len(message) > contracts.CommitMessageLimit || strings.ContainsRune(message, 0) {
 		return invalid("commit_message must be nonblank UTF-8 text, at most 8 KiB, without NUL bytes")
 	}
 	return nil
 }
 
-// Commit is the independently configurable activity for committing an owned workspace.
+// Commit is the independently retried completion activity for an owned workspace.
 func (a *Activities) Commit(ctx context.Context, input contracts.CommitInput) (contracts.CommitResult, error) {
-	lease, err := a.acquire(ctx, input.Invocation)
+	lease, err := a.acquire(ctx, input.Invocation, input.Workspace, contracts.PhaseCommit)
 	if err != nil {
 		return contracts.CommitResult{}, err
 	}
 	defer lease.Close()
-	return a.commitLocked(ctx, input, lease, "standalone")
-}
-
-// CommitWorkspace is used by implementation while it already holds the workspace lease.
-// Its recovery identity is separate from independently configured git.commit steps.
-func (a *Activities) CommitWorkspace(ctx context.Context, input contracts.CommitInput, lease *workspace.Lease) (contracts.CommitResult, error) {
-	return a.commitLocked(ctx, input, lease, "implementation")
+	return a.commitLocked(ctx, input, lease, commitIntentScope)
 }
 
 func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInput, lease *workspace.Lease, scope string) (contracts.CommitResult, error) {
@@ -57,14 +51,14 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 	if err != nil {
 		return result, err
 	}
-	if branch != "refs/heads/"+state.WorkingBranch {
+	if branch != contracts.GitBranchRefPrefix+state.WorkingBranch {
 		return result, invalid("working branch changed")
 	}
 	digest, err := artifact.InputDigest(input)
 	if err != nil {
 		return result, err
 	}
-	intentPath := filepath.Join(filepath.Dir(repo), "intents", scope, fmt.Sprintf("%s-%d.json", input.StepID, input.Visit))
+	intentPath := filepath.Join(lease.Dir(), intentsDirectory, scope, fmt.Sprintf("%s-%d.json", input.StepID, input.Visit))
 	var intent commitIntent
 	if data, err := os.ReadFile(intentPath); err == nil {
 		if err := json.Unmarshal(data, &intent); err != nil {
@@ -91,7 +85,7 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 		if err != nil {
 			return result, err
 		}
-		message, err := os.CreateTemp(filepath.Dir(repo), ".commit-message-*")
+		message, err := os.CreateTemp(lease.Dir(), commitMessagePattern)
 		if err != nil {
 			return result, err
 		}
@@ -103,7 +97,14 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 		if err := message.Close(); err != nil {
 			return result, err
 		}
-		commit, err := a.git(ctx, repo, nil, "commit-tree", tree, "-p", parent, "-F", message.Name())
+		parentTree, err := a.git(ctx, repo, nil, "rev-parse", parent+"^{tree}")
+		if err != nil {
+			return result, err
+		}
+		commit := parent
+		if tree != parentTree {
+			commit, err = a.git(ctx, repo, nil, "commit-tree", tree, "-p", parent, "-F", message.Name())
+		}
 		if err != nil {
 			return result, err
 		}
@@ -121,12 +122,15 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 	if !commitPattern.MatchString(intent.Parent) || !commitPattern.MatchString(intent.Commit) {
 		return result, invalid("invalid saved commit intent")
 	}
-	parent, err := a.git(ctx, repo, nil, "rev-parse", intent.Commit+"^")
-	if err != nil {
-		return result, err
-	}
-	if parent != intent.Parent {
-		return result, invalid("prepared commit parent changed")
+	var parent string
+	if intent.Commit != intent.Parent {
+		parent, err = a.git(ctx, repo, nil, "rev-parse", intent.Commit+"^")
+		if err != nil {
+			return result, err
+		}
+		if parent != intent.Parent {
+			return result, invalid("prepared commit parent changed")
+		}
 	}
 	head, err := a.git(ctx, repo, nil, "rev-parse", "HEAD")
 	if err != nil {
@@ -154,7 +158,7 @@ func (a *Activities) commitLocked(ctx context.Context, input contracts.CommitInp
 			return result, err
 		}
 	}
-	result = contracts.CommitResult{Outcome: "completed", Candidate: contracts.CandidateRef{Repository: state.Repository, BaseCommit: state.BaseCommit, Commit: intent.Commit, WorkingBranch: state.WorkingBranch}}
+	result = contracts.CommitResult{Outcome: contracts.OutcomeCompleted, Candidate: contracts.CandidateRef{Repository: state.Repository, BaseCommit: state.BaseCommit, Commit: intent.Commit, WorkingBranch: state.WorkingBranch}}
 	return result, a.VerifyCandidate(ctx, result.Candidate, lease)
 }
 
@@ -175,7 +179,7 @@ func (a *Activities) VerifyCandidate(ctx context.Context, candidate contracts.Ca
 	if err != nil {
 		return err
 	}
-	if head != candidate.Commit || branch != "refs/heads/"+candidate.WorkingBranch {
+	if head != candidate.Commit || branch != contracts.GitBranchRefPrefix+candidate.WorkingBranch {
 		return invalid("workspace no longer matches committed candidate")
 	}
 	status, err := a.git(ctx, lease.Path(), nil, "status", "--porcelain", "--untracked-files=all")

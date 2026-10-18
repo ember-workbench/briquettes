@@ -32,10 +32,27 @@ type repositoryState struct {
 	LastPushed    string `json:"last_pushed,omitempty"`
 }
 
-func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation) (*workspace.Lease, error) {
-	return a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: inv.JobID, OwnerID: a.Workspaces.Owner()})
+func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation, id contracts.WorkspaceID, phase string) (*workspace.Lease, error) {
+	if err := id.ValidateFor(inv, a.Workspaces.Owner(), phase); err != nil {
+		return nil, invalid("%v", err)
+	}
+	return a.Workspaces.Acquire(ctx, id)
 }
-func statePath(repo string) string { return filepath.Join(repo, ".git", "factory-state.json") }
+
+const (
+	EnvAuthorName           = "GIT_AUTHOR_NAME"
+	EnvAuthorEmail          = "GIT_AUTHOR_EMAIL"
+	repositoryStateFile     = "factory-state.json"
+	candidateStateFile      = "prepared-source.json"
+	preparationFile         = "initialization.json"
+	initializationDirectory = ".initializing"
+	intentsDirectory        = "intents"
+	commitIntentScope       = "standalone"
+	commitMessagePattern    = ".commit-message-*"
+	stateTempPattern        = ".state-*"
+)
+
+func statePath(repo string) string { return filepath.Join(filepath.Dir(repo), repositoryStateFile) }
 func readState(repo string) (repositoryState, error) {
 	var state repositoryState
 	data, err := os.ReadFile(statePath(repo))
@@ -54,7 +71,7 @@ func saveJSON(path string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".state-*")
+	f, err := os.CreateTemp(filepath.Dir(path), stateTempPattern)
 	if err != nil {
 		return err
 	}

@@ -6,17 +6,16 @@ import (
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/contracts"
-	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
 func validateBindings(d contracts.Definition) error {
-	specs := map[string]operations.Contract{}
+	specs := map[string]contracts.OperationContract{}
 	pred := map[string][]string{}
 	for _, s := range d.Steps {
-		c, _ := operations.Describe(s)
+		c, _ := contracts.DescribeOperation(s)
 		specs[s.ID] = c
 		for _, target := range s.Routes {
-			if !strings.HasPrefix(target, "end:") {
+			if !strings.HasPrefix(target, contracts.TerminalRoutePrefix) {
 				pred[target] = append(pred[target], s.ID)
 			}
 		}
@@ -33,7 +32,7 @@ func validateBindings(d contracts.Definition) error {
 		for _, s := range d.Steps {
 			if s.ID == id {
 				for _, to := range s.Routes {
-					if !strings.HasPrefix(to, "end:") {
+					if !strings.HasPrefix(to, contracts.TerminalRoutePrefix) {
 						visit = append(visit, to)
 					}
 				}
@@ -75,26 +74,6 @@ func validateBindings(d contracts.Definition) error {
 		}
 	}
 	for _, s := range d.Steps {
-		if checkout, ok := s.With["checkout"]; ok && s.Operation == contracts.OperationAgent {
-			parts := strings.Split(checkout.From, ".")
-			if len(parts) != 3 || parts[0] != contracts.ReferenceSteps || parts[2] != "workspace" || len(checkout.Default) > 0 {
-				return fmt.Errorf("step %s: checkout must reference a git.checkout workspace without a fallback", s.ID)
-			}
-			var source *contracts.Step
-			for n := range d.Steps {
-				if d.Steps[n].ID == parts[1] {
-					source = &d.Steps[n]
-				}
-			}
-			if source == nil || source.Operation != contracts.OperationCheckout || source.Worker != s.Worker {
-				return fmt.Errorf("step %s: checkout must run on the same worker", s.ID)
-			}
-			_, candidateCheckout := source.With["candidate"]
-			_, reviewsCandidate := s.With["candidate"]
-			if candidateCheckout != reviewsCandidate {
-				return fmt.Errorf("step %s: checkout must select the required branch or candidate", s.ID)
-			}
-		}
 		for name, b := range s.With {
 			if b.From == "" {
 				continue
@@ -107,8 +86,8 @@ func validateBindings(d contracts.Definition) error {
 			switch {
 			case len(parts) == 2 && parts[0] == contracts.ReferenceRequest:
 				switch parts[1] {
-				case contracts.FieldRepository, contracts.FieldBaseBranch, contracts.FieldWorkflow:
-					kind = contracts.InputTypeString
+				case contracts.FieldWorkflow:
+					kind = contracts.ValueKindString
 				default:
 					return fmt.Errorf("unknown reference %s", b.From)
 				}
@@ -117,7 +96,7 @@ func validateBindings(d contracts.Definition) error {
 				if !ok {
 					return fmt.Errorf("unknown reference %s", b.From)
 				}
-				kind = contracts.InputTypeString
+				kind = contracts.ValueKindString
 				available = input.Required || input.Default != nil || input.DefaultFrom != ""
 			case len(parts) == 3 && parts[0] == contracts.ReferenceSteps:
 				source, ok := specs[parts[1]]

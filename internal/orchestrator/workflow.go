@@ -13,7 +13,7 @@ import (
 // activities. Retry attempts and polling do not consume additional graph visits.
 func Workflow(ctx workflow.Context, execution contracts.Execution) (contracts.ExecutionResult, error) {
 	result := contracts.ExecutionResult{}
-	progress := contracts.ExecutionProgress{Workflow: execution.Definition.Name, Digest: execution.Digest, Stage: "queued"}
+	progress := contracts.ExecutionProgress{Workflow: execution.Definition.Name, Digest: execution.Digest, Stage: contracts.ProgressStageQueued}
 	if err := workflow.SetQueryHandler(ctx, contracts.StatusQuery, func() (contracts.ExecutionProgress, error) { return progress, nil }); err != nil {
 		return result, err
 	}
@@ -24,7 +24,7 @@ func Workflow(ctx workflow.Context, execution contracts.Execution) (contracts.Ex
 	visits := map[string]int{}
 	state := contracts.BindingState{Request: execution.Request, Inputs: execution.Inputs, Workers: execution.Workers, Outputs: map[string]contracts.StepResult{}}
 	next := execution.Definition.Start
-	for !strings.HasPrefix(next, "end:") {
+	for !strings.HasPrefix(next, contracts.TerminalRoutePrefix) {
 		step, ok := steps[next]
 		if !ok {
 			return result, fmt.Errorf("unknown step %q", next)
@@ -36,10 +36,10 @@ func Workflow(ctx workflow.Context, execution contracts.Execution) (contracts.Ex
 		}
 		visits[step.ID]++
 		invocation := contracts.Invocation{JobID: execution.JobID, StepID: step.ID, Visit: visits[step.ID], WorkerID: step.Worker, WorkerRevision: execution.Workers[step.Worker].Revision, WorkflowDigest: execution.Digest}
-		progress.Step, progress.Worker, progress.Visit, progress.Stage = step.ID, step.Worker, invocation.Visit, "running"
+		progress.Step, progress.Worker, progress.Visit, progress.Stage = step.ID, step.Worker, invocation.Visit, contracts.ProgressStageRunning
 		output, err := executeStep(ctx, step, policy, invocation, state)
 		if err != nil {
-			progress.Stage = "failed"
+			progress.Stage = contracts.ProgressStageFailed
 			return result, fmt.Errorf("step %s visit %d: %w", step.ID, invocation.Visit, err)
 		}
 		result.History = append(result.History, contracts.VisitResult{Invocation: invocation, Result: output})
@@ -52,7 +52,7 @@ func Workflow(ctx workflow.Context, execution contracts.Execution) (contracts.Ex
 			return result, fmt.Errorf("step %s has no route for %s", step.ID, output.Outcome)
 		}
 	}
-	result.Outcome = strings.TrimPrefix(next, "end:")
-	progress.Stage = "completed"
+	result.Outcome = strings.TrimPrefix(next, contracts.TerminalRoutePrefix)
+	progress.Stage = contracts.ProgressStageCompleted
 	return result, nil
 }

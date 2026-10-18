@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -88,7 +89,15 @@ func (f *commitCLI) Output(ctx context.Context, args ...string) ([]byte, error) 
 func inspectCommit(t *testing.T, f *commitCLI) contracts.CIResult {
 	t.Helper()
 	r, err := (Activities{Client: &Client{Command: f}}).InspectCommit(context.Background(), commitInput())
+	require.Equal(t, commitInput().Candidate, r.Candidate)
 	require.NoError(t, err)
+	for _, call := range f.calls {
+		if len(call) > 1 && call[0] == "api" {
+			endpoint, err := url.Parse(call[len(call)-1])
+			require.NoError(t, err)
+			require.Equal(t, "100", endpoint.Query().Get("per_page"), "GitHub requests must retain the literal pagination contract")
+		}
+	}
 	return r
 }
 func TestCommitCIOutcomes(t *testing.T) {

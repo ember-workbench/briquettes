@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/contracts"
-	"github.com/ember-workbench/briquettes/internal/definition"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -55,10 +54,10 @@ func (a Activities) Create(ctx context.Context, i contracts.PRInput) (contracts.
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(repo, "%?#\\") {
 		return zero, invalid("invalid GitHub repository")
 	}
-	if _, err := hex.DecodeString(i.Candidate.Commit); err != nil || len(i.Candidate.Commit) != 40 {
+	if _, err := hex.DecodeString(i.Candidate.Commit); err != nil || len(i.Candidate.Commit) != contracts.GitSHA1HexLength {
 		return zero, invalid("PR requires an exact GitHub commit SHA")
 	}
-	if !definition.ValidBranch(i.Candidate.WorkingBranch) || !definition.ValidBranch(i.BaseBranch) || i.Candidate.WorkingBranch == i.BaseBranch {
+	if !contracts.ValidBranch(i.Candidate.WorkingBranch) || !contracts.ValidBranch(i.BaseBranch) || i.Candidate.WorkingBranch == i.BaseBranch {
 		return zero, invalid("invalid PR head or base branch")
 	}
 	title := ""
@@ -160,7 +159,7 @@ func (a Activities) result(ctx context.Context, repo string, i contracts.PRInput
 	if err := a.verifyBranch(ctx, repo, i.Candidate); err != nil {
 		return contracts.PRResult{}, err
 	}
-	return contracts.PRResult{Outcome: "completed", URL: p.URL}, nil
+	return contracts.PRResult{Outcome: contracts.OutcomeCompleted, URL: p.URL}, nil
 }
 func (a Activities) read(ctx context.Context, out any, args ...string) error {
 	data, err := a.Command.Output(ctx, args...)
@@ -175,7 +174,7 @@ func (a Activities) read(ctx context.Context, out any, args ...string) error {
 		}
 		return err
 	}
-	if len(data) > 16*1024*1024 {
+	if len(data) > maxResponseBytes {
 		return invalid("GitHub PR response exceeds 16 MiB")
 	}
 	if err := json.Unmarshal(data, out); err != nil {
@@ -183,3 +182,6 @@ func (a Activities) read(ctx context.Context, out any, args ...string) error {
 	}
 	return nil
 }
+
+// maxResponseBytes bounds PR CLI JSON independently of the CI reader.
+const maxResponseBytes = 16 * 1024 * 1024

@@ -51,11 +51,9 @@ func (client *jobClient) submit(ctx context.Context, job contracts.Job) (contrac
 		Message: message,
 		Config:  &a2a.MessageSendConfig{Blocking: &blocking},
 		Metadata: map[string]any{"factory": struct {
-			Repository string            `json:"repository"`
-			BaseBranch string            `json:"base_branch"`
-			Workflow   string            `json:"workflow,omitempty"`
-			Inputs     map[string]string `json:"inputs,omitempty"`
-		}{Repository: job.Repository, BaseBranch: job.BaseBranch, Workflow: job.Workflow, Inputs: job.Inputs}},
+			Workflow string            `json:"workflow"`
+			Inputs   map[string]string `json:"inputs"`
+		}{Workflow: job.Workflow, Inputs: job.Inputs}},
 	})
 	if err != nil {
 		return contracts.Submission{}, err

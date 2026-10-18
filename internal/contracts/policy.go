@@ -3,7 +3,7 @@ package contracts
 // EffectivePolicy layers step overrides over workflow defaults and built-in
 // limits. Configuration validation rejects explicit zero values before this merge.
 func EffectivePolicy(defaults, overrides StepPolicy) StepPolicy {
-	p := StepPolicy{Timeout: "15m", ScheduleTimeout: "45m", Attempts: 2, MaxVisits: 1, OnLimit: "end:changes_requested"}
+	p := StepPolicy{Timeout: DefaultActivityTimeout, ScheduleTimeout: DefaultScheduleTimeout, Attempts: DefaultActivityAttempts, MaxVisits: DefaultStepVisits, OnLimit: TerminalRoutePrefix + ReviewOutcomeChangesRequested}
 	for _, v := range []StepPolicy{defaults, overrides} {
 		if v.Timeout != "" {
 			p.Timeout = v.Timeout
@@ -23,3 +23,12 @@ func EffectivePolicy(defaults, overrides StepPolicy) StepPolicy {
 	}
 	return p
 }
+
+const (
+	MaxStepVisits           = 100
+	MaxActivityAttempts     = 10
+	DefaultActivityTimeout  = "15m"
+	DefaultScheduleTimeout  = "45m"
+	DefaultActivityAttempts = 2
+	DefaultStepVisits       = 1
+)

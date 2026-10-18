@@ -2,11 +2,9 @@ package contracts
 
 import "encoding/json"
 
-// RequestContext supplies validated API locators to explicit step bindings.
+// RequestContext supplies validated job context to explicit step bindings.
 type RequestContext struct {
-	Repository string `json:"repository"`
-	BaseBranch string `json:"base_branch"`
-	Workflow   string `json:"workflow"`
+	Workflow string `json:"workflow"`
 }
 
 // WorkflowSource identifies the immutable configuration read at submission.
@@ -85,11 +83,13 @@ type ExecutionProgress struct {
 	Stage    string `json:"stage"`
 }
 
-// WorkspaceID selects persistent files by job and workspace owner, never by activity
-// attempt or pod name. Different owners must have separate storage ownership.
+// WorkspaceID selects one configured step visit, never an activity attempt or pod.
+// A new visit starts fresh; retries of the same visit retain its files.
 type WorkspaceID struct {
 	JobID   string `json:"job_id"`
 	OwnerID string `json:"owner_id"`
+	StepID  string `json:"step_id"`
+	Visit   int    `json:"visit"`
 }
 
 // ArtifactRef names bytes in a job’s artifact store without exposing a local path.
@@ -99,3 +99,6 @@ type ArtifactRef struct {
 	Digest    string `json:"digest"`
 	MediaType string `json:"media_type"`
 }
+
+// OperationResultLimit bounds the encoded public operation response.
+const OperationResultLimit = 64 * 1024

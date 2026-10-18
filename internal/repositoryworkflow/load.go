@@ -20,7 +20,6 @@ import (
 const LoadTimeout = 30 * time.Second
 
 const (
-	gitBranchPrefix   = "refs/heads/"
 	gitModeRegular    = "100644"
 	gitModeExecutable = "100755"
 	gitObjectBlob     = "blob"
@@ -41,7 +40,7 @@ type Loader struct{ TempDir string }
 // Load reads the conventional workflow file from the requested branch and records its commit.
 func (l *Loader) Load(ctx context.Context, repository, baseBranch, name string) (Loaded, error) {
 	var result Loaded
-	job := contracts.Job{Repository: repository, BaseBranch: baseBranch, Workflow: name}
+	job := contracts.Job{Inputs: map[string]string{contracts.FieldRepository: repository, contracts.FieldBaseBranch: baseBranch}, Workflow: name}
 	if err := definition.ValidateLocator(job); err != nil {
 		return result, fmt.Errorf("%w: %v", ErrInvalidSource, err)
 	}
@@ -55,7 +54,7 @@ func (l *Loader) Load(ctx context.Context, repository, baseBranch, name string) 
 	if _, err := git(ctx, dir, io.Discard, "init", "--bare", "."); err != nil {
 		return result, fmt.Errorf("initialize workflow fetch: %w", err)
 	}
-	ref := gitBranchPrefix + baseBranch
+	ref := contracts.GitBranchRefPrefix + baseBranch
 	stderr, err := git(ctx, dir, io.Discard, "fetch", "--depth=1", "--no-tags", "--", repository, ref)
 	if err != nil {
 		if strings.Contains(stderr, "fatal: couldn't find remote ref "+ref) {

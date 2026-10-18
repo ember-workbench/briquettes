@@ -23,37 +23,38 @@ type Harness interface {
 	Run(context.Context, harness.Request) (string, error)
 }
 type CheckoutVerifier interface {
-	VerifyCheckout(context.Context, *contracts.CandidateRef, *workspace.Lease) error
-}
-
-// WorkspaceCommitter lets implementation commit under its existing lease, avoiding
-// a second acquisition of the same lock. Success includes a clean candidate check.
-type WorkspaceCommitter interface {
-	CommitWorkspace(context.Context, contracts.CommitInput, *workspace.Lease) (contracts.CommitResult, error)
-	VerifyCandidate(context.Context, contracts.CandidateRef, *workspace.Lease) error
+	VerifyCheckout(context.Context, contracts.CandidateRef, *workspace.Lease) error
 }
 
 // Activities binds one private worker workspace and harness to typed agent work.
 // Worker routing alone does not grant this worker another worker’s credentials.
 type Activities struct {
-	Committer  WorkspaceCommitter
 	Harness    Harness
 	Workspaces *workspace.Manager
 	Artifacts  *artifact.Store
 	Checkouts  CheckoutVerifier
 }
 
-func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation, input contracts.AgentContext, contract string) (*workspace.Lease, error) {
+const (
+	notesDirectory                   = "notes"
+	acceptedImplementationsDirectory = "accepted-implementations"
+	invocationLogPattern             = ".invoke-%s-%d-"
+	sessionDirectory                 = "session"
+	harnessLogFile                   = "harness.log"
+	heartbeatInterval                = 10 * time.Second
+)
+
+func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation, input contracts.AgentContext, id contracts.WorkspaceID, contract string) (*workspace.Lease, error) {
 	if input.ResultContract != contract {
 		return nil, temporal.NewNonRetryableApplicationError("agent result contract mismatch", "InvalidAgentMode", nil)
 	}
-	expected := contracts.WorkspaceID{JobID: inv.JobID, OwnerID: a.Workspaces.Owner()}
-	if contract == "implementation" || contract == "review" {
-		if input.Checkout == nil || *input.Checkout != expected || a.Checkouts == nil {
-			return nil, temporal.NewNonRetryableApplicationError("activity requires git.checkout for its job and workspace owner", "InvalidCheckout", nil)
-		}
+	if err := id.ValidateFor(inv, a.Workspaces.Owner(), contracts.PhaseAgent); err != nil {
+		return nil, temporal.NewNonRetryableApplicationError(err.Error(), "InvalidWorkspace", nil)
 	}
-	return a.Workspaces.Acquire(ctx, expected)
+	if contract != contracts.ResultReport && (input.Candidate == nil || a.Checkouts == nil) {
+		return nil, temporal.NewNonRetryableApplicationError("activity requires a prepared source", "InvalidCheckout", nil)
+	}
+	return a.Workspaces.Acquire(ctx, id)
 }
 
 // invoke creates an independent session home beside the persistent workspace.
@@ -61,19 +62,21 @@ func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation, inpu
 // A retry can inspect partial working files without resuming a conversation.
 func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv contracts.Invocation, input contracts.AgentContext) (string, error) {
 	checkout, notes := lease.Path(), ""
-	if input.ResultContract == "review" {
-		checkout = filepath.Join(lease.Path(), "candidate")
-		notes = filepath.Join(lease.Path(), "notes")
+	if input.ResultContract == contracts.ResultReview {
+		notes = filepath.Join(lease.Dir(), notesDirectory)
+		if err := os.MkdirAll(notes, 0700); err != nil {
+			return "", err
+		}
 	}
 	instructionFiles, err := loadInstructionFiles(checkout, input.InstructionFiles)
 	if err != nil {
 		return "", err
 	}
-	logs, err := os.MkdirTemp(filepath.Dir(lease.Path()), fmt.Sprintf(".invoke-%s-%d-", inv.StepID, inv.Visit))
+	logs, err := os.MkdirTemp(lease.Dir(), fmt.Sprintf(invocationLogPattern, inv.StepID, inv.Visit))
 	if err != nil {
 		return "", err
 	}
-	session := filepath.Join(logs, "session")
+	session := filepath.Join(logs, sessionDirectory)
 	defer os.RemoveAll(session)
 	attempt := 1
 	if activity.IsActivity(ctx) {
@@ -85,7 +88,7 @@ func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv con
 	if err != nil {
 		return "", err
 	}
-	return a.Harness.Run(ctx, harness.Request{Repo: checkout, SessionDir: session, LogPath: filepath.Join(logs, "harness.log"), Round: inv.Visit, Prompt: BuildPrompt(input, contracts.InvocationContext{InstructionFiles: instructionFiles, Workspace: checkout, Notes: notes, Visit: inv.Visit, Attempt: attempt, ResultContract: input.ResultContract}), ResultSchema: schema, ResultContract: input.ResultContract, ReadOnly: input.ResultContract == "review"})
+	return a.Harness.Run(ctx, harness.Request{Repo: checkout, SessionDir: session, LogPath: filepath.Join(logs, harnessLogFile), Round: inv.Visit, Prompt: BuildPrompt(input, contracts.InvocationContext{InstructionFiles: instructionFiles, Workspace: checkout, Notes: notes, Visit: inv.Visit, Attempt: attempt, ResultContract: input.ResultContract}), ResultSchema: schema, ResultContract: input.ResultContract, ReadOnly: false})
 }
 
 func heartbeat(ctx context.Context) func() {
@@ -95,7 +98,7 @@ func heartbeat(ctx context.Context) func() {
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		ticker := time.NewTicker(10 * time.Second)
+		ticker := time.NewTicker(heartbeatInterval)
 		defer ticker.Stop()
 		for {
 			activity.RecordHeartbeat(ctx, "agent invocation running")

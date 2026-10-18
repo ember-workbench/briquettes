@@ -22,10 +22,10 @@ func gitFixture(t *testing.T) (string, string) {
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "url."+repo+".insteadOf")
 	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/example/project.git")
-	data, err := os.ReadFile("../../config/workflows/platform-triage.yaml")
+	data, err := os.ReadFile("../../tests/fixtures/workflows/report-fixture.yaml")
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(repo, ".midnight/workflows"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(repo, ".midnight/workflows/platform-triage.yaml"), data, 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, ".midnight/workflows/report-fixture.yaml"), data, 0600))
 	gitTest(t, repo, "add", ".")
 	gitTest(t, repo, "commit", "-m", "main")
 	return repo, string(data)
@@ -43,18 +43,18 @@ func TestLoadRequestedBranchAndName(t *testing.T) {
 	repo, data := gitFixture(t)
 	main := gitTest(t, repo, "rev-parse", "HEAD")
 	gitTest(t, repo, "checkout", "-b", "feature/custom-flow")
-	require.NoError(t, os.WriteFile(filepath.Join(repo, ".midnight/workflows/platform-triage.yaml"), []byte(strings.ReplaceAll(data, "Investigate the task", "Investigate the branch task")), 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(repo, ".midnight/workflows/report-fixture.yaml"), []byte(strings.ReplaceAll(data, "Investigate the task", "Investigate the branch task")), 0600))
 	gitTest(t, repo, "add", ".")
 	gitTest(t, repo, "commit", "-m", "branch")
 	branch := gitTest(t, repo, "rev-parse", "HEAD")
 	temp := t.TempDir()
 	loader := &Loader{TempDir: temp}
 	for ref, sha := range map[string]string{"main": main, "feature/custom-flow": branch} {
-		got, err := loader.Load(context.Background(), "https://github.com/example/project.git", ref, "platform-triage")
+		got, err := loader.Load(context.Background(), "https://github.com/example/project.git", ref, "report-fixture")
 		require.NoError(t, err)
 		require.Equal(t, sha, got.Source.Commit)
-		require.Equal(t, ".midnight/workflows/platform-triage.yaml", got.Source.Path)
-		require.Equal(t, "platform-triage", got.Definition.Name)
+		require.Equal(t, ".midnight/workflows/report-fixture.yaml", got.Source.Path)
+		require.Equal(t, "report-fixture", got.Definition.Name)
 		entries, err := os.ReadDir(temp)
 		require.NoError(t, err)
 		require.Empty(t, entries)
@@ -62,25 +62,25 @@ func TestLoadRequestedBranchAndName(t *testing.T) {
 }
 func TestLoadInvalidSourcesAndCleanup(t *testing.T) {
 	repo, data := gitFixture(t)
-	for name, content := range map[string]string{"name": strings.Replace(data, "name: platform-triage", "name: other", 1), "yaml": "invalid: [", "size": strings.Repeat("x", 256*1024+1)} {
+	for name, content := range map[string]string{"name": strings.Replace(data, "name: report-fixture", "name: other", 1), "yaml": "invalid: [", "size": strings.Repeat("x", 256*1024+1)} {
 		t.Run(name, func(t *testing.T) {
-			require.NoError(t, os.WriteFile(filepath.Join(repo, ".midnight/workflows/platform-triage.yaml"), []byte(content), 0600))
+			require.NoError(t, os.WriteFile(filepath.Join(repo, ".midnight/workflows/report-fixture.yaml"), []byte(content), 0600))
 			gitTest(t, repo, "add", ".")
 			gitTest(t, repo, "commit", "-m", name)
 			temp := t.TempDir()
-			_, err := (&Loader{TempDir: temp}).Load(context.Background(), "https://github.com/example/project.git", "main", "platform-triage")
+			_, err := (&Loader{TempDir: temp}).Load(context.Background(), "https://github.com/example/project.git", "main", "report-fixture")
 			require.ErrorIs(t, err, ErrInvalidSource)
 			entries, e := os.ReadDir(temp)
 			require.NoError(t, e)
 			require.Empty(t, entries)
 		})
 	}
-	path := filepath.Join(repo, ".midnight/workflows/platform-triage.yaml")
+	path := filepath.Join(repo, ".midnight/workflows/report-fixture.yaml")
 	require.NoError(t, os.Remove(path))
 	require.NoError(t, os.Symlink("elsewhere.yaml", path))
 	gitTest(t, repo, "add", ".")
 	gitTest(t, repo, "commit", "-m", "symlink")
-	for _, pair := range [][2]string{{"main", "platform-triage"}, {"missing", "platform-triage"}, {"main", "missing"}, {"--all", "platform-triage"}, {"main", "../escape"}} {
+	for _, pair := range [][2]string{{"main", "report-fixture"}, {"missing", "report-fixture"}, {"main", "missing"}, {"--all", "report-fixture"}, {"main", "../escape"}} {
 		_, err := (&Loader{}).Load(context.Background(), "https://github.com/example/project.git", pair[0], pair[1])
 		require.ErrorIs(t, err, ErrInvalidSource)
 	}
@@ -106,11 +106,11 @@ func TestLoadInfrastructureFailureAndCancellation(t *testing.T) {
 func TestLoadRejectsSubmoduleWorkflow(t *testing.T) {
 	repo, _ := gitFixture(t)
 	sha := gitTest(t, repo, "rev-parse", "HEAD")
-	path := ".midnight/workflows/platform-triage.yaml"
+	path := ".midnight/workflows/report-fixture.yaml"
 	gitTest(t, repo, "rm", "-f", path)
 	gitTest(t, repo, "update-index", "--add", "--cacheinfo", "160000", sha, path)
 	gitTest(t, repo, "commit", "-m", "submodule")
-	_, err := (&Loader{}).Load(context.Background(), "https://github.com/example/project.git", "main", "platform-triage")
+	_, err := (&Loader{}).Load(context.Background(), "https://github.com/example/project.git", "main", "report-fixture")
 	require.ErrorIs(t, err, ErrInvalidSource)
 }
 

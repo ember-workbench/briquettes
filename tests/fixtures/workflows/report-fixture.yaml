@@ -1,23 +1,21 @@
 schema_version: 1
-name: platform-triage
-start: investigate
+name: report-fixture
+start: report
 outcomes: [reported]
 inputs:
+  repository: {type: repository_url}
+  base_branch: {type: git_branch}
   task: {type: string, required: true}
   issue_url: {type: url}
 defaults:
   on_limit: end:reported
 steps:
-  - id: investigate
+  - id: report
     operation: agent.run
     worker: coder
     with:
       result_contract: {value: report}
-      instructions:
-        value: >-
-          Investigate the task using the configured tools. Read the Trollee issue
-          if supplied and accessible. Produce findings and recommended next
-          steps as a report. Do not modify infrastructure or update the issue.
+      instructions: {value: Investigate the task and return a report.}
       task: {from: inputs.task}
       issue_url: {from: inputs.issue_url, default: ""}
     routes:

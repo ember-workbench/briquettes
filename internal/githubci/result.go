@@ -47,12 +47,12 @@ type job struct {
 }
 
 func summarize(input contracts.CIInput, view runView, jobs []job) (contracts.CIResult, error) {
-	report := contracts.CICheckReport{Status: "pending", CandidateCommit: input.Candidate.Commit, Workflow: input.Workflow, RunID: view.ID, RunAttempt: view.Attempt, RunURL: view.URL}
-	result := contracts.CIResult{Outcome: "pending", Checks: report}
-	if view.Status != "completed" {
+	report := contracts.CICheckReport{Status: contracts.CIOutcomePending, CandidateCommit: input.Candidate.Commit, Workflow: input.Workflow, RunID: view.ID, RunAttempt: view.Attempt, RunURL: view.URL}
+	result := contracts.CIResult{Outcome: contracts.CIOutcomePending, Checks: report}
+	if view.Status != checkStatusCompleted {
 		return result, nil
 	}
-	if view.Conclusion == "cancelled" || view.Conclusion == "action_required" {
+	if view.Conclusion == conclusionCancelled || view.Conclusion == conclusionActionRequired {
 		return result, temporal.NewNonRetryableApplicationError("GitHub run was cancelled or needs operator action", "GitHubRunStopped", nil)
 	}
 	present := map[string]bool{}
@@ -63,12 +63,12 @@ func summarize(input contracts.CIInput, view runView, jobs []job) (contracts.CIR
 			successful[j.Name] = true
 		}
 		present[j.Name] = true
-		successful[j.Name] = successful[j.Name] && j.Status == "completed" && j.Conclusion == "success"
+		successful[j.Name] = successful[j.Name] && j.Status == checkStatusCompleted && j.Conclusion == conclusionSuccess
 	}
-	passed := view.Conclusion == "success"
+	passed := view.Conclusion == conclusionSuccess
 	for _, required := range input.RequiredJobs {
 		if !present[required] {
-			if view.Conclusion == "success" {
+			if view.Conclusion == conclusionSuccess {
 				return result, temporal.NewNonRetryableApplicationError("required CI job is missing: "+required, "MissingCIJob", nil)
 			}
 			passed = false
@@ -76,16 +76,16 @@ func summarize(input contracts.CIInput, view runView, jobs []job) (contracts.CIR
 		}
 		passed = passed && successful[required]
 	}
-	result.Outcome = "failed"
+	result.Outcome = contracts.CIOutcomeFailed
 	if passed {
-		result.Outcome = "passed"
+		result.Outcome = contracts.CIOutcomePassed
 	}
 	result.Checks.Status = result.Outcome
 	if !passed {
 		var details strings.Builder
 		fmt.Fprintf(&details, "GitHub CI %s did not pass required validation (workflow: %s).\nRun: %s", input.Workflow, view.Conclusion, view.URL)
 		for _, j := range jobs {
-			if j.Conclusion != "success" {
+			if j.Conclusion != conclusionSuccess {
 				fmt.Fprintf(&details, "\n%s: %s %s", j.Name, j.Conclusion, j.URL)
 			}
 		}

@@ -2,14 +2,6 @@ package contracts
 
 // Operation names are the public workflow vocabulary, independent of activity names.
 const (
-	// OperationCheckout initializes a coding branch or selects an exact candidate checkout.
-	OperationCheckout = "git.checkout"
-	// OperationCommit commits the worker-owned workspace.
-	OperationCommit = "git.commit"
-	// OperationPush publishes an exact candidate commit.
-	OperationPush = "git.push"
-	// OperationExportPatch exports a candidate patch as an artifact.
-	OperationExportPatch = "patch.export"
 	// OperationAgent invokes a typed implementation, review, or report handler.
 	OperationAgent = "agent.run"
 	// OperationCreatePR creates or reconciles a candidate pull request.
@@ -19,7 +11,7 @@ const (
 )
 
 const (
-	// ResultImplementation selects the agent contract that produces a committed candidate.
+	// ResultImplementation selects editing with automatic commit and publication.
 	ResultImplementation = "implementation"
 	// ResultReview selects the agent contract that returns a candidate review decision.
 	ResultReview = "review"
@@ -40,7 +32,7 @@ const (
 )
 
 const (
-	// ReferenceRequest names the binding namespace for validated submission locators.
+	// ReferenceRequest names the binding namespace for execution request identity.
 	ReferenceRequest = "request"
 	// ReferenceInputs names the binding namespace for workflow-declared inputs.
 	ReferenceInputs = "inputs"
@@ -56,6 +48,10 @@ const (
 	FieldWorkflow = "workflow"
 	// FieldTask names the task parameter accepted by agent operations.
 	FieldTask = "task"
+	// FieldWorkingBranch names the publication branch bound by code-producing steps.
+	FieldWorkingBranch = "working_branch"
+	// FieldCommitMessage names the proposed message consumed by mechanical commit.
+	FieldCommitMessage = "commit_message"
 )
 
 const (
@@ -68,3 +64,58 @@ const (
 	// InputTypeGitBranch declares a valid Git branch name input.
 	InputTypeGitBranch = "git_branch"
 )
+
+// CommitMessageLimit bounds agent-proposed and mechanically accepted messages.
+const CommitMessageLimit = 8 * 1024
+
+// InternalStepPrefix reserves receipt identities for built-in completion activities.
+const InternalStepPrefix = "internal-"
+
+// Field names describe operation payloads; value kinds describe their JSON shapes.
+// They remain separate concepts even where their wire spellings happen to match.
+const (
+	FieldCandidate        = "candidate"
+	FieldChecks           = "checks"
+	FieldFeedback         = "feedback"
+	FieldSummary          = "summary"
+	FieldOutcome          = "outcome"
+	FieldResultContract   = "result_contract"
+	FieldInstructions     = "instructions"
+	FieldInstructionFiles = "instruction_files"
+	FieldIssueURL         = "issue_url"
+	FieldTitle            = "title"
+	FieldBody             = "body"
+	FieldURL              = "url"
+	FieldReport           = "report"
+	FieldEvent            = "event"
+	FieldRequiredJobs     = "required_jobs"
+)
+
+const (
+	ValueKindString           = "string"
+	ValueKindStrings          = "strings"
+	ValueKindCandidate        = "candidate"
+	ValueKindChecks           = "checks"
+	ValueKindArtifact         = "artifact"
+	ValueKindInstructionFiles = "instruction_files"
+)
+
+// Operation outcomes are the public values available to workflow routes.
+const (
+	OutcomeCompleted              = "completed"
+	ReviewOutcomeApproved         = "approved"
+	ReviewOutcomeChangesRequested = "changes_requested"
+	CIOutcomePending              = "pending"
+	CIOutcomePassed               = "passed"
+	CIOutcomeFailed               = "failed"
+)
+
+// Progress stages describe execution, independently of operation outcomes.
+const (
+	ProgressStageQueued    = "queued"
+	ProgressStageRunning   = "running"
+	ProgressStageFailed    = "failed"
+	ProgressStageCompleted = "completed"
+)
+
+const TerminalRoutePrefix = "end:"

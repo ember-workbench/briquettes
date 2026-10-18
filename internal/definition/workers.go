@@ -13,6 +13,9 @@ import (
 // DefaultWorkerDir locates the image-bundled deployment worker descriptors.
 const DefaultWorkerDir = "config/workers"
 
+// EnvWorkerDirectory selects the deployment-owned worker catalog.
+const EnvWorkerDirectory = "WORKER_DIR"
+
 // LoadWorkers reads deployment-owned capabilities independently of workflows.
 func LoadWorkers(dir string) (map[string]contracts.WorkerDescriptor, error) {
 	entries, err := os.ReadDir(dir)
@@ -59,7 +62,7 @@ func LoadWorkers(dir string) (map[string]contracts.WorkerDescriptor, error) {
 		}
 		for _, op := range w.Operations {
 			switch op {
-			case contracts.OperationCheckout, contracts.OperationCommit, contracts.OperationPush, contracts.OperationExportPatch, contracts.OperationAgent:
+			case contracts.OperationAgent:
 				if w.WorkspaceOwner == "" {
 					return nil, fmt.Errorf("worker %s requires a workspace owner for %s", id, op)
 				}

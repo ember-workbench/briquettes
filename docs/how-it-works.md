@@ -23,8 +23,9 @@ flowchart LR
     Temporal -->|Coder queue| Coder[Coder worker]
     Temporal -->|Reviewer queue| Reviewer[Reviewer worker]
     Temporal -->|GitHub queue| GitHubWorker[GitHub worker]
-    Coder -->|Explicit push| Git[(GitHub repository)]
+    Coder -->|Automatic completion push| Git[(GitHub repository)]
     Git -->|Fetch candidate SHA| Reviewer
+    Reviewer -->|Automatic completion push| Git
     GitHubWorker -->|PR creation and CI inspection| GitHubAPI[GitHub API]
     Coder --- CoderFiles[(Coder private storage)]
     Reviewer --- ReviewerFiles[(Reviewer private storage)]
@@ -58,19 +59,24 @@ A typical request looks like this:
 ```json
 {
   "job_id": "readme-change-1",
-  "repository": "https://github.com/example/project.git",
-  "base_branch": "main",
   "workflow": "software-change",
   "inputs": {
+    "repository": "https://github.com/example/project.git",
+    "base_branch": "main",
+    "working_branch": "feature/readme-change",
     "task": "Add a concise README describing the program and run command"
   }
 }
 ```
 
-Inputs belong to the selected workflow. The required repo and base branch locate
-`.midnight/workflows/<workflow>.yaml`, including for report-only workflows that
-do not execute a checkout. Unknown inputs and invalid graph,
-worker, operation, or binding references fail before a new job is accepted.
+The request root identifies the job and workflow. Everything actioned by that
+workflow belongs in `inputs`; its declarations validate required fields and
+bindings place them in typed operation inputs. Software-change requires both
+branches, repository, and task. The current loader reads repository and base
+branch from inputs to locate `.midnight/workflows/<workflow>.yaml` before workflow
+validation. Report submissions still need those lookup values; a working branch
+is required only by workflows that declare it. Unknown inputs and invalid graph,
+worker, operation, or binding references fail before acceptance.
 
 The API fills declared defaults and records a resolved copy of the workflow,
 inputs, source commit/path, request context, and referenced worker metadata in Temporal. Its
@@ -92,6 +98,7 @@ job rather than replacing its inputs. This is bounded by Temporal history
 retention. An accepted response means the job is durably submitted; it does not
 mean any worker has completed it.
 
+
 Sources: [resolution](../internal/definition/resolve.go),
 [snapshot freezing](../internal/definition/freeze.go), and
 [wire names](../internal/contracts/temporal.go).
@@ -99,19 +106,17 @@ Sources: [resolution](../internal/definition/resolve.go),
 ## The development workflow
 
 The bundled [software-change graph](../config/workflows/software-change.yaml)
-currently follows this path. Every arrow is selected by configuration.
+currently follows this path. Commit and push are mandatory completion activities
+inside each code/review step; the other edges are selected by configuration.
 
 ```mermaid
 flowchart TD
-    CheckoutCoder[Checkout coding branch] --> Code[Agent implements; activity commits]
-    Code --> Push[Push exact candidate]
-    Push --> PR[Create or reuse PR]
+    Code[Implement: checkout → agent → commit → push] --> PR[Create or reuse PR]
     PR --> CI{Inspect candidate CI}
     CI -->|Pending: timer then inspect again| CI
-    CI -->|Failed: actionable feedback| Code
-    CI -->|Passed| CheckoutReviewer[Checkout exact candidate]
-    CheckoutReviewer --> Review{Agent review}
-    Review -->|Changes requested: feedback| Code
+    CI -->|Failed: candidate + feedback| Code
+    CI -->|Passed: inspected candidate| Review[Review: checkout → agent → commit → push]
+    Review -->|Changes requested: published candidate + feedback| Code
     Review -->|Approved| Done[Finish approved]
     Code -.->|Configured visit bound exhausted| Limit[Finish with limit outcome]
 ```
@@ -123,13 +128,12 @@ the execution if it cannot be recovered. A completed job can therefore have a
 business outcome such as `changes_requested`, while a failed job reports an
 execution error.
 
-Workspace directories are created automatically when a worker acquires them.
-Repository checkout is a separate activity: coding and review explicitly bind
-the `workspace` output of a preceding `git.checkout` on their own worker. The
-workflow validator rejects paths that could reach either agent without checkout.
-An agent retry reuses that checkout, preserving partial coding work and review
-notes. Feedback returns to coding without checkout; a revised candidate reaching
-review passes through reviewer checkout before the reviewer runs.
+Each new workspace-owning step visit creates its own directory. Preparation,
+agent execution, commit, and push are private activities of one logical code
+visit, sharing an explicit workspace reference and retrying independently.
+A retry retains partial work; a loop back to coding prepares a fresh checkout
+from the candidate explicitly bound by the workflow. No completion modifies
+another visit's files or inserts additional business routes or CI gates.
 
 Operations have fixed typed inputs, exports, and outcomes. The workflow binds
 values into those inputs; it cannot invent arbitrary agent decision outcomes.
@@ -161,7 +165,7 @@ such as `steps.review.feedback` could instead name an older visit; explicit
 incoming bindings prevent that stale-feedback mistake. Named step outputs keep
 their latest completed visit, while the returned history retains every visit.
 
-Sources: [typed operations](../internal/operations/contracts.go),
+Sources: [typed operations](../internal/contracts/operations.go),
 [bindings](../internal/operations/bindings.go), and
 [result validation](../internal/operations/results.go).
 
@@ -171,7 +175,7 @@ Sources: [typed operations](../internal/operations/contracts.go),
 | --- | --- | --- | --- |
 | Activity retry | Recoverable operation failure or timeout | Resolved request, step visit, receipt/intent identity | Temporal attempt number; a new agent session if agent work must run again |
 | Poll | An inspection returns `pending` | Step visit and bound input | New inspection Activity ID after a durable timer |
-| Revision | A configured failure/rejection edge returns to coding | Job, worker workspace, job branch, existing PR | Visit number, feedback, and eventually candidate commit |
+| Revision | A configured failure/rejection edge returns to coding | Job, working branch, existing PR | Visit workspace, feedback, and candidate commit |
 
 The interpreter forms Activity IDs from step, visit, and poll number. Temporal
 manages attempts for each scheduled activity. Receipt identity deliberately
@@ -187,23 +191,32 @@ Source: [step execution](../internal/orchestrator/dispatch.go).
 
 ## How coding becomes a committed candidate
 
-The implementation activity holds a private workspace lease through these stages:
+Implementation and review each hold a private workspace lease while validating
+checkout and running a fresh agent. Both return a durable accepted answer and a
+proposed commit message; review also returns a decision and feedback. The agent
+activity leaves its edits uncommitted.
 
-1. Reuse a matching completion receipt if one already exists, verifying its
-   candidate still matches the clean workspace.
-2. Otherwise reuse a saved accepted answer, or start a fresh agent on the
-   existing working files. The agent proposes a summary and commit message.
-3. Persist the accepted answer before mechanical Git effects. A retry after this
-   boundary can skip the model and continue committing.
-4. Prepare a Git commit object, pin it with a private ref, and save its intent
-   before advancing the job branch. Recovery recognizes the parent or that exact
-   prepared commit; it rejects unexpected new edits rather than erasing them.
-5. Verify that branch and HEAD match the candidate and no tracked or nonignored
-   untracked changes remain. Record completion. Pushing happens in its own step.
+The orchestrator then runs two separate mechanical activities on the same worker:
+
+1. Commit prepares a Git object, pins it with a private ref, and saves its intent
+   before advancing the working branch. Recovery recognizes the parent or that
+   exact prepared commit and rejects unexpected edits. With no file changes, it
+   records the existing HEAD instead of making an empty commit.
+2. Push publishes that exact SHA and reconciles the remote branch on retry.
+
+Each activity retries independently using the step's effective attempts and
+timeouts. The fixed completion sequence is not part of workflow YAML. Internal
+receipt identities are separate from the agent's identity, and routing occurs
+only after successful publication. The step exports the published candidate,
+working branch and proposed commit message together with the accepted answer.
+Report-only agents have no Git completion sequence.
 
 A candidate contains the canonical repository, baseline SHA, candidate SHA, and
-working branch. Reviewer checkout fetches that exact published SHA into private
-storage and checks its baseline ancestry. The review activity verifies the local
+working branch. Each code visit fetches that exact published SHA into private
+storage on the supplied working branch and checks its baseline ancestry. Initial
+branch clones use depth one without tags; candidate fetches start at depth two
+and expand only as needed, with a maximum depth of 4096. An unverifiable baseline
+fails instead of triggering an unbounded fetch. The review activity verifies the local
 checkout matches the candidate; it never fetches or replaces files. Reviewers do not receive the coder's PVC,
 a repository archive, or a moving branch tip as a substitute for the candidate.
 
@@ -223,7 +236,7 @@ Sources: [implementation](../internal/agent/implement.go),
 
 The coding workspace and the agent session have separate lifetimes. A fresh
 session means a new native agent home and conversation; it does not mean deleting
-or recloning the working files. One recovery path looks like this:
+or recloning the working files during a retry. A new visit gets a fresh workspace. One recovery path looks like this:
 
 ```mermaid
 sequenceDiagram
@@ -239,8 +252,12 @@ sequenceDiagram
     T->>New: Same activity and visit, attempt 2
     New->>Disk: Acquire lease and inspect retained files
     Note over New: Start fresh session B
-    New->>Disk: Save answer, recover/prepare commit, verify clean
-    New-->>T: Return committed candidate
+    New->>Disk: Save accepted answer and retained edits
+    New-->>T: Return answer and proposed commit message
+    T->>New: Run separate commit activity
+    New->>Disk: Recover/prepare commit and verify clean
+    New-->>T: Return exact candidate
+    T->>New: Run separate push activity
 ```
 
 Temporal keeps scheduling and results; durable worker storage keeps files. A
@@ -252,12 +269,12 @@ Git/agent commands stops their owned subprocess group before the lease is releas
 | State | Owner and lifetime |
 | --- | --- |
 | Frozen execution and activity history | Temporal server |
-| Coding checkout and partial edits | Job/worker workspace on private durable storage |
+| Coding checkout and partial edits | Job/owner/step/visit workspace on private durable storage |
 | Accepted answer and prepared commit intent | Owning worker storage; used to reconcile retries |
 | Completion receipts, reports, artifact bytes | Configured artifact store; durable only if its supplied storage is durable |
 | Agent session home | New directory per invocation; normally removed on return, never reused for recovery |
 | Invocation logs | Retained beside the worker's workspace for diagnosis |
-| Reviewer candidate checkout | Replaceable private checkout; sibling reviewer notes survive replacement |
+| Reviewer candidate checkout | One fixed checkout per review visit; sibling notes survive retries of that visit |
 | Published candidate, PR, and check results | GitHub |
 
 A process or pod loss can leave an old session directory behind. A retry creates
@@ -312,12 +329,13 @@ The API fetches the requested `.midnight/workflows/<name>.yaml` using the same
 Git gateway rewrite as coder/reviewer, with no API Git token. It validates the
 workflow against deployment capabilities and freezes the definition and source
 commit per execution. Workflow loading allows 30 seconds and at most 256 KiB.
-Worker checkouts retain their existing behavior; the configuration snapshot does
+Worker checkouts are shallow and exact-candidate ancestry retrieval is bounded; the configuration snapshot does
 not change the base branch into a pinned checkout commit.
 
-Top-level request locators are available through `request.repository`,
-`request.base_branch`, and `request.workflow` bindings. Declared `inputs.*` remain
-separate, and only explicit step bindings enter activity requests.
+Workflow parameters use `inputs.*`; `request.workflow` provides the selected
+workflow name. Only explicit step bindings enter activity requests. `incoming.*`
+reads the exported result of the step that routed to the current step;
+`steps.<name>.*` deliberately selects a named step's latest completed output.
 
 Homelab owns deployment settings, native agent configuration, credentials, and
 private storage. Its removed catalog ConfigMaps and mounts remain unnecessary.

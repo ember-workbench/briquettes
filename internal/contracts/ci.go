@@ -33,9 +33,10 @@ type CIJob struct {
 // CIResult distinguishes an observed business outcome from activity errors.
 // Feedback is an explicit export that a failed route can bind into coding.
 type CIResult struct {
-	Outcome  string        `json:"outcome"`
-	Checks   CICheckReport `json:"checks"`
-	Feedback string        `json:"feedback"`
+	Candidate CandidateRef  `json:"candidate"`
+	Outcome   string        `json:"outcome"`
+	Checks    CICheckReport `json:"checks"`
+	Feedback  string        `json:"feedback"`
 }
 
 // CommitCIInput is the repository-independent V2 inspection contract.
@@ -55,3 +56,8 @@ type CICheck struct {
 	Conclusion string `json:"conclusion"`
 	URL        string `json:"url"`
 }
+
+const (
+	CheckSourceRun          = "check-run"
+	CheckSourceCommitStatus = "commit-status"
+)

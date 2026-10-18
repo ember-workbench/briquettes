@@ -44,7 +44,7 @@ func executeStep(ctx workflow.Context, step contracts.Step, policy contracts.Ste
 		// reuse an ActivityID, while invocation receipts are keyed by step/visit.
 		options := workflow.ActivityOptions{ActivityID: fmt.Sprintf("%s/%d/%d", step.ID, inv.Visit, poll), TaskQueue: w.Queue, StartToCloseTimeout: timeout, ScheduleToCloseTimeout: schedule, WaitForCancellation: true, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: int32(policy.Attempts)}}
 		if step.Operation == contracts.OperationAgent {
-			options.HeartbeatTimeout = time.Minute
+			options.HeartbeatTimeout = agentHeartbeatTimeout
 		}
 		if !deadline.IsZero() {
 			remaining := deadline.Sub(workflow.Now(ctx))
@@ -54,12 +54,15 @@ func executeStep(ctx workflow.Context, step contracts.Step, policy contracts.Ste
 			options.StartToCloseTimeout = min(timeout, remaining)
 			options.ScheduleToCloseTimeout = min(schedule, remaining)
 		}
+		if activityName == contracts.ImplementActivity || activityName == contracts.AgentReviewActivity {
+			return executeCodeVisit(ctx, step, options, inv, input, w.WorkspaceOwner)
+		}
 		callCtx := workflow.WithActivityOptions(ctx, options)
 		var raw json.RawMessage
 		if err := workflow.ExecuteActivity(callCtx, activityName, input).Get(ctx, &raw); err != nil {
 			return contracts.StepResult{}, err
 		}
-		output, err := operations.DecodeResult(step, raw)
+		output, err := operations.DecodeActivityResult(step, raw)
 		if err != nil {
 			return output, err
 		}

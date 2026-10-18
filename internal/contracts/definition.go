@@ -70,3 +70,6 @@ type WorkerDescriptor struct {
 	Operations     []string `json:"operations"`
 	WorkspaceOwner string   `json:"workspace_owner,omitempty"`
 }
+
+// WorkflowSchemaVersion is the supported workflow definition format.
+const WorkflowSchemaVersion = 1

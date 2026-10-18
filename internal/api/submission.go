@@ -53,7 +53,7 @@ func (jobs *TemporalJobs) prepareSubmission(ctx context.Context, job contracts.J
 	if err := definition.ValidateLocator(job); err != nil {
 		return empty, fmt.Errorf("%w: %v", contracts.ErrInvalidJob, err)
 	}
-	loaded, err := jobs.Loader.Load(ctx, job.Repository, job.BaseBranch, job.Workflow)
+	loaded, err := jobs.Loader.Load(ctx, job.Inputs[contracts.FieldRepository], job.Inputs[contracts.FieldBaseBranch], job.Workflow)
 	if err != nil {
 		if errors.Is(err, repositoryworkflow.ErrInvalidSource) {
 			return empty, fmt.Errorf("%w: %v", contracts.ErrInvalidJob, err)
@@ -68,7 +68,7 @@ func (jobs *TemporalJobs) prepareSubmission(ctx context.Context, job contracts.J
 }
 
 func (jobs *TemporalJobs) progress(ctx context.Context, id string) *contracts.ExecutionProgress {
-	progress := &contracts.ExecutionProgress{Stage: "queued"}
+	progress := &contracts.ExecutionProgress{Stage: contracts.ProgressStageQueued}
 	ctx, cancel := context.WithTimeout(ctx, progressQueryTimeout)
 	defer cancel()
 	value, err := jobs.Client.QueryWorkflow(ctx, id, "", contracts.StatusQuery)

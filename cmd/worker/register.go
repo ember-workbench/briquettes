@@ -17,7 +17,7 @@ type invocationInput interface{ GetInvocation() contracts.Invocation }
 func guard[I invocationInput, O any](descriptor contracts.WorkerDescriptor, call func(context.Context, I) (O, error)) func(context.Context, I) (O, error) {
 	return func(ctx context.Context, input I) (O, error) {
 		inv := input.GetInvocation()
-		if inv.WorkerID != descriptor.ID || inv.WorkerRevision != descriptor.Revision || !contracts.ValidJobID(inv.JobID) || !contracts.ValidJobID(inv.StepID) || inv.Visit < 1 || inv.Visit > 100 || inv.WorkflowDigest == "" {
+		if inv.WorkerID != descriptor.ID || inv.WorkerRevision != descriptor.Revision || !contracts.ValidJobID(inv.JobID) || !contracts.ValidJobID(inv.StepID) || inv.Visit < 1 || inv.Visit > contracts.MaxStepVisits || inv.WorkflowDigest == "" {
 			var zero O
 			return zero, temporal.NewNonRetryableApplicationError("worker identity, revision or invocation mismatch", "InvalidWorkerInvocation", nil)
 		}
@@ -30,20 +30,15 @@ func guard[I invocationInput, O any](descriptor contracts.WorkerDescriptor, call
 func registerActivities(executor worker.Worker, c configuration) error {
 	for _, operation := range c.Descriptor.Operations {
 		switch operation {
-		case contracts.OperationCheckout:
-			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Checkout), activity.RegisterOptions{Name: contracts.CheckoutActivity})
-		case contracts.OperationCommit:
-			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Commit), activity.RegisterOptions{Name: contracts.CommitWorkspaceActivity})
-		case contracts.OperationPush:
-			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Push), activity.RegisterOptions{Name: contracts.PushCandidateActivity})
-		case contracts.OperationExportPatch:
-			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.ExportPatch), activity.RegisterOptions{Name: contracts.ExportPatchActivity})
 		case contracts.OperationCreatePR:
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.PR.Create), activity.RegisterOptions{Name: contracts.CreateGitHubPRActivity})
 		case contracts.OperationInspectCI:
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.GitHub.InspectCommit), activity.RegisterOptions{Name: contracts.InspectGitHubCommitCIActivity})
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.GitHub.Inspect), activity.RegisterOptions{Name: contracts.InspectGitHubCIActivity})
 		case contracts.OperationAgent:
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Checkout), activity.RegisterOptions{Name: contracts.CheckoutActivity})
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Commit), activity.RegisterOptions{Name: contracts.CommitWorkspaceActivity})
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Push), activity.RegisterOptions{Name: contracts.PushCandidateActivity})
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Implement), activity.RegisterOptions{Name: contracts.ImplementActivity})
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Review), activity.RegisterOptions{Name: contracts.AgentReviewActivity})
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Report), activity.RegisterOptions{Name: contracts.ReportActivity})

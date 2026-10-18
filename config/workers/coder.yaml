@@ -1,4 +1,4 @@
 queue: factory-v1-coder
 revision: "1"
 workspace_owner: coder
-operations: [git.checkout, git.commit, git.push, patch.export, agent.run]
+operations: [agent.run]

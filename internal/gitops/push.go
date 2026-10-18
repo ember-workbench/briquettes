@@ -13,7 +13,7 @@ import (
 // and rejects unexpected movement without force-pushing.
 func (a *Activities) Push(ctx context.Context, input contracts.PushInput) (contracts.PushResult, error) {
 	var result contracts.PushResult
-	lease, err := a.acquire(ctx, input.Invocation)
+	lease, err := a.acquire(ctx, input.Invocation, input.Workspace, contracts.PhasePush)
 	if err != nil {
 		return result, err
 	}
@@ -33,7 +33,7 @@ func (a *Activities) Push(ctx context.Context, input contracts.PushInput) (contr
 	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
 		return result, err
 	}
-	ref := "refs/heads/" + state.WorkingBranch
+	ref := contracts.GitBranchRefPrefix + state.WorkingBranch
 	remote, err := a.git(ctx, repo, nil, "ls-remote", "--heads", state.Repository, ref)
 	if err != nil {
 		return result, err
@@ -63,6 +63,6 @@ func (a *Activities) Push(ctx context.Context, input contracts.PushInput) (contr
 	if err := saveJSON(statePath(repo), state); err != nil {
 		return result, err
 	}
-	result = contracts.PushResult{Outcome: "completed", Repository: state.Repository, WorkingBranch: state.WorkingBranch, Commit: input.Candidate.Commit}
+	result = contracts.PushResult{Outcome: contracts.OutcomeCompleted, Repository: state.Repository, WorkingBranch: state.WorkingBranch, Commit: input.Candidate.Commit}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
 }

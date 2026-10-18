@@ -38,8 +38,8 @@ func (handler *a2aHandler) OnSendMessage(ctx context.Context, params *a2a.Messag
 	}
 	return taskFromStatus(contracts.JobStatus{
 		ID:                submission.JobID,
-		State:             "running",
-		ExecutionProgress: &contracts.ExecutionProgress{Stage: "queued"},
+		State:             contracts.JobStateRunning,
+		ExecutionProgress: &contracts.ExecutionProgress{Stage: contracts.ProgressStageQueued},
 	})
 }
 
@@ -65,7 +65,7 @@ func (handler *a2aHandler) OnCancelTask(ctx context.Context, params *a2a.TaskIDP
 	if err != nil {
 		return nil, a2aError(err)
 	}
-	if status.State != "running" {
+	if status.State != contracts.JobStateRunning {
 		return nil, a2a.ErrTaskNotCancelable
 	}
 	if err := handler.jobs.Cancel(ctx, id); err != nil {
@@ -85,10 +85,8 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 	}
 
 	var options struct {
-		Repository string            `json:"repository"`
-		BaseBranch string            `json:"base_branch"`
-		Workflow   string            `json:"workflow"`
-		Inputs     map[string]string `json:"inputs"`
+		Workflow string            `json:"workflow"`
+		Inputs   map[string]string `json:"inputs"`
 	}
 
 	if value, exists := params.Metadata["factory"]; exists {
@@ -105,11 +103,9 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 	// Stable IDs make a retransmitted message address the original workflow.
 	sum := sha256.Sum256([]byte("factory:" + params.Message.ID))
 	return contracts.Job{
-		ID:         hex.EncodeToString(sum[:16]),
-		Repository: options.Repository,
-		BaseBranch: options.BaseBranch,
-		Workflow:   options.Workflow,
-		Inputs:     options.Inputs,
+		ID:       hex.EncodeToString(sum[:16]),
+		Workflow: options.Workflow,
+		Inputs:   options.Inputs,
 	}, nil
 }
 
@@ -137,11 +133,11 @@ func taskFromStatus(status contracts.JobStatus) (*a2a.Task, error) {
 
 func taskState(state string) a2a.TaskState {
 	switch state {
-	case "completed":
+	case contracts.JobStateCompleted:
 		return a2a.TaskStateCompleted
-	case "failed", "timedout":
+	case contracts.JobStateFailed, contracts.JobStateTimedOut:
 		return a2a.TaskStateFailed
-	case "canceled", "terminated":
+	case contracts.JobStateCanceled, contracts.JobStateTerminated:
 		return a2a.TaskStateCanceled
 	default:
 		return a2a.TaskStateWorking

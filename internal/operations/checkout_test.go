@@ -1,41 +1,37 @@
 package operations
 
 import (
-	"testing"
-
 	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/stretchr/testify/require"
+	"testing"
 )
 
-func TestCheckoutAcceptsBranchOrCandidate(t *testing.T) {
-	for _, fields := range []map[string]contracts.Binding{
-		{"repository": literal("https://github.com/a/b.git"), "base_branch": literal("main"), "working_branch": literal("factory/job")},
-		{"candidate": literal(contracts.CandidateRef{Repository: "https://github.com/a/b.git", Commit: "candidate", BaseCommit: "base"})},
-	} {
-		step := contracts.Step{Operation: "git.checkout", Worker: "coder", With: fields, Routes: map[string]string{"completed": "end:done"}}
-		workers := map[string]contracts.WorkerDescriptor{"coder": {Operations: []string{"git.checkout"}}}
-		require.NoError(t, ValidateStep(step, workers))
-		name, _, err := BuildInput(step, contracts.Invocation{}, contracts.BindingState{Workers: workers})
-		require.NoError(t, err)
-		require.Equal(t, "CheckoutV1", name)
-		step.With["unexpected"] = literal("value")
-		require.Error(t, ValidateStep(step, workers))
+func TestCodeInputsDeclareGitSource(t *testing.T) {
+	workers := map[string]contracts.WorkerDescriptor{"coder": {WorkspaceOwner: "coder", Operations: []string{"agent.run"}}}
+	step := contracts.Step{ID: "implement", Operation: "agent.run", Worker: "coder", With: map[string]contracts.Binding{"result_contract": literal("implementation"), "task": literal("work"), "repository": literal("https://github.com/a/b.git"), "base_branch": literal("main"), "working_branch": literal("feature")}, Routes: map[string]string{"completed": "end:done"}}
+	require.NoError(t, contracts.ValidateOperationStep(step, workers))
+	step.With["candidate"] = literal(contracts.CandidateRef{Commit: "exact"})
+	require.NoError(t, contracts.ValidateOperationStep(step, workers))
+	step.With["checkout"] = literal(contracts.WorkspaceID{})
+	require.Error(t, contracts.ValidateOperationStep(step, workers))
+	delete(step.With, "checkout")
+	for _, field := range []string{"repository", "base_branch", "working_branch"} {
+		saved := step.With[field]
+		delete(step.With, field)
+		require.Error(t, contracts.ValidateOperationStep(step, workers))
+		step.With[field] = saved
 	}
+	step.With = map[string]contracts.Binding{"result_contract": literal("review"), "task": literal("review"), "candidate": literal(contracts.CandidateRef{Commit: "exact"})}
+	step.Routes = map[string]string{"approved": "end:done", "changes_requested": "end:done"}
+	require.NoError(t, contracts.ValidateOperationStep(step, workers))
+	delete(step.With, "candidate")
+	require.Error(t, contracts.ValidateOperationStep(step, workers))
 }
 
-func TestCodeActivitiesRequireCheckout(t *testing.T) {
-	for _, kind := range []string{"implementation", "review"} {
-		step := contracts.Step{ID: kind, Worker: "coder", Operation: "agent.run", With: map[string]contracts.Binding{
-			"result_contract": literal(kind), "instructions": literal("work"), "task": literal("task"),
-		}, Routes: map[string]string{"completed": "end:done"}}
-		if kind == "review" {
-			step.With["candidate"] = literal(contracts.CandidateRef{Commit: "candidate"})
-			step.Routes = map[string]string{"approved": "end:done", "changes_requested": "end:done"}
-		}
-		workers := map[string]contracts.WorkerDescriptor{"coder": {WorkspaceOwner: "coder", Operations: []string{"agent.run"}}}
-		err := ValidateStep(step, workers)
-		require.ErrorContains(t, err, "checkout")
-		step.With["checkout"] = contracts.Binding{From: "steps.checkout-coder.workspace"}
-		require.NoError(t, ValidateStep(step, workers))
+func TestGitPhasesAndPatchAreNotPublicOperations(t *testing.T) {
+	for _, op := range []string{"git.checkout", "git.commit", "git.push", "patch.export"} {
+		step := contracts.Step{ID: "private", Operation: op, Worker: "coder", Routes: map[string]string{"completed": "end:done"}}
+		_, err := contracts.DescribeOperation(step)
+		require.Error(t, err)
 	}
 }
