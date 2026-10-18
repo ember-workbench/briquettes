@@ -70,7 +70,8 @@ func Describe(step contracts.Step) (Contract, error) {
 		if err := json.Unmarshal(step.With["result_contract"].Value, &kind); err != nil {
 			return c, fmt.Errorf("agent result_contract must be a literal")
 		}
-		c.Inputs = fields("result_contract", "string", "instructions", "string", "task", "string")
+		c.Inputs = fields("result_contract", "string", "task", "string")
+		c.Inputs["instructions"] = Field{"string", true}
 		c.Inputs["issue_url"] = Field{"string", true}
 		c.Inputs["instruction_files"] = Field{"instruction_files", true}
 		switch kind {

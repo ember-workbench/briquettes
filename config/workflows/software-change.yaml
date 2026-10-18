@@ -45,12 +45,7 @@ steps:
     with:
       result_contract: {value: implementation}
       checkout: {from: steps.checkout-coder.workspace}
-      instructions:
-        value: >-
-          Implement the requested change in your existing workspace.
-          Address any supplied feedback. Inspect partial work before editing.
-          Do not commit or push yourself; the coding activity commits your changes before it succeeds.
-          Return a summary and proposed commit_message as structured output.
+      instruction_files: {value: [IMPLEMENT.md]}
       task: {from: inputs.task}
       issue_url: {from: inputs.issue_url, default: ""}
       feedback: {from: incoming.feedback, default: ""}
@@ -111,12 +106,7 @@ steps:
     with:
       result_contract: {value: review}
       checkout: {from: steps.checkout-reviewer.workspace}
-      instructions:
-        value: >-
-          Review the supplied candidate against the task and GitHub CI results.
-          Do not modify the candidate. Return a review decision with actionable
-          feedback. Read the associated Trollee issue if one is supplied and
-          your configured tools permit access.
+      instruction_files: {value: [REVIEW.md]}
       task: {from: inputs.task}
       issue_url: {from: inputs.issue_url, default: ""}
       candidate: {from: steps.implement.candidate}

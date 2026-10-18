@@ -212,9 +212,9 @@ Each activity result has `outcome` plus its operation's typed exported fields:
 | Operation | Input fields under `with` | Outcomes | Exported fields |
 | --- | --- | --- | --- |
 | `git.checkout` | Either `repository`, `base_branch`, `working_branch` or `candidate` | `completed` | `workspace`, `base_commit` |
-| `agent.run` (implementation) | `checkout`, `instructions`, `task`, optional `issue_url`, `feedback` | `completed` | `summary`, `commit_message`, `candidate` |
-| `agent.run` (review) | `checkout`, `instructions`, `task`, `candidate`, optional `issue_url`, `checks` | `approved`, `changes_requested` | `summary`, `feedback` |
-| `agent.run` (report) | `instructions`, `task`, optional `issue_url`, `feedback` | `completed` | `summary`, `report` |
+| `agent.run` (implementation) | `checkout`, `task`, optional `instructions`, `issue_url`, `feedback` | `completed` | `summary`, `commit_message`, `candidate` |
+| `agent.run` (review) | `checkout`, `task`, `candidate`, optional `instructions`, `issue_url`, `checks` | `approved`, `changes_requested` | `summary`, `feedback` |
+| `agent.run` (report) | `task`, optional `instructions`, `issue_url`, `feedback` | `completed` | `summary`, `report` |
 | `git.commit` | `commit_message` | `completed` | `candidate` |
 | `github.pr.create` | `candidate`, `base_branch`, `title`, `body` | `completed` | `url` |
 | `github.ci.inspect` | `candidate` | `pending`, `passed`, `failed` | `checks`, `feedback` |
@@ -227,7 +227,9 @@ directory in the worker's checkout. For example,
 `instruction_files: {value: [IMPLEMENT.md]}` loads `.workflow/IMPLEMENT.md`;
 a review step can choose `[REVIEW.md]` to load `.workflow/REVIEW.md` instead.
 Filenames and subdirectories under `.workflow/` are arbitrary; no files are
-discovered automatically. Existing inline `instructions` remain required.
+discovered automatically. Inline `instructions` are optional and add step-specific
+guidance after project files when supplied. The bundled `software-change` flow
+selects `IMPLEMENT.md` and `REVIEW.md` without default inline instructions.
 The agent activity loads the listed files from its local working directory before
 invocation, under the workspace lease. Implementation reads its retained working
 checkout; review reads its exact candidate checkout. Files supplement the prompt

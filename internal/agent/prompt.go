@@ -17,7 +17,10 @@ func BuildPrompt(input contracts.AgentContext, runtime contracts.InvocationConte
 	for _, file := range runtime.InstructionFiles {
 		fmt.Fprintf(&b, "Project instruction file (.workflow/%s):\n%s\n\n", file.Path, file.Content)
 	}
-	fmt.Fprintf(&b, "Step instructions:\n%s\n\nTask data:\n%s\n", input.Instructions, input.Task)
+	if strings.TrimSpace(input.Instructions) != "" {
+		fmt.Fprintf(&b, "Step instructions:\n%s\n\n", input.Instructions)
+	}
+	fmt.Fprintf(&b, "Task data:\n%s\n", input.Task)
 	if input.IssueURL != "" {
 		fmt.Fprintf(&b, "\nTrollee issue reference:\n%s\n", input.IssueURL)
 	}

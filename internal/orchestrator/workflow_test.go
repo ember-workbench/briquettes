@@ -18,6 +18,7 @@ import (
 )
 
 type configuredScenario struct {
+	implementationFiles, reviewFiles             [][]string
 	calls                                        []string
 	implementations, pushes, polls               int
 	rejectCI, rejectReview, pending, pushFailure bool
@@ -57,6 +58,7 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 		return contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: i.JobID, PersonaID: i.WorkerID}, BaseCommit: "base"}, nil
 	}, activity.RegisterOptions{Name: "CheckoutV1"})
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.ImplementationInput) (contracts.ImplementationResult, error) {
+		s.implementationFiles = append(s.implementationFiles, i.InstructionFiles)
 		s.calls = append(s.calls, "implement")
 		s.codeAttempts++
 		if s.codeFailure && s.codeAttempts == 1 {
@@ -117,6 +119,7 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 	}, activity.RegisterOptions{Name: "InspectGitHubCIV2"})
 
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.AgentReviewInput) (contracts.AgentReviewResult, error) {
+		s.reviewFiles = append(s.reviewFiles, i.InstructionFiles)
 		s.calls = append(s.calls, "review")
 		s.reviewAttempts++
 		if s.reviewFailure && s.reviewAttempts == 1 {
@@ -152,6 +155,14 @@ func TestConfiguredSerialOrder(t *testing.T) {
 	if result.Outcome != "approved" || !reflect.DeepEqual(s.calls, []string{"checkout-coder", "implement", "push", "pr", "checks", "checkout-reviewer", "review"}) {
 		t.Fatalf("%+v %v", result, s.calls)
 	}
+}
+
+func TestConfiguredProjectInstructionFiles(t *testing.T) {
+	s := &configuredScenario{}
+	_, err := runConfigured(t, s)
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"IMPLEMENT.md"}}, s.implementationFiles)
+	require.Equal(t, [][]string{{"REVIEW.md"}}, s.reviewFiles)
 }
 func TestConfiguredPushRetry(t *testing.T) {
 	s := &configuredScenario{pushFailure: true}
