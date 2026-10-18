@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+const claudeCommand = "claude"
+
 type claudeResult struct {
 	IsError          bool            `json:"is_error"`
 	Result           string          `json:"result"`
@@ -35,7 +37,7 @@ func (briquettes *Briquettes) runClaude(ctx context.Context, request Request, re
 	if briquettes.config.Model != "" {
 		args = append(args, "--model", briquettes.config.Model)
 	}
-	if err := briquettes.execute(ctx, request, "claude", args); err != nil {
+	if err := briquettes.execute(ctx, request, claudeCommand, args); err != nil {
 		return "", err
 	}
 

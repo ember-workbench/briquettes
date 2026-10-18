@@ -6,43 +6,49 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
-var namePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
+const (
+	maxDefinitionNameLength = 80
+	maxWorkflowSteps        = 100
+)
 
-func validate(d contracts.Definition) error {
-	if d.SchemaVersion != 1 || !namePattern.MatchString(d.Name) {
+var namePattern = regexp.MustCompile(fmt.Sprintf(`^[A-Za-z0-9_-]{1,%d}$`, maxDefinitionNameLength))
+
+func validate(d Definition) error {
+	if d.SchemaVersion != WorkflowSchemaVersion || !namePattern.MatchString(d.Name) {
 		return fmt.Errorf("invalid workflow schema version or name")
 	}
-	if len(d.Steps) == 0 || len(d.Steps) > 100 {
-		return fmt.Errorf("workflow needs 1–100 steps")
+	if len(d.Steps) == 0 || len(d.Steps) > maxWorkflowSteps {
+		return fmt.Errorf("workflow needs 1–%d steps", maxWorkflowSteps)
 	}
 	if len(d.Outcomes) == 0 {
 		return fmt.Errorf("workflow needs terminal outcomes")
 	}
 	seen := map[string]bool{}
 	for _, o := range d.Outcomes {
-		if !namePattern.MatchString(o) || seen["end:"+o] {
+		if !namePattern.MatchString(o) || seen[TerminalRoutePrefix+o] {
 			return fmt.Errorf("invalid or duplicate outcome %q", o)
 		}
-		seen["end:"+o] = true
+		seen[TerminalRoutePrefix+o] = true
 	}
 	for _, s := range d.Steps {
-		if !namePattern.MatchString(s.ID) || seen[s.ID] {
+		if !namePattern.MatchString(s.ID) || strings.HasPrefix(s.ID, workspace.InternalStepPrefix) || seen[s.ID] {
 			return fmt.Errorf("invalid or duplicate step %q", s.ID)
 		}
 		seen[s.ID] = true
 	}
-	if !seen[d.Start] || strings.HasPrefix(d.Start, "end:") {
+	if !seen[d.Start] || strings.HasPrefix(d.Start, TerminalRoutePrefix) {
 		return fmt.Errorf("unknown starting step %q", d.Start)
 	}
 	for _, s := range d.Steps {
 		if s.Operation == "" || s.Worker == "" {
 			return fmt.Errorf("step %s needs operation and worker", s.ID)
 		}
-		p := contracts.EffectivePolicy(d.Defaults, s.StepPolicy)
-		if p.Attempts < 1 || p.Attempts > 10 || p.MaxVisits < 1 || p.MaxVisits > 100 {
+		p := EffectivePolicy(d.Defaults, s.StepPolicy)
+		if p.Attempts < 1 || p.Attempts > MaxActivityAttempts || p.MaxVisits < 1 || p.MaxVisits > MaxStepVisits {
 			return fmt.Errorf("step %s: invalid attempts or visits", s.ID)
 		}
 		timeout, e1 := time.ParseDuration(p.Timeout)
@@ -50,7 +56,7 @@ func validate(d contracts.Definition) error {
 		if e1 != nil || e2 != nil || timeout <= 0 || schedule < timeout {
 			return fmt.Errorf("step %s: invalid timeouts", s.ID)
 		}
-		if !strings.HasPrefix(p.OnLimit, "end:") || !seen[p.OnLimit] {
+		if !strings.HasPrefix(p.OnLimit, TerminalRoutePrefix) || !seen[p.OnLimit] {
 			return fmt.Errorf("step %s: invalid limit outcome", s.ID)
 		}
 		if len(s.Routes) == 0 {
@@ -67,7 +73,7 @@ func validate(d contracts.Definition) error {
 				return fmt.Errorf("step %s: invalid poll interval", s.ID)
 			}
 			deadline, err := time.ParseDuration(s.Poll.Timeout)
-			if err != nil || deadline <= 0 || s.Poll.Outcome != "pending" {
+			if err != nil || deadline <= 0 || s.Poll.Outcome != githubci.OutcomePending {
 				return fmt.Errorf("step %s: invalid poll policy", s.ID)
 			}
 			if _, ok := s.Routes[s.Poll.Outcome]; ok {

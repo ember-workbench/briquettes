@@ -2,115 +2,138 @@ package githubci
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
-	"net/url"
-	"path"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 	"go.temporal.io/sdk/temporal"
 )
 
-// Activities exposes versioned CI inspections. Artifacts is optional diagnostic
-// storage; core check results are returned through Temporal.
+// Activities inspects checks and statuses for an exact candidate commit.
 type Activities struct {
-	Client    *Client
-	Artifacts *artifact.Store
+	Client *Client
 }
 
-// Inspect preserves V1 workflow/event/job selection for historical executions.
-// Newly configured workflows dispatch InspectCommit using the V2 activity name.
-func (a Activities) Inspect(ctx context.Context, input contracts.CIInput) (contracts.CIResult, error) {
-	result := contracts.CIResult{Outcome: "pending", Checks: contracts.CICheckReport{Status: "pending", CandidateCommit: input.Candidate.Commit, Workflow: input.Workflow}}
-	u, err := url.Parse(input.Candidate.Repository)
-	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil || input.Workflow == "" || input.Event == "" || len(input.RequiredJobs) == 0 {
-		return result, temporal.NewNonRetryableApplicationError("invalid GitHub CI configuration", "InvalidCIInput", nil)
+// Inspect evaluates reported results for one literal candidate SHA. Empty
+// results and unfinished suites cannot pass. It cannot discover an expected check
+// GitHub has not reported; completed decisions are not re-evaluated after return.
+func (a Activities) Inspect(ctx context.Context, i Input) (Result, error) {
+	result := Result{Candidate: i.Candidate, Outcome: OutcomePending, Checks: CheckReport{Status: OutcomePending, CandidateCommit: i.Candidate.Commit}}
+	repo, err := gitops.GitHubRepositoryName(i.Candidate.Repository)
+	if err != nil {
+		return result, invalidCommitCI("invalid GitHub repository")
 	}
-	repo := strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
-	if len(strings.Split(repo, "/")) != 2 {
-		return result, temporal.NewNonRetryableApplicationError("invalid GitHub repository", "InvalidCIInput", nil)
+	if !gitops.ValidGitHubCommit(i.Candidate.Commit) {
+		return result, invalidCommitCI("CI requires an exact GitHub commit SHA")
 	}
-	for _, name := range input.RequiredJobs {
-		if strings.TrimSpace(name) == "" {
-			return result, temporal.NewNonRetryableApplicationError("required job names must be nonblank", "InvalidCIInput", nil)
-		}
+	prefix := "repos/" + repo + "/commits/" + i.Candidate.Commit
+	var checkPages []struct {
+		Checks []checkRun `json:"check_runs"`
 	}
-	if _, err := hex.DecodeString(input.Candidate.Commit); err != nil || (len(input.Candidate.Commit) != 40 && len(input.Candidate.Commit) != 64) || input.Candidate.WorkingBranch == "" {
-		return result, temporal.NewNonRetryableApplicationError("CI requires an exact commit and branch", "InvalidCIInput", nil)
-	}
-	query := url.Values{"head_sha": {input.Candidate.Commit}, "branch": {input.Candidate.WorkingBranch}, "event": {input.Event}, "per_page": {"100"}}
-	endpoint := "repos/" + repo + "/actions/workflows/" + url.PathEscape(path.Base(input.Workflow)) + "/runs?" + query.Encode()
-	var pages []runPage
-	if err := a.Client.read(ctx, &pages, "api", "--paginate", "--slurp", endpoint); err != nil {
+	if err := a.Client.read(ctx, &checkPages, "api", "--paginate", "--slurp", prefix+"/check-runs?filter=all&per_page="+strconv.Itoa(apiPageSize)); err != nil {
 		return result, err
 	}
-	var selected *run
-	var selectedTime time.Time
-	for _, page := range pages {
-		for _, r := range page.Runs {
-			workflowMatches := path.Base(strings.Split(r.Path, "@")[0]) == path.Base(input.Workflow) || strconv.FormatInt(r.WorkflowID, 10) == input.Workflow
-			if r.HeadSHA != input.Candidate.Commit || r.HeadBranch != input.Candidate.WorkingBranch || r.Event != input.Event || !workflowMatches {
-				continue
+	var all []checkRun
+	for _, p := range checkPages {
+		all = append(all, p.Checks...)
+	}
+	checks, err := selectChecks(all, i.Candidate.Commit)
+	if err != nil {
+		return result, invalidCommitCI(err.Error())
+	}
+	var suitePages []struct {
+		Suites []checkSuite `json:"check_suites"`
+	}
+	if err := a.Client.read(ctx, &suitePages, "api", "--paginate", "--slurp", prefix+"/check-suites?per_page="+strconv.Itoa(apiPageSize)); err != nil {
+		return result, err
+	}
+	var statusPages []struct {
+		SHA      string         `json:"sha"`
+		Statuses []commitStatus `json:"statuses"`
+	}
+	if err := a.Client.read(ctx, &statusPages, "api", "--paginate", "--slurp", prefix+"/status?per_page="+strconv.Itoa(apiPageSize)); err != nil {
+		return result, err
+	}
+	var allStatuses []commitStatus
+	if len(statusPages) == 0 {
+		return result, invalidCommitCI("GitHub status response has no candidate identity")
+	}
+	for _, p := range statusPages {
+		if p.SHA != i.Candidate.Commit {
+			return result, invalidCommitCI("GitHub status candidate SHA mismatch")
+		}
+		allStatuses = append(allStatuses, p.Statuses...)
+	}
+	statuses, err := selectStatuses(allStatuses)
+	if err != nil {
+		return result, invalidCommitCI(err.Error())
+	}
+	outcome := OutcomePassed
+	if len(checks)+len(statuses) == 0 {
+		outcome = OutcomePending
+	}
+	var failed []checkRun
+	var details []string
+	for _, c := range checks {
+		state, err := checkOutcome(c.Status, c.Conclusion)
+		if err != nil {
+			return result, invalidCommitCI(err.Error())
+		}
+		outcome = aggregate(outcome, state)
+		result.Checks.Results = append(result.Checks.Results, publicCheck(c))
+		if state == OutcomeFailed {
+			failed = append(failed, c)
+			details = append(details, fmt.Sprintf("%s: %s %s\n%s\n%s\n%s", clip(c.Name, diagnosticNameLimit), c.Conclusion, clip(c.URL, checkURLLimit), clip(c.Output.Title, diagnosticTitleLimit), clip(c.Output.Summary, diagnosticSummaryLimit), clip(c.Output.Text, checkTextLimit)))
+		}
+	}
+	for _, p := range suitePages {
+		for _, s := range p.Suites {
+			if s.HeadSHA != i.Candidate.Commit || s.ID <= 0 {
+				return result, invalidCommitCI("GitHub suite candidate identity mismatch")
 			}
-			created, err := time.Parse(time.RFC3339, r.CreatedAt)
+			state, err := checkOutcome(s.Status, s.Conclusion)
 			if err != nil {
-				return result, fmt.Errorf("GitHub run has invalid creation time: %w", err)
+				return result, invalidCommitCI(err.Error())
 			}
-			if selected == nil || created.After(selectedTime) || (created.Equal(selectedTime) && r.ID > selected.ID) {
-				copy := r
-				selected = &copy
-				selectedTime = created
+			outcome = aggregate(outcome, state)
+			if state == OutcomeFailed {
+				details = append(details, fmt.Sprintf("Check suite %d: %s", s.ID, s.Conclusion))
 			}
 		}
 	}
-	if selected == nil {
-		return result, nil
-	}
-	if selected.ID <= 0 || selected.Attempt <= 0 {
-		return result, fmt.Errorf("GitHub run lacks identity or attempt")
-	}
-	var view runView
-	if err := a.Client.read(ctx, &view, "run", "view", strconv.FormatInt(selected.ID, 10), "--repo", repo, "--attempt", strconv.Itoa(selected.Attempt), "--json", "databaseId,workflowDatabaseId,headSha,headBranch,event,attempt,status,conclusion,url"); err != nil {
-		return result, err
-	}
-	if view.ID != selected.ID || view.WorkflowID != selected.WorkflowID || view.Attempt != selected.Attempt || view.HeadSHA != input.Candidate.Commit || view.HeadBranch != input.Candidate.WorkingBranch || view.Event != input.Event {
-		return result, temporal.NewNonRetryableApplicationError("CI run identity changed during inspection", "GitHubRunMismatch", nil)
-	}
-	if view.Status != "completed" {
-		return summarize(input, view, nil)
-	}
-	var jobPages []jobPage
-	jobsEndpoint := fmt.Sprintf("repos/%s/actions/runs/%d/attempts/%d/jobs?per_page=100", repo, view.ID, view.Attempt)
-	if err := a.Client.read(ctx, &jobPages, "api", "--paginate", "--slurp", jobsEndpoint); err != nil {
-		return result, err
-	}
-	var jobs []job
-	for _, page := range jobPages {
-		jobs = append(jobs, page.Jobs...)
-	}
-	result, err = summarize(input, view, jobs)
-	if err != nil || result.Outcome != "failed" {
-		return result, err
-	}
-	logs, logErr := a.Client.Command.Output(ctx, "run", "view", strconv.FormatInt(view.ID, 10), "--repo", repo, "--attempt", strconv.Itoa(view.Attempt), "--log-failed")
-	if ctx.Err() != nil {
-		return result, ctx.Err()
-	}
-	if logErr == nil && len(logs) > 0 {
-		if len(logs) > 8192 {
-			logs = logs[:8192]
+	for _, s := range statuses {
+		state := ""
+		switch s.State {
+		case commitStatusSuccess:
+			state = OutcomePassed
+		case commitStatusPending:
+			state = OutcomePending
+		case commitStatusFailure, commitStatusError:
+			state = OutcomeFailed
+		default:
+			return result, invalidCommitCI("unrecognized GitHub commit status: " + s.State)
 		}
-		result.Feedback += "\nFailed-job log excerpt:\n" + string(logs)
+		outcome = aggregate(outcome, state)
+		result.Checks.Results = append(result.Checks.Results, Check{Name: s.Context, Source: CheckSourceCommitStatus, Status: s.State, Conclusion: s.State, URL: s.URL})
+		if state == OutcomeFailed {
+			details = append(details, fmt.Sprintf("%s: %s %s\n%s", clip(s.Context, diagnosticNameLimit), s.State, clip(s.URL, checkURLLimit), clip(s.Description, diagnosticDescriptionLimit)))
+		}
+	}
+	result.Outcome = outcome
+	result.Checks.Status = outcome
+	if outcome == OutcomeFailed {
+		result.Feedback = clip(fmt.Sprintf("GitHub CI failed for candidate %s.\n%s", i.Candidate.Commit, strings.Join(details, "\n")), failureFeedbackLimit)
+		diagnostics := a.failureDetails(ctx, repo, i.Candidate.Commit, failed)
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+		result.Feedback = clip(result.Feedback+diagnostics, enrichedFeedbackLimit)
 		result.Checks.Feedback = result.Feedback
-		if a.Artifacts != nil {
-			if ref, err := a.Artifacts.Put(ctx, input.JobID, "text/plain", strings.NewReader(string(logs))); err == nil {
-				result.Checks.LogArtifact = &ref
-			}
-		}
 	}
+	boundResult(&result)
 	return result, nil
+}
+func invalidCommitCI(message string) error {
+	return temporal.NewNonRetryableApplicationError(message, "InvalidGitHubCommitCI", nil)
 }

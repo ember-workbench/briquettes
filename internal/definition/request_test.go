@@ -1,27 +1,28 @@
 package definition
 
 import (
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"testing"
+
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/operations"
 	"github.com/stretchr/testify/require"
-	"testing"
 )
 
-func TestRequestBindingsAndFrozenSource(t *testing.T) {
+func TestInputBindingsAndFrozenSource(t *testing.T) {
 	c := testCatalog(t)
-	job := contracts.Job{ID: "job", Repository: "https://github.com/example/project.git", BaseBranch: "feature/base", Workflow: "software-change", Inputs: jobInputs()}
-	source := contracts.WorkflowSource{Repository: job.Repository, BaseBranch: job.BaseBranch, Commit: "abc123", Path: ".midnight/workflows/software-change.yaml"}
-	e, err := Resolve(job, c.workflows[job.Workflow], source, c.workers)
+	id, workflow, inputs := "job", "software-change", jobInputs()
+	inputs["base_branch"] = "feature/base"
+	source := WorkflowSource{Repository: inputs["repository"], BaseBranch: "feature/base", Commit: "abc123", Path: ".midnight/workflows/software-change.yaml"}
+	e, err := Resolve(id, workflow, inputs, c.workflows[workflow], source, c.workers)
 	require.NoError(t, err)
-	require.NotContains(t, e.Inputs, "repository")
-	require.Equal(t, "abc123", e.Source.Commit)
-	for key, want := range map[string]string{"repository": job.Repository, "base_branch": "feature/base", "workflow": "software-change"} {
-		raw, ok, err := operations.ResolveBinding(contracts.Binding{From: "request." + key}, contracts.BindingState{Request: e.Request})
+	for key, want := range inputs {
+		raw, ok, err := operations.ResolveBinding(operations.Binding{From: "inputs." + key}, operations.BindingState{Inputs: e.Inputs})
 		require.NoError(t, err)
 		require.True(t, ok)
 		require.JSONEq(t, `"`+want+`"`, string(raw))
 	}
-	_, _, err = operations.ResolveBinding(contracts.Binding{From: "request.typo"}, contracts.BindingState{Request: e.Request})
+	_, _, err = operations.ResolveBinding(operations.Binding{From: "request.repository"}, operations.BindingState{Workflow: e.Request.Workflow})
 	require.Error(t, err)
 	source.Commit = "changed"
 	require.Equal(t, "abc123", e.Source.Commit)
@@ -30,34 +31,29 @@ func TestRequestBindingsAndFrozenSource(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, e.Digest, frozen.Digest)
 }
-
 func TestLocatorAndNameValidation(t *testing.T) {
-	for _, job := range []contracts.Job{{}, {Repository: "https://github.com/a/b.git", BaseBranch: "main"}, {Repository: "https://evil.example/a/b", BaseBranch: "main", Workflow: "test"}, {Repository: "https://github.com/a/b.git", BaseBranch: "--all", Workflow: "test"}, {Repository: "https://github.com/a/b.git", BaseBranch: "main", Workflow: "../escape"}} {
-		require.Error(t, ValidateLocator(job))
+	for _, values := range [][3]string{{}, {"test", "https://evil.example/a/b", "main"}, {"test", "https://github.com/a/b.git", "--all"}, {"../escape", "https://github.com/a/b.git", "main"}} {
+		require.Error(t, ValidateLocator(values[0], values[1], values[2]))
 	}
-	c := testCatalog(t)
-	job := contracts.Job{ID: "job", Repository: "https://github.com/a/b.git", BaseBranch: "main", Workflow: "other", Inputs: jobInputs()}
-	_, err := Resolve(job, c.workflows["software-change"], contracts.WorkflowSource{}, c.workers)
-	require.Error(t, err)
 }
 
 func TestInputNamesAreWorkflowDefined(t *testing.T) {
 	c := testCatalog(t)
-	d := c.workflows["platform-triage"]
-	d.Inputs = map[string]contracts.InputDeclaration{"request": {Type: "string", Required: true}}
+	d := c.workflows["report-fixture"]
+	d.Inputs = map[string]InputDeclaration{"request": {Type: "string", Required: true}}
 	delete(d.Steps[0].With, "issue_url")
-	d.Steps[0].With["task"] = contracts.Binding{From: "inputs.request"}
-	job := contracts.Job{ID: "job", Repository: "https://github.com/example/project.git", BaseBranch: "main", Workflow: d.Name, Inputs: map[string]string{"request": "investigate"}}
-	e, err := Resolve(job, d, contracts.WorkflowSource{}, c.workers)
+	d.Steps[0].With["task"] = operations.Binding{From: "inputs.request"}
+	id, workflow, inputs := "job", d.Name, map[string]string{"request": "investigate"}
+	e, err := Resolve(id, workflow, inputs, d, WorkflowSource{}, c.workers)
 	require.NoError(t, err)
-	_, input, err := operations.BuildInput(e.Definition.Steps[0], contracts.Invocation{}, contracts.BindingState{Inputs: e.Inputs, Workers: e.Workers})
+	_, input, err := operations.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, execution.Invocation{}, operations.BindingState{Inputs: e.Inputs})
 	require.NoError(t, err)
-	require.Equal(t, "investigate", input.(contracts.ReportInput).Task)
-	job.Inputs = map[string]string{"task": "undeclared"}
-	_, err = Resolve(job, d, contracts.WorkflowSource{}, c.workers)
+	require.Equal(t, "investigate", input.(agent.ReportInput).Task)
+	inputs = map[string]string{"task": "undeclared"}
+	_, err = Resolve(id, workflow, inputs, d, WorkflowSource{}, c.workers)
 	require.Error(t, err)
-	d.Steps[0].With["task"] = contracts.Binding{From: "request.unknown"}
-	job.Inputs = map[string]string{"request": "investigate"}
-	_, err = Resolve(job, d, contracts.WorkflowSource{}, c.workers)
+	d.Steps[0].With["task"] = operations.Binding{From: "request.unknown"}
+	inputs = map[string]string{"request": "investigate"}
+	_, err = Resolve(id, workflow, inputs, d, WorkflowSource{}, c.workers)
 	require.Error(t, err)
 }

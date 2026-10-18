@@ -5,40 +5,35 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/gitops"
+	"github.com/ember-workbench/briquettes/internal/harness"
 )
 
-// Implement holds the workspace lease through agent execution and mechanical
-// commit. Before answer acceptance, retries start a fresh agent on retained files;
-// after acceptance, they recover the saved answer and commit without another agent.
-func (a *Activities) Implement(ctx context.Context, input contracts.ImplementationInput) (contracts.ImplementationResult, error) {
-	var result contracts.ImplementationResult
-	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, "implementation")
+// Implement accepts a durable agent answer and leaves edits for the workflow's
+// independently retried mechanical commit and push activities.
+func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (ImplementationResult, error) {
+	var result ImplementationResult
+	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, input.Workspace, harness.ResultImplementation)
 	if err != nil {
 		return result, err
 	}
 	defer lease.Close()
-	if err := a.Checkouts.VerifyCheckout(ctx, nil, lease); err != nil {
+	if err := a.verifyCheckout(ctx, *input.Candidate, lease); err != nil {
 		return result, err
 	}
 	digest, err := artifact.InputDigest(input)
 	if err != nil {
 		return result, err
 	}
-	if a.Committer == nil {
-		return result, fmt.Errorf("implementation requires a workspace committer")
-	}
 	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil {
 		return result, err
 	} else if found {
-		return result, a.Committer.VerifyCandidate(ctx, result.Candidate, lease)
+		return result, nil
 	}
-	// Save the accepted answer on the owning PVC before commit side effects.
-	// A retry after this point resumes commit reconciliation without invoking the agent.
-	accepted, err := artifact.New(filepath.Join(filepath.Dir(lease.Path()), "accepted-implementations"))
+	// Preserve answer acceptance independently of the shared result store.
+	accepted, err := artifact.New(filepath.Join(lease.Dir(), acceptedImplementationsDirectory))
 	if err != nil {
 		return result, err
 	}
@@ -58,17 +53,13 @@ func (a *Activities) Implement(ctx context.Context, input contracts.Implementati
 		if err := decodeResponse(response, &answer); err != nil {
 			return result, err
 		}
-		if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > 16*1024 || !utf8.ValidString(answer.CommitMessage) || strings.TrimSpace(answer.CommitMessage) == "" || len(answer.CommitMessage) > 8192 || strings.ContainsRune(answer.CommitMessage, 0) {
+		if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
 			return result, fmt.Errorf("agent must return a summary and valid commit_message")
 		}
 		if err := accepted.SaveReceipt(ctx, input.Invocation, digest, answer); err != nil {
 			return result, err
 		}
 	}
-	commit, err := a.Committer.CommitWorkspace(ctx, contracts.CommitInput{Invocation: input.Invocation, CommitMessage: answer.CommitMessage}, lease)
-	if err != nil {
-		return result, err
-	}
-	result = contracts.ImplementationResult{Outcome: "completed", Summary: answer.Summary, CommitMessage: answer.CommitMessage, Candidate: commit.Candidate}
+	result = ImplementationResult{Outcome: OutcomeCompleted, Summary: answer.Summary, CommitMessage: answer.CommitMessage}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
 }

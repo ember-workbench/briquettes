@@ -19,7 +19,7 @@ var fixedImplementation []byte
 
 func runStructuredMock(request Request) (string, error) {
 	switch request.ResultContract {
-	case "implementation":
+	case ResultImplementation:
 		if err := os.WriteFile(request.LogPath, []byte("Mock implementation; no model was called.\n"), 0600); err != nil {
 			return "", err
 		}
@@ -35,16 +35,26 @@ func runStructuredMock(request Request) (string, error) {
 			CommitMessage string `json:"commit_message"`
 		}{"Implemented the fixture task", "fix: implement slugify requirements"})
 		return string(data), err
-	case "review":
+	case ResultReview:
 		if err := os.WriteFile(request.LogPath, []byte("Mock review; no model was called.\n"), 0600); err != nil {
 			return "", err
 		}
-		return `{"summary":"Reviewed the candidate","approved":true,"feedback":"Mock review approved the candidate after CI."}`, nil
-	case "report":
+		data, err := json.Marshal(struct {
+			Summary       string `json:"summary"`
+			Approved      bool   `json:"approved"`
+			Feedback      string `json:"feedback"`
+			CommitMessage string `json:"commit_message"`
+		}{"Reviewed the candidate", true, "Mock review approved the candidate after CI.", "fix: address review findings"})
+		return string(data), err
+	case ResultReport:
 		if err := os.WriteFile(request.LogPath, []byte("Mock investigation; no model was called.\n"), 0600); err != nil {
 			return "", err
 		}
-		return `{"summary":"Investigation completed","report":"Mock investigation report from explicit task context."}`, nil
+		data, err := json.Marshal(struct {
+			Summary string `json:"summary"`
+			Report  string `json:"report"`
+		}{"Investigation completed", "Mock investigation report from explicit task context."})
+		return string(data), err
 	default:
 		return "", fmt.Errorf("unsupported mock result contract %s", request.ResultContract)
 	}

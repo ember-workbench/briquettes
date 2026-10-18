@@ -6,7 +6,6 @@ import (
 	"os"
 	"unicode/utf8"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -14,8 +13,8 @@ const maxInstructionBytes = 64 * 1024
 
 // loadInstructionFiles reads configured files relative to the checkout's
 // .midnight/instructions directory, confining file paths and symlinks to that directory.
-func loadInstructionFiles(checkout string, paths []string) ([]contracts.InstructionFile, error) {
-	if err := contracts.ValidateInstructionFiles(paths); err != nil {
+func loadInstructionFiles(checkout string, paths []string) ([]InstructionFile, error) {
+	if err := ValidateInstructionFiles(paths); err != nil {
 		return nil, invalidInstructionFiles(err.Error())
 	}
 	if len(paths) == 0 {
@@ -26,15 +25,15 @@ func loadInstructionFiles(checkout string, paths []string) ([]contracts.Instruct
 		return nil, fmt.Errorf("open checkout for instruction files: %w", err)
 	}
 	defer repository.Close()
-	root, err := repository.OpenRoot(contracts.InstructionDirectory)
+	root, err := repository.OpenRoot(InstructionDirectory)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, invalidInstructionFiles(fmt.Sprintf("instruction files directory %s is missing", contracts.InstructionDirectory))
+			return nil, invalidInstructionFiles(fmt.Sprintf("instruction files directory %s is missing", InstructionDirectory))
 		}
-		return nil, fmt.Errorf("open instruction files directory %s: %w", contracts.InstructionDirectory, err)
+		return nil, fmt.Errorf("open instruction files directory %s: %w", InstructionDirectory, err)
 	}
 	defer root.Close()
-	var files []contracts.InstructionFile
+	var files []InstructionFile
 	remaining := maxInstructionBytes
 	for _, path := range paths {
 		content, err := readInstructionFile(root, path, remaining)
@@ -42,7 +41,7 @@ func loadInstructionFiles(checkout string, paths []string) ([]contracts.Instruct
 			return nil, err
 		}
 		remaining -= len(content)
-		files = append(files, contracts.InstructionFile{Path: path, Content: string(content)})
+		files = append(files, InstructionFile{Path: path, Content: string(content)})
 	}
 	return files, nil
 }

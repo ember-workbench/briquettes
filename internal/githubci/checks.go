@@ -3,8 +3,6 @@ package githubci
 import (
 	"fmt"
 	"sort"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 type checkRun struct {
@@ -46,26 +44,26 @@ type commitStatus struct {
 
 func checkOutcome(status, conclusion string) (string, error) {
 	switch status {
-	case "queued", "in_progress", "pending", "waiting", "requested":
-		return "pending", nil
-	case "completed":
+	case checkStatusQueued, checkStatusInProgress, checkStatusPending, checkStatusWaiting, checkStatusRequested:
+		return OutcomePending, nil
+	case checkStatusCompleted:
 		switch conclusion {
-		case "success":
-			return "passed", nil
-		case "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required", "stale", "startup_failure":
-			return "failed", nil
+		case conclusionSuccess:
+			return OutcomePassed, nil
+		case conclusionFailure, conclusionNeutral, conclusionCancelled, conclusionSkipped, conclusionTimedOut, conclusionActionRequired, conclusionStale, conclusionStartupFailure:
+			return OutcomeFailed, nil
 		}
 	}
 	return "", fmt.Errorf("unrecognized GitHub check state %q/%q", status, conclusion)
 }
 func aggregate(current, next string) string {
-	if current == "failed" || next == "failed" {
-		return "failed"
+	if current == OutcomeFailed || next == OutcomeFailed {
+		return OutcomeFailed
 	}
-	if current == "pending" || next == "pending" {
-		return "pending"
+	if current == OutcomePending || next == OutcomePending {
+		return OutcomePending
 	}
-	return "passed"
+	return OutcomePassed
 }
 
 // selectChecks reconciles reruns within an app/suite/name using increasing check IDs.
@@ -112,6 +110,6 @@ func selectStatuses(statuses []commitStatus) ([]commitStatus, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Context < out[j].Context })
 	return out, nil
 }
-func publicCheck(c checkRun) contracts.CICheck {
-	return contracts.CICheck{Name: c.Name, Source: "check-run", AppID: c.App.ID, Status: c.Status, Conclusion: c.Conclusion, URL: c.URL}
+func publicCheck(c checkRun) Check {
+	return Check{Name: c.Name, Source: CheckSourceRun, AppID: c.App.ID, Status: c.Status, Conclusion: c.Conclusion, URL: c.URL}
 }

@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/execution"
 )
 
 // Store keeps job-scoped content-addressed objects and invocation receipts under
@@ -33,7 +33,7 @@ func New(root string) (*Store, error) {
 }
 
 func (s *Store) jobDir(jobID string) (string, error) {
-	if !contracts.ValidJobID(jobID) {
+	if !execution.ValidID(jobID) {
 		return "", fmt.Errorf("invalid artifact job ID")
 	}
 	return filepath.Join(s.root, jobID), nil
@@ -41,8 +41,8 @@ func (s *Store) jobDir(jobID string) (string, error) {
 
 // Put streams and hashes output before publishing its data and manifest. Object
 // identity includes media type; objects are addressed within the owning job.
-func (s *Store) Put(ctx context.Context, jobID, mediaType string, source io.Reader) (contracts.ArtifactRef, error) {
-	var ref contracts.ArtifactRef
+func (s *Store) Put(ctx context.Context, jobID, mediaType string, source io.Reader) (Ref, error) {
+	var ref Ref
 	dir, err := s.jobDir(jobID)
 	if err != nil {
 		return ref, err
@@ -83,7 +83,7 @@ func (s *Store) Put(ctx context.Context, jobID, mediaType string, source io.Read
 
 // Open verifies the trusted manifest and all stored bytes before returning a reader.
 // A missing or corrupt object fails explicitly rather than yielding partial output.
-func (s *Store) Open(ctx context.Context, jobID string, ref contracts.ArtifactRef) (io.ReadCloser, error) {
+func (s *Store) Open(ctx context.Context, jobID string, ref Ref) (io.ReadCloser, error) {
 	dir, err := s.jobDir(jobID)
 	if err != nil {
 		return nil, err
@@ -96,7 +96,7 @@ func (s *Store) Open(ctx context.Context, jobID string, ref contracts.ArtifactRe
 	if err != nil {
 		return nil, err
 	}
-	var recorded contracts.ArtifactRef
+	var recorded Ref
 	if err := json.Unmarshal(metadata, &recorded); err != nil || recorded != ref {
 		return nil, fmt.Errorf("artifact manifest mismatch")
 	}
@@ -121,8 +121,8 @@ func (s *Store) Open(ctx context.Context, jobID string, ref contracts.ArtifactRe
 }
 
 // Reference resolves an API-visible opaque ID through its trusted manifest.
-func (s *Store) Reference(jobID, id string) (contracts.ArtifactRef, error) {
-	var ref contracts.ArtifactRef
+func (s *Store) Reference(jobID, id string) (Ref, error) {
+	var ref Ref
 	dir, err := s.jobDir(jobID)
 	if err != nil {
 		return ref, err

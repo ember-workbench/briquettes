@@ -7,13 +7,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/gitops"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 	"github.com/stretchr/testify/require"
 )
 
 func TestImplementationLoadsArbitraryInstructionFilesInOrderOnRetry(t *testing.T) {
 	a, fake, input, _, _ := implementationFixture(t)
-	lease, err := a.Workspaces.Acquire(context.Background(), *input.Checkout)
+	lease, err := a.Workspaces.Acquire(context.Background(), input.Workspace)
 	require.NoError(t, err)
 	root := filepath.Join(lease.Path(), ".midnight/instructions")
 	lease.Close()
@@ -55,19 +56,20 @@ func TestReviewLoadsInstructionsFromCandidateCheckout(t *testing.T) {
 	next.Commit = gitCommand(t, seed, "rev-parse", "HEAD")
 	gitCommand(t, seed, "push", "origin", next.WorkingBranch)
 	inv := review.Invocation
-	inv.StepID = "checkout-reviewer"
 	inv.Visit++
-	_, err := checkout.Checkout(context.Background(), contracts.CheckoutInput{Invocation: inv, Candidate: &next})
+	nextWorkspace := workspace.For(inv, "reviewer")
+	_, err := checkout.Checkout(context.Background(), gitops.CheckoutInput{Invocation: workspace.PhaseInvocation(inv, workspace.PhaseCheckout), Workspace: nextWorkspace, Candidate: &next})
 	require.NoError(t, err)
-	lease, err := a.Workspaces.Acquire(context.Background(), *review.Checkout)
+	lease, err := a.Workspaces.Acquire(context.Background(), review.Workspace)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(lease.Path(), ".midnight/instructions"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(lease.Path(), ".midnight/instructions", "review-guide.txt"), []byte("wrong workspace instructions"), 0600))
 	lease.Close()
 	review.Visit++
+	review.Workspace = nextWorkspace
 	review.Candidate = &next
 	review.InstructionFiles = []string{"review-guide.txt"}
-	fake.response = `{"summary":"reviewed","approved":true}`
+	fake.response = `{"commit_message":"fix: review","summary":"reviewed","approved":true}`
 	_, err = a.Review(context.Background(), review)
 	require.NoError(t, err)
 	require.Len(t, fake.requests, 1)
@@ -77,7 +79,7 @@ func TestReviewLoadsInstructionsFromCandidateCheckout(t *testing.T) {
 
 func TestInstructionFileFailurePreventsAgentInvocation(t *testing.T) {
 	a, fake, input, _, _ := implementationFixture(t)
-	lease, err := a.Workspaces.Acquire(context.Background(), *input.Checkout)
+	lease, err := a.Workspaces.Acquire(context.Background(), input.Workspace)
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Join(lease.Path(), ".midnight/instructions"), 0700))
 	lease.Close()
@@ -102,7 +104,7 @@ func TestInstructionFilesStayWithinWorkflowDirectory(t *testing.T) {
 	require.NoError(t, os.Symlink("inside.txt", filepath.Join(root, "alias.txt")))
 	files, err := loadInstructionFiles(repo, []string{"alias.txt"})
 	require.NoError(t, err)
-	require.Equal(t, []contracts.InstructionFile{{Path: "alias.txt", Content: "inside content"}}, files)
+	require.Equal(t, []InstructionFile{{Path: "alias.txt", Content: "inside content"}}, files)
 }
 
 func TestInstructionFilesRequireBoundedText(t *testing.T) {
@@ -129,7 +131,7 @@ func TestInstructionFilesResolveOnlyUnderWorkflowRoot(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(repo, ".midnight/instructions", "IMPLEMENT.md"), []byte("workflow root"), 0600))
 	files, err := loadInstructionFiles(repo, []string{"IMPLEMENT.md"})
 	require.NoError(t, err)
-	require.Equal(t, []contracts.InstructionFile{{Path: "IMPLEMENT.md", Content: "workflow root"}}, files)
+	require.Equal(t, []InstructionFile{{Path: "IMPLEMENT.md", Content: "workflow root"}}, files)
 	// Staying inside the repository is insufficient: files must stay in .midnight/instructions.
 	require.NoError(t, os.Symlink("../IMPLEMENT.md", filepath.Join(repo, ".midnight/instructions", "escape.md")))
 	_, err = loadInstructionFiles(repo, []string{"escape.md"})

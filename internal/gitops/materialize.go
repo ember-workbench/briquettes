@@ -4,17 +4,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"regexp"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"strconv"
 )
 
-var commitPattern = regexp.MustCompile(`^(?:[a-f0-9]{40}|[a-f0-9]{64})$`)
-
-// Materialize replaces only the supplied candidate checkout, fetches by SHA, and
-// checks baseline ancestry. Its caller keeps persistent review notes outside that
-// disposable destination; no producer workspace path is needed.
-func (a *Activities) materialize(ctx context.Context, candidate contracts.CandidateRef, destination string) error {
+// materialize rebuilds a private staging directory from an exact SHA. It must
+// never receive an established visit workspace as its destination.
+func (c *Client) materialize(ctx context.Context, candidate CandidateRef, destination string) error {
 	if err := validateCandidate(candidate); err != nil {
 		return err
 	}
@@ -24,29 +19,30 @@ func (a *Activities) materialize(ctx context.Context, candidate contracts.Candid
 	if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
 		return err
 	}
-	if _, err := a.git(ctx, filepath.Dir(destination), nil, "init", "--", destination); err != nil {
+	if _, err := c.git(ctx, filepath.Dir(destination), "init", "--", destination); err != nil {
 		return err
 	}
-	if _, err := a.git(ctx, destination, nil, "remote", "add", "origin", candidate.Repository); err != nil {
+	if _, err := c.git(ctx, destination, "remote", "add", "origin", candidate.Repository); err != nil {
 		return err
 	}
-	// Fetch by SHA, never a moving branch tip. Publishing is a separate activity.
-	if _, err := a.git(ctx, destination, nil, "fetch", "--no-tags", "--", "origin", candidate.Commit); err != nil {
-		return err
+	// Bound history retrieval while proving ancestry, never fetching the moving tip.
+	for depth := InitialCandidateDepth; ; depth *= 2 {
+		if _, err := c.git(ctx, destination, "fetch", "--depth="+strconv.Itoa(depth), "--no-tags", "--", "origin", candidate.Commit); err != nil {
+			return err
+		}
+		if _, err := c.git(ctx, destination, "merge-base", "--is-ancestor", candidate.BaseCommit, candidate.Commit); err == nil {
+			break
+		} else if !gitExitCode(err, 1) && !gitExitCode(err, 128) {
+			return err
+		}
+		if depth >= MaxCandidateDepth {
+			return invalid("candidate baseline ancestry cannot be verified within %d commits", MaxCandidateDepth)
+		}
 	}
-	if _, err := a.git(ctx, destination, nil, "merge-base", "--is-ancestor", candidate.BaseCommit, candidate.Commit); err != nil {
-		return err
-	}
-	_, err := a.git(ctx, destination, nil, "checkout", "--detach", candidate.Commit)
+	_, err := c.git(ctx, destination, "checkout", "-B", candidate.WorkingBranch, candidate.Commit)
 	return err
 }
 
-func validateCandidate(candidate contracts.CandidateRef) error {
-	if err := validateRepository(candidate.Repository); err != nil {
-		return err
-	}
-	if !commitPattern.MatchString(candidate.Commit) || !commitPattern.MatchString(candidate.BaseCommit) {
-		return invalid("invalid candidate commit or baseline")
-	}
-	return nil
-}
+// Candidate history is shallow and expands only enough to verify its baseline.
+const InitialCandidateDepth = 2
+const MaxCandidateDepth = 4096

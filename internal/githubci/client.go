@@ -58,7 +58,7 @@ func (c *Client) read(ctx context.Context, out any, args ...string) error {
 		}
 		return err
 	}
-	if len(data) > 16*1024*1024 {
+	if len(data) > maxResponseBytes {
 		return temporal.NewNonRetryableApplicationError("GitHub response exceeds 16 MiB", "InvalidGitHubResponse", nil)
 	}
 	if err := json.Unmarshal(data, out); err != nil {
@@ -66,3 +66,9 @@ func (c *Client) read(ctx context.Context, out any, args ...string) error {
 	}
 	return nil
 }
+
+// maxResponseBytes bounds decoded GitHub CLI JSON for CI operations.
+const maxResponseBytes = 16 * 1024 * 1024
+
+// EnvCommand selects the GitHub CLI executable in the worker composition root.
+const EnvCommand = "GH_COMMAND"

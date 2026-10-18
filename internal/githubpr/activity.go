@@ -3,14 +3,12 @@ package githubpr
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
-	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -44,21 +42,17 @@ func invalid(message string) error {
 // Create reconciles a matching open PR for an already-pushed candidate and returns
 // its URL. Branch/SHA checks prevent publishing a different candidate; uncertain
 // creation responses are followed by lookup before an activity retry can create.
-func (a Activities) Create(ctx context.Context, i contracts.PRInput) (contracts.PRResult, error) {
-	var zero contracts.PRResult
-	u, err := url.Parse(i.Candidate.Repository)
-	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return zero, invalid("PR requires a canonical GitHub repository")
-	}
-	repo := strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
-	parts := strings.Split(repo, "/")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(repo, "%?#\\") {
+func (a Activities) Create(ctx context.Context, i Input) (Result, error) {
+	var zero Result
+	repo, err := gitops.GitHubRepositoryName(i.Candidate.Repository)
+	if err != nil {
 		return zero, invalid("invalid GitHub repository")
 	}
-	if _, err := hex.DecodeString(i.Candidate.Commit); err != nil || len(i.Candidate.Commit) != 40 {
+	parts := strings.Split(repo, "/")
+	if !gitops.ValidGitHubCommit(i.Candidate.Commit) {
 		return zero, invalid("PR requires an exact GitHub commit SHA")
 	}
-	if !definition.ValidBranch(i.Candidate.WorkingBranch) || !definition.ValidBranch(i.BaseBranch) || i.Candidate.WorkingBranch == i.BaseBranch {
+	if !gitops.ValidBranch(i.Candidate.WorkingBranch) || !gitops.ValidBranch(i.BaseBranch) || i.Candidate.WorkingBranch == i.BaseBranch {
 		return zero, invalid("invalid PR head or base branch")
 	}
 	title := ""
@@ -105,7 +99,7 @@ func (a Activities) Create(ctx context.Context, i contracts.PRInput) (contracts.
 	}
 	return a.result(ctx, repo, i, created)
 }
-func (a Activities) verifyBranch(ctx context.Context, repo string, c contracts.CandidateRef) error {
+func (a Activities) verifyBranch(ctx context.Context, repo string, c gitops.CandidateRef) error {
 	var branch struct {
 		Commit struct {
 			SHA string `json:"sha"`
@@ -119,7 +113,7 @@ func (a Activities) verifyBranch(ctx context.Context, repo string, c contracts.C
 	}
 	return nil
 }
-func (a Activities) find(ctx context.Context, repo, owner string, i contracts.PRInput) (*pullRequest, error) {
+func (a Activities) find(ctx context.Context, repo, owner string, i Input) (*pullRequest, error) {
 	q := url.Values{"state": {"all"}, "head": {owner + ":" + i.Candidate.WorkingBranch}, "base": {i.BaseBranch}, "per_page": {"100"}}
 	var pages [][]pullRequest
 	if err := a.read(ctx, &pages, "api", "--paginate", "--slurp", "repos/"+repo+"/pulls?"+q.Encode()); err != nil {
@@ -140,7 +134,7 @@ func (a Activities) find(ctx context.Context, repo, owner string, i contracts.PR
 	}
 	return found, nil
 }
-func validatePR(repo string, i contracts.PRInput, p pullRequest) error {
+func validatePR(repo string, i Input, p pullRequest) error {
 	if p.Head.SHA != i.Candidate.Commit || p.Head.Ref != i.Candidate.WorkingBranch || p.Base.Ref != i.BaseBranch || !strings.EqualFold(p.Head.Repo.FullName, repo) || !strings.EqualFold(p.Base.Repo.FullName, repo) {
 		return invalid("PR identity does not match candidate repository, branches, and SHA")
 	}
@@ -153,14 +147,14 @@ func validatePR(repo string, i contracts.PRInput, p pullRequest) error {
 	}
 	return nil
 }
-func (a Activities) result(ctx context.Context, repo string, i contracts.PRInput, p pullRequest) (contracts.PRResult, error) {
+func (a Activities) result(ctx context.Context, repo string, i Input, p pullRequest) (Result, error) {
 	if err := validatePR(repo, i, p); err != nil {
-		return contracts.PRResult{}, err
+		return Result{}, err
 	}
 	if err := a.verifyBranch(ctx, repo, i.Candidate); err != nil {
-		return contracts.PRResult{}, err
+		return Result{}, err
 	}
-	return contracts.PRResult{Outcome: "completed", URL: p.URL}, nil
+	return Result{Outcome: OutcomeCompleted, URL: p.URL}, nil
 }
 func (a Activities) read(ctx context.Context, out any, args ...string) error {
 	data, err := a.Command.Output(ctx, args...)
@@ -175,7 +169,7 @@ func (a Activities) read(ctx context.Context, out any, args ...string) error {
 		}
 		return err
 	}
-	if len(data) > 16*1024*1024 {
+	if len(data) > maxResponseBytes {
 		return invalid("GitHub PR response exceeds 16 MiB")
 	}
 	if err := json.Unmarshal(data, out); err != nil {
@@ -183,3 +177,6 @@ func (a Activities) read(ctx context.Context, out any, args ...string) error {
 	}
 	return nil
 }
+
+// maxResponseBytes bounds PR CLI JSON independently of the CI reader.
+const maxResponseBytes = 16 * 1024 * 1024

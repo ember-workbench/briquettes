@@ -6,6 +6,3 @@ and reuse existing constants across validation, dispatch, registration, and load
 Keep unrelated values separate even when their current literals happen to match.
 Tests should use literal expected values when checking an external contract, so
 changing a production constant cannot silently change the expectation too.
-
-Leave new or changed design documents and implementation plans uncommitted until
-the user has reviewed them.

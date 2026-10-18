@@ -7,22 +7,31 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
 )
+
+// runPage and run carry only the Actions identity needed for failure logs.
+type runPage struct {
+	Runs []run `json:"workflow_runs"`
+}
+type run struct {
+	CheckSuiteID int64  `json:"check_suite_id"`
+	ID           int64  `json:"id"`
+	HeadSHA      string `json:"head_sha"`
+	Attempt      int    `json:"run_attempt"`
+}
 
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	end := n - len("\n[truncated]")
+	end := n - len(truncationMarker)
 	if end < 0 {
 		return ""
 	}
 	for end > 0 && !utf8.ValidString(s[:end]) {
 		end--
 	}
-	return s[:end] + "\n[truncated]"
+	return s[:end] + truncationMarker
 }
 
 // failureDetails gathers bounded, optional annotations and failed Actions logs.
@@ -41,11 +50,11 @@ func (a Activities) failureDetails(ctx context.Context, repo, sha string, failed
 				Line    int    `json:"start_line"`
 				Message string `json:"message"`
 			}
-			endpoint := fmt.Sprintf("repos/%s/check-runs/%d/annotations?per_page=100", repo, c.ID)
+			endpoint := fmt.Sprintf("repos/%s/check-runs/%d/annotations?per_page=%d", repo, c.ID, apiPageSize)
 			if a.Client.read(ctx, &pages, "api", "--paginate", "--slurp", endpoint) == nil {
 				for _, p := range pages {
 					for _, v := range p {
-						fmt.Fprintf(&details, "\n%s:%d: %s", clip(v.Path, 512), v.Line, clip(v.Message, 2048))
+						fmt.Fprintf(&details, "\n%s:%d: %s", clip(v.Path, diagnosticPathLimit), v.Line, clip(v.Message, annotationMessageLimit))
 					}
 				}
 			}
@@ -56,7 +65,7 @@ func (a Activities) failureDetails(ctx context.Context, repo, sha string, failed
 	}
 	if len(suites) > 0 {
 		var pages []runPage
-		endpoint := fmt.Sprintf("repos/%s/actions/runs?head_sha=%s&per_page=100", repo, sha)
+		endpoint := fmt.Sprintf("repos/%s/actions/runs?head_sha=%s&per_page=%d", repo, sha, apiPageSize)
 		if a.Client.read(ctx, &pages, "api", "--paginate", "--slurp", endpoint) == nil {
 			// A suite belongs to one workflow run. Select the newest run/attempt,
 			// then pass that attempt explicitly to gh rather than reading mutable latest logs.
@@ -81,26 +90,26 @@ func (a Activities) failureDetails(ctx context.Context, repo, sha string, failed
 				delete(selected, c.Suite.ID)
 				logs, err := a.Client.Command.Output(ctx, "run", "view", strconv.FormatInt(r.ID, 10), "--repo", repo, "--attempt", strconv.Itoa(r.Attempt), "--log-failed")
 				if err == nil && len(logs) > 0 {
-					fmt.Fprintf(&details, "\nFailed-job log excerpt:\n%s", clip(string(logs), 8192))
+					fmt.Fprintf(&details, "\nFailed-job log excerpt:\n%s", clip(string(logs), failedLogExcerptLimit))
 				}
 			}
 		}
 	}
-	return clip(details.String(), 8192)
+	return clip(details.String(), failureDiagnosticsLimit)
 }
 
 // boundResult trims presentation after every result has influenced the outcome.
 // Check the encoded JSON size: escaping and duplicated feedback can exceed the
 // activity limit even when each source excerpt is individually bounded.
-func boundResult(r *contracts.CIResult) {
+func boundResult(r *Result) {
 	for i := range r.Checks.Results {
 		c := &r.Checks.Results[i]
-		c.Name = clip(c.Name, 1024)
-		c.URL = clip(c.URL, 2048)
+		c.Name = clip(c.Name, publicCheckNameLimit)
+		c.URL = clip(c.URL, checkURLLimit)
 	}
 	for {
 		data, _ := json.Marshal(r)
-		if len(data) < 60*1024 {
+		if len(data) < resultPresentationLimit {
 			return
 		}
 		if len(r.Checks.Results) > 1 {
@@ -108,8 +117,8 @@ func boundResult(r *contracts.CIResult) {
 		} else {
 			r.Feedback = clip(r.Feedback, len(r.Feedback)/2)
 		}
-		if !strings.Contains(r.Feedback, "[truncated]") {
-			r.Feedback += "\n[truncated]"
+		if !strings.Contains(r.Feedback, truncationLabel) {
+			r.Feedback += truncationMarker
 		}
 		r.Checks.Feedback = r.Feedback
 	}

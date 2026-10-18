@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	factoryapi "github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
 func main() {
@@ -30,10 +32,10 @@ func run() (int, error) {
 	url := flag.String("url", baseURL, "Factory API URL")
 	useA2A := flag.Bool("a2a", false, "Use the official A2A client for submission and polling")
 	wait := flag.Bool("wait", false, "Wait for completion")
-	workflowName := flag.String(contracts.FieldWorkflow, "", "Workflow name under .midnight/workflows/")
-	repository := flag.String(contracts.FieldRepository, "", "Canonical GitHub HTTPS repository URL")
+	workflowName := flag.String(operations.FieldWorkflow, "", "Workflow name under .midnight/workflows/")
+	repository := flag.String(operations.FieldRepository, "", "Canonical GitHub HTTPS repository URL")
 	baseBranch := flag.String("base-branch", "", "Starting repository branch")
-	workingBranch := flag.String("branch", "", "Job working branch (default factory/<job-id>)")
+	workingBranch := flag.String("branch", "", "Workflow working branch input")
 	issueURL := flag.String("issue-url", "", "Trollee issue URL")
 	id := flag.String("id", "", "Stable HTTP job ID or A2A message ID for deduplication")
 	flag.Parse()
@@ -47,12 +49,12 @@ func run() (int, error) {
 	defer cancel()
 
 	inputs := map[string]string{}
-	for key, value := range map[string]string{contracts.FieldTask: task, "working_branch": *workingBranch, "issue_url": *issueURL} {
+	for key, value := range map[string]string{operations.FieldTask: task, operations.FieldIssueURL: *issueURL, operations.FieldRepository: *repository, operations.FieldBaseBranch: *baseBranch, operations.FieldWorkingBranch: *workingBranch} {
 		if value != "" {
 			inputs[key] = value
 		}
 	}
-	submission, err := jobs.submit(ctx, contracts.Job{ID: *id, Repository: *repository, BaseBranch: *baseBranch, Workflow: *workflowName, Inputs: inputs})
+	submission, err := jobs.submit(ctx, factoryapi.Request{ID: *id, Workflow: *workflowName, Inputs: inputs})
 	if err != nil {
 		return 0, err
 	}
@@ -84,14 +86,14 @@ func waitForJob(ctx context.Context, jobs *jobClient, id string) (int, error) {
 			previous = progress
 		}
 
-		if status.State != "running" {
+		if status.State != factoryapi.JobStateRunning {
 			if err := printJSON(status); err != nil {
 				return 0, err
 			}
-			if status.State != "completed" {
+			if status.State != factoryapi.JobStateCompleted {
 				return 1, nil
 			}
-			if status.ExecutionResult != nil && status.ExecutionResult.Outcome == "changes_requested" {
+			if status.ExecutionResult != nil && status.ExecutionResult.Outcome == agent.OutcomeChangesRequested {
 				return 2, nil
 			}
 			return 0, nil

@@ -1,1 +1,1 @@
-{"type":"object","properties":{"summary":{"type":"string"},"approved":{"type":"boolean"},"feedback":{"type":"string"}},"required":["summary","approved","feedback"],"additionalProperties":false}
+{"type":"object","properties":{"summary":{"type":"string"},"approved":{"type":"boolean"},"feedback":{"type":"string"},"commit_message":{"type":"string"}},"required":["summary","approved","feedback","commit_message"],"additionalProperties":false}

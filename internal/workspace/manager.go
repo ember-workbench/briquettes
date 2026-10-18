@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/execution"
 )
 
 // Manager owns one workflow-assigned workspace storage root. It never infers
@@ -24,7 +24,7 @@ type Lease struct {
 // New binds a storage root to one workflow-declared workspace owner. The caller must
 // provide durable storage and enforce its access/fencing across worker instances.
 func New(root, owner string) (*Manager, error) {
-	if !contracts.ValidJobID(owner) {
+	if !execution.ValidID(owner) {
 		return nil, fmt.Errorf("invalid workspace owner")
 	}
 	absolute, err := filepath.Abs(root)
@@ -42,22 +42,33 @@ func (m *Manager) Owner() string { return m.owner }
 // Acquire waits for exclusive access and verifies the saved workspace identity.
 // Existing files are retained; an established but missing checkout is an error,
 // not permission to silently recreate lost work.
-func (m *Manager) Acquire(ctx context.Context, id contracts.WorkspaceID) (*Lease, error) {
-	if !contracts.ValidJobID(id.JobID) || id.OwnerID != m.owner {
+func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
+	if !execution.ValidID(id.JobID) || id.OwnerID != m.owner || !execution.ValidID(id.StepID) || id.Visit < 1 {
 		return nil, fmt.Errorf("workspace identity does not match worker owner")
 	}
-	dir := filepath.Join(m.root, "jobs", id.JobID, m.owner)
+	dir := visitDirectory(m.root, id)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	lock, err := acquireLock(ctx, filepath.Join(dir, ".lock"))
+	lock, err := acquireLock(ctx, filepath.Join(dir, LockFile))
 	if err != nil {
 		return nil, err
 	}
-	lease := &Lease{path: filepath.Join(dir, "workspace"), lock: lock}
-	marker := filepath.Join(dir, "identity.json")
+	lease := &Lease{path: filepath.Join(dir, WorkspaceDirectory), lock: lock}
+	marker := filepath.Join(dir, IdentityFile)
 	data, err := os.ReadFile(marker)
 	if os.IsNotExist(err) {
+		entries, readErr := os.ReadDir(dir)
+		if readErr != nil {
+			lease.Close()
+			return nil, readErr
+		}
+		for _, entry := range entries {
+			if entry.Name() != LockFile {
+				lease.Close()
+				return nil, fmt.Errorf("established workspace identity is unavailable")
+			}
+		}
 		data, _ = json.Marshal(id)
 		file, createErr := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if createErr != nil {
@@ -73,7 +84,7 @@ func (m *Manager) Acquire(ctx context.Context, id contracts.WorkspaceID) (*Lease
 			err = closeErr
 		}
 	} else if err == nil {
-		var saved contracts.WorkspaceID
+		var saved ID
 		err = json.Unmarshal(data, &saved)
 		if err == nil && saved != id {
 			err = fmt.Errorf("workspace identity changed")
@@ -97,6 +108,7 @@ func (m *Manager) Acquire(ctx context.Context, id contracts.WorkspaceID) (*Lease
 }
 
 func (l *Lease) Path() string { return l.path }
+func (l *Lease) Dir() string  { return filepath.Dir(l.path) }
 func (l *Lease) Close() error {
 	if l.lock == nil {
 		return nil

@@ -2,22 +2,32 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
-	"encoding/json"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/ember-workbench/briquettes/internal/githubpr"
+	"github.com/ember-workbench/briquettes/internal/gitops"
+	"github.com/ember-workbench/briquettes/internal/operations"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/testsuite"
 )
 
 type configuredScenario struct {
+	preparations                                 []gitops.CheckoutInput
+	codeInputs                                   []agent.ImplementationInput
 	implementationFiles, reviewFiles             [][]string
 	calls                                        []string
 	implementations, pushes, polls               int
@@ -33,7 +43,7 @@ type configuredScenario struct {
 	checkVisits                                  []int
 }
 
-func configuredExecution(t *testing.T) contracts.Execution {
+func configuredExecution(t *testing.T) definition.Execution {
 	t.Helper()
 	data, err := os.ReadFile("../../config/workflows/software-change.yaml")
 	if err != nil {
@@ -43,67 +53,62 @@ func configuredExecution(t *testing.T) contracts.Execution {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return contracts.Execution{JobID: "job", Request: contracts.RequestContext{Repository: "https://github.com/a/b.git", BaseBranch: "main", Workflow: d.Name}, Digest: "digest", Definition: d, Inputs: map[string]string{"repository": "https://github.com/a/b.git", "base_branch": "main", "working_branch": "factory/job", "task": "fix"}, Workers: map[string]contracts.WorkerDescriptor{
-		"coder": {ID: "coder", Queue: "coder", Revision: "1"}, "reviewer": {ID: "reviewer", Queue: "reviewer", Revision: "1"}, "github": {ID: "github", Queue: "github", Revision: "1"},
+	return definition.Execution{JobID: "job", Request: definition.RequestContext{Workflow: d.Name}, Digest: "digest", Definition: d, Inputs: map[string]string{"repository": "https://github.com/a/b.git", "base_branch": "main", "working_branch": "factory/job", "task": "fix"}, Workers: map[string]definition.WorkerDescriptor{
+		"coder": {ID: "coder", Queue: "coder", Revision: "1", WorkspaceOwner: "coder"}, "reviewer": {ID: "reviewer", Queue: "reviewer", Revision: "1", WorkspaceOwner: "reviewer"}, "github": {ID: "github", Queue: "github", Revision: "1"},
 	}}
 }
 
 func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CheckoutInput) (contracts.CheckoutResult, error) {
-		s.calls = append(s.calls, i.StepID)
+	env.RegisterActivityWithOptions(func(_ context.Context, i gitops.CheckoutInput) (gitops.CheckoutResult, error) {
+		s.calls = append(s.calls, "checkout-"+i.WorkerID)
 		s.checkoutAttempts++
+		s.preparations = append(s.preparations, i)
 		if s.checkoutFailure && s.checkoutAttempts == 1 {
-			return contracts.CheckoutResult{}, errors.New("checkout interrupted")
+			return gitops.CheckoutResult{}, errors.New("checkout interrupted")
 		}
-		return contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: i.JobID, OwnerID: i.WorkerID}, BaseCommit: "base"}, nil
+		source := gitops.CandidateRef{Repository: i.Repository, BaseCommit: "base", Commit: "base", WorkingBranch: i.WorkingBranch}
+		if i.Candidate != nil {
+			source = *i.Candidate
+		}
+		return gitops.CheckoutResult{Outcome: "completed", Workspace: i.Workspace, Candidate: source}, nil
 	}, activity.RegisterOptions{Name: "CheckoutV1"})
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.ImplementationInput) (contracts.ImplementationResult, error) {
+	env.RegisterActivityWithOptions(func(_ context.Context, i agent.ImplementationInput) (agent.ImplementationResult, error) {
+		s.codeInputs = append(s.codeInputs, i)
 		s.implementationFiles = append(s.implementationFiles, i.InstructionFiles)
 		s.calls = append(s.calls, "implement")
 		s.codeAttempts++
 		if s.codeFailure && s.codeAttempts == 1 {
-			return contracts.ImplementationResult{}, errors.New("agent interrupted")
+			return agent.ImplementationResult{}, errors.New("agent interrupted")
 		}
 		s.implementations++
 		s.feedback = append(s.feedback, i.Feedback)
-		return contracts.ImplementationResult{Outcome: "completed", Summary: "done", CommitMessage: "fix: task", Candidate: contracts.CandidateRef{Repository: "https://github.com/a/b.git", Commit: fmt.Sprintf("commit-%d", i.Visit), BaseCommit: "base", WorkingBranch: "factory/job"}}, nil
+		return agent.ImplementationResult{Outcome: "completed", Summary: "done", CommitMessage: "fix: task"}, nil
 	}, activity.RegisterOptions{Name: "ImplementV1"})
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.PushInput) (contracts.PushResult, error) {
+	env.RegisterActivityWithOptions(func(_ context.Context, i gitops.CommitInput) (gitops.CommitResult, error) {
+		s.calls = append(s.calls, "commit")
+		return gitops.CommitResult{Outcome: "completed", Candidate: gitops.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "base", Commit: fmt.Sprintf("commit-%s-%d", i.Workspace.StepID, i.Visit), WorkingBranch: "factory/job"}}, nil
+	}, activity.RegisterOptions{Name: "CommitWorkspaceV1"})
+	env.RegisterActivityWithOptions(func(_ context.Context, i gitops.PushInput) (gitops.PushResult, error) {
 		s.calls = append(s.calls, "push")
 		s.pushes++
 		if s.pushFailure && s.pushes == 1 {
-			return contracts.PushResult{}, errors.New("network interrupted")
+			return gitops.PushResult{}, errors.New("network interrupted")
 		}
-		return contracts.PushResult{Outcome: "completed", Repository: i.Candidate.Repository, WorkingBranch: i.Candidate.WorkingBranch, Commit: i.Candidate.Commit}, nil
+		return gitops.PushResult{Outcome: "completed", Repository: i.Candidate.Repository, WorkingBranch: i.Candidate.WorkingBranch, Commit: i.Candidate.Commit}, nil
 	}, activity.RegisterOptions{Name: "PushCandidateV1"})
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.PRInput) (contracts.PRResult, error) {
+	env.RegisterActivityWithOptions(func(_ context.Context, i githubpr.Input) (githubpr.Result, error) {
 		s.calls = append(s.calls, "pr")
 		s.prs++
 		if s.prFailure && s.prs == 1 {
-			return contracts.PRResult{}, errors.New("PR network error")
+			return githubpr.Result{}, errors.New("PR network error")
 		}
-		return contracts.PRResult{Outcome: "completed", URL: "https://github.com/a/b/pull/1"}, nil
+		return githubpr.Result{Outcome: "completed", URL: "https://github.com/a/b/pull/1"}, nil
 	}, activity.RegisterOptions{Name: "CreateGitHubPRV1"})
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.ReportInput) (contracts.ReportResult, error) {
+	env.RegisterActivityWithOptions(func(_ context.Context, i agent.ReportInput) (agent.ReportResult, error) {
 		s.calls = append(s.calls, "report")
-		return contracts.ReportResult{Outcome: "completed", Summary: "investigated", Report: contracts.ArtifactRef{ID: "report"}}, nil
+		return agent.ReportResult{Outcome: "completed", Summary: "investigated", Report: artifact.Ref{ID: "report"}}, nil
 	}, activity.RegisterOptions{Name: "ReportV1"})
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CIInput) (contracts.CIResult, error) {
-		s.calls = append(s.calls, "checks")
-		s.polls++
-		s.checkVisits = append(s.checkVisits, i.Visit)
-		out := "passed"
-		feedback := ""
-		if s.neverReady || (s.pending && s.polls < 3) {
-			out = "pending"
-		}
-		if s.rejectCI {
-			out = "failed"
-			feedback = "CI failed"
-		}
-		return contracts.CIResult{Outcome: out, Checks: contracts.CICheckReport{Status: out, CandidateCommit: i.Candidate.Commit, Workflow: i.Workflow, Feedback: feedback}, Feedback: feedback}, nil
-	}, activity.RegisterOptions{Name: "InspectGitHubCIV1"})
-	env.RegisterActivityWithOptions(func(ctx context.Context, i contracts.CommitCIInput) (contracts.CIResult, error) {
+	env.RegisterActivityWithOptions(func(ctx context.Context, i githubci.Input) (githubci.Result, error) {
 		s.calls = append(s.calls, "checks")
 		s.polls++
 		s.checkVisits = append(s.checkVisits, i.Visit)
@@ -115,31 +120,31 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 			out = "failed"
 			feedback = "CI failed"
 		}
-		return contracts.CIResult{Outcome: out, Checks: contracts.CICheckReport{Status: out, CandidateCommit: i.Candidate.Commit, Feedback: feedback}, Feedback: feedback}, nil
-	}, activity.RegisterOptions{Name: "InspectGitHubCIV2"})
+		return githubci.Result{Candidate: i.Candidate, Outcome: out, Checks: githubci.CheckReport{Status: out, CandidateCommit: i.Candidate.Commit, Feedback: feedback}, Feedback: feedback}, nil
+	}, activity.RegisterOptions{Name: "InspectGitHubCIV1"})
 
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.AgentReviewInput) (contracts.AgentReviewResult, error) {
+	env.RegisterActivityWithOptions(func(_ context.Context, i agent.AgentReviewInput) (agent.AgentReviewResult, error) {
 		s.reviewFiles = append(s.reviewFiles, i.InstructionFiles)
 		s.calls = append(s.calls, "review")
 		s.reviewAttempts++
 		if s.reviewFailure && s.reviewAttempts == 1 {
-			return contracts.AgentReviewResult{}, errors.New("review interrupted")
+			return agent.AgentReviewResult{}, errors.New("review interrupted")
 		}
 		out, feedback := "approved", "looks good"
 		if s.rejectReview {
 			out, feedback = "changes_requested", "fix the bug"
 		}
-		return contracts.AgentReviewResult{Outcome: out, Summary: "reviewed", Feedback: feedback}, nil
+		return agent.AgentReviewResult{Outcome: out, Summary: "reviewed", Feedback: feedback, CommitMessage: "fix: task"}, nil
 	}, activity.RegisterOptions{Name: "ReviewV1"})
 }
 
-func runConfigured(t *testing.T, s *configuredScenario) (contracts.ExecutionResult, error) {
+func runConfigured(t *testing.T, s *configuredScenario) (execution.Result, error) {
 	t.Helper()
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	s.register(env)
 	env.ExecuteWorkflow(Workflow, configuredExecution(t))
-	var result contracts.ExecutionResult
+	var result execution.Result
 	err := env.GetWorkflowError()
 	if err == nil {
 		err = env.GetWorkflowResult(&result)
@@ -152,9 +157,55 @@ func TestConfiguredSerialOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Outcome != "approved" || !reflect.DeepEqual(s.calls, []string{"checkout-coder", "implement", "push", "pr", "checks", "checkout-reviewer", "review"}) {
+	if result.Outcome != "approved" || !reflect.DeepEqual(s.calls, []string{"checkout-coder", "implement", "commit", "push", "pr", "checks", "checkout-reviewer", "review", "commit", "push"}) {
 		t.Fatalf("%+v %v", result, s.calls)
 	}
+}
+
+func TestConfiguredStepNamesDoNotSelectBehavior(t *testing.T) {
+	e := configuredExecution(t)
+	names := map[string]string{"implement": "edit-source", "pull-request": "publish-request", "checks": "validate-source", "review": "assess-source"}
+	e.Definition.Start = names[e.Definition.Start]
+	for i := range e.Definition.Steps {
+		s := &e.Definition.Steps[i]
+		s.ID = names[s.ID]
+		for outcome, target := range s.Routes {
+			if name, ok := names[target]; ok {
+				s.Routes[outcome] = name
+			}
+		}
+		for key, binding := range s.With {
+			for old, name := range names {
+				binding.From = strings.ReplaceAll(binding.From, "steps."+old+".", "steps."+name+".")
+			}
+			s.With[key] = binding
+		}
+	}
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	s := &configuredScenario{}
+	s.register(env)
+	env.ExecuteWorkflow(Workflow, e)
+	require.NoError(t, env.GetWorkflowError())
+	var result execution.Result
+	require.NoError(t, env.GetWorkflowResult(&result))
+	require.Equal(t, "approved", result.Outcome)
+	require.Equal(t, []string{"checkout-coder", "implement", "commit", "push", "pr", "checks", "checkout-reviewer", "review", "commit", "push"}, s.calls)
+	require.Equal(t, "edit-source", s.preparations[0].Workspace.StepID)
+	require.Equal(t, "assess-source", s.preparations[1].Workspace.StepID)
+}
+
+func TestReportOperationSkipsGitActivities(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	env.RegisterActivityWithOptions(func(context.Context, agent.ReportInput) (agent.ReportResult, error) {
+		return agent.ReportResult{Outcome: "completed", Summary: "done", Report: artifact.Ref{ID: "report"}}, nil
+	}, activity.RegisterOptions{Name: "ReportV1"})
+	e := configuredExecution(t)
+	e.Definition.Start = "investigate"
+	e.Definition.Steps = []definition.Step{{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]operations.Binding{"result_contract": {Value: json.RawMessage(`"report"`)}, "task": {Value: json.RawMessage(`"investigate"`)}}, Routes: map[string]string{"completed": "end:done"}}}
+	env.ExecuteWorkflow(Workflow, e)
+	require.NoError(t, env.GetWorkflowError())
 }
 
 func TestConfiguredProjectInstructionFiles(t *testing.T) {
@@ -170,7 +221,7 @@ func TestConfiguredPushRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.implementations != 1 || s.pushes != 2 {
+	if s.implementations != 1 || s.pushes != 3 {
 		t.Fatalf("implementations=%d pushes=%d", s.implementations, s.pushes)
 	}
 }
@@ -181,9 +232,9 @@ func TestAgentRetriesDoNotRepeatCheckout(t *testing.T) {
 		scenario configuredScenario
 		want     []string
 	}{
-		{"coding", configuredScenario{codeFailure: true}, []string{"checkout-coder", "implement", "implement", "push", "pr", "checks", "checkout-reviewer", "review"}},
-		{"review", configuredScenario{reviewFailure: true}, []string{"checkout-coder", "implement", "push", "pr", "checks", "checkout-reviewer", "review", "review"}},
-		{"checkout", configuredScenario{checkoutFailure: true}, []string{"checkout-coder", "checkout-coder", "implement", "push", "pr", "checks", "checkout-reviewer", "review"}},
+		{"coding", configuredScenario{codeFailure: true}, []string{"checkout-coder", "implement", "implement", "commit", "push", "pr", "checks", "checkout-reviewer", "review", "commit", "push"}},
+		{"review", configuredScenario{reviewFailure: true}, []string{"checkout-coder", "implement", "commit", "push", "pr", "checks", "checkout-reviewer", "review", "review", "commit", "push"}},
+		{"checkout", configuredScenario{checkoutFailure: true}, []string{"checkout-coder", "checkout-coder", "implement", "commit", "push", "pr", "checks", "checkout-reviewer", "review", "commit", "push"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			result, err := runConfigured(t, &test.scenario)
@@ -198,7 +249,7 @@ func TestReviewRevisionsCheckoutEachCandidate(t *testing.T) {
 	s := &configuredScenario{rejectReview: true}
 	_, err := runConfigured(t, s)
 	require.NoError(t, err)
-	require.Equal(t, 4, s.checkoutAttempts, "one coder checkout and three candidate checkouts")
+	require.Equal(t, 6, s.checkoutAttempts, "three coding and three review visits")
 	require.Equal(t, 3, s.reviewAttempts)
 }
 func TestConfiguredBoundedRevision(t *testing.T) {
@@ -224,7 +275,7 @@ func TestConfiguredPolling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.polls != 3 || !reflect.DeepEqual(s.checkVisits, []int{1, 1, 1}) || len(result.History) != 7 {
+	if s.polls != 3 || !reflect.DeepEqual(s.checkVisits, []int{1, 1, 1}) || len(result.History) != 4 {
 		t.Fatalf("polls %v history %d", s.checkVisits, len(result.History))
 	}
 }
@@ -269,7 +320,7 @@ func TestConfiguredPRRetry(t *testing.T) {
 	r, err := runConfigured(t, s)
 	require.NoError(t, err)
 	require.Equal(t, 1, s.implementations)
-	require.Equal(t, 1, s.pushes)
+	require.Equal(t, 2, s.pushes)
 	require.Equal(t, 2, s.prs)
 	for _, v := range r.History {
 		if v.Invocation.StepID == "pull-request" {
@@ -277,35 +328,101 @@ func TestConfiguredPRRetry(t *testing.T) {
 		}
 	}
 }
-func TestFrozenLegacyCISchedulesV1(t *testing.T) {
-	data, err := os.ReadFile("testdata/legacy-software-change.yaml")
-	require.NoError(t, err)
-	d, err := definition.Parse(data)
-	require.NoError(t, err)
-	e := configuredExecution(t)
-	e.Definition = d
-	s := &configuredScenario{}
-	var suite testsuite.WorkflowTestSuite
-	env := suite.NewTestWorkflowEnvironment()
-	s.register(env)
-	env.ExecuteWorkflow(Workflow, e)
-	require.NoError(t, env.GetWorkflowError())
-	require.Equal(t, []string{"checkout-coder", "implement", "push", "checks", "checkout-reviewer", "review"}, s.calls)
-}
 func TestConfiguredPRPlacement(t *testing.T) {
 	e := configuredExecution(t)
 	for n := range e.Definition.Steps {
-		if e.Definition.Steps[n].ID == "push" {
+		if e.Definition.Steps[n].ID == "implement" {
 			e.Definition.Steps[n].Routes["completed"] = "investigate"
 		}
 	}
-	val := func(v string) contracts.Binding { b, _ := json.Marshal(v); return contracts.Binding{Value: b} }
-	e.Definition.Steps = append(e.Definition.Steps, contracts.Step{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]contracts.Binding{"result_contract": val("report"), "instructions": val("Investigate"), "task": val("task")}, Routes: map[string]string{"completed": "pull-request"}})
+	for n := range e.Definition.Steps {
+		if e.Definition.Steps[n].ID == "pull-request" {
+			e.Definition.Steps[n].With["candidate"] = operations.Binding{From: "steps.implement.candidate"}
+			e.Definition.Steps[n].With["body"] = operations.Binding{From: "steps.implement.summary"}
+		}
+	}
+	val := func(v string) operations.Binding { b, _ := json.Marshal(v); return operations.Binding{Value: b} }
+	e.Definition.Steps = append(e.Definition.Steps, definition.Step{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]operations.Binding{"result_contract": val("report"), "instructions": val("Investigate"), "task": val("task")}, Routes: map[string]string{"completed": "pull-request"}})
 	s := &configuredScenario{}
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	s.register(env)
 	env.ExecuteWorkflow(Workflow, e)
 	require.NoError(t, env.GetWorkflowError())
-	require.Equal(t, []string{"checkout-coder", "implement", "push", "report", "pr", "checks", "checkout-reviewer", "review"}, s.calls)
+	require.Equal(t, []string{"checkout-coder", "implement", "commit", "push", "report", "pr", "checks", "checkout-reviewer", "review", "commit", "push"}, s.calls)
+}
+
+func TestAgentCompletionPublishesWithIndependentRetries(t *testing.T) {
+	for _, kind := range []string{"implementation", "review"} {
+		t.Run(kind, func(t *testing.T) {
+			var suite testsuite.WorkflowTestSuite
+			env := suite.NewTestWorkflowEnvironment()
+			s := &configuredScenario{}
+			s.register(env)
+			commits := 0
+			env.RegisterActivityWithOptions(func(_ context.Context, i gitops.CommitInput) (gitops.CommitResult, error) {
+				commits++
+				require.Equal(t, "fix: task", i.CommitMessage)
+				if commits == 1 {
+					return gitops.CommitResult{}, errors.New("transient commit failure")
+				}
+				return gitops.CommitResult{Outcome: "completed", Candidate: gitops.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "base", Commit: "published", WorkingBranch: "factory/job"}}, nil
+			}, activity.RegisterOptions{Name: "CommitWorkspaceV1", DisableAlreadyRegisteredCheck: true})
+			e := configuredExecution(t)
+			step := e.Definition.Steps[0]
+			step.ID = "agent"
+			step.Routes = map[string]string{"completed": "end:approved"}
+			if kind == "review" {
+				delete(step.With, "feedback")
+				step.With["result_contract"] = operations.Binding{Value: json.RawMessage(`"review"`)}
+				step.With["candidate"] = operations.Binding{Value: json.RawMessage(`{"commit":"input"}`)}
+				step.Routes = map[string]string{"approved": "end:approved", "changes_requested": "end:changes_requested"}
+			}
+			delete(step.With, "candidate")
+			if kind == "review" {
+				step.With["candidate"] = operations.Binding{Value: json.RawMessage(`{"repository":"https://github.com/a/b.git","base_commit":"base","commit":"input","working_branch":"factory/job"}`)}
+				delete(step.With, "repository")
+				delete(step.With, "base_branch")
+				delete(step.With, "working_branch")
+			}
+			e.Definition.Start = step.ID
+			e.Definition.Steps = []definition.Step{step}
+			s.pushFailure = true
+			env.ExecuteWorkflow(Workflow, e)
+			require.NoError(t, env.GetWorkflowError())
+			require.Equal(t, 2, commits)
+			require.Equal(t, 2, s.pushes)
+			require.Equal(t, 1, s.codeAttempts+s.reviewAttempts)
+			var result execution.Result
+			require.NoError(t, env.GetWorkflowResult(&result))
+			require.JSONEq(t, `"factory/job"`, string(result.History[0].Result.Exports["working_branch"]))
+			require.JSONEq(t, `"fix: task"`, string(result.History[0].Result.Exports["commit_message"]))
+		})
+	}
+}
+
+func TestIncomingCandidateFollowsConfiguredFeedbackEdge(t *testing.T) {
+	for _, ci := range []bool{true, false} {
+		t.Run(fmt.Sprint(ci), func(t *testing.T) {
+			s := &configuredScenario{rejectCI: ci, rejectReview: !ci}
+			result, err := runConfigured(t, s)
+			require.NoError(t, err)
+			require.Len(t, s.codeInputs, 3)
+			var incoming gitops.CandidateRef
+			for _, v := range result.History {
+				if v.Invocation.StepID == "implement" && v.Invocation.Visit > 1 {
+					input := s.codeInputs[v.Invocation.Visit-1]
+					require.Equal(t, incoming, *input.Candidate)
+					require.Equal(t, workspace.For(v.Invocation, "coder"), input.Workspace)
+					require.NotEqual(t, s.codeInputs[0].Workspace, input.Workspace)
+				}
+				if (ci && v.Invocation.StepID == "checks") || (!ci && v.Invocation.StepID == "review") {
+					require.NoError(t, json.Unmarshal(v.Result.Exports["candidate"], &incoming))
+				}
+			}
+			for _, input := range s.preparations {
+				require.NoError(t, input.Workspace.ValidateFor(input.Invocation, input.WorkerID, workspace.PhaseCheckout))
+			}
+		})
+	}
 }

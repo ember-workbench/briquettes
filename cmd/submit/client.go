@@ -12,7 +12,8 @@ import (
 
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2aclient"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	factoryapi "github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
 const submissionHTTPTimeout = 45 * time.Second
@@ -34,14 +35,14 @@ func newJobClient(baseURL string, useA2A bool) *jobClient {
 	return client
 }
 
-func (client *jobClient) submit(ctx context.Context, job contracts.Job) (contracts.Submission, error) {
+func (client *jobClient) submit(ctx context.Context, job factoryapi.Request) (factoryapi.Submission, error) {
 	if client.a2a == nil {
-		var submission contracts.Submission
+		var submission factoryapi.Submission
 		err := client.request(ctx, http.MethodPost, "/jobs", job, &submission)
 		return submission, err
 	}
 
-	text := job.Inputs[contracts.FieldTask]
+	text := job.Inputs[operations.FieldTask]
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: text})
 	if job.ID != "" {
 		message.ID = job.ID
@@ -51,24 +52,22 @@ func (client *jobClient) submit(ctx context.Context, job contracts.Job) (contrac
 		Message: message,
 		Config:  &a2a.MessageSendConfig{Blocking: &blocking},
 		Metadata: map[string]any{"factory": struct {
-			Repository string            `json:"repository"`
-			BaseBranch string            `json:"base_branch"`
-			Workflow   string            `json:"workflow,omitempty"`
-			Inputs     map[string]string `json:"inputs,omitempty"`
-		}{Repository: job.Repository, BaseBranch: job.BaseBranch, Workflow: job.Workflow, Inputs: job.Inputs}},
+			Workflow string            `json:"workflow"`
+			Inputs   map[string]string `json:"inputs"`
+		}{Workflow: job.Workflow, Inputs: job.Inputs}},
 	})
 	if err != nil {
-		return contracts.Submission{}, err
+		return factoryapi.Submission{}, err
 	}
 	task, ok := result.(*a2a.Task)
 	if !ok {
-		return contracts.Submission{}, fmt.Errorf("expected an A2A task, got %T", result)
+		return factoryapi.Submission{}, fmt.Errorf("expected an A2A task, got %T", result)
 	}
-	return contracts.Submission{JobID: string(task.ID), StatusURL: "/jobs/" + string(task.ID)}, nil
+	return factoryapi.Submission{JobID: string(task.ID), StatusURL: "/jobs/" + string(task.ID)}, nil
 }
 
-func (client *jobClient) status(ctx context.Context, id string) (contracts.JobStatus, error) {
-	var status contracts.JobStatus
+func (client *jobClient) status(ctx context.Context, id string) (factoryapi.Status, error) {
+	var status factoryapi.Status
 	if client.a2a == nil {
 		err := client.request(ctx, http.MethodGet, "/jobs/"+id, nil, &status)
 		return status, err

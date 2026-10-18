@@ -8,7 +8,6 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/agent"
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/ember-workbench/briquettes/internal/githubpr"
@@ -20,7 +19,7 @@ import (
 // Configuration is the worker's composition root. Public descriptors never
 // carry the private environment/native configuration loaded here.
 type configuration struct {
-	Descriptor contracts.WorkerDescriptor
+	Descriptor definition.WorkerDescriptor
 	Workspaces *workspace.Manager
 	Artifacts  *artifact.Store
 	Git        *gitops.Activities
@@ -29,13 +28,15 @@ type configuration struct {
 	PR         *githubpr.Activities
 }
 
+const envWorkerID = "WORKER_ID"
+
 func loadConfig() (configuration, error) {
 	var c configuration
-	id := os.Getenv("WORKER_ID")
+	id := os.Getenv(envWorkerID)
 	if id == "" {
-		return c, fmt.Errorf("WORKER_ID is required")
+		return c, fmt.Errorf("%s is required", envWorkerID)
 	}
-	workers, err := definition.LoadWorkers(setting("WORKER_DIR", definition.DefaultWorkerDir))
+	workers, err := definition.LoadWorkers(setting(definition.EnvWorkerDirectory, definition.DefaultWorkerDir))
 	if err != nil {
 		return c, err
 	}
@@ -44,46 +45,46 @@ func loadConfig() (configuration, error) {
 		return c, fmt.Errorf("unknown worker %q", id)
 	}
 	c.Descriptor = descriptor
-	c.Artifacts, err = artifact.New(setting("ARTIFACT_DIR", "output/artifacts"))
-	if err != nil {
-		return c, err
-	}
 	needsWorkspace := false
 	for _, operation := range descriptor.Operations {
 		switch operation {
-		case contracts.OperationCheckout, contracts.OperationCommit, contracts.OperationPush, contracts.OperationExportPatch, contracts.OperationAgent:
+		case agent.Operation:
 			needsWorkspace = true
-		case contracts.OperationInspectCI, contracts.OperationCreatePR:
+		case githubci.Operation, githubpr.Operation:
 		default:
 			return c, fmt.Errorf("unknown worker operation %s", operation)
 		}
 	}
 	if needsWorkspace {
-		c.Workspaces, err = workspace.New(setting("WORKSPACE_ROOT", "output/workspaces"), descriptor.WorkspaceOwner)
+		c.Artifacts, err = artifact.New(setting(artifact.EnvDirectory, artifact.DefaultDirectory))
 		if err != nil {
 			return c, err
 		}
-		c.Git = &gitops.Activities{Workspaces: c.Workspaces, Artifacts: c.Artifacts, AuthorName: os.Getenv("GIT_AUTHOR_NAME"), AuthorEmail: os.Getenv("GIT_AUTHOR_EMAIL")}
+		c.Workspaces, err = workspace.New(setting(workspace.EnvRoot, workspace.DefaultRoot), descriptor.WorkspaceOwner)
+		if err != nil {
+			return c, err
+		}
+		c.Git = &gitops.Activities{Workspaces: c.Workspaces, Artifacts: c.Artifacts, Client: &gitops.Client{AuthorName: os.Getenv(gitops.EnvAuthorName), AuthorEmail: os.Getenv(gitops.EnvAuthorEmail)}}
 	}
-	if slices.Contains(descriptor.Operations, contracts.OperationAgent) {
+	if slices.Contains(descriptor.Operations, agent.Operation) {
 		native, err := harness.LoadConfig()
 		if err != nil {
 			return c, err
 		}
-		native.NativeConfigDir = os.Getenv("AGENT_NATIVE_CONFIG_DIR")
-		native.PassEnv = strings.FieldsFunc(os.Getenv("AGENT_PASS_ENV"), func(r rune) bool { return r == ',' || r == ' ' })
-		native.Command = os.Getenv("AGENT_COMMAND")
+		native.NativeConfigDir = os.Getenv(harness.EnvNativeConfigDirectory)
+		native.PassEnv = strings.FieldsFunc(os.Getenv(harness.EnvPassEnv), func(r rune) bool { return r == ',' || r == ' ' })
+		native.Command = os.Getenv(harness.EnvCommand)
 		briquettes, err := harness.New(native)
 		if err != nil {
 			return c, err
 		}
-		c.Agent = &agent.Activities{Committer: c.Git, Checkouts: c.Git, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts}
+		c.Agent = &agent.Activities{Checkouts: c.Git.Client, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts}
 	}
-	if slices.Contains(descriptor.Operations, contracts.OperationInspectCI) {
-		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv("GH_COMMAND")}}, Artifacts: c.Artifacts}
+	if slices.Contains(descriptor.Operations, githubci.Operation) {
+		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}}
 	}
-	if slices.Contains(descriptor.Operations, contracts.OperationCreatePR) {
-		c.PR = &githubpr.Activities{Command: githubci.CLI{Binary: os.Getenv("GH_COMMAND")}}
+	if slices.Contains(descriptor.Operations, githubpr.Operation) {
+		c.PR = &githubpr.Activities{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}
 	}
 	return c, nil
 }

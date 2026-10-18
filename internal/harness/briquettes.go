@@ -12,6 +12,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/process"
 )
 
+const sessionTempPattern = "factory-session-"
+
 type Config struct {
 	Backend         string
 	Model           string
@@ -47,7 +49,7 @@ type Briquettes struct {
 
 func New(config Config) (*Briquettes, error) {
 	switch config.Backend {
-	case "codex", "claude", "mock":
+	case BackendCodex, BackendClaude, BackendMock:
 	default:
 		return nil, fmt.Errorf("unsupported harness backend %q", config.Backend)
 	}
@@ -59,7 +61,7 @@ func New(config Config) (*Briquettes, error) {
 func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string, error) {
 	var err error
 	if request.SessionDir == "" {
-		request.SessionDir, err = os.MkdirTemp("", "factory-session-")
+		request.SessionDir, err = os.MkdirTemp("", sessionTempPattern)
 		if err != nil {
 			return "", err
 		}
@@ -72,14 +74,14 @@ func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string,
 }
 
 func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewing bool) (string, error) {
-	if briquettes.config.Backend == "mock" {
+	if briquettes.config.Backend == BackendMock {
 		return runStructuredMock(request)
 	}
 	if briquettes.config.APIKey == "" {
 		return "", fmt.Errorf("set %s for the %s backend", briquettes.config.KeyVariable, briquettes.config.Backend)
 	}
 
-	if briquettes.config.Backend == "claude" {
+	if briquettes.config.Backend == BackendClaude {
 		return briquettes.runClaude(ctx, request, reviewing)
 	}
 	return briquettes.runCodex(ctx, request, reviewing)
@@ -110,3 +112,10 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 	}
 	return nil
 }
+
+// Result selectors identify the structured response requested from the harness.
+const (
+	ResultImplementation = "implementation"
+	ResultReview         = "review"
+	ResultReport         = "report"
+)

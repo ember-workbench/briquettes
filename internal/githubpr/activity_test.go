@@ -3,12 +3,12 @@ package githubpr
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
-	"errors"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/temporal"
 )
@@ -16,8 +16,8 @@ import (
 const headSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const prURL = "https://github.com/example/project/pull/7"
 
-func input() contracts.PRInput {
-	return contracts.PRInput{Candidate: contracts.CandidateRef{Repository: "https://github.com/example/project.git", Commit: headSHA, WorkingBranch: "factory/job"}, BaseBranch: "main", Title: "Fix $(literal)\nmore task", Body: "Summary `literal`"}
+func input() Input {
+	return Input{Candidate: gitops.CandidateRef{Repository: "https://github.com/example/project.git", Commit: headSHA, WorkingBranch: "factory/job"}, BaseBranch: "main", Title: "Fix $(literal)\nmore task", Body: "Summary `literal`"}
 }
 func pr() map[string]any {
 	return map[string]any{"number": 7, "html_url": prURL, "state": "open", "merged_at": nil, "head": map[string]any{"sha": headSHA, "ref": "factory/job", "repo": map[string]any{"full_name": "example/project"}}, "base": map[string]any{"ref": "main", "repo": map[string]any{"full_name": "example/project"}}}

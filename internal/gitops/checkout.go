@@ -2,151 +2,88 @@ package gitops
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 
-	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
-// Checkout initializes a working branch or checks out an exact published
-// candidate. It owns repository setup independently of agent invocation.
-func (a *Activities) Checkout(ctx context.Context, input contracts.CheckoutInput) (contracts.CheckoutResult, error) {
-	if input.Candidate == nil {
-		return a.checkoutBranch(ctx, input)
-	}
-	var result contracts.CheckoutResult
-	if input.Repository != "" || input.BaseBranch != "" || input.WorkingBranch != "" {
-		return result, invalid("checkout requires either branch inputs or a candidate")
-	}
-	if err := validateCandidate(*input.Candidate); err != nil {
-		return result, err
-	}
-	lease, err := a.acquire(ctx, input.Invocation)
-	if err != nil {
-		return result, err
-	}
-	defer lease.Close()
-	digest, err := artifact.InputDigest(input)
-	if err != nil {
-		return result, err
-	}
-	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil {
-		return result, err
-	} else if found {
-		return result, a.VerifyCheckout(ctx, input.Candidate, lease)
-	}
-	checkout := filepath.Join(lease.Path(), "candidate")
-	saved, err := readCandidate(checkout)
-	if err != nil && !os.IsNotExist(err) {
-		return result, err
-	}
-	if os.IsNotExist(err) || saved != *input.Candidate {
-		if err := a.materialize(ctx, *input.Candidate, checkout); err != nil {
-			return result, err
-		}
-		if err := saveJSON(candidateStatePath(checkout), input.Candidate); err != nil {
-			return result, err
-		}
-	}
-	if err := a.VerifyCheckout(ctx, input.Candidate, lease); err != nil {
-		return result, err
-	}
-	if err := os.MkdirAll(filepath.Join(lease.Path(), "notes"), 0700); err != nil {
-		return result, err
-	}
-	result = contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: input.JobID, OwnerID: a.Workspaces.Owner()}, BaseCommit: input.Candidate.BaseCommit}
-	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
-}
-
-func candidateStatePath(repo string) string {
-	return filepath.Join(repo, ".git", "factory-candidate.json")
-}
-
-func readCandidate(repo string) (contracts.CandidateRef, error) {
-	var candidate contracts.CandidateRef
-	data, err := os.ReadFile(candidateStatePath(repo))
-	if err != nil {
-		return candidate, err
-	}
-	err = json.Unmarshal(data, &candidate)
-	return candidate, err
-}
-
-// VerifyCheckout only inspects local files under the caller's lease. It never
-// fetches, resets files, or repairs a missing checkout during an agent retry.
-func (a *Activities) VerifyCheckout(ctx context.Context, candidate *contracts.CandidateRef, lease *workspace.Lease) error {
+// prepare pins a visit source and recovers initialization without replacing established work.
+func (c *Client) prepare(ctx context.Context, input CheckoutInput, digest string, lease *workspace.Lease) (CheckoutResult, error) {
+	var result CheckoutResult
+	intentPath := filepath.Join(lease.Dir(), preparationFile)
+	stage := filepath.Join(lease.Dir(), initializationDirectory)
 	repo := lease.Path()
-	var repository, base, branch string
-	if candidate == nil {
-		state, err := readState(repo)
+	prep, found, err := readPreparation(intentPath, digest)
+	if err != nil {
+		return result, err
+	}
+	if !found {
+		entries, err := os.ReadDir(repo)
 		if err != nil {
-			if os.IsNotExist(err) {
-				return invalid("coding requires a completed git.checkout: %v", err)
+			return result, err
+		}
+		if len(entries) != 0 {
+			return result, invalid("unprepared workspace contains files")
+		}
+		prep.InputDigest = digest
+		if input.Candidate != nil {
+			prep.Source = *input.Candidate
+			prep.State = repositoryState{Repository: prep.Source.Repository, BaseBranch: input.BaseBranch, BaseCommit: prep.Source.BaseCommit, WorkingBranch: prep.Source.WorkingBranch, LastPushed: prep.Source.Commit}
+			// Persist the exact supplied source before any materialization.
+		} else {
+			if err := os.RemoveAll(stage); err != nil {
+				return result, err
 			}
-			return err
+			if _, err := c.git(ctx, lease.Dir(), "clone", "--depth=1", "--no-local", "--no-tags", "--single-branch", "--branch", input.BaseBranch, "--", input.Repository, stage); err != nil {
+				return result, err
+			}
+			base, err := c.git(ctx, stage, "rev-parse", "HEAD")
+			if err != nil {
+				return result, err
+			}
+			if _, err := c.git(ctx, stage, "switch", "-c", input.WorkingBranch); err != nil {
+				return result, err
+			}
+			prep.Source = CandidateRef{Repository: input.Repository, BaseCommit: base, Commit: base, WorkingBranch: input.WorkingBranch}
+			prep.State = repositoryState{Repository: input.Repository, BaseBranch: input.BaseBranch, BaseCommit: base, WorkingBranch: input.WorkingBranch}
 		}
-		repository, base, branch = state.Repository, state.BaseCommit, state.WorkingBranch
-	} else {
-		if err := validateCandidate(*candidate); err != nil {
-			return err
+		if err := saveJSON(intentPath, prep); err != nil {
+			return result, err
 		}
-		repo = filepath.Join(repo, "candidate")
-		saved, err := readCandidate(repo)
-		if err != nil && !os.IsNotExist(err) {
-			return err
+	}
+	if _, err := os.Stat(statePath(repo)); os.IsNotExist(err) {
+		if prep.Initialized {
+			return result, invalid("established repository state is missing")
 		}
-		if os.IsNotExist(err) || saved != *candidate {
-			return invalid("review requires git.checkout for the supplied candidate")
+		if !c.stageReady(ctx, stage, prep.Source) {
+			if err := c.materialize(ctx, prep.Source, stage); err != nil {
+				return result, err
+			}
 		}
-		repository, base = candidate.Repository, candidate.BaseCommit
-	}
-	// Read the configured URL, without Git transport rewrites.
-	origin, err := a.git(ctx, repo, nil, "config", "--local", "--get", "remote.origin.url")
-	if err != nil && !gitExitCode(err, 1) {
-		return err
-	}
-	if err != nil || origin != repository {
-		return invalid("checkout repository does not match its recorded identity")
-	}
-	head, err := a.git(ctx, repo, nil, "rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
-	if _, err := a.git(ctx, repo, nil, "merge-base", "--is-ancestor", base, head); err != nil {
-		if gitExitCode(err, 1) {
-			return invalid("checkout no longer contains its baseline")
+		// Stage remains intact until the checkout and metadata are durably published.
+		if err := copyCheckoutTree(stage, repo); err != nil {
+			return result, err
 		}
-		return err
-	}
-	actualBranch, err := a.git(ctx, repo, nil, "symbolic-ref", "--quiet", "--short", "HEAD")
-	if err != nil && !gitExitCode(err, 1) {
-		return err
-	}
-	if candidate == nil {
-		if err != nil || actualBranch != branch {
-			return invalid("coding checkout is not on its working branch")
+		if err := saveJSON(candidateStatePath(repo), prep.Source); err != nil {
+			return result, err
 		}
-		return nil // Partial coding changes must survive retries.
+		if err := saveJSON(statePath(repo), prep.State); err != nil {
+			return result, err
+		}
+	} else if err != nil {
+		return result, err
 	}
-	if head != candidate.Commit || err == nil {
-		return invalid("review checkout is not detached at the supplied candidate")
+	if err := c.VerifyCheckout(ctx, prep.Source, lease); err != nil {
+		return result, err
 	}
-	status, err := a.git(ctx, repo, nil, "status", "--porcelain", "--untracked-files=all", "--ignored")
-	if err != nil {
-		return err
+	prep.Initialized = true
+	if err := saveJSON(intentPath, prep); err != nil {
+		return result, err
 	}
-	if status != "" {
-		return invalid("review checkout has modified or extra files")
+	if err := os.RemoveAll(stage); err != nil {
+		return result, err
 	}
-	return nil
-}
-
-func gitExitCode(err error, code int) bool {
-	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == code
+	result = CheckoutResult{Outcome: OutcomeCompleted, Workspace: input.Workspace, Candidate: prep.Source}
+	return result, nil
 }

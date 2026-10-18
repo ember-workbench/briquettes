@@ -9,16 +9,28 @@ import (
 	"strings"
 )
 
+const (
+	codexCommand               = "codex"
+	codexTempPattern           = "factory-codex-"
+	codexAnswerFile            = "answer.json"
+	codexSchemaFile            = "review-schema.json"
+	codexSandboxFullAccess     = "danger-full-access"
+	codexSandboxReadOnly       = "read-only"
+	codexSandboxWorkspaceWrite = "workspace-write"
+	codexProviderID            = "factory_gateway"
+	codexProviderPrefix        = "model_providers." + codexProviderID + "."
+)
+
 func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, reviewing bool) (string, error) {
 	// Codex writes its final answer to a file. Keep protocol output and the
 	// review schema outside the repository being edited or inspected.
-	scratch, err := os.MkdirTemp("", "factory-codex-")
+	scratch, err := os.MkdirTemp("", codexTempPattern)
 	if err != nil {
 		return "", fmt.Errorf("create Codex scratch directory: %w", err)
 	}
 	defer os.RemoveAll(scratch)
 
-	answerPath := filepath.Join(scratch, "answer.json")
+	answerPath := filepath.Join(scratch, codexAnswerFile)
 	args := []string{
 		"-a", "never",
 		"exec",
@@ -31,7 +43,7 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 
 	schema := request.ResultSchema
 	if len(schema) > 0 {
-		schemaPath := filepath.Join(scratch, "review-schema.json")
+		schemaPath := filepath.Join(scratch, codexSchemaFile)
 		if err := os.WriteFile(schemaPath, schema, 0600); err != nil {
 			return "", fmt.Errorf("write review schema: %w", err)
 		}
@@ -43,7 +55,7 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 
 	// '-' reads the task from stdin. Task text is never parsed as CLI options.
 	args = append(args, "-")
-	if err := briquettes.execute(ctx, request, "codex", args); err != nil {
+	if err := briquettes.execute(ctx, request, codexCommand, args); err != nil {
 		return "", err
 	}
 	answer, err := os.ReadFile(answerPath)
@@ -57,12 +69,12 @@ func (briquettes *Briquettes) codexSandbox(reviewing bool) string {
 	// Docker is the outer boundary in the default demo. This is appropriate for
 	// trusted local jobs, not mutually untrusted tenants sharing one worker.
 	if briquettes.config.ExternalSandbox {
-		return "danger-full-access"
+		return codexSandboxFullAccess
 	}
 	if reviewing {
-		return "read-only"
+		return codexSandboxReadOnly
 	}
-	return "workspace-write"
+	return codexSandboxWorkspaceWrite
 }
 
 func (briquettes *Briquettes) codexProviderArgs() []string {
@@ -74,13 +86,13 @@ func (briquettes *Briquettes) codexProviderArgs() []string {
 	// Select a provider explicitly. Merely exporting OPENAI_BASE_URL allowed
 	// this Codex version to use its built-in OpenAI endpoint and auth instead.
 	return []string{
-		"-c", `model_provider="factory_gateway"`,
-		"-c", `model_providers.factory_gateway.name="Factory gateway"`,
-		"-c", "model_providers.factory_gateway.base_url=" + strconv.Quote(baseURL),
-		"-c", `model_providers.factory_gateway.wire_api="responses"`,
-		"-c", `model_providers.factory_gateway.env_key="CODEX_API_KEY"`,
-		"-c", "model_providers.factory_gateway.requires_openai_auth=false",
-		"-c", "model_providers.factory_gateway.supports_websockets=false",
+		"-c", "model_provider=" + strconv.Quote(codexProviderID),
+		"-c", codexProviderPrefix + `name="Factory gateway"`,
+		"-c", codexProviderPrefix + "base_url=" + strconv.Quote(baseURL),
+		"-c", codexProviderPrefix + `wire_api="responses"`,
+		"-c", codexProviderPrefix + "env_key=" + strconv.Quote(EnvCodexAPIKey),
+		"-c", codexProviderPrefix + "requires_openai_auth=false",
+		"-c", codexProviderPrefix + "supports_websockets=false",
 		"-c", `web_search="disabled"`,
 	}
 }

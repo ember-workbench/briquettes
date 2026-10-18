@@ -14,14 +14,14 @@ import (
 
 	"github.com/a2aproject/a2a-go/a2asrv"
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/execution"
 )
 
 // Jobs is the application boundary used by both transports. The implementation
 // is backed by Temporal; the handlers don't need a Temporal client or SDK types.
 type Jobs interface {
-	Submit(context.Context, contracts.Job) (contracts.Submission, error)
-	Status(context.Context, string) (contracts.JobStatus, error)
+	Submit(context.Context, Request) (Submission, error)
+	Status(context.Context, string) (Status, error)
 	Cancel(context.Context, string) error
 	Health(context.Context) error
 }
@@ -54,7 +54,7 @@ func NewHandler(jobs Jobs, config Config) http.Handler {
 }
 
 func (server *server) submit(w http.ResponseWriter, r *http.Request) {
-	var job contracts.Job
+	var job Request
 	if err := decodeJSON(w, r, &job); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -104,7 +104,7 @@ func (server *server) health(w http.ResponseWriter, r *http.Request) {
 
 func (server *server) artifact(w http.ResponseWriter, r *http.Request) {
 	id, name := r.PathValue("id"), r.PathValue("file")
-	if contracts.ValidJobID(id) && server.config.Artifacts != nil && len(name) == 64 {
+	if execution.ValidID(id) && server.config.Artifacts != nil && len(name) == 64 {
 		ref, err := server.config.Artifacts.Reference(id, name)
 		if err != nil {
 			http.NotFound(w, r)
@@ -169,9 +169,9 @@ func writeError(w http.ResponseWriter, status int, err error) {
 func writeServiceError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	switch {
-	case errors.Is(err, contracts.ErrInvalidJob):
+	case errors.Is(err, ErrInvalidJob):
 		status = http.StatusBadRequest
-	case errors.Is(err, contracts.ErrJobNotFound):
+	case errors.Is(err, ErrJobNotFound):
 		status = http.StatusNotFound
 	}
 	slog.Error("factory request failed", "error", err)

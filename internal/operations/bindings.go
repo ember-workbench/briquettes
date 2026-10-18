@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/ember-workbench/briquettes/internal/githubpr"
 )
 
 // ResolveBinding reads declared inputs, the incoming result, or a named step’s
 // latest output. It reports absence separately so optional inputs stay optional.
-func ResolveBinding(b contracts.Binding, state contracts.BindingState) (json.RawMessage, bool, error) {
+func ResolveBinding(b Binding, state BindingState) (json.RawMessage, bool, error) {
 	if b.From == "" {
 		return b.Value, len(b.Value) > 0, nil
 	}
@@ -18,29 +21,25 @@ func ResolveBinding(b contracts.Binding, state contracts.BindingState) (json.Raw
 	var raw json.RawMessage
 	var ok bool
 	switch {
-	case len(parts) == 2 && parts[0] == contracts.ReferenceRequest:
+	case len(parts) == 2 && parts[0] == ReferenceRequest:
 		var value string
 		switch parts[1] {
-		case contracts.FieldRepository:
-			value = state.Request.Repository
-		case contracts.FieldBaseBranch:
-			value = state.Request.BaseBranch
-		case contracts.FieldWorkflow:
-			value = state.Request.Workflow
+		case FieldWorkflow:
+			value = state.Workflow
 		default:
 			return nil, false, fmt.Errorf("invalid request reference %q", b.From)
 		}
 		raw, _ = json.Marshal(value)
 		ok = true
-	case len(parts) == 2 && parts[0] == contracts.ReferenceInputs:
+	case len(parts) == 2 && parts[0] == ReferenceInputs:
 		var value string
 		value, ok = state.Inputs[parts[1]]
 		if ok {
 			raw, _ = json.Marshal(value)
 		}
-	case len(parts) == 2 && parts[0] == contracts.ReferenceIncoming:
+	case len(parts) == 2 && parts[0] == ReferenceIncoming:
 		raw, ok = state.Incoming.Exports[parts[1]]
-	case len(parts) == 3 && parts[0] == contracts.ReferenceSteps:
+	case len(parts) == 3 && parts[0] == ReferenceSteps:
 		raw, ok = state.Outputs[parts[1]].Exports[parts[2]]
 	default:
 		return nil, false, fmt.Errorf("invalid reference %q", b.From)
@@ -52,89 +51,62 @@ func ResolveBinding(b contracts.Binding, state contracts.BindingState) (json.Raw
 }
 
 // BuildInput resolves bindings into the operation’s concrete request type and
-// adds worker identity from the frozen execution. The any return value
+// preserves the supplied invocation identity from the frozen execution. The any return value
 // exists only at the Temporal SDK boundary; it is never an arbitrary task payload.
-func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.BindingState) (string, any, error) {
-	c, err := Describe(step)
+func BuildInput(operation string, bindings map[string]Binding, inv execution.Invocation, state BindingState) (Contract, any, error) {
+	c, err := Describe(operation, bindings)
 	if err != nil {
-		return "", nil, err
+		return Contract{}, nil, err
 	}
 	values := map[string]json.RawMessage{}
-	for key, b := range step.With {
+	for key, b := range bindings {
 		field, known := c.Inputs[key]
 		if !known {
-			return "", nil, fmt.Errorf("unknown input %s", key)
+			return Contract{}, nil, fmt.Errorf("unknown input %s", key)
 		}
 		raw, ok, err := ResolveBinding(b, state)
 		if err != nil {
-			return "", nil, err
+			return Contract{}, nil, err
 		}
 		if !ok {
 			if field.Optional {
 				continue
 			}
-			return "", nil, fmt.Errorf("missing input %s at %s", key, step.ID)
+			return Contract{}, nil, fmt.Errorf("missing input %s at %s", key, inv.StepID)
 		}
 		if err := ValidateValue(field.Kind, raw); err != nil {
-			return "", nil, err
+			return Contract{}, nil, err
 		}
 		values[key] = raw
 	}
 	encoded, err := json.Marshal(values)
 	if err != nil {
-		return "", nil, err
+		return Contract{}, nil, err
 	}
-	inv.WorkerID = step.Worker
-	inv.WorkerRevision = state.Workers[step.Worker].Revision
 	switch c.Activity {
-	case contracts.CheckoutActivity:
-		var v contracts.CheckoutInput
+	case githubpr.ActivityName:
+		var v githubpr.Input
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
-		return c.Activity, v, err
-	case contracts.CommitWorkspaceActivity:
-		var v contracts.CommitInput
+		return c, v, err
+	case githubci.ActivityName:
+		var v githubci.Input
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
-		return c.Activity, v, err
-	case contracts.PushCandidateActivity:
-		var v contracts.PushInput
-		err = json.Unmarshal(encoded, &v)
-		v.Invocation = inv
-		return c.Activity, v, err
-	case contracts.ExportPatchActivity:
-		var v contracts.ExportInput
-		err = json.Unmarshal(encoded, &v)
-		v.Invocation = inv
-		return c.Activity, v, err
-	case contracts.CreateGitHubPRActivity:
-		var v contracts.PRInput
-		err = json.Unmarshal(encoded, &v)
-		v.Invocation = inv
-		return c.Activity, v, err
-	case contracts.InspectGitHubCommitCIActivity:
-		var v contracts.CommitCIInput
-		err = json.Unmarshal(encoded, &v)
-		v.Invocation = inv
-		return c.Activity, v, err
-	case contracts.InspectGitHubCIActivity:
-		var v contracts.CIInput
-		err = json.Unmarshal(encoded, &v)
-		v.Invocation = inv
-		return c.Activity, v, err
+		return c, v, err
 	default:
-		var context contracts.AgentContext
+		var context agent.AgentContext
 		if err = json.Unmarshal(encoded, &context); err != nil {
-			return "", nil, err
+			return Contract{}, nil, err
 		}
 		switch c.Activity {
-		case contracts.ImplementActivity:
-			return c.Activity, contracts.ImplementationInput{Invocation: inv, AgentContext: context}, nil
-		case contracts.AgentReviewActivity:
-			return c.Activity, contracts.AgentReviewInput{Invocation: inv, AgentContext: context}, nil
-		case contracts.ReportActivity:
-			return c.Activity, contracts.ReportInput{Invocation: inv, AgentContext: context}, nil
+		case agent.ImplementActivity:
+			return c, agent.ImplementationInput{Invocation: inv, AgentContext: context}, nil
+		case agent.AgentReviewActivity:
+			return c, agent.AgentReviewInput{Invocation: inv, AgentContext: context}, nil
+		case agent.ReportActivity:
+			return c, agent.ReportInput{Invocation: inv, AgentContext: context}, nil
 		}
 	}
-	return "", nil, fmt.Errorf("unknown activity %s", c.Activity)
+	return Contract{}, nil, fmt.Errorf("unknown activity %s", c.Activity)
 }
