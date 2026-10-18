@@ -28,7 +28,7 @@ func main() {
 }
 
 func run() error {
-	catalog, err := definition.Load(setting("WORKFLOW_DIR", "config/workflows"), setting("WORKER_DESCRIPTOR_DIR", "config/workers"), setting("PERSONA_DIR", "config/personas"))
+	catalog, err := definition.Load(setting("WORKFLOW_DIR", "config/workflows"))
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
 	}

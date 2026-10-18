@@ -55,7 +55,7 @@ func checkoutCodingRepository(t *testing.T, a *Activities) contracts.CheckoutRes
 }
 func changeWorkspace(t *testing.T, a *Activities) {
 	t.Helper()
-	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: "job", OwnerID: "coder"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestCommitLostReply(t *testing.T) {
 	if first.Candidate.Commit != second.Candidate.Commit {
 		t.Fatal("retry created another commit")
 	}
-	lease, _ := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	lease, _ := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", OwnerID: "coder"})
 	defer lease.Close()
 	if got := testGit(t, lease.Path(), "log", "-1", "--format=%B"); got != input.CommitMessage {
 		t.Fatalf("message changed: %q", got)
@@ -224,7 +224,7 @@ func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", OwnerID: "coder"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestCommitRetryRejectsNewEditsWithoutErasingThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", OwnerID: "coder"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestCommitRetryPreservesUnexpectedStagedChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", OwnerID: "coder"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", OwnerID: "coder"})
 	if err != nil {
 		t.Fatal(err)
 	}

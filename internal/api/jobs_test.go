@@ -63,7 +63,7 @@ func (c *captureTemporal) ExecuteWorkflow(_ context.Context, options client.Star
 func configuredJobs(t *testing.T) (*TemporalJobs, *captureTemporal) {
 	t.Helper()
 	root := t.TempDir()
-	for _, dir := range []string{"workflows", "workers", "personas"} {
+	for _, dir := range []string{"workflows"} {
 		os.Mkdir(filepath.Join(root, dir), 0700)
 	}
 	workflow, err := os.ReadFile("../../config/workflows/software-change.yaml")
@@ -78,32 +78,19 @@ outcomes: [reported]
 inputs:
   issue_url: {type: url, required: true}
 defaults: {on_limit: 'end:reported'}
+workers:
+  coder: {queue: factory-v1-coder, revision: '1', workspace_owner: coder}
 steps:
   - id: investigate
     operation: agent.run
     worker: coder
-    persona: coder
     with:
       result_contract: {value: report}
       instructions: {value: Investigate the supplied issue}
       task: {from: inputs.issue_url}
     routes: {completed: 'end:reported'}
 `), 0600)
-	workers := []contracts.WorkerDescriptor{
-		{ID: "coder", Queue: "coder", Revision: "1", WorkspaceOwner: "coder", Personas: []string{"coder"}, Operations: []string{"git.checkout", "agent.run", "git.commit", "git.push"}},
-		{ID: "reviewer", Queue: "reviewer", Revision: "1", WorkspaceOwner: "reviewer", Personas: []string{"reviewer"}, Operations: []string{"git.checkout", "agent.run"}},
-		{ID: "github", Queue: "github", Revision: "1", Operations: []string{"github.ci.inspect", "github.pr.create"}},
-	}
-	for _, w := range workers {
-		data, _ := json.Marshal(w)
-		os.WriteFile(filepath.Join(root, "workers", w.ID+".yaml"), data, 0600)
-	}
-	for _, id := range []string{"coder", "reviewer"} {
-		p := contracts.PersonaDescriptor{ID: id, Revision: "1", Instructions: id, ResultContracts: []string{"implementation", "review", "report"}}
-		data, _ := json.Marshal(p)
-		os.WriteFile(filepath.Join(root, "personas", id+".yaml"), data, 0600)
-	}
-	catalog, err := definition.Load(filepath.Join(root, "workflows"), filepath.Join(root, "workers"), filepath.Join(root, "personas"))
+	catalog, err := definition.Load(filepath.Join(root, "workflows"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +212,7 @@ func TestA2AInputsWithoutText(t *testing.T) {
 }
 
 func TestConfiguredSubmissionDoesNotInventDemoTask(t *testing.T) {
-	catalog, err := definition.Load("../../config/workflows", "../../config/workers", "../../config/personas")
+	catalog, err := definition.Load("../../config/workflows")
 	if err != nil {
 		t.Fatal(err)
 	}

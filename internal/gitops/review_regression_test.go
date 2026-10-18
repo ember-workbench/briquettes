@@ -19,7 +19,7 @@ func TestCommitRespectsIgnoreAndPreservesRepositoryConfiguration(t *testing.T) {
 	a, _ := fixture(t)
 	checkoutCodingRepository(t, a)
 	ctx := context.Background()
-	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", OwnerID: "coder"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestCheckoutAndCommitRelativeSymlinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
+	lease, err := a.Workspaces.Acquire(context.Background(), contracts.WorkspaceID{JobID: "job", OwnerID: "coder"})
 	if err != nil {
 		t.Fatal(err)
 	}

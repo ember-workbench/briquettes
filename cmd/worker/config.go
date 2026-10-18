@@ -31,13 +31,17 @@ type configuration struct {
 
 func loadConfig() (configuration, error) {
 	var c configuration
-	file := os.Getenv("WORKER_DESCRIPTOR_FILE")
-	if file == "" {
-		return c, fmt.Errorf("WORKER_DESCRIPTOR_FILE is required")
+	id := os.Getenv("WORKER_ID")
+	if id == "" {
+		return c, fmt.Errorf("WORKER_ID is required")
 	}
-	descriptor, err := definition.LoadWorker(file)
+	catalog, err := definition.Load(setting("WORKFLOW_DIR", "config/workflows"))
 	if err != nil {
 		return c, err
+	}
+	descriptor, ok := catalog.Worker(id)
+	if !ok {
+		return c, fmt.Errorf("unknown worker %q", id)
 	}
 	c.Descriptor = descriptor
 	c.Artifacts, err = artifact.New(setting("ARTIFACT_DIR", "output/artifacts"))
@@ -62,17 +66,6 @@ func loadConfig() (configuration, error) {
 		c.Git = &gitops.Activities{Workspaces: c.Workspaces, Artifacts: c.Artifacts, AuthorName: os.Getenv("GIT_AUTHOR_NAME"), AuthorEmail: os.Getenv("GIT_AUTHOR_EMAIL")}
 	}
 	if slices.Contains(descriptor.Operations, "agent.run") {
-		file := os.Getenv("PERSONA_FILE")
-		if file == "" {
-			return c, fmt.Errorf("PERSONA_FILE is required for an agent worker")
-		}
-		persona, err := definition.LoadPersona(file)
-		if err != nil {
-			return c, err
-		}
-		if persona.ID != descriptor.WorkspaceOwner || !slices.Contains(descriptor.Personas, persona.ID) {
-			return c, fmt.Errorf("persona does not match worker workspace owner")
-		}
 		native, err := harness.LoadConfig()
 		if err != nil {
 			return c, err
@@ -84,7 +77,7 @@ func loadConfig() (configuration, error) {
 		if err != nil {
 			return c, err
 		}
-		c.Agent = &agent.Activities{Committer: c.Git, Checkouts: c.Git, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts, Persona: persona}
+		c.Agent = &agent.Activities{Committer: c.Git, Checkouts: c.Git, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts}
 	}
 	if slices.Contains(descriptor.Operations, "github.ci.inspect") {
 		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv("GH_COMMAND")}}, Artifacts: c.Artifacts}

@@ -7,7 +7,7 @@ import (
 )
 
 // prepareSession copies only the supported native settings into an empty home.
-// It does not copy prior conversations or discover another persona’s home.
+// It does not copy prior conversations or discover another worker’s home.
 func (briquettes *Briquettes) prepareSession(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err

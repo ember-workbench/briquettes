@@ -12,7 +12,7 @@ import (
 func TestAgentInstructionFilesBinding(t *testing.T) {
 	for _, kind := range []string{"implementation", "review", "report"} {
 		t.Run(kind, func(t *testing.T) {
-			step := contracts.Step{Worker: "worker", Persona: "persona", Operation: "agent.run", With: map[string]contracts.Binding{
+			step := contracts.Step{Worker: "worker", Operation: "agent.run", With: map[string]contracts.Binding{
 				"result_contract": literal(kind), "instructions": literal("step guidance"), "task": literal("task"),
 				"instruction_files": literal([]string{"team-guide.txt", "docs/role-guidance.md"}),
 			}}
@@ -43,11 +43,11 @@ func TestAgentInstructionsAreOptional(t *testing.T) {
 	for _, kind := range []string{"implementation", "review", "report"} {
 		for _, fileGuidance := range []bool{false, true} {
 			t.Run(kind+fmt.Sprint(fileGuidance), func(t *testing.T) {
-				step := contracts.Step{Worker: "worker", Persona: "persona", Operation: "agent.run", With: map[string]contracts.Binding{
+				step := contracts.Step{Worker: "worker", Operation: "agent.run", With: map[string]contracts.Binding{
 					"result_contract": literal(kind), "task": literal("task"),
 				}, Routes: map[string]string{"completed": "end:done"}}
 				if kind != "report" {
-					step.With["checkout"] = literal(contracts.WorkspaceID{JobID: "job", PersonaID: "persona"})
+					step.With["checkout"] = literal(contracts.WorkspaceID{JobID: "job", OwnerID: "files"})
 				}
 				if kind == "review" {
 					step.With["candidate"] = literal(contracts.CandidateRef{Commit: "candidate"})
@@ -56,10 +56,9 @@ func TestAgentInstructionsAreOptional(t *testing.T) {
 				if fileGuidance {
 					step.With["instruction_files"] = literal([]string{"guide.md"})
 				}
-				workers := map[string]contracts.WorkerDescriptor{"worker": {WorkspaceOwner: "persona", Personas: []string{"persona"}, Operations: []string{"agent.run"}}}
-				personas := map[string]contracts.PersonaDescriptor{"persona": {ResultContracts: []string{kind}}}
-				require.NoError(t, ValidateStep(step, workers, personas))
-				_, _, err := BuildInput(step, contracts.Invocation{}, contracts.BindingState{Workers: workers, Personas: personas})
+				workers := map[string]contracts.WorkerDescriptor{"worker": {WorkspaceOwner: "files", Operations: []string{"agent.run"}}}
+				require.NoError(t, ValidateStep(step, workers))
+				_, _, err := BuildInput(step, contracts.Invocation{}, contracts.BindingState{Workers: workers})
 				require.NoError(t, err)
 			})
 		}

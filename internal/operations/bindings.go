@@ -38,7 +38,7 @@ func ResolveBinding(b contracts.Binding, state contracts.BindingState) (json.Raw
 }
 
 // BuildInput resolves bindings into the operation’s concrete request type and
-// adds worker/persona identity from the frozen execution. The any return value
+// adds worker identity from the frozen execution. The any return value
 // exists only at the Temporal SDK boundary; it is never an arbitrary task payload.
 func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.BindingState) (string, any, error) {
 	c, err := Describe(step)
@@ -113,16 +113,13 @@ func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.B
 		if err = json.Unmarshal(encoded, &context); err != nil {
 			return "", nil, err
 		}
-		p := state.Personas[step.Persona]
-		context.PersonaInstructions = p.Instructions
-		id := contracts.AgentIdentity{PersonaID: p.ID, PersonaRevision: p.Revision}
 		switch c.Activity {
 		case "ImplementV1":
-			return c.Activity, contracts.ImplementationInput{Invocation: inv, AgentIdentity: id, AgentContext: context}, nil
+			return c.Activity, contracts.ImplementationInput{Invocation: inv, AgentContext: context}, nil
 		case "ReviewV1":
-			return c.Activity, contracts.AgentReviewInput{Invocation: inv, AgentIdentity: id, AgentContext: context}, nil
+			return c.Activity, contracts.AgentReviewInput{Invocation: inv, AgentContext: context}, nil
 		case "ReportV1":
-			return c.Activity, contracts.ReportInput{Invocation: inv, AgentIdentity: id, AgentContext: context}, nil
+			return c.Activity, contracts.ReportInput{Invocation: inv, AgentContext: context}, nil
 		}
 	}
 	return "", nil, fmt.Errorf("unknown activity %s", c.Activity)

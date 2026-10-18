@@ -13,7 +13,11 @@ import (
 // inform the new agent. Prompt text cannot grant deployment-level permissions.
 func BuildPrompt(input contracts.AgentContext, runtime contracts.InvocationContext) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Persona instructions:\n%s\n\n", input.PersonaInstructions)
+	fmt.Fprint(&b, "Execution protocol:\nReturn the requested structured response. The worker owns commits, pushes, and pull requests; do not perform those operations yourself.\n")
+	if runtime.ResultContract == "review" {
+		fmt.Fprint(&b, "Review the supplied exact candidate without modifying its files.\n")
+	}
+	fmt.Fprintln(&b)
 	for _, file := range runtime.InstructionFiles {
 		fmt.Fprintf(&b, "Project instruction file (.workflow/%s):\n%s\n\n", file.Path, file.Content)
 	}

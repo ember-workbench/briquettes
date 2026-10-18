@@ -47,9 +47,8 @@ func agentFixture(t *testing.T) (*Activities, *fakeHarness, contracts.Implementa
 	manager, _ := workspace.New(t.TempDir(), "coder")
 	store, _ := artifact.New(t.TempDir())
 	fake := &fakeHarness{}
-	persona := contracts.PersonaDescriptor{ID: "coder", Revision: "1", Instructions: "Implement carefully", ResultContracts: []string{"implementation", "report"}}
-	a := &Activities{Harness: fake, Workspaces: manager, Artifacts: store, Persona: persona}
-	input := contracts.ImplementationInput{Invocation: contracts.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "flow"}, AgentIdentity: contracts.AgentIdentity{PersonaID: "coder", PersonaRevision: "1"}, AgentContext: contracts.AgentContext{PersonaInstructions: persona.Instructions, Instructions: "Implement", Task: "fix slugify", IssueURL: "https://trollee.example/issues/123", ResultContract: "implementation"}}
+	a := &Activities{Harness: fake, Workspaces: manager, Artifacts: store}
+	input := contracts.ImplementationInput{Invocation: contracts.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "flow"}, AgentContext: contracts.AgentContext{Instructions: "Implement", Task: "fix slugify", IssueURL: "https://trollee.example/issues/123", ResultContract: "implementation"}}
 	return a, fake, input
 }
 
@@ -95,7 +94,7 @@ func TestRevisionFreshContext(t *testing.T) {
 func TestReportDoesNotRequireGit(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	fake.response = `{"summary":"triaged","report":"investigation details"}`
-	report := contracts.ReportInput{Invocation: input.Invocation, AgentIdentity: input.AgentIdentity, AgentContext: input.AgentContext}
+	report := contracts.ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	report.ResultContract = "report"
 	result, err := a.Report(context.Background(), report)
 	if err != nil || result.Report.ID == "" {
@@ -106,13 +105,13 @@ func TestReportDoesNotRequireGit(t *testing.T) {
 	}
 }
 
-func TestAgentRejectsWrongPersonaAndMessage(t *testing.T) {
+func TestAgentRejectsWrongModeAndMessage(t *testing.T) {
 	a, fake, input, _, _ := implementationFixture(t)
-	input.PersonaRevision = "2"
+	input.ResultContract = "review"
 	if _, err := a.Implement(context.Background(), input); err == nil {
-		t.Fatal("wrong persona accepted")
+		t.Fatal("wrong mode accepted")
 	}
-	input.PersonaRevision = "1"
+	input.ResultContract = "implementation"
 	fake.response = `{"summary":"done"}`
 	if _, err := a.Implement(context.Background(), input); err == nil {
 		t.Fatal("missing commit message accepted")
@@ -121,13 +120,12 @@ func TestAgentRejectsWrongPersonaAndMessage(t *testing.T) {
 
 func TestReviewDoesNotPrepareMissingCheckout(t *testing.T) {
 	a, fake, input := agentFixture(t)
-	a.Persona.ResultContracts = []string{"review"}
 	a.Checkouts = &gitops.Activities{Workspaces: a.Workspaces, Artifacts: a.Artifacts}
 	fake.response = `{"summary":"reviewed","approved":true}`
-	review := contracts.AgentReviewInput{Invocation: input.Invocation, AgentIdentity: input.AgentIdentity, AgentContext: input.AgentContext}
+	review := contracts.AgentReviewInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	review.ResultContract = "review"
 	review.Candidate = &contracts.CandidateRef{Commit: "candidate"}
-	review.Checkout = &contracts.WorkspaceID{JobID: "job", PersonaID: "coder"}
+	review.Checkout = &contracts.WorkspaceID{JobID: "job", OwnerID: "coder"}
 	if _, err := a.Review(context.Background(), review); err == nil {
 		t.Fatal("review silently prepared its own checkout")
 	}
@@ -149,14 +147,13 @@ func reviewFixture(t *testing.T) (*Activities, *fakeHarness, contracts.AgentRevi
 	manager, err := workspace.New(t.TempDir(), "reviewer")
 	require.NoError(t, err)
 	a.Workspaces = manager
-	a.Persona = contracts.PersonaDescriptor{ID: "reviewer", Revision: "1", Instructions: "Review carefully", ResultContracts: []string{"review"}}
 	reviewer := &gitops.Activities{Workspaces: manager, Artifacts: a.Artifacts, GitEnv: coder.GitEnv}
 	a.Checkouts = reviewer
 	inv.WorkerID = "reviewer"
 	inv.StepID = "checkout-reviewer"
 	checkout, err := reviewer.Checkout(ctx, contracts.CheckoutInput{Invocation: inv, Candidate: &committed.Candidate})
 	require.NoError(t, err)
-	review := contracts.AgentReviewInput{Invocation: inv, AgentIdentity: contracts.AgentIdentity{PersonaID: "reviewer", PersonaRevision: "1"}, AgentContext: contracts.AgentContext{PersonaInstructions: a.Persona.Instructions, ResultContract: "review", Task: "task", Instructions: "review", Checkout: &checkout.Workspace, Candidate: &committed.Candidate}}
+	review := contracts.AgentReviewInput{Invocation: inv, AgentContext: contracts.AgentContext{ResultContract: "review", Task: "task", Instructions: "review", Checkout: &checkout.Workspace, Candidate: &committed.Candidate}}
 	review.StepID = "review"
 	return a, fake, review, reviewer, filepath.Join(root, "remote.git")
 }
@@ -245,7 +242,7 @@ func TestReviewPreservesNotesAcrossRetryAndCandidateReplacement(t *testing.T) {
 }
 
 func TestReviewRejectsMissingOrWrongCheckout(t *testing.T) {
-	for _, test := range []string{"deleted", "wrong_commit", "dirty", "wrong_job", "wrong_persona"} {
+	for _, test := range []string{"deleted", "wrong_commit", "dirty", "wrong_job", "wrong_owner"} {
 		t.Run(test, func(t *testing.T) {
 			a, fake, review, _, _ := reviewFixture(t)
 			lease, err := a.Workspaces.Acquire(context.Background(), *review.Checkout)
@@ -261,8 +258,8 @@ func TestReviewRejectsMissingOrWrongCheckout(t *testing.T) {
 				require.NoError(t, os.WriteFile(filepath.Join(path, "code.txt"), []byte("tampered"), 0600))
 			case "wrong_job":
 				review.Checkout.JobID = "other"
-			case "wrong_persona":
-				review.Checkout.PersonaID = "coder"
+			case "wrong_owner":
+				review.Checkout.OwnerID = "coder"
 			}
 			_, err = a.Review(context.Background(), review)
 			require.Error(t, err)
@@ -279,7 +276,7 @@ func TestImplementationRejectsUnpreparedWorkspaceBeforeAgent(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	git := &gitops.Activities{Workspaces: a.Workspaces, Artifacts: a.Artifacts}
 	a.Checkouts, a.Committer = git, git
-	input.Checkout = &contracts.WorkspaceID{JobID: input.JobID, PersonaID: input.PersonaID}
+	input.Checkout = &contracts.WorkspaceID{JobID: input.JobID, OwnerID: a.Workspaces.Owner()}
 	_, err := a.Implement(context.Background(), input)
 	require.ErrorContains(t, err, "git.checkout")
 	require.Empty(t, fake.requests)

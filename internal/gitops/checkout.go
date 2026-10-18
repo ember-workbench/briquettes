@@ -59,7 +59,7 @@ func (a *Activities) Checkout(ctx context.Context, input contracts.CheckoutInput
 	if err := os.MkdirAll(filepath.Join(lease.Path(), "notes"), 0700); err != nil {
 		return result, err
 	}
-	result = contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: input.JobID, PersonaID: a.Workspaces.Owner()}, BaseCommit: input.Candidate.BaseCommit}
+	result = contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: input.JobID, OwnerID: a.Workspaces.Owner()}, BaseCommit: input.Candidate.BaseCommit}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
 }
 

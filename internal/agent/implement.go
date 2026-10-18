@@ -16,7 +16,7 @@ import (
 // after acceptance, they recover the saved answer and commit without another agent.
 func (a *Activities) Implement(ctx context.Context, input contracts.ImplementationInput) (contracts.ImplementationResult, error) {
 	var result contracts.ImplementationResult
-	lease, err := a.acquire(ctx, input.Invocation, input.AgentIdentity, input.AgentContext, "implementation")
+	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, "implementation")
 	if err != nil {
 		return result, err
 	}

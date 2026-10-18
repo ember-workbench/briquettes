@@ -5,13 +5,14 @@ import "encoding/json"
 // Definition is the public, serializable workflow contract. YAML decoding and
 // deployment configuration stay outside this package.
 type Definition struct {
-	SchemaVersion int                         `json:"schema_version"`
-	Name          string                      `json:"name"`
-	Start         string                      `json:"start"`
-	Outcomes      []string                    `json:"outcomes"`
-	Inputs        map[string]InputDeclaration `json:"inputs,omitempty"`
-	Defaults      StepPolicy                  `json:"defaults"`
-	Steps         []Step                      `json:"steps"`
+	SchemaVersion int                          `json:"schema_version"`
+	Name          string                       `json:"name"`
+	Start         string                       `json:"start"`
+	Outcomes      []string                     `json:"outcomes"`
+	Inputs        map[string]InputDeclaration  `json:"inputs,omitempty"`
+	Defaults      StepPolicy                   `json:"defaults"`
+	Workers       map[string]WorkerDeclaration `json:"workers"`
+	Steps         []Step                       `json:"steps"`
 }
 
 // InputDeclaration limits accepted job inputs and their defaults. DefaultFrom
@@ -24,12 +25,11 @@ type InputDeclaration struct {
 }
 
 // Step selects an operation and worker, binds its inputs, and routes each allowed
-// outcome. Persona is used only by agent operations; graph execution is serial.
+// outcome. Graph execution is serial.
 type Step struct {
 	ID        string             `json:"id"`
 	Operation string             `json:"operation"`
 	Worker    string             `json:"worker"`
-	Persona   string             `json:"persona,omitempty"`
 	With      map[string]Binding `json:"with,omitempty"`
 	Routes    map[string]string  `json:"routes"`
 	Poll      *PollPolicy        `json:"poll,omitempty"`
@@ -62,6 +62,13 @@ type PollPolicy struct {
 	Timeout  string `json:"timeout"`
 }
 
+// WorkerDeclaration assigns a workflow worker to a deployment queue and workspace.
+type WorkerDeclaration struct {
+	Queue          string `json:"queue"`
+	Revision       string `json:"revision"`
+	WorkspaceOwner string `json:"workspace_owner,omitempty"`
+}
+
 // WorkerDescriptor advertises a deployment’s queue, revision, and operations.
 // It carries public routing metadata; actual credentials and tools stay private.
 type WorkerDescriptor struct {
@@ -70,15 +77,4 @@ type WorkerDescriptor struct {
 	Revision       string   `json:"revision"`
 	Operations     []string `json:"operations"`
 	WorkspaceOwner string   `json:"workspace_owner,omitempty"`
-	Personas       []string `json:"personas,omitempty"`
-}
-
-// PersonaDescriptor supplies public instructions and permitted agent result
-// contracts. The catalog embeds instruction-file contents before freezing a job.
-type PersonaDescriptor struct {
-	ID               string   `json:"id"`
-	Revision         string   `json:"revision"`
-	Instructions     string   `json:"instructions,omitempty"`
-	InstructionsFile string   `json:"instructions_file,omitempty"`
-	ResultContracts  []string `json:"result_contracts"`
 }

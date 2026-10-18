@@ -43,8 +43,6 @@ services:
       <<: *temporal-env
       PUBLIC_URL: http://localhost:${API_PORT:-8000}
       WORKFLOW_DIR: /config/workflows
-      WORKER_DESCRIPTOR_DIR: /config/workers
-      PERSONA_DIR: /config/personas
       ARTIFACT_DIR: /artifacts
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -68,8 +66,8 @@ services:
       <<: *agent-env
       AGENT_BACKEND: ${CODER_BACKEND:-codex}
       AGENT_MODEL: ${CODER_MODEL:-}
-      WORKER_DESCRIPTOR_FILE: /config/workers/coder.yaml
-      PERSONA_FILE: /config/personas/coder.yaml
+      WORKER_ID: coder
+      WORKFLOW_DIR: /config/workflows
       GIT_AUTHOR_NAME: ${FACTORY_GIT_NAME:-Factory}
       GIT_AUTHOR_EMAIL: ${FACTORY_GIT_EMAIL:-factory@example.invalid}
       GIT_CONFIG_COUNT: "1"
@@ -87,8 +85,8 @@ services:
       <<: *agent-env
       AGENT_BACKEND: ${REVIEWER_BACKEND:-codex}
       AGENT_MODEL: ${REVIEWER_MODEL:-}
-      WORKER_DESCRIPTOR_FILE: /config/workers/reviewer.yaml
-      PERSONA_FILE: /config/personas/reviewer.yaml
+      WORKER_ID: reviewer
+      WORKFLOW_DIR: /config/workflows
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/
@@ -102,7 +100,8 @@ services:
     command: ["worker"]
     environment:
       <<: *temporal-env
-      WORKER_DESCRIPTOR_FILE: /config/workers/github.yaml
+      WORKER_ID: github
+      WORKFLOW_DIR: /config/workflows
       ARTIFACT_DIR: /artifacts
       GH_TOKEN: ${GH_TOKEN:-}
     volumes:

@@ -115,9 +115,9 @@ func outputs(pairs ...string) map[string]string {
 	return out
 }
 
-// ValidateStep checks advertised capability, persona ownership, input shapes, and
+// ValidateStep checks advertised capability, workspace ownership, input shapes, and
 // complete outcome routing. Graph-wide reference availability is checked separately.
-func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescriptor, personas map[string]contracts.PersonaDescriptor) error {
+func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescriptor) error {
 	if step.Operation == "github.ci.inspect" {
 		for _, key := range []string{"workflow", "event", "required_jobs"} {
 			if _, ok := step.With[key]; ok {
@@ -133,14 +133,10 @@ func ValidateStep(step contracts.Step, workers map[string]contracts.WorkerDescri
 	if !ok || !slices.Contains(w.Operations, step.Operation) {
 		return fmt.Errorf("worker %s cannot run %s", step.Worker, step.Operation)
 	}
-	if step.Persona != "" {
-		p, ok := personas[step.Persona]
-		var kind string
-		_ = json.Unmarshal(step.With["result_contract"].Value, &kind)
-		if !ok || !slices.Contains(w.Personas, step.Persona) || w.WorkspaceOwner != step.Persona || !slices.Contains(p.ResultContracts, kind) {
-			return fmt.Errorf("worker/persona/result contract mismatch at %s", step.ID)
-		}
+	if step.Operation == "agent.run" && !contracts.ValidJobID(w.WorkspaceOwner) {
+		return fmt.Errorf("worker %s requires a workspace owner for agent.run", step.Worker)
 	}
+
 	for key, f := range c.Inputs {
 		if _, ok := step.With[key]; !ok && !f.Optional {
 			return fmt.Errorf("step %s: missing input %s", step.ID, key)

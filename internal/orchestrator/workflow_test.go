@@ -45,7 +45,7 @@ func configuredExecution(t *testing.T) contracts.Execution {
 	}
 	return contracts.Execution{JobID: "job", Digest: "digest", Definition: d, Inputs: map[string]string{"repository": "https://github.com/a/b.git", "base_branch": "main", "working_branch": "factory/job", "task": "fix"}, Workers: map[string]contracts.WorkerDescriptor{
 		"coder": {ID: "coder", Queue: "coder", Revision: "1"}, "reviewer": {ID: "reviewer", Queue: "reviewer", Revision: "1"}, "github": {ID: "github", Queue: "github", Revision: "1"},
-	}, Personas: map[string]contracts.PersonaDescriptor{"coder": {ID: "coder", Revision: "1", Instructions: "Implement"}, "reviewer": {ID: "reviewer", Revision: "1", Instructions: "Review"}}}
+	}}
 }
 
 func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
@@ -55,7 +55,7 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 		if s.checkoutFailure && s.checkoutAttempts == 1 {
 			return contracts.CheckoutResult{}, errors.New("checkout interrupted")
 		}
-		return contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: i.JobID, PersonaID: i.WorkerID}, BaseCommit: "base"}, nil
+		return contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: i.JobID, OwnerID: i.WorkerID}, BaseCommit: "base"}, nil
 	}, activity.RegisterOptions{Name: "CheckoutV1"})
 	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.ImplementationInput) (contracts.ImplementationResult, error) {
 		s.implementationFiles = append(s.implementationFiles, i.InstructionFiles)
@@ -300,7 +300,7 @@ func TestConfiguredPRPlacement(t *testing.T) {
 		}
 	}
 	val := func(v string) contracts.Binding { b, _ := json.Marshal(v); return contracts.Binding{Value: b} }
-	e.Definition.Steps = append(e.Definition.Steps, contracts.Step{ID: "investigate", Operation: "agent.run", Worker: "coder", Persona: "coder", With: map[string]contracts.Binding{"result_contract": val("report"), "instructions": val("Investigate"), "task": val("task")}, Routes: map[string]string{"completed": "pull-request"}})
+	e.Definition.Steps = append(e.Definition.Steps, contracts.Step{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]contracts.Binding{"result_contract": val("report"), "instructions": val("Investigate"), "task": val("task")}, Routes: map[string]string{"completed": "pull-request"}})
 	s := &configuredScenario{}
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()

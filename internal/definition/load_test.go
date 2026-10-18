@@ -7,6 +7,40 @@ import (
 	"testing"
 )
 
+const reportWorkflow = `schema_version: 1
+name: report
+start: report
+outcomes: [done]
+workers:
+  investigator: {queue: investigate, revision: '1', workspace_owner: investigation-files}
+defaults: {on_limit: 'end:done'}
+steps:
+- id: report
+  operation: agent.run
+  worker: investigator
+  with: {result_contract: {value: report}, task: {value: Investigate}}
+  routes: {completed: 'end:done'}
+`
+
+func TestWorkflowOwnsWorkerConfiguration(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "report.yaml"), []byte(reportWorkflow), 0600); err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := catalog.Resolve("job", "report", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := e.Workers["investigator"]
+	if w.Queue != "investigate" || w.WorkspaceOwner != "investigation-files" || len(w.Operations) != 1 || w.Operations[0] != "agent.run" {
+		t.Fatal(w)
+	}
+}
+
 func TestParseApprovedExample(t *testing.T) {
 	data, err := os.ReadFile("../../config/workflows/software-change.yaml")
 	if err != nil {
@@ -31,7 +65,7 @@ func TestParseApprovedExample(t *testing.T) {
 }
 
 func TestRejectAmbiguousYAML(t *testing.T) {
-	valid := "schema_version: 1\nname: tiny\nstart: a\noutcomes: [done]\ndefaults: {on_limit: 'end:done'}\nsteps:\n- id: a\n  operation: agent.run\n  worker: writer\n  persona: writer\n  with: {}\n  routes: {completed: 'end:done'}\n"
+	valid := "schema_version: 1\nname: tiny\nstart: a\noutcomes: [done]\ndefaults: {on_limit: 'end:done'}\nsteps:\n- id: a\n  operation: agent.run\n  worker: writer\n  with: {}\n  routes: {completed: 'end:done'}\n"
 	for name, data := range map[string]string{
 		"duplicate": valid + "name: other\n",
 		"alias":     valid + "inputs: &x {}\nextra: *x\n",
@@ -50,49 +84,46 @@ func TestRejectAmbiguousYAML(t *testing.T) {
 
 func TestCatalogRejectsDuplicateNames(t *testing.T) {
 	root := t.TempDir()
-	for _, dir := range []string{"workflows", "workers", "personas"} {
-		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+	for _, name := range []string{"one.yaml", "two.yaml"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(reportWorkflow), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	data := []byte("schema_version: 1\nname: tiny\nstart: a\noutcomes: [done]\ndefaults: {on_limit: 'end:done'}\nsteps:\n- id: a\n  operation: github.ci.inspect\n  worker: github\n  routes: {passed: 'end:done', failed: 'end:done', pending: 'end:done'}\n")
-	for _, n := range []string{"one.yaml", "two.yaml"} {
-		if err := os.WriteFile(filepath.Join(root, "workflows", n), data, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := Load(filepath.Join(root, "workflows"), filepath.Join(root, "workers"), filepath.Join(root, "personas")); err == nil || !strings.Contains(err.Error(), "duplicate") {
+	if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "duplicate") {
 		t.Fatalf("want duplicate error, got %v", err)
 	}
 }
 
 func TestCatalogAcceptsContainedProjectedFiles(t *testing.T) {
 	root := t.TempDir()
-	for _, dir := range []string{"workflows", "workers", "personas"} {
-		os.MkdirAll(filepath.Join(root, dir, "..version"), 0700)
-		if err := os.Symlink("..version", filepath.Join(root, dir, "..data")); err != nil {
-			t.Fatal(err)
-		}
-	}
-	files := map[string]string{
-		"workflows/flow.yaml": "schema_version: 1\nname: triage\nstart: report\noutcomes: [reported]\ndefaults: {on_limit: 'end:reported'}\ninputs: {task: {type: string, required: true}}\nsteps:\n- id: report\n  operation: agent.run\n  worker: coder\n  persona: coder\n  with: {result_contract: {value: report}, instructions: {value: Investigate}, task: {from: inputs.task}}\n  routes: {completed: 'end:reported'}\n",
-		"workers/coder.yaml":  "id: coder\nqueue: coder\nrevision: '1'\nworkspace_owner: coder\npersonas: [coder]\noperations: [agent.run]\n",
-		"personas/coder.yaml": "id: coder\nrevision: '1'\ninstructions_file: coder.md\nresult_contracts: [report]\n",
-		"personas/coder.md":   "Investigate carefully.",
-	}
-	for name, text := range files {
-		dir, file := filepath.Dir(name), filepath.Base(name)
-		os.WriteFile(filepath.Join(root, dir, "..version", file), []byte(text), 0600)
-		if err := os.Symlink(filepath.Join("..data", file), filepath.Join(root, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	c, err := Load(filepath.Join(root, "workflows"), filepath.Join(root, "workers"), filepath.Join(root, "personas"))
-	if err != nil {
+	if err := os.Mkdir(filepath.Join(root, "..version"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Resolve("job", "triage", map[string]string{"task": "inspect"}); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "..version", "flow.yaml"), []byte(reportWorkflow), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if err := os.Symlink("..version", filepath.Join(root, "..data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..data/flow.yaml", filepath.Join(root, "flow.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(root); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCatalogRejectsEscapingProjectedFiles(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "flow.yaml")
+	if err := os.WriteFile(outside, []byte(reportWorkflow), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "flow.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(root); err == nil {
+		t.Fatal("accepted workflow outside catalog")
 	}
 }
 
@@ -110,7 +141,7 @@ func TestRejectExplicitZeroPolicy(t *testing.T) {
 }
 
 func TestDeploymentCatalog(t *testing.T) {
-	catalog, err := Load("../../config/workflows", "../../config/workers", "../../config/personas")
+	catalog, err := Load("../../config/workflows")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,9 +157,74 @@ func TestDeploymentCatalog(t *testing.T) {
 	}
 }
 
-func TestDuplicateWorkerCapabilities(t *testing.T) {
-	_, err := parseWorker([]byte("id: coder\nrevision: v1\nqueue: coder\noperations: [git.push, git.push]\n"))
-	if err == nil {
-		t.Fatal("duplicate capabilities could register an activity twice")
+func TestWorkerDeclarationsAreValidated(t *testing.T) {
+	for name, text := range map[string]string{
+		"missing":   strings.Replace(reportWorkflow, "worker: investigator", "worker: missing", 1),
+		"owner":     strings.Replace(reportWorkflow, "workspace_owner: investigation-files", "workspace_owner: ../escape", 1),
+		"no_owner":  strings.Replace(reportWorkflow, ", workspace_owner: investigation-files", "", 1),
+		"queue":     strings.Replace(reportWorkflow, "queue: investigate", "queue: ''", 1),
+		"operation": strings.Replace(reportWorkflow, "operation: agent.run", "operation: unknown", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "flow.yaml"), []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(root); err == nil {
+				t.Fatal("accepted invalid worker")
+			}
+		})
+	}
+}
+
+func TestSharedWorkerDeclarationsMustAgree(t *testing.T) {
+	for _, field := range []string{"queue: investigate", "revision: '1'", "workspace_owner: investigation-files"} {
+		t.Run(field, func(t *testing.T) {
+			root := t.TempDir()
+			first := reportWorkflow
+			second := strings.Replace(first, "name: report", "name: other", 1)
+			second = strings.Replace(second, field, strings.Split(field, ":")[0]+": changed", 1)
+			for name, text := range map[string]string{"a.yaml": first, "b.yaml": second} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := Load(root); err == nil || !strings.Contains(err.Error(), "conflicting") {
+				t.Fatalf("want conflict, got %v", err)
+			}
+		})
+	}
+}
+
+func TestSharedWorkerUnionsOperationsWithoutExpandingExecutionSnapshot(t *testing.T) {
+	root := t.TempDir()
+	first := reportWorkflow
+	second := strings.Replace(first, "name: report", "name: commit", 1)
+	second = strings.Replace(second, "operation: agent.run", "operation: git.commit", 1)
+	second = strings.Replace(second, "with: {result_contract: {value: report}, task: {value: Investigate}}", "with: {commit_message: {value: test}}", 1)
+	for name, text := range map[string]string{"a.yaml": first, "b.yaml": second} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, ok := c.Worker("investigator")
+	if !ok || len(w.Operations) != 2 {
+		t.Fatal(w)
+	}
+	w.Operations[0] = "mutated"
+	e, err := c.Resolve("job", "report", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Workers["investigator"].Operations; len(got) != 1 || got[0] != "agent.run" {
+		t.Fatal(got)
+	}
+	w, _ = c.Worker("investigator")
+	if w.Operations[0] == "mutated" {
+		t.Fatal("worker accessor exposed catalog storage")
 	}
 }

@@ -2,7 +2,7 @@
 
 A small Go application for serial, YAML-defined workflows on Temporal. HTTP and
 A2A submit jobs; ordinary activities handle Git and GitHub CI; selected steps run
-Codex or Claude with a configured persona.
+Codex or Claude with workflow-defined instructions.
 
 Start with [How briquettes works](docs/how-it-works.md) for architecture,
 workflow, and recovery diagrams, plus the boundaries between retries, sessions,
@@ -24,7 +24,7 @@ the exact candidate SHA. Absent or unfinished checks remain pending; all
 reported checks must succeed. This simple gate cannot detect expected checks
 that GitHub has not reported.
 
-[Platform triage](config/workflows/platform-triage.yaml) reuses the coder persona
+[Platform triage](config/workflows/platform-triage.yaml) reuses the coder worker
 for a report-only workflow, without requiring a repository. New operations are
 ordinary typed Go activities added to the explicit operation registry.
 
@@ -58,7 +58,7 @@ docker compose run --rm client \
 
 Use `--a2a` for A2A submission. `--branch` optionally sets the working branch;
 otherwise it is `factory/<job_id>`. The optional issue URL is explicit prompt
-context. A persona accesses it only through tools supplied by its deployment.
+context. An agent accesses it only through tools supplied by its deployment.
 
 Factory API: <http://localhost:8000>; Temporal UI: <http://localhost:8233>.
 
@@ -125,22 +125,28 @@ factory status as HTTP.
 
 ## Configuration and responsibility boundaries
 
-The API loads ordinary YAML files at startup from `WORKFLOW_DIR`,
-`WORKER_DESCRIPTOR_DIR`, and `PERSONA_DIR` (defaults under `config/`). ConfigMaps
-can mount these directories; the application has no Kubernetes API dependency.
-Restart the API after changing the catalog. Each accepted job stores an immutable
-resolved snapshot in Temporal, including public persona instructions and worker
-revisions. Changes affect later submissions. Keep workers for older revisions
-available while their executions remain active.
+The API and workers load workflow YAML from `WORKFLOW_DIR` (default:
+`config/workflows`). Workflows declare their workers' queues, revisions, and
+workspace owners alongside the steps. Supported operations are inferred from those
+steps. Repeated worker declarations across workflows must agree on routing,
+revision, and ownership; conflicting declarations, shared queues, unknown
+operations, and undeclared workers prevent startup.
 
-Workers load `WORKER_DESCRIPTOR_FILE`, and agent workers also load `PERSONA_FILE`.
-Descriptors advertise operations, result contracts, queues and workspace owners.
-Private model configuration, credentials and tool access belong to deployments,
-not workflow YAML. `AGENT_NATIVE_CONFIG_DIR` supplies selected native settings;
-`AGENT_PASS_ENV` explicitly permits extra variables in agent processes. Settings
-are copied into a fresh session home for every invocation; conversation histories
-are never copied. Adding a persona means supplying its descriptor, instructions,
-worker deployment and matching catalog entries.
+Each worker deployment selects its declaration using `WORKER_ID`. The API freezes
+the selected workflow, inputs, and derived worker metadata in Temporal for each
+accepted job. Changes affect later submissions; restart API and workers after
+changing the catalog. Keep compatible workers for active execution revisions.
+The image bundles the default catalog; a deployment can supply an alternative
+`WORKFLOW_DIR` without changing application code.
+
+Workflows define operations and coordination. Deployments supply private model
+configuration, credentials, tools, and storage; workflow YAML contains no permission
+allowlists. The GitHub worker runs PR and CI operations directly without an agent
+harness. Agent workers run the typed implementation, review, and report modes,
+whose schemas and result validation remain application contracts.
+`AGENT_NATIVE_CONFIG_DIR` supplies selected native settings; `AGENT_PASS_ENV`
+explicitly permits extra variables in agent processes. Settings are copied into a
+fresh session home for every invocation; conversation histories are never copied.
 
 Agent steps can load an ordered list of project instruction files under `with`.
 For example, implementation can use:
@@ -154,9 +160,9 @@ Review can instead list `[REVIEW.md]`. Paths are relative to the `.workflow/`
 directory in the executing worker's checkout: `IMPLEMENT.md` loads
 `.workflow/IMPLEMENT.md`, and `REVIEW.md` loads `.workflow/REVIEW.md`. Arbitrary
 filenames and subdirectories inside `.workflow/` are supported. Review reads from
-the exact candidate checkout. Files appear in list order after persona instructions.
+the exact candidate checkout. Files appear in list order after the fixed execution protocol.
 Inline `instructions` are optional and can add step-specific guidance after the
-project files. Omitting both leaves the persona and task context. Configured files
+project files. Omitting both leaves the execution protocol and task context. Configured files
 must exist, remain inside `.workflow/` (including symlink targets), and contain
 UTF-8 text with at most 64 KiB of combined contents. A file error prevents agent
 invocation. Each fresh attempt rereads the retained files; recovering an accepted
@@ -167,7 +173,7 @@ and `REVIEW.md` for review, so its target repository must contain
 `instruction_files` when project files are not needed. The bundled flow supplies
 no default inline instructions.
 
-A workspace is identified by `(job_id, persona_id)` under `WORKSPACE_ROOT`.
+A workspace is identified by `(job_id, owner_id)` under `WORKSPACE_ROOT`.
 The workspace manager creates its directory automatically on first acquisition.
 `git.checkout` separately initializes the coding branch or checks out an exact
 published candidate for review. Code-consuming agent steps bind `checkout` to
@@ -195,7 +201,7 @@ remain. Push is a separate activity consuming that exact SHA. No full-worktree
 archive or Git bundle is created. A standalone `git.commit` operation remains
 available for other workspace-modifying activities.
 
-Accepted answers and prepared commit intents live beside the job/persona workspace
+Accepted answers and prepared commit intents live beside the job/owner workspace
 on its PVC. After an agent interruption, a fresh session sees partial edits. After
 an answer is accepted, retries skip the agent and recover the prepared commit. Its
 SHA is recorded and pinned in the existing Git object database before the branch
@@ -235,7 +241,7 @@ docker compose config --quiet
 ```
 
 The shared worker image includes Git, `gh`, Go, Node.js/npm, curl, and the Codex
-and Claude CLIs. Deployment manifests can select an extended image when a persona
+and Claude CLIs. Deployment manifests can select an extended image when a worker
 needs additional runtimes. Mount configuration read-only and supply a writable
 workspace PVC and artifact location. Workers create their directories themselves;
 no init container is required. Native CLIs run noninteractively with fresh session

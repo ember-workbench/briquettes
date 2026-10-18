@@ -22,7 +22,7 @@ func Workflow(ctx workflow.Context, execution contracts.Execution) (contracts.Ex
 		steps[step.ID] = step
 	}
 	visits := map[string]int{}
-	state := contracts.BindingState{Inputs: execution.Inputs, Workers: execution.Workers, Personas: execution.Personas, Outputs: map[string]contracts.StepResult{}}
+	state := contracts.BindingState{Inputs: execution.Inputs, Workers: execution.Workers, Outputs: map[string]contracts.StepResult{}}
 	next := execution.Definition.Start
 	for !strings.HasPrefix(next, "end:") {
 		step, ok := steps[next]
@@ -36,7 +36,7 @@ func Workflow(ctx workflow.Context, execution contracts.Execution) (contracts.Ex
 		}
 		visits[step.ID]++
 		invocation := contracts.Invocation{JobID: execution.JobID, StepID: step.ID, Visit: visits[step.ID], WorkerID: step.Worker, WorkerRevision: execution.Workers[step.Worker].Revision, WorkflowDigest: execution.Digest}
-		progress.Step, progress.Worker, progress.Persona, progress.Visit, progress.Stage = step.ID, step.Worker, step.Persona, invocation.Visit, "running"
+		progress.Step, progress.Worker, progress.Visit, progress.Stage = step.ID, step.Worker, invocation.Visit, "running"
 		output, err := executeStep(ctx, step, policy, invocation, state)
 		if err != nil {
 			progress.Stage = "failed"

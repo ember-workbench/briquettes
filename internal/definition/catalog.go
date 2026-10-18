@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/contracts"
@@ -14,135 +15,106 @@ import (
 type Catalog struct {
 	workflows map[string]contracts.Definition
 	workers   map[string]contracts.WorkerDescriptor
-	personas  map[string]contracts.PersonaDescriptor
 }
 
 // Load reads the public catalog and validates cross-file references, capabilities,
 // routes, and bindings. Invalid configuration prevents the API from accepting jobs.
-func Load(workflowDir, workerDir, personaDir string) (*Catalog, error) {
-	c := &Catalog{workflows: map[string]contracts.Definition{}, workers: map[string]contracts.WorkerDescriptor{}, personas: map[string]contracts.PersonaDescriptor{}}
-	for kind, dir := range []string{workflowDir, workerDir, personaDir} {
-		entries, err := os.ReadDir(dir)
+func Load(workflowDir string) (*Catalog, error) {
+	c := &Catalog{workflows: map[string]contracts.Definition{}, workers: map[string]contracts.WorkerDescriptor{}}
+	entries, err := os.ReadDir(workflowDir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || (!strings.HasSuffix(entry.Name(), ".yaml") && !strings.HasSuffix(entry.Name(), ".yml")) {
+			continue
+		}
+		data, err := readWithin(workflowDir, entry.Name())
 		if err != nil {
 			return nil, err
 		}
-		for _, entry := range entries {
-			if entry.IsDir() || (!strings.HasSuffix(entry.Name(), ".yaml") && !strings.HasSuffix(entry.Name(), ".yml")) {
-				continue
-			}
-			data, err := readWithin(dir, entry.Name())
-			if err != nil {
-				return nil, err
-			}
-			switch kind {
-			case 0:
-				d, err := Parse(data)
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", entry.Name(), err)
-				}
-				if _, exists := c.workflows[d.Name]; exists {
-					return nil, fmt.Errorf("duplicate workflow %q", d.Name)
-				}
-				c.workflows[d.Name] = d
-			case 1:
-				w, err := parseWorker(data)
-				if err != nil {
-					return nil, err
-				}
-				if _, exists := c.workers[w.ID]; exists {
-					return nil, fmt.Errorf("duplicate worker %q", w.ID)
-				}
-				c.workers[w.ID] = w
-			case 2:
-				p, err := parsePersona(dir, data)
-				if err != nil {
-					return nil, err
-				}
-				if _, exists := c.personas[p.ID]; exists {
-					return nil, fmt.Errorf("duplicate persona %q", p.ID)
-				}
-				c.personas[p.ID] = p
-			}
+		d, err := Parse(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", entry.Name(), err)
 		}
-	}
-	for _, d := range c.workflows {
+		if _, exists := c.workflows[d.Name]; exists {
+			return nil, fmt.Errorf("duplicate workflow %q", d.Name)
+		}
 		if err := c.validateDefinition(d); err != nil {
 			return nil, fmt.Errorf("workflow %s: %w", d.Name, err)
 		}
+		workers, _ := workflowWorkers(d)
+		for id, w := range workers {
+			if previous, exists := c.workers[id]; exists {
+				if previous.Queue != w.Queue || previous.Revision != w.Revision || previous.WorkspaceOwner != w.WorkspaceOwner {
+					return nil, fmt.Errorf("conflicting declarations for worker %q", id)
+				}
+				w.Operations = append(w.Operations, previous.Operations...)
+				slices.Sort(w.Operations)
+				w.Operations = slices.Compact(w.Operations)
+			}
+			for otherID, other := range c.workers {
+				if otherID != id && other.Queue == w.Queue {
+					return nil, fmt.Errorf("workers %s and %s share queue %q", id, otherID, w.Queue)
+				}
+			}
+			c.workers[id] = w
+		}
+		c.workflows[d.Name] = d
+	}
+	if len(c.workflows) == 0 {
+		return nil, fmt.Errorf("workflow catalog is empty")
 	}
 	return c, nil
 }
 
-// LoadWorker reads one worker’s advertised capabilities without loading a model
-// harness or the rest of the API catalog.
-func LoadWorker(file string) (contracts.WorkerDescriptor, error) {
-	data, err := readWithin(filepath.Dir(file), filepath.Base(file))
-	if err != nil {
-		return contracts.WorkerDescriptor{}, err
-	}
-	return parseWorker(data)
+// Worker returns routing and operations inferred from every use of this worker.
+func (c *Catalog) Worker(id string) (contracts.WorkerDescriptor, bool) {
+	w, ok := c.workers[id]
+	w.Operations = slices.Clone(w.Operations)
+	return w, ok
 }
 
-// LoadPersona resolves instructions relative to the descriptor directory, including
-// contained ConfigMap projection symlinks, and checks the supported result contracts.
-func LoadPersona(file string) (contracts.PersonaDescriptor, error) {
-	data, err := readWithin(filepath.Dir(file), filepath.Base(file))
-	if err != nil {
-		return contracts.PersonaDescriptor{}, err
-	}
-	return parsePersona(filepath.Dir(file), data)
-}
-
-func parseWorker(data []byte) (contracts.WorkerDescriptor, error) {
-	var w contracts.WorkerDescriptor
-	if err := decode(data, &w); err != nil {
-		return w, err
-	}
-	if !namePattern.MatchString(w.ID) || w.Queue == "" || w.Revision == "" || len(w.Operations) == 0 {
-		return w, fmt.Errorf("invalid worker descriptor")
-	}
-	if err := uniqueNames(w.Operations); err != nil {
-		return w, fmt.Errorf("worker operations: %w", err)
-	}
-	if err := uniqueNames(w.Personas); err != nil {
-		return w, fmt.Errorf("worker personas: %w", err)
-	}
-	return w, nil
-}
-
-func parsePersona(dir string, data []byte) (contracts.PersonaDescriptor, error) {
-	var p contracts.PersonaDescriptor
-	if err := decode(data, &p); err != nil {
-		return p, err
-	}
-	if !namePattern.MatchString(p.ID) || p.Revision == "" || len(p.ResultContracts) == 0 {
-		return p, fmt.Errorf("invalid persona descriptor")
-	}
-	if err := uniqueNames(p.ResultContracts); err != nil {
-		return p, fmt.Errorf("persona result contracts: %w", err)
-	}
-	for _, contract := range p.ResultContracts {
-		switch contract {
-		case "implementation", "review", "report":
-		default:
-			return p, fmt.Errorf("unsupported persona result contract %s", contract)
+func workflowWorkers(d contracts.Definition) (map[string]contracts.WorkerDescriptor, error) {
+	workers := map[string]contracts.WorkerDescriptor{}
+	queues := map[string]string{}
+	for id, declaration := range d.Workers {
+		if !namePattern.MatchString(id) || strings.TrimSpace(declaration.Queue) == "" || strings.TrimSpace(declaration.Revision) == "" {
+			return nil, fmt.Errorf("invalid worker declaration %q", id)
 		}
-	}
-	if p.InstructionsFile != "" {
-		if p.Instructions != "" {
-			return p, fmt.Errorf("persona %s: choose instructions or instructions_file", p.ID)
+		if declaration.WorkspaceOwner != "" && !contracts.ValidJobID(declaration.WorkspaceOwner) {
+			return nil, fmt.Errorf("invalid workspace owner for worker %s", id)
 		}
-		text, err := readWithin(dir, p.InstructionsFile)
-		if err != nil {
-			return p, err
+		if other, exists := queues[declaration.Queue]; exists {
+			return nil, fmt.Errorf("workers %s and %s share queue %q", id, other, declaration.Queue)
 		}
-		p.Instructions = string(text)
-		p.InstructionsFile = ""
+		queues[declaration.Queue] = id
+		workers[id] = contracts.WorkerDescriptor{ID: id, Queue: declaration.Queue, Revision: declaration.Revision, WorkspaceOwner: declaration.WorkspaceOwner}
 	}
-	if strings.TrimSpace(p.Instructions) == "" {
-		return p, fmt.Errorf("persona %s: empty instructions", p.ID)
+	for _, step := range d.Steps {
+		w, ok := workers[step.Worker]
+		if !ok {
+			return nil, fmt.Errorf("step %s references undeclared worker %q", step.ID, step.Worker)
+		}
+		switch step.Operation {
+		case "git.checkout", "git.commit", "git.push", "patch.export", "agent.run":
+			if !contracts.ValidJobID(w.WorkspaceOwner) {
+				return nil, fmt.Errorf("worker %s requires a workspace owner for %s", w.ID, step.Operation)
+			}
+		}
+		if !slices.Contains(w.Operations, step.Operation) {
+			w.Operations = append(w.Operations, step.Operation)
+		}
+		workers[step.Worker] = w
 	}
-	return p, nil
+	for id, w := range workers {
+		if len(w.Operations) == 0 {
+			return nil, fmt.Errorf("unused worker %q", id)
+		}
+		slices.Sort(w.Operations)
+		workers[id] = w
+	}
+	return workers, nil
 }
 
 // Mounted ConfigMaps commonly project files through ..data symlinks. Follow
@@ -183,15 +155,4 @@ func readWithin(root, name string) ([]byte, error) {
 func (c *Catalog) Workflow(name string) (contracts.Definition, bool) {
 	d, ok := c.workflows[name]
 	return d, ok
-}
-
-func uniqueNames(values []string) error {
-	seen := map[string]bool{}
-	for _, value := range values {
-		if strings.TrimSpace(value) == "" || seen[value] {
-			return fmt.Errorf("blank or duplicate entry %q", value)
-		}
-		seen[value] = true
-	}
-	return nil
 }

@@ -20,7 +20,7 @@ func (a *Activities) Review(ctx context.Context, input contracts.AgentReviewInpu
 	if input.Checks != nil && (input.Checks.CandidateCommit != input.Candidate.Commit || input.Checks.Status != "passed") {
 		return result, temporal.NewNonRetryableApplicationError("CI result must pass for the reviewed commit", "InvalidReview", nil)
 	}
-	lease, err := a.acquire(ctx, input.Invocation, input.AgentIdentity, input.AgentContext, "review")
+	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, "review")
 	if err != nil {
 		return result, err
 	}

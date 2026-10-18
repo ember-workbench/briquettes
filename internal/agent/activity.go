@@ -1,4 +1,4 @@
-// Package agent owns fresh persona invocations and their durable handoffs.
+// Package agent owns fresh worker invocations and their durable handoffs.
 // Mechanical Git and publishing operations are separate activities.
 package agent
 
@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
@@ -34,28 +33,27 @@ type WorkspaceCommitter interface {
 	VerifyCandidate(context.Context, contracts.CandidateRef, *workspace.Lease) error
 }
 
-// Activities binds one private persona workspace and harness to typed agent work.
-// Worker routing alone does not grant this persona another worker’s credentials.
+// Activities binds one private worker workspace and harness to typed agent work.
+// Worker routing alone does not grant this worker another worker’s credentials.
 type Activities struct {
 	Committer  WorkspaceCommitter
 	Harness    Harness
 	Workspaces *workspace.Manager
 	Artifacts  *artifact.Store
-	Persona    contracts.PersonaDescriptor
 	Checkouts  CheckoutVerifier
 }
 
-func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation, id contracts.AgentIdentity, input contracts.AgentContext, contract string) (*workspace.Lease, error) {
-	if id.PersonaID != a.Persona.ID || id.PersonaRevision != a.Persona.Revision || input.PersonaInstructions != a.Persona.Instructions || input.ResultContract != contract || !slices.Contains(a.Persona.ResultContracts, contract) {
-		return nil, temporal.NewNonRetryableApplicationError("persona, revision, instructions or result contract mismatch", "InvalidPersona", nil)
+func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation, input contracts.AgentContext, contract string) (*workspace.Lease, error) {
+	if input.ResultContract != contract {
+		return nil, temporal.NewNonRetryableApplicationError("agent result contract mismatch", "InvalidAgentMode", nil)
 	}
+	expected := contracts.WorkspaceID{JobID: inv.JobID, OwnerID: a.Workspaces.Owner()}
 	if contract == "implementation" || contract == "review" {
-		expected := contracts.WorkspaceID{JobID: inv.JobID, PersonaID: id.PersonaID}
 		if input.Checkout == nil || *input.Checkout != expected || a.Checkouts == nil {
-			return nil, temporal.NewNonRetryableApplicationError("activity requires git.checkout for its job and persona", "InvalidCheckout", nil)
+			return nil, temporal.NewNonRetryableApplicationError("activity requires git.checkout for its job and workspace owner", "InvalidCheckout", nil)
 		}
 	}
-	return a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: inv.JobID, PersonaID: id.PersonaID})
+	return a.Workspaces.Acquire(ctx, expected)
 }
 
 // invoke creates an independent session home beside the persistent workspace.

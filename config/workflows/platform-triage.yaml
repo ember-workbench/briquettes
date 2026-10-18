@@ -7,11 +7,16 @@ inputs:
   issue_url: {type: url}
 defaults:
   on_limit: end:reported
+workers:
+  coder:
+    queue: factory-v1-coder
+    revision: "1"
+    workspace_owner: coder
+
 steps:
   - id: investigate
     operation: agent.run
     worker: coder
-    persona: coder
     with:
       result_contract: {value: report}
       instructions:

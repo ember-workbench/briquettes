@@ -102,7 +102,7 @@ func (a *Activities) checkoutBranch(ctx context.Context, input contracts.Checkou
 	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
 		return result, err
 	}
-	result = contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: input.JobID, PersonaID: a.Workspaces.Owner()}, BaseCommit: state.BaseCommit}
+	result = contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: input.JobID, OwnerID: a.Workspaces.Owner()}, BaseCommit: state.BaseCommit}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
 }
 

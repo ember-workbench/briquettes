@@ -39,7 +39,7 @@ func TestImplementationLoadsArbitraryInstructionFilesInOrderOnRetry(t *testing.T
 	require.NotContains(t, retry, "shared project guidance")
 	require.Contains(t, retry, input.Instructions)
 	require.Contains(t, retry, input.Task)
-	require.Contains(t, retry, input.PersonaInstructions)
+	require.Contains(t, retry, "Execution protocol:")
 }
 
 func TestReviewLoadsInstructionsFromCandidateCheckout(t *testing.T) {

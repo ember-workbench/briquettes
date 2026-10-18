@@ -1,39 +1,29 @@
 package contracts
 
 // AgentContext contains the prompt inputs explicitly bound by the workflow.
-// It includes public persona instructions but no private model/tool credentials.
+// It carries no private model/tool credentials.
 type AgentContext struct {
-	PersonaInstructions string         `json:"persona_instructions"`
-	Instructions        string         `json:"instructions,omitempty"`
-	InstructionFiles    []string       `json:"instruction_files,omitempty"`
-	Task                string         `json:"task"`
-	IssueURL            string         `json:"issue_url,omitempty"`
-	Feedback            string         `json:"feedback,omitempty"`
-	Checkout            *WorkspaceID   `json:"checkout,omitempty"`
-	Candidate           *CandidateRef  `json:"candidate,omitempty"`
-	Checks              *CICheckReport `json:"checks,omitempty"`
-	ResultContract      string         `json:"result_contract"`
+	Instructions     string         `json:"instructions,omitempty"`
+	InstructionFiles []string       `json:"instruction_files,omitempty"`
+	Task             string         `json:"task"`
+	IssueURL         string         `json:"issue_url,omitempty"`
+	Feedback         string         `json:"feedback,omitempty"`
+	Checkout         *WorkspaceID   `json:"checkout,omitempty"`
+	Candidate        *CandidateRef  `json:"candidate,omitempty"`
+	Checks           *CICheckReport `json:"checks,omitempty"`
+	ResultContract   string         `json:"result_contract"`
 }
 
-// AgentIdentity must match the persona loaded by the executing worker. A task
-// cannot switch personas by changing its prompt text.
-type AgentIdentity struct {
-	PersonaID       string `json:"persona_id"`
-	PersonaRevision string `json:"persona_revision"`
-}
 type ImplementationInput struct {
 	Invocation
-	AgentIdentity
 	AgentContext
 }
 type AgentReviewInput struct {
 	Invocation
-	AgentIdentity
 	AgentContext
 }
 type ReportInput struct {
 	Invocation
-	AgentIdentity
 	AgentContext
 }
 type InvocationContext struct {

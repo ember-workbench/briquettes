@@ -26,6 +26,19 @@ defaults:
   max_visits: 1
   on_limit: end:changes_requested
 
+workers:
+  coder:
+    queue: factory-v1-coder
+    revision: "1"
+    workspace_owner: coder
+  reviewer:
+    queue: factory-v1-reviewer
+    revision: "1"
+    workspace_owner: reviewer
+  github:
+    queue: factory-v1-github
+    revision: "1"
+
 steps:
   - id: checkout-coder
     operation: git.checkout
@@ -40,7 +53,6 @@ steps:
   - id: implement
     operation: agent.run
     worker: coder
-    persona: coder
     max_visits: 3
     with:
       result_contract: {value: implementation}
@@ -101,7 +113,6 @@ steps:
   - id: review
     operation: agent.run
     worker: reviewer
-    persona: reviewer
     max_visits: 3
     with:
       result_contract: {value: review}

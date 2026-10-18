@@ -40,7 +40,6 @@ steps:
   - id: implement
     operation: agent.run
     worker: coder
-    persona: coder
     max_visits: 3
     with:
       result_contract: {value: implementation}
@@ -97,7 +96,6 @@ steps:
   - id: review
     operation: agent.run
     worker: reviewer
-    persona: reviewer
     max_visits: 3
     with:
       result_contract: {value: review}
