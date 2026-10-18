@@ -75,6 +75,26 @@ func validateBindings(d contracts.Definition) error {
 		}
 	}
 	for _, s := range d.Steps {
+		if checkout, ok := s.With["checkout"]; ok && s.Operation == "agent.run" {
+			parts := strings.Split(checkout.From, ".")
+			if len(parts) != 3 || parts[0] != "steps" || parts[2] != "workspace" || len(checkout.Default) > 0 {
+				return fmt.Errorf("step %s: checkout must reference a git.checkout workspace without a fallback", s.ID)
+			}
+			var source *contracts.Step
+			for n := range d.Steps {
+				if d.Steps[n].ID == parts[1] {
+					source = &d.Steps[n]
+				}
+			}
+			if source == nil || source.Operation != "git.checkout" || source.Worker != s.Worker {
+				return fmt.Errorf("step %s: checkout must run on the same worker", s.ID)
+			}
+			_, candidateCheckout := source.With["candidate"]
+			_, reviewsCandidate := s.With["candidate"]
+			if candidateCheckout != reviewsCandidate {
+				return fmt.Errorf("step %s: checkout must select the required branch or candidate", s.ID)
+			}
+		}
 		for name, b := range s.With {
 			if b.From == "" {
 				continue

@@ -11,13 +11,14 @@ and persistent workspaces.
 The [software-change workflow](config/workflows/software-change.yaml) runs:
 
 ```text
-prepare → code + commit → push → PR → GitHub CI → review → approved
-              ↑                         │          │
-              └──── actionable feedback ─┴──────────┘
+checkout coder → code + commit → push → PR → GitHub CI → checkout reviewer → review → approved
+                      ↑                       │                              │
+                      └── actionable feedback ┴──────────────────────────────┘
 ```
 
-Revisions are bounded. Infrastructure failures retry the failed activity; a push
-failure does not repeat implementation. CI inspections return pending and the
+Revisions are bounded. Infrastructure failures retry only the failed activity;
+coding and review retries do not repeat checkout. Coding revisions reuse the working
+branch; each candidate reaching review has its own checkout step. CI inspections return pending and the
 workflow waits using durable Temporal timers. The CI activity inspects reported check runs, suites, and commit statuses for
 the exact candidate SHA. Absent or unfinished checks remain pending; all
 reported checks must succeed. This simple gate cannot detect expected checks
@@ -141,14 +142,41 @@ are copied into a fresh session home for every invocation; conversation historie
 are never copied. Adding a persona means supplying its descriptor, instructions,
 worker deployment and matching catalog entries.
 
+Agent steps can supplement inline `instructions` with an ordered list of project
+instruction files under `with`. For example, implementation can use:
+
+```yaml
+instruction_files:
+  value: [IMPLEMENT.md]
+```
+
+Review can instead list `[REVIEW.md]`. Paths are relative to the `.workflow/`
+directory in the executing worker's checkout: `IMPLEMENT.md` loads
+`.workflow/IMPLEMENT.md`, and `REVIEW.md` loads `.workflow/REVIEW.md`. Arbitrary
+filenames and subdirectories inside `.workflow/` are supported. Review reads from
+the exact candidate checkout. Files appear in list order between the persona and inline step
+instructions. Omitting the list keeps inline instructions alone. Configured files
+must exist, remain inside `.workflow/` (including symlink targets), and contain
+UTF-8 text with at most 64 KiB of combined contents. A file error prevents agent
+invocation. Each fresh attempt rereads the retained files; recovering an accepted
+implementation answer or a completion receipt does not invoke the agent again.
+The bundled workflows omit this optional setting so projects can opt in through
+their workflow configuration.
+
 A workspace is identified by `(job_id, persona_id)` under `WORKSPACE_ROOT`.
+The workspace manager creates its directory automatically on first acquisition.
+`git.checkout` separately initializes the coding branch or checks out an exact
+published candidate for review. Code-consuming agent steps bind `checkout` to
+that step's `workspace` output on the same worker. Workflow validation requires
+checkout to precede the agent on every path; agents verify local checkout state
+and never fetch or repair it themselves.
 Attempts and revision visits reuse its files with a new agent session. A filesystem
 lock serializes writers; deployment owns storage fencing across nodes and must
 terminate the complete container/process tree when replacing a crashed worker.
 Coder and reviewer have separate volumes. Reviewer candidates live under `candidate/`;
 its persistent `notes/` directory survives candidate replacement. Candidates cross worker boundaries as canonical repository, branch, baseline and
 commit references. A receiving worker fetches the exact published SHA through the
-same configured Git transport used by prepare and push; it never substitutes a
+same configured Git transport used by checkout and push; it never substitutes a
 moving branch tip or implicitly publishes an unpublished candidate. Workflow YAML
 must put `git.push` before a remote candidate consumer. Logs, reports
 and completion receipts use `ARTIFACT_DIR`; producer-local checkout paths do not

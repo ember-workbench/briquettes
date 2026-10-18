@@ -1,6 +1,6 @@
 schema_version: 1
 name: software-change
-start: prepare
+start: checkout-coder
 outcomes: [approved, changes_requested]
 
 inputs:
@@ -27,8 +27,8 @@ defaults:
   on_limit: end:changes_requested
 
 steps:
-  - id: prepare
-    operation: workspace.prepare
+  - id: checkout-coder
+    operation: git.checkout
     worker: coder
     with:
       repository: {from: inputs.repository}
@@ -44,6 +44,7 @@ steps:
     max_visits: 3
     with:
       result_contract: {value: implementation}
+      checkout: {from: steps.checkout-coder.workspace}
       instructions:
         value: >-
           Implement the requested change in your existing workspace.
@@ -90,8 +91,17 @@ steps:
     with:
       candidate: {from: steps.implement.candidate}
     routes:
-      passed: review
+      passed: checkout-reviewer
       failed: implement
+
+  - id: checkout-reviewer
+    operation: git.checkout
+    worker: reviewer
+    max_visits: 3
+    with:
+      candidate: {from: steps.implement.candidate}
+    routes:
+      completed: review
 
   - id: review
     operation: agent.run
@@ -100,6 +110,7 @@ steps:
     max_visits: 3
     with:
       result_contract: {value: review}
+      checkout: {from: steps.checkout-reviewer.workspace}
       instructions:
         value: >-
           Review the supplied candidate against the task and GitHub CI results.

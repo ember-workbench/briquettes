@@ -90,8 +90,8 @@ steps:
     routes: {completed: 'end:reported'}
 `), 0600)
 	workers := []contracts.WorkerDescriptor{
-		{ID: "coder", Queue: "coder", Revision: "1", WorkspaceOwner: "coder", Personas: []string{"coder"}, Operations: []string{"workspace.prepare", "agent.run", "git.commit", "git.push"}},
-		{ID: "reviewer", Queue: "reviewer", Revision: "1", WorkspaceOwner: "reviewer", Personas: []string{"reviewer"}, Operations: []string{"agent.run"}},
+		{ID: "coder", Queue: "coder", Revision: "1", WorkspaceOwner: "coder", Personas: []string{"coder"}, Operations: []string{"git.checkout", "agent.run", "git.commit", "git.push"}},
+		{ID: "reviewer", Queue: "reviewer", Revision: "1", WorkspaceOwner: "reviewer", Personas: []string{"reviewer"}, Operations: []string{"git.checkout", "agent.run"}},
 		{ID: "github", Queue: "github", Revision: "1", Operations: []string{"github.ci.inspect", "github.pr.create"}},
 	}
 	for _, w := range workers {

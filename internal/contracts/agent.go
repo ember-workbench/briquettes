@@ -5,9 +5,11 @@ package contracts
 type AgentContext struct {
 	PersonaInstructions string         `json:"persona_instructions"`
 	Instructions        string         `json:"instructions"`
+	InstructionFiles    []string       `json:"instruction_files,omitempty"`
 	Task                string         `json:"task"`
 	IssueURL            string         `json:"issue_url,omitempty"`
 	Feedback            string         `json:"feedback,omitempty"`
+	Checkout            *WorkspaceID   `json:"checkout,omitempty"`
 	Candidate           *CandidateRef  `json:"candidate,omitempty"`
 	Checks              *CICheckReport `json:"checks,omitempty"`
 	ResultContract      string         `json:"result_contract"`
@@ -35,10 +37,17 @@ type ReportInput struct {
 	AgentContext
 }
 type InvocationContext struct {
-	Notes          string
-	Workspace      string
-	Visit, Attempt int
-	ResultContract string
+	InstructionFiles []InstructionFile
+	Notes            string
+	Workspace        string
+	Visit, Attempt   int
+	ResultContract   string
+}
+
+// InstructionFile is local prompt context, loaded from the worker's checkout.
+type InstructionFile struct {
+	Path    string
+	Content string
 }
 
 type ImplementationResult struct {

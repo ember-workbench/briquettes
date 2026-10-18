@@ -31,9 +31,12 @@ type Contract struct {
 func Describe(step contracts.Step) (Contract, error) {
 	c := Contract{Outcomes: []string{"completed"}}
 	switch step.Operation {
-	case "workspace.prepare":
-		c.Activity = contracts.PrepareWorkspaceActivity
+	case "git.checkout":
+		c.Activity = contracts.CheckoutActivity
 		c.Inputs = fields("repository", "string", "base_branch", "string", "working_branch", "string")
+		if _, ok := step.With["candidate"]; ok {
+			c.Inputs = fields("candidate", "candidate")
+		}
 		c.Outputs = outputs("workspace", "workspace", "base_commit", "string")
 	case "git.commit":
 		c.Activity = contracts.CommitWorkspaceActivity
@@ -69,12 +72,15 @@ func Describe(step contracts.Step) (Contract, error) {
 		}
 		c.Inputs = fields("result_contract", "string", "instructions", "string", "task", "string")
 		c.Inputs["issue_url"] = Field{"string", true}
+		c.Inputs["instruction_files"] = Field{"instruction_files", true}
 		switch kind {
 		case "implementation":
+			c.Inputs["checkout"] = Field{"workspace", false}
 			c.Activity = contracts.ImplementActivity
 			c.Inputs["feedback"] = Field{"string", true}
 			c.Outputs = outputs("summary", "string", "commit_message", "string", "candidate", "candidate")
 		case "review":
+			c.Inputs["checkout"] = Field{"workspace", false}
 			c.Activity = contracts.AgentReviewActivity
 			c.Inputs["candidate"] = Field{"candidate", false}
 			c.Inputs["checks"] = Field{"checks", true}
@@ -186,7 +192,7 @@ func ValidateValue(kind string, raw json.RawMessage) error {
 	switch kind {
 	case "string":
 		out = new(string)
-	case "strings":
+	case "strings", "instruction_files":
 		out = new([]string)
 	case "artifact":
 		out = new(contracts.ArtifactRef)
@@ -203,6 +209,9 @@ func ValidateValue(kind string, raw json.RawMessage) error {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(out); err != nil {
 		return fmt.Errorf("expected %s: %w", kind, err)
+	}
+	if kind == "instruction_files" {
+		return contracts.ValidateInstructionFiles(*out.(*[]string))
 	}
 	return nil
 }

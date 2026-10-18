@@ -3,4 +3,4 @@ queue: factory-v1-coder
 revision: "1"
 workspace_owner: coder
 personas: [coder]
-operations: [workspace.prepare, agent.run, git.commit, git.push, patch.export]
+operations: [git.checkout, agent.run, git.commit, git.push, patch.export]

@@ -30,8 +30,8 @@ func guard[I invocationInput, O any](descriptor contracts.WorkerDescriptor, call
 func registerActivities(executor worker.Worker, c configuration) error {
 	for _, operation := range c.Descriptor.Operations {
 		switch operation {
-		case "workspace.prepare":
-			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Prepare), activity.RegisterOptions{Name: contracts.PrepareWorkspaceActivity})
+		case "git.checkout":
+			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Checkout), activity.RegisterOptions{Name: contracts.CheckoutActivity})
 		case "git.commit":
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Commit), activity.RegisterOptions{Name: contracts.CommitWorkspaceActivity})
 		case "git.push":

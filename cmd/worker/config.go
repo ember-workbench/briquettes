@@ -47,7 +47,7 @@ func loadConfig() (configuration, error) {
 	needsWorkspace := false
 	for _, operation := range descriptor.Operations {
 		switch operation {
-		case "workspace.prepare", "git.commit", "git.push", "patch.export", "agent.run":
+		case "git.checkout", "git.commit", "git.push", "patch.export", "agent.run":
 			needsWorkspace = true
 		case "github.ci.inspect", "github.pr.create":
 		default:
@@ -84,7 +84,7 @@ func loadConfig() (configuration, error) {
 		if err != nil {
 			return c, err
 		}
-		c.Agent = &agent.Activities{Committer: c.Git, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts, Persona: persona, Candidates: gitops.Materializer{}}
+		c.Agent = &agent.Activities{Committer: c.Git, Checkouts: c.Git, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts, Persona: persona}
 	}
 	if slices.Contains(descriptor.Operations, "github.ci.inspect") {
 		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv("GH_COMMAND")}}, Artifacts: c.Artifacts}

@@ -9,7 +9,7 @@ const (
 )
 
 const (
-	PrepareWorkspaceActivity      = "PrepareWorkspaceV1"
+	CheckoutActivity              = "CheckoutV1"
 	CommitWorkspaceActivity       = "CommitWorkspaceV1"
 	PushCandidateActivity         = "PushCandidateV1"
 	ExportPatchActivity           = "ExportPatchV1"

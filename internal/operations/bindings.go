@@ -73,8 +73,8 @@ func BuildInput(step contracts.Step, inv contracts.Invocation, state contracts.B
 	inv.WorkerID = step.Worker
 	inv.WorkerRevision = state.Workers[step.Worker].Revision
 	switch c.Activity {
-	case "PrepareWorkspaceV1":
-		var v contracts.PrepareInput
+	case "CheckoutV1":
+		var v contracts.CheckoutInput
 		err = json.Unmarshal(encoded, &v)
 		v.Invocation = inv
 		return c.Activity, v, err

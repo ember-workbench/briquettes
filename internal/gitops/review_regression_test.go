@@ -17,7 +17,7 @@ import (
 
 func TestCommitRespectsIgnoreAndPreservesRepositoryConfiguration(t *testing.T) {
 	a, _ := fixture(t)
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	ctx := context.Background()
 	lease, err := a.Workspaces.Acquire(ctx, contracts.WorkspaceID{JobID: "job", PersonaID: "coder"})
 	if err != nil {
@@ -63,7 +63,7 @@ func TestCommitRespectsIgnoreAndPreservesRepositoryConfiguration(t *testing.T) {
 	}
 }
 
-func TestPrepareAndCommitRelativeSymlinks(t *testing.T) {
+func TestCheckoutAndCommitRelativeSymlinks(t *testing.T) {
 	a, remote := fixture(t)
 	seed := filepath.Join(filepath.Dir(remote), "seed")
 	if err := os.Symlink("code.txt", filepath.Join(seed, "linked.txt")); err != nil {
@@ -75,7 +75,7 @@ func TestPrepareAndCommitRelativeSymlinks(t *testing.T) {
 	testGit(t, seed, "add", ".")
 	testGit(t, seed, "commit", "-m", "relative links")
 	testGit(t, seed, "push", remote, "main")
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	result, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: linked source"})
 	if err != nil {

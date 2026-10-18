@@ -13,10 +13,10 @@ import (
 	"github.com/ember-workbench/briquettes/internal/filetree"
 )
 
-// Prepare establishes the repository baseline and job branch once. A retry reuses
+// checkoutBranch establishes the repository baseline and job branch once. A retry reuses
 // saved initialization state and preserves partial files instead of resetting them.
-func (a *Activities) Prepare(ctx context.Context, input contracts.PrepareInput) (contracts.PrepareResult, error) {
-	var result contracts.PrepareResult
+func (a *Activities) checkoutBranch(ctx context.Context, input contracts.CheckoutInput) (contracts.CheckoutResult, error) {
+	var result contracts.CheckoutResult
 	if err := validateRepository(input.Repository); err != nil {
 		return result, err
 	}
@@ -94,15 +94,15 @@ func (a *Activities) Prepare(ctx context.Context, input contracts.PrepareInput) 
 		return result, err
 	}
 	if state.Repository != input.Repository || state.BaseBranch != input.BaseBranch || state.WorkingBranch != input.WorkingBranch {
-		return result, invalid("workspace preparation inputs changed")
+		return result, invalid("branch checkout inputs changed")
 	}
-	if _, err := a.git(ctx, repo, nil, "cat-file", "-e", state.BaseCommit+"^{commit}"); err != nil {
-		return result, invalid("recorded baseline is unavailable")
+	if err := a.VerifyCheckout(ctx, nil, lease); err != nil {
+		return result, err
 	}
 	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
 		return result, err
 	}
-	result = contracts.PrepareResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: input.JobID, PersonaID: a.Workspaces.Owner()}, BaseCommit: state.BaseCommit}
+	result = contracts.CheckoutResult{Outcome: "completed", Workspace: contracts.WorkspaceID{JobID: input.JobID, PersonaID: a.Workspaces.Owner()}, BaseCommit: state.BaseCommit}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
 }
 

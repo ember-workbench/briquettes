@@ -211,9 +211,9 @@ Each activity result has `outcome` plus its operation's typed exported fields:
 
 | Operation | Input fields under `with` | Outcomes | Exported fields |
 | --- | --- | --- | --- |
-| `workspace.prepare` | `repository`, `base_branch`, `working_branch` | `completed` | `workspace`, `base_commit` |
-| `agent.run` (implementation) | `instructions`, `task`, optional `issue_url`, `feedback` | `completed` | `summary`, `commit_message`, `candidate` |
-| `agent.run` (review) | `instructions`, `task`, `candidate`, optional `issue_url`, `checks` | `approved`, `changes_requested` | `summary`, `feedback` |
+| `git.checkout` | Either `repository`, `base_branch`, `working_branch` or `candidate` | `completed` | `workspace`, `base_commit` |
+| `agent.run` (implementation) | `checkout`, `instructions`, `task`, optional `issue_url`, `feedback` | `completed` | `summary`, `commit_message`, `candidate` |
+| `agent.run` (review) | `checkout`, `instructions`, `task`, `candidate`, optional `issue_url`, `checks` | `approved`, `changes_requested` | `summary`, `feedback` |
 | `agent.run` (report) | `instructions`, `task`, optional `issue_url`, `feedback` | `completed` | `summary`, `report` |
 | `git.commit` | `commit_message` | `completed` | `candidate` |
 | `github.pr.create` | `candidate`, `base_branch`, `title`, `body` | `completed` | `url` |
@@ -221,10 +221,43 @@ Each activity result has `outcome` plus its operation's typed exported fields:
 | `patch.export` | `candidate` | `completed` | `patch` |
 | `git.push` | `candidate` | `completed` | `repository`, `working_branch`, `commit` |
 
-All `agent.run` variants additionally require `result_contract`. Workspace
+All `agent.run` variants additionally require `result_contract` and accept optional
+`instruction_files`: an ordered list of paths relative to the fixed `.workflow/`
+directory in the worker's checkout. For example,
+`instruction_files: {value: [IMPLEMENT.md]}` loads `.workflow/IMPLEMENT.md`;
+a review step can choose `[REVIEW.md]` to load `.workflow/REVIEW.md` instead.
+Filenames and subdirectories under `.workflow/` are arbitrary; no files are
+discovered automatically. Existing inline `instructions` remain required.
+The agent activity loads the listed files from its local working directory before
+invocation, under the workspace lease. Implementation reads its retained working
+checkout; review reads its exact candidate checkout. Files supplement the prompt
+in list order after persona instructions and before inline step instructions.
+Configured files must be regular UTF-8 text files with at most 64 KiB of combined
+contents. Absolute paths, traversal, and symlinks escaping `.workflow/` are rejected.
+Missing or invalid files fail before the harness runs. Report steps can use files
+already present in their workspace; a report-only workspace starts empty.
+Paths are part of the frozen execution and input digest. Contents are read on each
+fresh invocation, so implementation retries see retained project edits and review
+reads the candidate's version. Recovery using an accepted answer or completion
+receipt keeps its existing behavior and does not rerun or reread agent instructions.
+
+Workspace
 identity combines the job ID with the worker's configured workspace owner (and
 must match the selected persona for agent steps), never a caller-supplied path.
-Preparation initializes repositories. Implementation commits before completion;
+The workspace manager automatically creates and locks the job/persona directory.
+`git.checkout` initializes repositories independently of agent invocation. Coding
+checkout creates the baseline and working branch once, preserving partial edits
+on retries. Candidate checkout selects the exact published SHA detached, reuses a
+matching checkout on retry, and replaces only `candidate/` for a later candidate.
+Implementation and review require `checkout` to reference a preceding
+`git.checkout` step's `workspace` output on the same worker, without a literal or
+fallback. That checkout must run on every path to the agent; implementation needs
+branch checkout, and review needs candidate checkout. Agents verify the workspace
+identity and local checkout before invocation. A missing or incorrect checkout is
+an error, never an implicit fetch or reset. Activity retries do not rerun successful
+checkout steps. Feedback returns directly to implementation; each revised candidate
+reaching review passes through checkout again.
+Implementation commits before completion;
 standalone `git.commit` also commits its prepared owner workspace. Both use the
 same service with separate recovery identities. They validate the proposed message
 and pass it as data through a worker-owned file, never shell syntax. The accepted
@@ -233,8 +266,8 @@ owning PVC; Git objects retain the exact committed tree and metadata without a
 second repository copy. Trusted worker configuration supplies author identity.
 `git.push` consumes the committed candidate and stays an explicit workflow step.
 Report invocations can initialize an empty working directory without a repository
-preparation step. Review imports the specified candidate into the receiving
-worker's managed checkout and preserves notes outside that checkout. CI
+checkout step. Review consumes the specified candidate already checked out in the
+receiving worker's workspace and preserves notes outside that checkout. CI
 inspection needs no checkout or persona workspace.
 When supplied, check metadata must name the reviewed candidate commit.
 Artifacts and candidates must belong to the requesting job; a binding cannot

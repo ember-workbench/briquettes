@@ -45,9 +45,9 @@ func fixture(t *testing.T) (*Activities, string) {
 func invocation(step string) contracts.Invocation {
 	return contracts.Invocation{JobID: "job", StepID: step, Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
 }
-func prepare(t *testing.T, a *Activities) contracts.PrepareResult {
+func checkoutCodingRepository(t *testing.T, a *Activities) contracts.CheckoutResult {
 	t.Helper()
-	out, err := a.Prepare(context.Background(), contracts.PrepareInput{Invocation: invocation("prepare"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"})
+	out, err := a.Checkout(context.Background(), contracts.CheckoutInput{Invocation: invocation("checkout-coder"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,11 +65,11 @@ func changeWorkspace(t *testing.T, a *Activities) {
 	}
 }
 
-func TestPreparePreservesPartialWork(t *testing.T) {
+func TestBranchCheckoutPreservesPartialWork(t *testing.T) {
 	a, _ := fixture(t)
-	first := prepare(t, a)
+	first := checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
-	second := prepare(t, a)
+	second := checkoutCodingRepository(t, a)
 	if first.BaseCommit != second.BaseCommit {
 		t.Fatal("baseline changed")
 	}
@@ -83,7 +83,7 @@ func TestPreparePreservesPartialWork(t *testing.T) {
 
 func TestCommitLostReply(t *testing.T) {
 	a, _ := fixture(t)
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	ctx := context.Background()
 	changeWorkspace(t, a)
 	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task\n\nPreserve $(commands) and --flags as text."}
@@ -116,7 +116,7 @@ func TestCommitLostReply(t *testing.T) {
 
 func TestPushLostReplyAndConflict(t *testing.T) {
 	a, remote := fixture(t)
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	ctx := context.Background()
 	changeWorkspace(t, a)
 	candidate, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"})
@@ -145,7 +145,7 @@ func TestPushLostReplyAndConflict(t *testing.T) {
 
 func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	a, remote := fixture(t)
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	ctx := context.Background()
 	changeWorkspace(t, a)
 	result, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: candidate"})
@@ -156,9 +156,9 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "url."+remote+".insteadOf")
 	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/example/project.git")
-	reader := Materializer{}
+	reader := a
 	checkout := filepath.Join(t.TempDir(), "candidate")
-	if err := reader.Materialize(ctx, "job", candidate, checkout); err == nil {
+	if err := reader.materialize(ctx, candidate, checkout); err == nil {
 		t.Fatal("review accepted an unpublished commit")
 	}
 	if _, err := a.Push(ctx, contracts.PushInput{Invocation: invocation("push"), Candidate: candidate}); err != nil {
@@ -167,7 +167,7 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	// Advance the published branch after CI: review must still inspect the exact candidate SHA.
 	newer := testGit(t, remote, "commit-tree", candidate.Commit+"^{tree}", "-p", candidate.Commit, "-m", "later commit")
 	testGit(t, remote, "update-ref", "refs/heads/"+candidate.WorkingBranch, newer)
-	if err := reader.Materialize(ctx, "job", candidate, checkout); err != nil {
+	if err := reader.materialize(ctx, candidate, checkout); err != nil {
 		t.Fatal(err)
 	}
 	if head := testGit(t, checkout, "rev-parse", "HEAD"); head != candidate.Commit {
@@ -183,7 +183,7 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(checkout, "stale.txt"), []byte("old review"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := reader.Materialize(ctx, "job", candidate, checkout); err != nil {
+	if err := reader.materialize(ctx, candidate, checkout); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(checkout, "stale.txt")); !os.IsNotExist(err) {
@@ -194,7 +194,7 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 		{Repository: candidate.Repository, BaseCommit: candidate.BaseCommit, Commit: "--upload-pack=bad"},
 		{Repository: candidate.Repository, BaseCommit: "invalid", Commit: candidate.Commit},
 	} {
-		if err := reader.Materialize(ctx, "job", bad, checkout); err == nil {
+		if err := reader.materialize(ctx, bad, checkout); err == nil {
 			t.Fatal("invalid candidate accepted")
 		}
 	}
@@ -205,7 +205,7 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 
 func TestRejectInvalidCommitMessages(t *testing.T) {
 	a, _ := fixture(t)
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	for _, message := range []string{" ", "bad\x00text", string([]byte{0xff}), strings.Repeat("x", 8193)} {
 		if _, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: message}); err == nil {
@@ -216,7 +216,7 @@ func TestRejectInvalidCommitMessages(t *testing.T) {
 
 func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T) {
 	a, _ := fixture(t)
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
 	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: prepared candidate"}
@@ -247,7 +247,7 @@ func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T)
 
 func TestCommitRetryRejectsNewEditsWithoutErasingThem(t *testing.T) {
 	a, _ := fixture(t)
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
 	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"}
@@ -277,7 +277,7 @@ func TestCommitRetryRejectsNewEditsWithoutErasingThem(t *testing.T) {
 
 func TestCommitRetryPreservesUnexpectedStagedChanges(t *testing.T) {
 	a, _ := fixture(t)
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
 	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"}
@@ -312,7 +312,7 @@ func TestCommitRetryPreservesUnexpectedStagedChanges(t *testing.T) {
 
 func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
 	a, _ := fixture(t)
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
 	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: prepared candidate"}
@@ -345,7 +345,7 @@ func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
 
 func TestCommitOperationalDiffFailureRemainsRetryable(t *testing.T) {
 	a, _ := fixture(t)
-	prepare(t, a)
+	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
 	input := contracts.CommitInput{Invocation: invocation("commit"), CommitMessage: "fix: task"}

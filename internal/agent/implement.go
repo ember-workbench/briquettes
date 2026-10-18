@@ -21,6 +21,9 @@ func (a *Activities) Implement(ctx context.Context, input contracts.Implementati
 		return result, err
 	}
 	defer lease.Close()
+	if err := a.Checkouts.VerifyCheckout(ctx, nil, lease); err != nil {
+		return result, err
+	}
 	digest, err := artifact.InputDigest(input)
 	if err != nil {
 		return result, err

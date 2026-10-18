@@ -102,13 +102,14 @@ currently follows this path. Every arrow is selected by configuration.
 
 ```mermaid
 flowchart TD
-    Prepare[Prepare workspace] --> Code[Agent implements; activity commits]
+    CheckoutCoder[Checkout coding branch] --> Code[Agent implements; activity commits]
     Code --> Push[Push exact candidate]
     Push --> PR[Create or reuse PR]
     PR --> CI{Inspect candidate CI}
     CI -->|Pending: timer then inspect again| CI
     CI -->|Failed: actionable feedback| Code
-    CI -->|Passed| Review{Agent review}
+    CI -->|Passed| CheckoutReviewer[Checkout exact candidate]
+    CheckoutReviewer --> Review{Agent review}
     Review -->|Changes requested: feedback| Code
     Review -->|Approved| Done[Finish approved]
     Code -.->|Configured visit bound exhausted| Limit[Finish with limit outcome]
@@ -121,11 +122,28 @@ the execution if it cannot be recovered. A completed job can therefore have a
 business outcome such as `changes_requested`, while a failed job reports an
 execution error.
 
+Workspace directories are created automatically when a worker acquires them.
+Repository checkout is a separate activity: coding and review explicitly bind
+the `workspace` output of a preceding `git.checkout` on their own worker. The
+workflow validator rejects paths that could reach either agent without checkout.
+An agent retry reuses that checkout, preserving partial coding work and review
+notes. Feedback returns to coding without checkout; a revised candidate reaching
+review passes through reviewer checkout before the reviewer runs.
+
 Operations have fixed typed inputs, exports, and outcomes. The workflow binds
 values into those inputs; it cannot invent arbitrary agent decision outcomes.
 An `agent.run` step selects the `implementation`, `review`, or `report` result
 contract. Adding an operation requires a typed contract and worker registration;
 connecting existing operations does not require changing the interpreter.
+
+Agent steps can also bind `instruction_files` to an ordered list of paths relative
+to `.workflow/`, such as `[IMPLEMENT.md]`. The activity reads
+`.workflow/IMPLEMENT.md` from its local checkout before starting the agent and
+includes its contents with the existing inline instructions. Review can select
+`[REVIEW.md]` to read `.workflow/REVIEW.md` from the exact candidate checkout.
+Filenames and subdirectories are configurable within the fixed `.workflow/`
+root. See the [README](../README.md) for configuration
+and file limits.
 
 For example, the PR step binds its candidate from `steps.implement.candidate`
 and exports `url`. The checks step returns `checks` and `feedback`. A failed
@@ -182,8 +200,9 @@ The implementation activity holds a private workspace lease through these stages
    untracked changes remain. Record completion. Pushing happens in its own step.
 
 A candidate contains the canonical repository, baseline SHA, candidate SHA, and
-working branch. Reviewers fetch that exact published SHA into their own private
-checkout and check its baseline ancestry. They do not receive the coder's PVC,
+working branch. Reviewer checkout fetches that exact published SHA into private
+storage and checks its baseline ancestry. The review activity verifies the local
+checkout matches the candidate; it never fetches or replaces files. Reviewers do not receive the coder's PVC,
 a repository archive, or a moving branch tip as a substitute for the candidate.
 
 A successful push reconciles the intended remote branch. PR creation then
