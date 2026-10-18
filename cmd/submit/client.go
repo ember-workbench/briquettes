@@ -15,6 +15,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
+const submissionHTTPTimeout = 45 * time.Second
+
 type jobClient struct {
 	baseURL string
 	http    *http.Client
@@ -24,7 +26,7 @@ type jobClient struct {
 func newJobClient(baseURL string, useA2A bool) *jobClient {
 	client := &jobClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    &http.Client{Timeout: 15 * time.Second},
+		http:    &http.Client{Timeout: submissionHTTPTimeout},
 	}
 	if useA2A {
 		client.a2a = a2aclient.NewJSONRPCTransport(client.baseURL+"/a2a", client.http)
@@ -39,7 +41,7 @@ func (client *jobClient) submit(ctx context.Context, job contracts.Job) (contrac
 		return submission, err
 	}
 
-	text := job.Inputs["task"]
+	text := job.Inputs[contracts.FieldTask]
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: text})
 	if job.ID != "" {
 		message.ID = job.ID
@@ -49,9 +51,11 @@ func (client *jobClient) submit(ctx context.Context, job contracts.Job) (contrac
 		Message: message,
 		Config:  &a2a.MessageSendConfig{Blocking: &blocking},
 		Metadata: map[string]any{"factory": struct {
-			Workflow string            `json:"workflow,omitempty"`
-			Inputs   map[string]string `json:"inputs,omitempty"`
-		}{Workflow: job.Workflow, Inputs: job.Inputs}},
+			Repository string            `json:"repository"`
+			BaseBranch string            `json:"base_branch"`
+			Workflow   string            `json:"workflow,omitempty"`
+			Inputs     map[string]string `json:"inputs,omitempty"`
+		}{Repository: job.Repository, BaseBranch: job.BaseBranch, Workflow: job.Workflow, Inputs: job.Inputs}},
 	})
 	if err != nil {
 		return contracts.Submission{}, err

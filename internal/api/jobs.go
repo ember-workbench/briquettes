@@ -8,20 +8,26 @@ import (
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/contracts"
-	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 )
 
+// WorkflowLoader reads the named workflow from a repository branch.
+type WorkflowLoader interface {
+	Load(context.Context, string, string, string) (repositoryworkflow.Loaded, error)
+}
+
 // TemporalJobs exposes factory operations backed by Temporal. HTTP and A2A share this service.
 type TemporalJobs struct {
 	Client           client.Client
-	Catalog          *definition.Catalog
-	DefaultWorkflow  string
+	Loader           WorkflowLoader
+	Workers          map[string]contracts.WorkerDescriptor
 	ExecutionTimeout time.Duration
 }
 
+// Status reads execution state and any completed result from Temporal.
 func (jobs *TemporalJobs) Status(ctx context.Context, id string) (contracts.JobStatus, error) {
 	status := contracts.JobStatus{ID: id}
 	if !contracts.ValidJobID(id) {
@@ -53,6 +59,7 @@ func (jobs *TemporalJobs) Status(ctx context.Context, id string) (contracts.JobS
 	return status, nil
 }
 
+// Cancel requests cooperative cancellation of the identified execution.
 func (jobs *TemporalJobs) Cancel(ctx context.Context, id string) error {
 	if !contracts.ValidJobID(id) {
 		return fmt.Errorf("%w: invalid job ID", contracts.ErrInvalidJob)
@@ -60,6 +67,7 @@ func (jobs *TemporalJobs) Cancel(ctx context.Context, id string) error {
 	return translateError(jobs.Client.CancelWorkflow(ctx, id, ""))
 }
 
+// Health checks the Temporal connection used by job operations.
 func (jobs *TemporalJobs) Health(ctx context.Context) error {
 	_, err := jobs.Client.CheckHealth(ctx, &client.CheckHealthRequest{})
 	return err

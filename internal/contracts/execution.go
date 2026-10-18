@@ -2,10 +2,27 @@ package contracts
 
 import "encoding/json"
 
-// Execution is the resolved start input recorded in Temporal history. Its digest
-// covers the definition, inputs, and selected public worker descriptors;
-// workers receive explicit operation inputs derived from this snapshot.
+// RequestContext supplies validated API locators to explicit step bindings.
+type RequestContext struct {
+	Repository string `json:"repository"`
+	BaseBranch string `json:"base_branch"`
+	Workflow   string `json:"workflow"`
+}
+
+// WorkflowSource identifies the immutable configuration read at submission.
+type WorkflowSource struct {
+	Repository string `json:"repository"`
+	BaseBranch string `json:"base_branch"`
+	Commit     string `json:"commit"`
+	Path       string `json:"path"`
+}
+
+// Execution is the frozen start input recorded in Temporal history. Its digest
+// covers the definition, inputs, request context, source, and selected workers.
+// Workers receive explicit operation inputs derived from this snapshot.
 type Execution struct {
+	Request    RequestContext              `json:"request"`
+	Source     WorkflowSource              `json:"source"`
 	JobID      string                      `json:"job_id"`
 	Definition Definition                  `json:"definition"`
 	Inputs     map[string]string           `json:"inputs"`
@@ -24,6 +41,7 @@ type Invocation struct {
 	WorkflowDigest string `json:"workflow_digest"`
 }
 
+// GetInvocation exposes the shared identity to typed activity guards.
 func (i Invocation) GetInvocation() Invocation { return i }
 
 // StepResult is the validated operation output used for routing and bindings.
@@ -36,12 +54,14 @@ type StepResult struct {
 // BindingState contains values visible to the interpreter. Incoming follows the
 // most recent edge; Outputs keeps the latest completed visit for each named step.
 type BindingState struct {
+	Request  RequestContext
 	Inputs   map[string]string
 	Incoming StepResult
 	Outputs  map[string]StepResult
 	Workers  map[string]WorkerDescriptor
 }
 
+// VisitResult records one completed logical step visit and its exported result.
 type VisitResult struct {
 	Invocation Invocation `json:"invocation"`
 	Result     StepResult `json:"result"`

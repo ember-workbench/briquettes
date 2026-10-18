@@ -8,7 +8,7 @@ Start with [How briquettes works](docs/how-it-works.md) for architecture,
 workflow, and recovery diagrams, plus the boundaries between retries, sessions,
 and persistent workspaces.
 
-The [software-change workflow](config/workflows/software-change.yaml) runs:
+The example [software-change workflow](config/workflows/software-change.yaml) runs:
 
 ```text
 checkout coder → code + commit → push → PR → GitHub CI → checkout reviewer → review → approved
@@ -25,12 +25,14 @@ reported checks must succeed. This simple gate cannot detect expected checks
 that GitHub has not reported.
 
 [Platform triage](config/workflows/platform-triage.yaml) reuses the coder worker
-for a report-only workflow, without requiring a repository. New operations are
+for a report-only workflow. It needs a repository and base branch to locate its
+workflow, but its agent step does not require a checkout. New operations are
 ordinary typed Go activities added to the explicit operation registry.
 
-The bundled `config/` files remain complete standalone defaults for local and
-Compose use. Homelab independently owns its deployment configuration and mounts
-it read-only; the application has no dependency on that repository.
+The image bundles worker defaults in `config/workers/`. Workflow files in
+`config/workflows/` are templates: commit the ones you need under
+`.midnight/workflows/` in the target repository. Homelab owns its deployment
+settings; no workflow catalog ConfigMaps or mounts are required.
 
 ## Run with real agents
 
@@ -95,11 +97,11 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 ```sh
 curl -fsS http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{
   "job_id": "change-1",
+  "repository": "https://github.com/OWNER/REPOSITORY.git",
+  "base_branch": "main",
   "workflow": "software-change",
   "inputs": {
     "task": "Implement the requested change",
-    "repository": "https://github.com/OWNER/REPOSITORY.git",
-    "base_branch": "main",
     "issue_url": "https://trollee.example/issues/123"
   }
 }'
@@ -118,26 +120,40 @@ differs. Temporal's history retention bounds this deduplication window.
 
 The A2A agent card is at `/.well-known/agent-card.json`. A2A 0.3 supports
 `message/send`, `tasks/get`, and `tasks/cancel`, asynchronously. Supply
-`metadata.factory.workflow` and `metadata.factory.inputs` in `message/send`;
-message text supplies `task` only when that input is declared and not explicit.
+`metadata.factory.repository`, `metadata.factory.base_branch`,
+`metadata.factory.workflow`, and `metadata.factory.inputs` in `message/send`.
+Inputs are explicit in both transports; message text does not populate `task`.
 Reusing a `messageId` produces the same job ID. Result metadata contains the same
 factory status as HTTP.
 
 ## Configuration and responsibility boundaries
 
-The API and workers load workflow YAML from `WORKFLOW_DIR` (default:
-`config/workflows`). Workflows declare their workers' queues, revisions, and
-workspace owners alongside the steps. Supported operations are inferred from those
-steps. Repeated worker declarations across workflows must agree on routing,
-revision, and ownership; conflicting declarations, shared queues, unknown
-operations, and undeclared workers prevent startup.
+Every submission requires top-level `repository`, `base_branch`, and `workflow`.
+The API reads `.midnight/workflows/<workflow>.yaml` from that exact requested
+branch through the existing Git gateway rewrite. The YAML's `name` must match.
+Missing branches/files and invalid definitions reject submission; there is no
+bundled workflow fallback or default workflow. The API needs no Git token.
 
-Each worker deployment selects its declaration using `WORKER_ID`. The API freezes
-the selected workflow, inputs, and derived worker metadata in Temporal for each
-accepted job. Changes affect later submissions; restart API and workers after
-changing the catalog. Keep compatible workers for active execution revisions.
-The image bundles the default catalog; a deployment can supply an alternative
-`WORKFLOW_DIR` without changing application code.
+The selected workflow declares accepted `inputs`, their types, requirements, and
+defaults. Unknown inputs are rejected. `task` is an ordinary declared input;
+`task: {from: inputs.task}` explicitly binds it to an agent operation. Top-level
+locators are separately available as `request.repository`, `request.base_branch`,
+and `request.workflow` references, including for checkout steps.
+
+The API freezes the workflow, source commit/path, request context, normalized
+inputs, and selected worker metadata in Temporal. Branch changes affect later
+submissions. The source commit pins the workflow configuration; subsequent worker
+checkouts retain their existing branch/candidate semantics. Fetching is bounded
+to 30 seconds and workflow YAML to 256 KiB.
+
+Workers load their own handler capabilities, queues, revisions, and workspace
+owners from `WORKER_DIR` (default `config/workers`), selected by `WORKER_ID`.
+The API loads the same deployment-owned descriptors to validate and route steps.
+Neither service loads a workflow catalog at startup. Defaults ship in the image;
+restart API and workers after changing descriptors. Unknown operations, invalid
+owners, and shared queues prevent startup. Workflows reference workers by ID but
+do not declare deployment routing or grant capabilities. Existing revision guards
+remain; workflow/worker version negotiation is deferred.
 
 Workflows define operations and coordination. Deployments supply private model
 configuration, credentials, tools, and storage; workflow YAML contains no permission
@@ -156,20 +172,20 @@ instruction_files:
   value: [IMPLEMENT.md]
 ```
 
-Review can instead list `[REVIEW.md]`. Paths are relative to the `.workflow/`
+Review can instead list `[REVIEW.md]`. Paths are relative to the `.midnight/instructions/`
 directory in the executing worker's checkout: `IMPLEMENT.md` loads
-`.workflow/IMPLEMENT.md`, and `REVIEW.md` loads `.workflow/REVIEW.md`. Arbitrary
-filenames and subdirectories inside `.workflow/` are supported. Review reads from
+`.midnight/instructions/IMPLEMENT.md`, and `REVIEW.md` loads `.midnight/instructions/REVIEW.md`. Arbitrary
+filenames and subdirectories inside `.midnight/instructions/` are supported. Review reads from
 the exact candidate checkout. Files appear in list order after the fixed execution protocol.
 Inline `instructions` are optional and can add step-specific guidance after the
 project files. Omitting both leaves the execution protocol and task context. Configured files
-must exist, remain inside `.workflow/` (including symlink targets), and contain
+must exist, remain inside `.midnight/instructions/` (including symlink targets), and contain
 UTF-8 text with at most 64 KiB of combined contents. A file error prevents agent
 invocation. Each fresh attempt rereads the retained files; recovering an accepted
 implementation answer or a completion receipt does not invoke the agent again.
 The bundled `software-change` workflow declares `IMPLEMENT.md` for implementation
 and `REVIEW.md` for review, so its target repository must contain
-`.workflow/IMPLEMENT.md` and `.workflow/REVIEW.md`. Custom workflows can omit
+`.midnight/instructions/IMPLEMENT.md` and `.midnight/instructions/REVIEW.md`. Custom workflows can omit
 `instruction_files` when project files are not needed. The bundled flow supplies
 no default inline instructions.
 
@@ -213,7 +229,7 @@ explicitly. Its placement is controlled by workflow YAML.
 
 | Entry point / package | Responsibility |
 | --- | --- |
-| `cmd/api`, `internal/api` | HTTP/A2A translation, catalog resolution, submission/status/cancel |
+| `cmd/api`, `internal/api` | HTTP/A2A translation, repository workflow loading, submission/status/cancel |
 | `cmd/orchestrator`, `internal/orchestrator` | Serial routes, visit limits, retries and polling timers |
 | `cmd/worker` | Compose only advertised typed activities and private worker dependencies |
 | `internal/definition`, `internal/operations` | Strict YAML, graph/binding validation, typed dispatch metadata |

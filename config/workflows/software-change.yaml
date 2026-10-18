@@ -7,12 +7,6 @@ inputs:
   task:
     type: string
     required: true
-  repository:
-    type: repository_url
-    required: true
-  base_branch:
-    type: git_branch
-    required: true
   working_branch:
     type: git_branch
     default_from: job.working_branch
@@ -26,26 +20,13 @@ defaults:
   max_visits: 1
   on_limit: end:changes_requested
 
-workers:
-  coder:
-    queue: factory-v1-coder
-    revision: "1"
-    workspace_owner: coder
-  reviewer:
-    queue: factory-v1-reviewer
-    revision: "1"
-    workspace_owner: reviewer
-  github:
-    queue: factory-v1-github
-    revision: "1"
-
 steps:
   - id: checkout-coder
     operation: git.checkout
     worker: coder
     with:
-      repository: {from: inputs.repository}
-      base_branch: {from: inputs.base_branch}
+      repository: {from: request.repository}
+      base_branch: {from: request.base_branch}
       working_branch: {from: inputs.working_branch}
     routes:
       completed: implement
@@ -79,7 +60,7 @@ steps:
     max_visits: 3
     with:
       candidate: {from: steps.implement.candidate}
-      base_branch: {from: inputs.base_branch}
+      base_branch: {from: request.base_branch}
       title: {from: inputs.task}
       body: {from: steps.implement.summary}
     routes:

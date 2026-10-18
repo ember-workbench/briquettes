@@ -30,20 +30,20 @@ func guard[I invocationInput, O any](descriptor contracts.WorkerDescriptor, call
 func registerActivities(executor worker.Worker, c configuration) error {
 	for _, operation := range c.Descriptor.Operations {
 		switch operation {
-		case "git.checkout":
+		case contracts.OperationCheckout:
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Checkout), activity.RegisterOptions{Name: contracts.CheckoutActivity})
-		case "git.commit":
+		case contracts.OperationCommit:
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Commit), activity.RegisterOptions{Name: contracts.CommitWorkspaceActivity})
-		case "git.push":
+		case contracts.OperationPush:
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.Push), activity.RegisterOptions{Name: contracts.PushCandidateActivity})
-		case "patch.export":
+		case contracts.OperationExportPatch:
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Git.ExportPatch), activity.RegisterOptions{Name: contracts.ExportPatchActivity})
-		case "github.pr.create":
+		case contracts.OperationCreatePR:
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.PR.Create), activity.RegisterOptions{Name: contracts.CreateGitHubPRActivity})
-		case "github.ci.inspect":
+		case contracts.OperationInspectCI:
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.GitHub.InspectCommit), activity.RegisterOptions{Name: contracts.InspectGitHubCommitCIActivity})
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.GitHub.Inspect), activity.RegisterOptions{Name: contracts.InspectGitHubCIActivity})
-		case "agent.run":
+		case contracts.OperationAgent:
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Implement), activity.RegisterOptions{Name: contracts.ImplementActivity})
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Review), activity.RegisterOptions{Name: contracts.AgentReviewActivity})
 			executor.RegisterActivityWithOptions(guard(c.Descriptor, c.Agent.Report), activity.RegisterOptions{Name: contracts.ReportActivity})

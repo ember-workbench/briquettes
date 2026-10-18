@@ -43,7 +43,7 @@ func configuredExecution(t *testing.T) contracts.Execution {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return contracts.Execution{JobID: "job", Digest: "digest", Definition: d, Inputs: map[string]string{"repository": "https://github.com/a/b.git", "base_branch": "main", "working_branch": "factory/job", "task": "fix"}, Workers: map[string]contracts.WorkerDescriptor{
+	return contracts.Execution{JobID: "job", Request: contracts.RequestContext{Repository: "https://github.com/a/b.git", BaseBranch: "main", Workflow: d.Name}, Digest: "digest", Definition: d, Inputs: map[string]string{"repository": "https://github.com/a/b.git", "base_branch": "main", "working_branch": "factory/job", "task": "fix"}, Workers: map[string]contracts.WorkerDescriptor{
 		"coder": {ID: "coder", Queue: "coder", Revision: "1"}, "reviewer": {ID: "reviewer", Queue: "reviewer", Revision: "1"}, "github": {ID: "github", Queue: "github", Revision: "1"},
 	}}
 }

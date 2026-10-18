@@ -42,12 +42,14 @@ services:
     environment:
       <<: *temporal-env
       PUBLIC_URL: http://localhost:${API_PORT:-8000}
-      WORKFLOW_DIR: /config/workflows
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
+      GIT_CONFIG_VALUE_0: https://github.com/
+      WORKER_DIR: /opt/factory/config/workers
       ARTIFACT_DIR: /artifacts
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
-      - ./config:/config:ro
       - artifacts:/artifacts:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
@@ -67,14 +69,13 @@ services:
       AGENT_BACKEND: ${CODER_BACKEND:-codex}
       AGENT_MODEL: ${CODER_MODEL:-}
       WORKER_ID: coder
-      WORKFLOW_DIR: /config/workflows
+      WORKER_DIR: /opt/factory/config/workers
       GIT_AUTHOR_NAME: ${FACTORY_GIT_NAME:-Factory}
       GIT_AUTHOR_EMAIL: ${FACTORY_GIT_EMAIL:-factory@example.invalid}
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
-      - ./config:/config:ro
       - coder-workspaces:/workspaces
       - artifacts:/artifacts
 
@@ -86,12 +87,11 @@ services:
       AGENT_BACKEND: ${REVIEWER_BACKEND:-codex}
       AGENT_MODEL: ${REVIEWER_MODEL:-}
       WORKER_ID: reviewer
-      WORKFLOW_DIR: /config/workflows
+      WORKER_DIR: /opt/factory/config/workers
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
-      - ./config:/config:ro
       - reviewer-workspaces:/workspaces
       - artifacts:/artifacts
 
@@ -101,11 +101,10 @@ services:
     environment:
       <<: *temporal-env
       WORKER_ID: github
-      WORKFLOW_DIR: /config/workflows
+      WORKER_DIR: /opt/factory/config/workers
       ARTIFACT_DIR: /artifacts
       GH_TOKEN: ${GH_TOKEN:-}
     volumes:
-      - ./config:/config:ro
       - artifacts:/artifacts
 
   client:

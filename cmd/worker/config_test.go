@@ -12,7 +12,7 @@ import (
 func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("WORKER_ID", "github")
-	t.Setenv("WORKFLOW_DIR", "../../config/workflows")
+	t.Setenv("WORKER_DIR", "../../config/workers")
 	t.Setenv("ARTIFACT_DIR", filepath.Join(root, "artifacts"))
 	t.Setenv("AGENT_BACKEND", "unsupported-on-purpose")
 	t.Setenv("CODEX_API_KEY", "")
@@ -27,25 +27,13 @@ func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
 
 func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
 	root := t.TempDir()
-	flow := `schema_version: 1
-name: report
-start: report
-outcomes: [done]
-workers:
-  investigator: {queue: investigate, revision: '1', workspace_owner: investigation-files}
-defaults: {on_limit: 'end:done'}
-steps:
-- id: report
-  operation: agent.run
-  worker: investigator
-  with: {result_contract: {value: report}, task: {value: Investigate}}
-  routes: {completed: 'end:done'}
-`
-	if err := os.WriteFile(filepath.Join(root, "flow.yaml"), []byte(flow), 0600); err != nil {
+	descriptor := "queue: investigate\nrevision: '1'\nworkspace_owner: investigation-files\noperations: [agent.run]\n"
+	if err := os.WriteFile(filepath.Join(root, "investigator.yaml"), []byte(descriptor), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("WORKER_ID", "investigator")
-	t.Setenv("WORKFLOW_DIR", root)
+	t.Setenv("WORKER_DIR", root)
+	t.Setenv("WORKFLOW_DIR", filepath.Join(root, "nonexistent"))
 	t.Setenv("WORKSPACE_ROOT", filepath.Join(root, "workspaces"))
 	t.Setenv("ARTIFACT_DIR", filepath.Join(root, "artifacts"))
 	t.Setenv("AGENT_BACKEND", "mock")
@@ -77,7 +65,7 @@ func TestWorkerRejectsWrongInvocation(t *testing.T) {
 
 func TestWorkerRejectsUnknownIdentity(t *testing.T) {
 	t.Setenv("WORKER_ID", "missing")
-	t.Setenv("WORKFLOW_DIR", "../../config/workflows")
+	t.Setenv("WORKER_DIR", "../../config/workers")
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("accepted unknown worker")
 	}

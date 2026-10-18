@@ -5,14 +5,13 @@ import "encoding/json"
 // Definition is the public, serializable workflow contract. YAML decoding and
 // deployment configuration stay outside this package.
 type Definition struct {
-	SchemaVersion int                          `json:"schema_version"`
-	Name          string                       `json:"name"`
-	Start         string                       `json:"start"`
-	Outcomes      []string                     `json:"outcomes"`
-	Inputs        map[string]InputDeclaration  `json:"inputs,omitempty"`
-	Defaults      StepPolicy                   `json:"defaults"`
-	Workers       map[string]WorkerDeclaration `json:"workers"`
-	Steps         []Step                       `json:"steps"`
+	SchemaVersion int                         `json:"schema_version"`
+	Name          string                      `json:"name"`
+	Start         string                      `json:"start"`
+	Outcomes      []string                    `json:"outcomes"`
+	Inputs        map[string]InputDeclaration `json:"inputs,omitempty"`
+	Defaults      StepPolicy                  `json:"defaults"`
+	Steps         []Step                      `json:"steps"`
 }
 
 // InputDeclaration limits accepted job inputs and their defaults. DefaultFrom
@@ -60,13 +59,6 @@ type PollPolicy struct {
 	Outcome  string `json:"outcome"`
 	Interval string `json:"interval"`
 	Timeout  string `json:"timeout"`
-}
-
-// WorkerDeclaration assigns a workflow worker to a deployment queue and workspace.
-type WorkerDeclaration struct {
-	Queue          string `json:"queue"`
-	Revision       string `json:"revision"`
-	WorkspaceOwner string `json:"workspace_owner,omitempty"`
 }
 
 // WorkerDescriptor advertises a deployment’s queue, revision, and operations.

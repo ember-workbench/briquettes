@@ -13,7 +13,7 @@ import (
 const maxInstructionBytes = 64 * 1024
 
 // loadInstructionFiles reads configured files relative to the checkout's
-// .workflow directory, confining file paths and symlinks to that directory.
+// .midnight/instructions directory, confining file paths and symlinks to that directory.
 func loadInstructionFiles(checkout string, paths []string) ([]contracts.InstructionFile, error) {
 	if err := contracts.ValidateInstructionFiles(paths); err != nil {
 		return nil, invalidInstructionFiles(err.Error())
@@ -26,12 +26,12 @@ func loadInstructionFiles(checkout string, paths []string) ([]contracts.Instruct
 		return nil, fmt.Errorf("open checkout for instruction files: %w", err)
 	}
 	defer repository.Close()
-	root, err := repository.OpenRoot(".workflow")
+	root, err := repository.OpenRoot(contracts.InstructionDirectory)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, invalidInstructionFiles("instruction files directory .workflow is missing")
+			return nil, invalidInstructionFiles(fmt.Sprintf("instruction files directory %s is missing", contracts.InstructionDirectory))
 		}
-		return nil, fmt.Errorf("open instruction files directory .workflow: %w", err)
+		return nil, fmt.Errorf("open instruction files directory %s: %w", contracts.InstructionDirectory, err)
 	}
 	defer root.Close()
 	var files []contracts.InstructionFile

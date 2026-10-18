@@ -43,7 +43,7 @@ func executeStep(ctx workflow.Context, step contracts.Step, policy contracts.Ste
 		// The poll number distinguishes scheduled inspections. Temporal attempts
 		// reuse an ActivityID, while invocation receipts are keyed by step/visit.
 		options := workflow.ActivityOptions{ActivityID: fmt.Sprintf("%s/%d/%d", step.ID, inv.Visit, poll), TaskQueue: w.Queue, StartToCloseTimeout: timeout, ScheduleToCloseTimeout: schedule, WaitForCancellation: true, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: int32(policy.Attempts)}}
-		if step.Operation == "agent.run" {
+		if step.Operation == contracts.OperationAgent {
 			options.HeartbeatTimeout = time.Minute
 		}
 		if !deadline.IsZero() {

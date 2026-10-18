@@ -1,6 +1,6 @@
 # Repository-owned workflows
 
-Status: proposed for review.
+Status: implemented and verified on `feat/repository-workflows`.
 
 ## Intent and scope
 
@@ -8,6 +8,9 @@ Repositories own their workflow definitions and agent instructions. Workers know
 their handlers independently of any workflow. A submission identifies the
 repository, base branch, and workflow name; the API loads that workflow from the
 specified branch through the existing agent gateway Git transport.
+
+Use named constants for shared domain/protocol values, filesystem conventions,
+and operational limits, as documented in `AGENTS.md`.
 
 Keep the serial interpreter, typed operations, validation, retries, workspace
 ownership, and frozen execution model. This change does not introduce worker
@@ -40,14 +43,15 @@ Replace the old `.workflow/` convention without a compatibility fallback.
 
 ## Submission contract and loading
 
-Keep the existing request shape for HTTP and A2A:
+Group the three workflow locators at the top level of the HTTP request (and in
+the equivalent A2A factory metadata). Workflow-defined values remain in `inputs`:
 
 ```json
 {
+  "repository": "https://github.com/OWNER/REPOSITORY.git",
+  "base_branch": "main",
   "workflow": "software-change",
   "inputs": {
-    "repository": "https://github.com/OWNER/REPOSITORY.git",
-    "base_branch": "main",
     "task": "Implement the requested change"
   }
 }
@@ -56,6 +60,20 @@ Keep the existing request shape for HTTP and A2A:
 All three locator values are required. `base_branch` is the branch supplied in
 the request, never an inferred repository default. Remove the server's default
 workflow selection; CLI flags retain their names and require the locator values.
+
+Input validation is generic: the selected workflow declares accepted names,
+types, required values, and defaults. `task` remains a string input declared by
+the example workflows; it is not a reserved API field. Step bindings explicitly
+control its use, for example `task: {from: inputs.task}` supplies the agent
+operation's task parameter. Do not automatically turn arbitrary inputs into agent
+prompt content. Repository-file spec inputs and malicious-prompt handling are
+outside this change's scope.
+
+Expose the validated top-level locator values through `request.repository`,
+`request.base_branch`, and `request.workflow` binding references, separately from
+workflow-defined `inputs.*`. Update checkout bindings in the example workflows
+to use the request references. These references are always available and have
+string values; unknown request references fail binding validation.
 
 Submission proceeds as follows:
 
@@ -66,11 +84,11 @@ Submission proceeds as follows:
    creating a working checkout. Remove temporary files after success or failure.
 3. Parse the YAML and validate its graph, operations, bindings, policies, and
    selected workers using the existing validation rules.
-4. Validate workflow inputs and apply defaults. Repository and base branch are
-   standard locator inputs even when the workflow does not declare them. Pass
-   them to workflow input resolution only when declared; declared locator types
-   must be `repository_url` and `git_branch`, respectively. Other undeclared
-   inputs remain errors. Preserve A2A message-text binding to declared `task`.
+4. Validate `inputs` against the workflow declarations and apply defaults.
+   Missing required inputs, invalid types, and undeclared inputs reject the
+   submission. Do not inject locator fields into `inputs`. HTTP and A2A use the
+   same explicit input map; remove the special A2A message-text fallback for
+   `task`. The CLI continues placing its positional task text in `inputs.task`.
 5. Freeze the resolved definition, normalized inputs, selected worker descriptors,
    and source metadata, then start Temporal as today.
 
@@ -99,8 +117,10 @@ the first accepted execution; they never replace its frozen configuration.
 
 ## Independent worker configuration
 
-Restore a small deployment-owned `config/workers/` directory, selected with
-`WORKER_DIR` (default `config/workers`). Each `<worker-id>.yaml` supplies its queue,
+Provide a small deployment-owned `config/workers/` directory, selected with
+`WORKER_DIR` (default `config/workers`). Bundle the defaults in the runtime image;
+this does not require restoring the homelab ConfigMaps or catalog mounts removed
+by the previous change. Each `<worker-id>.yaml` supplies its queue,
 revision, optional workspace owner, and explicit operation list. Its filename is
 the worker ID. Reuse the current worker descriptor fields and validation.
 
