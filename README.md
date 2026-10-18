@@ -142,8 +142,8 @@ are copied into a fresh session home for every invocation; conversation historie
 are never copied. Adding a persona means supplying its descriptor, instructions,
 worker deployment and matching catalog entries.
 
-Agent steps can supplement inline `instructions` with an ordered list of project
-instruction files under `with`. For example, implementation can use:
+Agent steps can load an ordered list of project instruction files under `with`.
+For example, implementation can use:
 
 ```yaml
 instruction_files:
@@ -154,14 +154,18 @@ Review can instead list `[REVIEW.md]`. Paths are relative to the `.workflow/`
 directory in the executing worker's checkout: `IMPLEMENT.md` loads
 `.workflow/IMPLEMENT.md`, and `REVIEW.md` loads `.workflow/REVIEW.md`. Arbitrary
 filenames and subdirectories inside `.workflow/` are supported. Review reads from
-the exact candidate checkout. Files appear in list order between the persona and inline step
-instructions. Omitting the list keeps inline instructions alone. Configured files
+the exact candidate checkout. Files appear in list order after persona instructions.
+Inline `instructions` are optional and can add step-specific guidance after the
+project files. Omitting both leaves the persona and task context. Configured files
 must exist, remain inside `.workflow/` (including symlink targets), and contain
 UTF-8 text with at most 64 KiB of combined contents. A file error prevents agent
 invocation. Each fresh attempt rereads the retained files; recovering an accepted
 implementation answer or a completion receipt does not invoke the agent again.
-The bundled workflows omit this optional setting so projects can opt in through
-their workflow configuration.
+The bundled `software-change` workflow declares `IMPLEMENT.md` for implementation
+and `REVIEW.md` for review, so its target repository must contain
+`.workflow/IMPLEMENT.md` and `.workflow/REVIEW.md`. Custom workflows can omit
+`instruction_files` when project files are not needed. The bundled flow supplies
+no default inline instructions.
 
 A workspace is identified by `(job_id, persona_id)` under `WORKSPACE_ROOT`.
 The workspace manager creates its directory automatically on first acquisition.

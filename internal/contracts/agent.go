@@ -4,7 +4,7 @@ package contracts
 // It includes public persona instructions but no private model/tool credentials.
 type AgentContext struct {
 	PersonaInstructions string         `json:"persona_instructions"`
-	Instructions        string         `json:"instructions"`
+	Instructions        string         `json:"instructions,omitempty"`
 	InstructionFiles    []string       `json:"instruction_files,omitempty"`
 	Task                string         `json:"task"`
 	IssueURL            string         `json:"issue_url,omitempty"`

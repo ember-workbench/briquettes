@@ -139,7 +139,8 @@ connecting existing operations does not require changing the interpreter.
 Agent steps can also bind `instruction_files` to an ordered list of paths relative
 to `.workflow/`, such as `[IMPLEMENT.md]`. The activity reads
 `.workflow/IMPLEMENT.md` from its local checkout before starting the agent and
-includes its contents with the existing inline instructions. Review can select
+includes its contents with the persona and task. Optional inline `instructions`
+can add step-specific guidance. Review can select
 `[REVIEW.md]` to read `.workflow/REVIEW.md` from the exact candidate checkout.
 Filenames and subdirectories are configurable within the fixed `.workflow/`
 root. See the [README](../README.md) for configuration
