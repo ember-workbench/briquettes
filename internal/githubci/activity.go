@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -18,13 +18,13 @@ type Activities struct {
 // Inspect evaluates reported results for one literal candidate SHA. Empty
 // results and unfinished suites cannot pass. It cannot discover an expected check
 // GitHub has not reported; completed decisions are not re-evaluated after return.
-func (a Activities) Inspect(ctx context.Context, i contracts.CIInput) (contracts.CIResult, error) {
-	result := contracts.CIResult{Candidate: i.Candidate, Outcome: contracts.CIOutcomePending, Checks: contracts.CICheckReport{Status: contracts.CIOutcomePending, CandidateCommit: i.Candidate.Commit}}
-	repo, err := contracts.GitHubRepositoryName(i.Candidate.Repository)
+func (a Activities) Inspect(ctx context.Context, i Input) (Result, error) {
+	result := Result{Candidate: i.Candidate, Outcome: OutcomePending, Checks: CheckReport{Status: OutcomePending, CandidateCommit: i.Candidate.Commit}}
+	repo, err := gitops.GitHubRepositoryName(i.Candidate.Repository)
 	if err != nil {
 		return result, invalidCommitCI("invalid GitHub repository")
 	}
-	if !contracts.ValidGitHubCommit(i.Candidate.Commit) {
+	if !gitops.ValidGitHubCommit(i.Candidate.Commit) {
 		return result, invalidCommitCI("CI requires an exact GitHub commit SHA")
 	}
 	prefix := "repos/" + repo + "/commits/" + i.Candidate.Commit
@@ -69,9 +69,9 @@ func (a Activities) Inspect(ctx context.Context, i contracts.CIInput) (contracts
 	if err != nil {
 		return result, invalidCommitCI(err.Error())
 	}
-	outcome := contracts.CIOutcomePassed
+	outcome := OutcomePassed
 	if len(checks)+len(statuses) == 0 {
-		outcome = contracts.CIOutcomePending
+		outcome = OutcomePending
 	}
 	var failed []checkRun
 	var details []string
@@ -82,7 +82,7 @@ func (a Activities) Inspect(ctx context.Context, i contracts.CIInput) (contracts
 		}
 		outcome = aggregate(outcome, state)
 		result.Checks.Results = append(result.Checks.Results, publicCheck(c))
-		if state == contracts.CIOutcomeFailed {
+		if state == OutcomeFailed {
 			failed = append(failed, c)
 			details = append(details, fmt.Sprintf("%s: %s %s\n%s\n%s\n%s", clip(c.Name, diagnosticNameLimit), c.Conclusion, clip(c.URL, checkURLLimit), clip(c.Output.Title, diagnosticTitleLimit), clip(c.Output.Summary, diagnosticSummaryLimit), clip(c.Output.Text, checkTextLimit)))
 		}
@@ -97,7 +97,7 @@ func (a Activities) Inspect(ctx context.Context, i contracts.CIInput) (contracts
 				return result, invalidCommitCI(err.Error())
 			}
 			outcome = aggregate(outcome, state)
-			if state == contracts.CIOutcomeFailed {
+			if state == OutcomeFailed {
 				details = append(details, fmt.Sprintf("Check suite %d: %s", s.ID, s.Conclusion))
 			}
 		}
@@ -106,23 +106,23 @@ func (a Activities) Inspect(ctx context.Context, i contracts.CIInput) (contracts
 		state := ""
 		switch s.State {
 		case commitStatusSuccess:
-			state = contracts.CIOutcomePassed
+			state = OutcomePassed
 		case commitStatusPending:
-			state = contracts.CIOutcomePending
+			state = OutcomePending
 		case commitStatusFailure, commitStatusError:
-			state = contracts.CIOutcomeFailed
+			state = OutcomeFailed
 		default:
 			return result, invalidCommitCI("unrecognized GitHub commit status: " + s.State)
 		}
 		outcome = aggregate(outcome, state)
-		result.Checks.Results = append(result.Checks.Results, contracts.CICheck{Name: s.Context, Source: contracts.CheckSourceCommitStatus, Status: s.State, Conclusion: s.State, URL: s.URL})
-		if state == contracts.CIOutcomeFailed {
+		result.Checks.Results = append(result.Checks.Results, Check{Name: s.Context, Source: CheckSourceCommitStatus, Status: s.State, Conclusion: s.State, URL: s.URL})
+		if state == OutcomeFailed {
 			details = append(details, fmt.Sprintf("%s: %s %s\n%s", clip(s.Context, diagnosticNameLimit), s.State, clip(s.URL, checkURLLimit), clip(s.Description, diagnosticDescriptionLimit)))
 		}
 	}
 	result.Outcome = outcome
 	result.Checks.Status = outcome
-	if outcome == contracts.CIOutcomeFailed {
+	if outcome == OutcomeFailed {
 		result.Feedback = clip(fmt.Sprintf("GitHub CI failed for candidate %s.\n%s", i.Candidate.Commit, strings.Join(details, "\n")), failureFeedbackLimit)
 		diagnostics := a.failureDetails(ctx, repo, i.Candidate.Commit, failed)
 		if ctx.Err() != nil {

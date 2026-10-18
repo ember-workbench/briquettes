@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,7 +23,7 @@ func TestCheckoutRejectsUnsafeLinks(t *testing.T) {
 			testGit(t, seed, "add", ".")
 			testGit(t, seed, "commit", "-m", "link fixture")
 			testGit(t, seed, "push", remote, "main")
-			_, err := a.Checkout(context.Background(), contracts.CheckoutInput{
+			_, err := a.Checkout(context.Background(), CheckoutInput{
 				Invocation: invocation("checkout-coder"), Workspace: testWorkspace("implement"),
 				Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job",
 			})

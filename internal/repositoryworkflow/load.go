@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 )
 
 // LoadTimeout bounds repository workflow retrieval, including all Git subprocesses.
@@ -30,8 +30,8 @@ var ErrInvalidSource = errors.New("invalid workflow source")
 
 // Loaded pairs a parsed workflow with its immutable source coordinates.
 type Loaded struct {
-	Definition contracts.Definition
-	Source     contracts.WorkflowSource
+	Definition definition.Definition
+	Source     definition.WorkflowSource
 }
 
 // Loader retrieves workflow definitions through the configured Git transport.
@@ -40,8 +40,7 @@ type Loader struct{ TempDir string }
 // Load reads the conventional workflow file from the requested branch and records its commit.
 func (l *Loader) Load(ctx context.Context, repository, baseBranch, name string) (Loaded, error) {
 	var result Loaded
-	job := contracts.Job{Inputs: map[string]string{contracts.FieldRepository: repository, contracts.FieldBaseBranch: baseBranch}, Workflow: name}
-	if err := definition.ValidateLocator(job); err != nil {
+	if err := definition.ValidateLocator(name, repository, baseBranch); err != nil {
 		return result, fmt.Errorf("%w: %v", ErrInvalidSource, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, LoadTimeout)
@@ -54,7 +53,7 @@ func (l *Loader) Load(ctx context.Context, repository, baseBranch, name string) 
 	if _, err := git(ctx, dir, io.Discard, "init", "--bare", "."); err != nil {
 		return result, fmt.Errorf("initialize workflow fetch: %w", err)
 	}
-	ref := contracts.GitBranchRefPrefix + baseBranch
+	ref := gitops.BranchRefPrefix + baseBranch
 	stderr, err := git(ctx, dir, io.Discard, "fetch", "--depth=1", "--no-tags", "--", repository, ref)
 	if err != nil {
 		if strings.Contains(stderr, "fatal: couldn't find remote ref "+ref) {
@@ -67,7 +66,7 @@ func (l *Loader) Load(ctx context.Context, repository, baseBranch, name string) 
 		return result, err
 	}
 	commit := strings.TrimSpace(out.String())
-	path := contracts.WorkflowDirectory + "/" + name + contracts.WorkflowExtension
+	path := WorkflowDirectory + "/" + name + WorkflowExtension
 	out.Reset()
 	if _, err := git(ctx, dir, &out, "ls-tree", "-z", commit, "--", path); err != nil {
 		return result, err
@@ -99,5 +98,5 @@ func (l *Loader) Load(ctx context.Context, repository, baseBranch, name string) 
 	if d.Name != name {
 		return result, fmt.Errorf("%w: workflow name %q does not match requested %q", ErrInvalidSource, d.Name, name)
 	}
-	return Loaded{Definition: d, Source: contracts.WorkflowSource{Repository: repository, BaseBranch: baseBranch, Commit: commit, Path: path}}, nil
+	return Loaded{Definition: d, Source: definition.WorkflowSource{Repository: repository, BaseBranch: baseBranch, Commit: commit, Path: path}}, nil
 }

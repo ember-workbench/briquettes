@@ -1,35 +1,36 @@
-package operations
+package operations_test
 
 import (
 	"encoding/json"
 	"reflect"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/operations"
 	"github.com/stretchr/testify/require"
 )
 
 func TestActivityAndOperationResultsAreDistinct(t *testing.T) {
 	for _, mode := range []string{"implementation", "review", "report"} {
-		step := contracts.Step{Operation: "agent.run", With: map[string]contracts.Binding{"result_contract": literal(mode)}}
-		descriptor, err := Describe(step)
+		step := definition.Step{Operation: "agent.run", With: map[string]operations.Binding{"result_contract": literal(mode)}}
+		descriptor, err := operations.Describe(step.Operation, step.With)
 		require.NoError(t, err)
 		if mode == "report" {
-			require.Equal(t, ExecutionActivity, descriptor.Execution)
+			require.Equal(t, operations.ExecutionActivity, descriptor.Execution)
 			continue
 		}
-		require.Equal(t, ExecutionCodeVisit, descriptor.Execution)
+		require.Equal(t, operations.ExecutionCodeVisit, descriptor.Execution)
 		require.Equal(t, "candidate", descriptor.Outputs["candidate"])
 		require.NotContains(t, descriptor.ActivityOutputs, "candidate")
 		require.NotContains(t, descriptor.ActivityOutputs, "working_branch")
 		delete(descriptor.ActivityOutputs, "summary")
 		require.Equal(t, "string", descriptor.Outputs["summary"])
 	}
-	step := contracts.Step{Operation: "agent.run", With: map[string]contracts.Binding{"result_contract": literal("implementation")}}
+	step := definition.Step{Operation: "agent.run", With: map[string]operations.Binding{"result_contract": literal("implementation")}}
 	raw := json.RawMessage(`{"outcome":"completed","summary":"done","commit_message":"fix: task"}`)
-	_, err := DecodeActivityResult(step, raw)
+	_, err := operations.DecodeActivityResult(describe(t, step), raw)
 	require.NoError(t, err)
-	_, err = DecodeResult(step, raw)
+	_, err = operations.DecodeResult(describe(t, step), raw)
 	require.Error(t, err)
 }
 
@@ -37,13 +38,13 @@ func TestCIChecksRejectRemovedReportFields(t *testing.T) {
 	for _, field := range []string{"workflow", "run_id", "run_attempt", "run_url", "jobs"} {
 		raw, err := json.Marshal(map[string]any{field: nil})
 		require.NoError(t, err)
-		require.Error(t, ValidateValue("checks", raw))
+		require.Error(t, operations.ValidateValue("checks", raw))
 	}
 }
 
 func TestImplementationOperationContract(t *testing.T) {
-	step := contracts.Step{Operation: "agent.run", With: map[string]contracts.Binding{"result_contract": {Value: json.RawMessage(`"implementation"`)}}}
-	contract, err := Describe(step)
+	step := definition.Step{Operation: "agent.run", With: map[string]operations.Binding{"result_contract": {Value: json.RawMessage(`"implementation"`)}}}
+	contract, err := operations.Describe(step.Operation, step.With)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,17 +75,24 @@ func TestImplementationOperationContract(t *testing.T) {
 }
 
 func TestOperationContractDescriptionsAreIndependent(t *testing.T) {
-	step := contracts.Step{Operation: "agent.run", With: map[string]contracts.Binding{"result_contract": {Value: json.RawMessage(`"review"`)}}}
-	first, err := Describe(step)
+	step := definition.Step{Operation: "agent.run", With: map[string]operations.Binding{"result_contract": {Value: json.RawMessage(`"review"`)}}}
+	first, err := operations.Describe(step.Operation, step.With)
 	if err != nil {
 		t.Fatal(err)
 	}
 	delete(first.Outputs, "candidate")
-	second, err := Describe(step)
+	second, err := operations.Describe(step.Operation, step.With)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if second.Outputs["candidate"] != "candidate" {
 		t.Fatal("operation contract shares mutable exports")
 	}
+}
+
+func describe(t *testing.T, step definition.Step) operations.Contract {
+	t.Helper()
+	descriptor, err := operations.Describe(step.Operation, step.With)
+	require.NoError(t, err)
+	return descriptor
 }

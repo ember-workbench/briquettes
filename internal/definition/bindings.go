@@ -5,18 +5,17 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
-func validateBindings(d contracts.Definition) error {
+func validateBindings(d Definition) error {
 	specs := map[string]operations.Contract{}
 	pred := map[string][]string{}
 	for _, s := range d.Steps {
-		c, _ := operations.Describe(s)
+		c, _ := operations.Describe(s.Operation, s.With)
 		specs[s.ID] = c
 		for _, target := range s.Routes {
-			if !strings.HasPrefix(target, contracts.TerminalRoutePrefix) {
+			if !strings.HasPrefix(target, TerminalRoutePrefix) {
 				pred[target] = append(pred[target], s.ID)
 			}
 		}
@@ -33,7 +32,7 @@ func validateBindings(d contracts.Definition) error {
 		for _, s := range d.Steps {
 			if s.ID == id {
 				for _, to := range s.Routes {
-					if !strings.HasPrefix(to, contracts.TerminalRoutePrefix) {
+					if !strings.HasPrefix(to, TerminalRoutePrefix) {
 						visit = append(visit, to)
 					}
 				}
@@ -85,28 +84,28 @@ func validateBindings(d contracts.Definition) error {
 			var kind string
 			available := true
 			switch {
-			case len(parts) == 2 && parts[0] == contracts.ReferenceRequest:
+			case len(parts) == 2 && parts[0] == operations.ReferenceRequest:
 				switch parts[1] {
-				case contracts.FieldWorkflow:
-					kind = contracts.ValueKindString
+				case operations.FieldWorkflow:
+					kind = operations.ValueKindString
 				default:
 					return fmt.Errorf("unknown reference %s", b.From)
 				}
-			case len(parts) == 2 && parts[0] == contracts.ReferenceInputs:
+			case len(parts) == 2 && parts[0] == operations.ReferenceInputs:
 				input, ok := d.Inputs[parts[1]]
 				if !ok {
 					return fmt.Errorf("unknown reference %s", b.From)
 				}
-				kind = contracts.ValueKindString
+				kind = operations.ValueKindString
 				available = input.Required || input.Default != nil || input.DefaultFrom != ""
-			case len(parts) == 3 && parts[0] == contracts.ReferenceSteps:
+			case len(parts) == 3 && parts[0] == operations.ReferenceSteps:
 				source, ok := specs[parts[1]]
 				if !ok {
 					return fmt.Errorf("unknown step reference %s", b.From)
 				}
 				kind = source.Outputs[parts[2]]
 				available = dom[s.ID][parts[1]] && s.ID != parts[1]
-			case len(parts) == 2 && parts[0] == contracts.ReferenceIncoming:
+			case len(parts) == 2 && parts[0] == operations.ReferenceIncoming:
 				available = s.ID != d.Start
 				for _, p := range pred[s.ID] {
 					k := specs[p].Outputs[parts[1]]

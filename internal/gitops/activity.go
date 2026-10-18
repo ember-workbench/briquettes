@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 	"go.temporal.io/sdk/temporal"
 )
@@ -17,7 +17,7 @@ type Activities struct {
 	Client     *Client
 }
 
-func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation, id contracts.WorkspaceID, phase string) (*workspace.Lease, error) {
+func (a *Activities) acquire(ctx context.Context, inv execution.Invocation, id workspace.ID, phase string) (*workspace.Lease, error) {
 	if err := id.ValidateFor(inv, a.Workspaces.Owner(), phase); err != nil {
 		return nil, activityError(invalid("%v", err))
 	}
@@ -25,20 +25,20 @@ func (a *Activities) acquire(ctx context.Context, inv contracts.Invocation, id c
 }
 
 func activityError(err error) error {
-	var validation *contracts.GitValidationError
+	var validation *ValidationError
 	if errors.As(err, &validation) {
-		return temporal.NewNonRetryableApplicationError(validation.Error(), contracts.GitValidationErrorType, nil)
+		return temporal.NewNonRetryableApplicationError(validation.Error(), ValidationErrorType, nil)
 	}
 	return err
 }
 
 // Checkout prepares one pinned source for the configured visit.
-func (a *Activities) Checkout(ctx context.Context, input contracts.CheckoutInput) (contracts.CheckoutResult, error) {
-	var result contracts.CheckoutResult
+func (a *Activities) Checkout(ctx context.Context, input CheckoutInput) (CheckoutResult, error) {
+	var result CheckoutResult
 	if err := validateCheckoutInput(input); err != nil {
 		return result, activityError(err)
 	}
-	lease, err := a.acquire(ctx, input.Invocation, input.Workspace, contracts.PhaseCheckout)
+	lease, err := a.acquire(ctx, input.Invocation, input.Workspace, workspace.PhaseCheckout)
 	if err != nil {
 		return result, err
 	}
@@ -55,10 +55,10 @@ func (a *Activities) Checkout(ctx context.Context, input contracts.CheckoutInput
 }
 
 // Commit completes the accepted edits without rerunning the agent.
-func (a *Activities) Commit(ctx context.Context, input contracts.CommitInput) (contracts.CommitResult, error) {
-	lease, err := a.acquire(ctx, input.Invocation, input.Workspace, contracts.PhaseCommit)
+func (a *Activities) Commit(ctx context.Context, input CommitInput) (CommitResult, error) {
+	lease, err := a.acquire(ctx, input.Invocation, input.Workspace, workspace.PhaseCommit)
 	if err != nil {
-		return contracts.CommitResult{}, err
+		return CommitResult{}, err
 	}
 	defer lease.Close()
 	result, err := a.Client.commit(ctx, input, lease)
@@ -66,9 +66,9 @@ func (a *Activities) Commit(ctx context.Context, input contracts.CommitInput) (c
 }
 
 // Push checks local identity before reusing a receipt or reconciling publication.
-func (a *Activities) Push(ctx context.Context, input contracts.PushInput) (contracts.PushResult, error) {
-	var result contracts.PushResult
-	lease, err := a.acquire(ctx, input.Invocation, input.Workspace, contracts.PhasePush)
+func (a *Activities) Push(ctx context.Context, input PushInput) (PushResult, error) {
+	var result PushResult
+	lease, err := a.acquire(ctx, input.Invocation, input.Workspace, workspace.PhasePush)
 	if err != nil {
 		return result, err
 	}

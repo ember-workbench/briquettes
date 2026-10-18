@@ -1,11 +1,7 @@
 // Package gitops owns visit checkout preparation, verification, and Git publication recovery.
 package gitops
 
-import (
-	"fmt"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
-)
+import "fmt"
 
 // Client implements Git work under a caller-owned workspace lease.
 // It does not acquire leases, schedule activities, or publish activity receipts.
@@ -20,5 +16,5 @@ const (
 )
 
 func invalid(format string, args ...any) error {
-	return &contracts.GitValidationError{Message: fmt.Sprintf(format, args...)}
+	return &ValidationError{Message: fmt.Sprintf(format, args...)}
 }

@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/gitops"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 func gitCommand(t *testing.T, dir string, args ...string) string {
@@ -24,7 +24,7 @@ func gitCommand(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(output))
 }
 
-func implementationFixture(t *testing.T) (*Activities, *fakeHarness, contracts.ImplementationInput, *gitops.Activities, string) {
+func implementationFixture(t *testing.T) (*Activities, *fakeHarness, ImplementationInput, *gitops.Activities, string) {
 	t.Helper()
 	a, harness, input := agentFixture(t)
 	root := t.TempDir()
@@ -48,7 +48,7 @@ func implementationFixture(t *testing.T) (*Activities, *fakeHarness, contracts.I
 	gitCommand(t, seed, "push", remote, "main")
 	git := &gitops.Activities{Workspaces: a.Workspaces, Artifacts: store, Client: &gitops.Client{GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}}
 	a.Checkouts = git.Client
-	input.Workspace = contracts.WorkspaceFor(input.Invocation, a.Workspaces.Owner())
+	input.Workspace = workspace.For(input.Invocation, a.Workspaces.Owner())
 	input.Repository = "https://github.com/example/project.git"
 	input.BaseBranch = "main"
 	input.WorkingBranch = "factory/job"
@@ -119,10 +119,10 @@ func TestImplementationDoesNotArchiveIgnoredDependencies(t *testing.T) {
 	}
 }
 
-func prepareImplementation(t *testing.T, git *gitops.Activities, input *contracts.ImplementationInput) {
+func prepareImplementation(t *testing.T, git *gitops.Activities, input *ImplementationInput) {
 	t.Helper()
-	input.Workspace = contracts.WorkspaceFor(input.Invocation, git.Workspaces.Owner())
-	result, err := git.Checkout(context.Background(), contracts.CheckoutInput{Invocation: contracts.PhaseInvocation(input.Invocation, contracts.PhaseCheckout), Workspace: input.Workspace, Repository: input.Repository, BaseBranch: input.BaseBranch, WorkingBranch: input.WorkingBranch, Candidate: input.Candidate})
+	input.Workspace = workspace.For(input.Invocation, git.Workspaces.Owner())
+	result, err := git.Checkout(context.Background(), gitops.CheckoutInput{Invocation: workspace.PhaseInvocation(input.Invocation, workspace.PhaseCheckout), Workspace: input.Workspace, Repository: input.Repository, BaseBranch: input.BaseBranch, WorkingBranch: input.WorkingBranch, Candidate: input.Candidate})
 	if err != nil {
 		t.Fatal(err)
 	}

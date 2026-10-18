@@ -38,7 +38,6 @@ that GitHub has not reported.
 There is one CI activity, `InspectGitHubCIV1`, which accepts the candidate.
 Workflow, event, and required-job selection are not supported.
 
-
 The image bundles worker defaults in `config/workers/`. Workflow files in
 `config/workflows/` are templates: commit the ones you need under
 `.midnight/workflows/` in the target repository. Homelab owns its deployment
@@ -69,7 +68,9 @@ docker compose run --rm client \
   'Implement the requested change'
 ```
 
-Use `--a2a` for A2A submission. `--branch` is required for every workflow. The optional issue URL is explicit prompt
+Use `--a2a` for A2A submission. The software-change template requires `--branch`;
+other workflows follow their declared input requirements and defaults.
+The optional issue URL is explicit prompt
 context. An agent accesses it only through tools supplied by its deployment.
 
 Factory API: <http://localhost:8000>; Temporal UI: <http://localhost:8233>.
@@ -258,14 +259,14 @@ explicitly. Its placement is controlled by workflow YAML.
 | `cmd/api`, `internal/api` | HTTP/A2A translation, repository workflow loading, submission/status/cancel |
 | `cmd/orchestrator`, `internal/orchestrator` | Serial routes, visit limits, retries and polling timers |
 | `cmd/worker` | Compose only advertised typed activities and private worker dependencies |
-| `internal/contracts` | Shared payloads, stable protocol vocabulary and pure value validation |
-| `internal/definition` | Strict YAML, configured-step and graph validation, input resolution and freezing |
+| `internal/execution` | Shared invocation identity, execution progress, and step/result history |
+| `internal/definition` | Workflow/worker models, strict YAML, graph/binding validation, policy, input resolution and frozen snapshots |
 | `internal/operations` | Operation declarations, execution kinds, bindings and activity/complete result contracts |
-| `internal/agent` | Prompt context, harness invocation and accepted agent answers |
+| `internal/agent` | Agent messages, prompt context, instruction validation, harness invocation and accepted answers |
 | `internal/harness` | Native coding CLI adapters and fresh session setup |
-| `internal/gitops` | Leased checkout preparation, verification, commit and push recovery; Temporal activity adapters |
+| `internal/gitops` | Git messages and validation, checkout preparation, verification, commit/push recovery, activity adapters |
 | `internal/repositoryworkflow` | Temporary workflow fetch and immutable configuration source |
-| `internal/githubpr`, `internal/githubci` | PR reconciliation and exact-commit check/status inspection |
+| `internal/githubpr`, `internal/githubci` | Domain messages, PR reconciliation and exact-commit check/status inspection |
 | `internal/workspace` | Visit identity, directory addressing and exclusive leases |
 | `internal/artifact` | Immutable outputs and invocation receipts |
 | `internal/process` | Subprocess-group lifetime shared by Git, workflow fetching and harnesses |
@@ -277,13 +278,24 @@ records. Checkout copying is private to Git preparation in
 [copy.go](internal/gitops/copy.go); it replaces partial destination entries
 without following their symlinks.
 
+Messages live with the operation they describe: `gitops.CommitResult`,
+`githubci.CheckReport`, and `agent.ImplementationInput`. Workspace and artifact
+references are `workspace.ID` and `artifact.Ref`. Activity names, validation,
+and domain limits have the same owners. The orchestrator uses those messages
+to schedule work; Git commands and external calls still run only in activities.
+API requests and responses live in `api`; configuration models and policies live
+in `definition`. `operations` owns bindings and operation/result declarations.
+There is no generic contracts package.
+
 The orchestrator has no repository mount, model key, GitHub token or harness.
 A GitHub-only worker needs no model configuration. The original fixed demo
 pipeline and its compatibility services have been removed.
 `tests/fixtures/slug-project` is used only by the mock integration stack.
 
-Detailed contracts: [design](docs/superpowers/specs/2026-10-17-configurable-factory-design.md)
-and [workflow contract](docs/superpowers/specs/2026-10-17-workflow-contract.md).
+Use the [workflow and worker contract](docs/workflow-contract.md) for the current
+configuration language and supported operations. Dated [designs, plans, and
+verification notes](docs/superpowers/README.md) record earlier implementation
+decisions and test runs; some describe behavior that has since changed.
 The CLI's [`gh run view`](https://cli.github.com/manual/gh_run_view) and
 [paginated API](https://cli.github.com/manual/gh_api) supply exact CI run data.
 

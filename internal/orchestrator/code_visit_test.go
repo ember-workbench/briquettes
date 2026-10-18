@@ -8,8 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/ember-workbench/briquettes/internal/operations"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
@@ -25,12 +29,12 @@ func TestCodeVisitPhaseRetries(t *testing.T) {
 				env := suite.NewTestWorkflowEnvironment()
 				calls := []string{}
 				counts := map[string]int{}
-				inv := contracts.Invocation{JobID: "job", StepID: "any-step", Visit: 1, WorkerID: "worker"}
-				id := contracts.WorkspaceFor(inv, "files")
-				source := contracts.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "base", Commit: "source", WorkingBranch: "feature"}
+				inv := execution.Invocation{JobID: "job", StepID: "any-step", Visit: 1, WorkerID: "worker"}
+				id := workspace.For(inv, "files")
+				source := gitops.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "base", Commit: "source", WorkingBranch: "feature"}
 				published := source
 				published.Commit = "published"
-				record := func(phase string, i contracts.Invocation, w contracts.WorkspaceID) error {
+				record := func(phase string, i execution.Invocation, w workspace.ID) error {
 					calls = append(calls, phase)
 					counts[phase]++
 					require.Equal(t, id, w)
@@ -40,34 +44,34 @@ func TestCodeVisitPhaseRetries(t *testing.T) {
 					}
 					return nil
 				}
-				env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CheckoutInput) (contracts.CheckoutResult, error) {
+				env.RegisterActivityWithOptions(func(_ context.Context, i gitops.CheckoutInput) (gitops.CheckoutResult, error) {
 					err := record("checkout", i.Invocation, i.Workspace)
-					return contracts.CheckoutResult{Outcome: "completed", Workspace: i.Workspace, Candidate: source}, err
-				}, activity.RegisterOptions{Name: contracts.CheckoutActivity})
-				env.RegisterActivityWithOptions(func(_ context.Context, i contracts.ImplementationInput) (contracts.ImplementationResult, error) {
+					return gitops.CheckoutResult{Outcome: "completed", Workspace: i.Workspace, Candidate: source}, err
+				}, activity.RegisterOptions{Name: gitops.CheckoutActivity})
+				env.RegisterActivityWithOptions(func(_ context.Context, i agent.ImplementationInput) (agent.ImplementationResult, error) {
 					require.Equal(t, source, *i.Candidate)
 					err := record("agent", i.Invocation, i.Workspace)
-					return contracts.ImplementationResult{Outcome: "completed", Summary: "done", CommitMessage: "fix: task"}, err
-				}, activity.RegisterOptions{Name: contracts.ImplementActivity})
-				env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CommitInput) (contracts.CommitResult, error) {
+					return agent.ImplementationResult{Outcome: "completed", Summary: "done", CommitMessage: "fix: task"}, err
+				}, activity.RegisterOptions{Name: agent.ImplementActivity})
+				env.RegisterActivityWithOptions(func(_ context.Context, i gitops.CommitInput) (gitops.CommitResult, error) {
 					require.Equal(t, "fix: task", i.CommitMessage)
 					err := record("commit", i.Invocation, i.Workspace)
-					return contracts.CommitResult{Outcome: "completed", Candidate: published}, err
-				}, activity.RegisterOptions{Name: contracts.CommitWorkspaceActivity})
-				env.RegisterActivityWithOptions(func(_ context.Context, i contracts.PushInput) (contracts.PushResult, error) {
+					return gitops.CommitResult{Outcome: "completed", Candidate: published}, err
+				}, activity.RegisterOptions{Name: gitops.CommitWorkspaceActivity})
+				env.RegisterActivityWithOptions(func(_ context.Context, i gitops.PushInput) (gitops.PushResult, error) {
 					require.Equal(t, published, i.Candidate)
 					err := record("push", i.Invocation, i.Workspace)
-					return contracts.PushResult{Outcome: "completed", Repository: published.Repository, Commit: published.Commit, WorkingBranch: published.WorkingBranch}, err
-				}, activity.RegisterOptions{Name: contracts.PushCandidateActivity})
+					return gitops.PushResult{Outcome: "completed", Repository: published.Repository, Commit: published.Commit, WorkingBranch: published.WorkingBranch}, err
+				}, activity.RegisterOptions{Name: gitops.PushCandidateActivity})
 				if mode == "cancelled" {
 					env.RegisterDelayedCallback(func() { env.CancelWorkflow() }, 500*time.Millisecond)
 				}
-				env.ExecuteWorkflow(func(ctx workflow.Context) (contracts.StepResult, error) {
-					step := contracts.Step{ID: inv.StepID, Operation: contracts.OperationAgent, With: map[string]contracts.Binding{"result_contract": {Value: json.RawMessage(`"implementation"`)}}}
+				env.ExecuteWorkflow(func(ctx workflow.Context) (execution.StepResult, error) {
+					step := definition.Step{ID: inv.StepID, Operation: agent.Operation, With: map[string]operations.Binding{"result_contract": {Value: json.RawMessage(`"implementation"`)}}}
 					options := workflow.ActivityOptions{TaskQueue: "worker", StartToCloseTimeout: time.Minute, ScheduleToCloseTimeout: time.Hour, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 2}}
-					descriptor, err := operations.Describe(step)
+					descriptor, err := operations.Describe(step.Operation, step.With)
 					require.NoError(t, err)
-					return executeCodeVisit(ctx, step, descriptor, options, inv, contracts.ImplementationInput{Invocation: inv, AgentContext: contracts.AgentContext{Repository: source.Repository, BaseBranch: "main", WorkingBranch: source.WorkingBranch}}, "files")
+					return executeCodeVisit(ctx, step, descriptor, options, inv, agent.ImplementationInput{Invocation: inv, AgentContext: agent.AgentContext{Repository: source.Repository, BaseBranch: "main", WorkingBranch: source.WorkingBranch}}, "files")
 				})
 				if mode != "retry" {
 					require.Error(t, env.GetWorkflowError())
@@ -93,9 +97,9 @@ func TestCodeVisitPhaseRetries(t *testing.T) {
 					}
 				}
 				require.Equal(t, want, calls, fmt.Sprint(counts))
-				var out contracts.StepResult
+				var out execution.StepResult
 				require.NoError(t, env.GetWorkflowResult(&out))
-				var got contracts.CandidateRef
+				var got gitops.CandidateRef
 				require.NoError(t, json.Unmarshal(out.Exports["candidate"], &got))
 				require.Equal(t, published, got)
 			})

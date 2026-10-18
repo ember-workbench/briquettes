@@ -11,8 +11,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 func TestCommitRespectsIgnoreAndPreservesRepositoryConfiguration(t *testing.T) {
@@ -42,7 +40,7 @@ func TestCommitRespectsIgnoreAndPreservesRepositoryConfiguration(t *testing.T) {
 	os.WriteFile(filepath.Join(root, ".env"), []byte("SECRET=local-only"), 0600)
 	os.WriteFile(filepath.Join(root, ".codex/notes.txt"), []byte("private local notes"), 0600)
 	lease.Close()
-	result, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: source"})
+	result, err := a.Commit(ctx, CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: source"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +75,7 @@ func TestCheckoutAndCommitRelativeSymlinks(t *testing.T) {
 	testGit(t, seed, "push", remote, "main")
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
-	result, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: linked source"})
+	result, err := a.Commit(context.Background(), CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: linked source"})
 	if err != nil {
 		t.Fatal(err)
 	}

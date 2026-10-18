@@ -3,12 +3,11 @@ package gitops
 import (
 	"context"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 // VerifyCheckout checks the pinned source while allowing partial agent edits.
-func (c *Client) VerifyCheckout(ctx context.Context, expected contracts.CandidateRef, lease *workspace.Lease) error {
+func (c *Client) VerifyCheckout(ctx context.Context, expected CandidateRef, lease *workspace.Lease) error {
 	if err := validateCandidate(expected); err != nil {
 		return err
 	}
@@ -55,7 +54,7 @@ func (c *Client) VerifyCheckout(ctx context.Context, expected contracts.Candidat
 }
 
 // verifyCandidate prevents a successful coding result with dirty files or a different HEAD.
-func (c *Client) verifyCandidate(ctx context.Context, candidate contracts.CandidateRef, lease *workspace.Lease) error {
+func (c *Client) verifyCandidate(ctx context.Context, candidate CandidateRef, lease *workspace.Lease) error {
 	state, err := readState(lease.Path())
 	if err != nil {
 		return err
@@ -71,7 +70,7 @@ func (c *Client) verifyCandidate(ctx context.Context, candidate contracts.Candid
 	if err != nil {
 		return err
 	}
-	if head != candidate.Commit || branch != contracts.GitBranchRefPrefix+candidate.WorkingBranch {
+	if head != candidate.Commit || branch != BranchRefPrefix+candidate.WorkingBranch {
 		return invalid("workspace no longer matches committed candidate")
 	}
 	status, err := c.git(ctx, lease.Path(), "status", "--porcelain", "--untracked-files=all")
@@ -84,7 +83,7 @@ func (c *Client) verifyCandidate(ctx context.Context, candidate contracts.Candid
 	return nil
 }
 
-func (c *Client) stageReady(ctx context.Context, stage string, source contracts.CandidateRef) bool {
+func (c *Client) stageReady(ctx context.Context, stage string, source CandidateRef) bool {
 	head, err := c.git(ctx, stage, "rev-parse", "HEAD")
 	if err != nil || head != source.Commit {
 		return false

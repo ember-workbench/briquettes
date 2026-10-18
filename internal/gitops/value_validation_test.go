@@ -1,4 +1,4 @@
-package contracts
+package gitops
 
 import (
 	"strings"
@@ -15,7 +15,7 @@ func TestGitValueValidation(t *testing.T) {
 		{strings.Repeat("a", 40), true, true}, {strings.Repeat("a", 64), true, false},
 		{strings.Repeat("A", 40), false, true}, {"--all", false, false}, {"", false, false},
 	} {
-		require.Equal(t, tc.git, ValidGitCommit(tc.value))
+		require.Equal(t, tc.git, ValidCommit(tc.value))
 		require.Equal(t, tc.github, ValidGitHubCommit(tc.value))
 	}
 	name, err := GitHubRepositoryName("https://github.com/a/b.git")

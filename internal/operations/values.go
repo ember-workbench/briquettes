@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 )
 
 // ValidateValue checks a contract field’s JSON shape and rejects unknown fields.
@@ -16,16 +19,16 @@ func ValidateValue(kind string, raw json.RawMessage) error {
 	}
 	var out any
 	switch kind {
-	case contracts.ValueKindString:
+	case ValueKindString:
 		out = new(string)
-	case contracts.ValueKindInstructionFiles:
+	case ValueKindInstructionFiles:
 		out = new([]string)
-	case contracts.ValueKindArtifact:
-		out = new(contracts.ArtifactRef)
-	case contracts.ValueKindCandidate:
-		out = new(contracts.CandidateRef)
-	case contracts.ValueKindChecks:
-		out = new(contracts.CICheckReport)
+	case ValueKindArtifact:
+		out = new(artifact.Ref)
+	case ValueKindCandidate:
+		out = new(gitops.CandidateRef)
+	case ValueKindChecks:
+		out = new(githubci.CheckReport)
 	default:
 		return fmt.Errorf("unknown field kind %s", kind)
 	}
@@ -34,8 +37,8 @@ func ValidateValue(kind string, raw json.RawMessage) error {
 	if err := dec.Decode(out); err != nil {
 		return fmt.Errorf("expected %s: %w", kind, err)
 	}
-	if kind == contracts.ValueKindInstructionFiles {
-		return contracts.ValidateInstructionFiles(*out.(*[]string))
+	if kind == ValueKindInstructionFiles {
+		return agent.ValidateInstructionFiles(*out.(*[]string))
 	}
 	return nil
 }

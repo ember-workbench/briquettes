@@ -7,14 +7,15 @@ import (
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/gitops"
+	"github.com/ember-workbench/briquettes/internal/harness"
 )
 
 // Implement accepts a durable agent answer and leaves edits for the workflow's
 // independently retried mechanical commit and push activities.
-func (a *Activities) Implement(ctx context.Context, input contracts.ImplementationInput) (contracts.ImplementationResult, error) {
-	var result contracts.ImplementationResult
-	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, input.Workspace, contracts.ResultImplementation)
+func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (ImplementationResult, error) {
+	var result ImplementationResult
+	lease, err := a.acquire(ctx, input.Invocation, input.AgentContext, input.Workspace, harness.ResultImplementation)
 	if err != nil {
 		return result, err
 	}
@@ -52,13 +53,13 @@ func (a *Activities) Implement(ctx context.Context, input contracts.Implementati
 		if err := decodeResponse(response, &answer); err != nil {
 			return result, err
 		}
-		if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > contracts.SummaryLimit || contracts.ValidateCommitMessage(answer.CommitMessage) != nil {
+		if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
 			return result, fmt.Errorf("agent must return a summary and valid commit_message")
 		}
 		if err := accepted.SaveReceipt(ctx, input.Invocation, digest, answer); err != nil {
 			return result, err
 		}
 	}
-	result = contracts.ImplementationResult{Outcome: contracts.OutcomeCompleted, Summary: answer.Summary, CommitMessage: answer.CommitMessage}
+	result = ImplementationResult{Outcome: OutcomeCompleted, Summary: answer.Summary, CommitMessage: answer.CommitMessage}
 	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
 }

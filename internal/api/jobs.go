@@ -7,7 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -23,15 +24,15 @@ type WorkflowLoader interface {
 type TemporalJobs struct {
 	Client           client.Client
 	Loader           WorkflowLoader
-	Workers          map[string]contracts.WorkerDescriptor
+	Workers          map[string]definition.WorkerDescriptor
 	ExecutionTimeout time.Duration
 }
 
 // Status reads execution state and any completed result from Temporal.
-func (jobs *TemporalJobs) Status(ctx context.Context, id string) (contracts.JobStatus, error) {
-	status := contracts.JobStatus{ID: id}
-	if !contracts.ValidJobID(id) {
-		return status, fmt.Errorf("%w: invalid job ID", contracts.ErrInvalidJob)
+func (jobs *TemporalJobs) Status(ctx context.Context, id string) (Status, error) {
+	status := Status{ID: id}
+	if !execution.ValidID(id) {
+		return status, fmt.Errorf("%w: invalid job ID", ErrInvalidJob)
 	}
 
 	description, err := jobs.Client.DescribeWorkflowExecution(ctx, id, "")
@@ -43,14 +44,14 @@ func (jobs *TemporalJobs) Status(ctx context.Context, id string) (contracts.JobS
 	case enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING:
 		status.ExecutionProgress = jobs.progress(ctx, id)
 	case enumspb.WORKFLOW_EXECUTION_STATUS_COMPLETED:
-		var result contracts.ExecutionResult
+		var result execution.Result
 		if err := jobs.Client.GetWorkflow(ctx, id, "").Get(ctx, &result); err != nil {
 			return status, err
 		}
 		status.ExecutionResult = &result
 	default:
 		status.Error = "Workflow " + status.State
-		var result contracts.ExecutionResult
+		var result execution.Result
 		if err := jobs.Client.GetWorkflow(ctx, id, "").Get(ctx, &result); err != nil {
 			status.Error = err.Error()
 		}
@@ -61,8 +62,8 @@ func (jobs *TemporalJobs) Status(ctx context.Context, id string) (contracts.JobS
 
 // Cancel requests cooperative cancellation of the identified execution.
 func (jobs *TemporalJobs) Cancel(ctx context.Context, id string) error {
-	if !contracts.ValidJobID(id) {
-		return fmt.Errorf("%w: invalid job ID", contracts.ErrInvalidJob)
+	if !execution.ValidID(id) {
+		return fmt.Errorf("%w: invalid job ID", ErrInvalidJob)
 	}
 	return translateError(jobs.Client.CancelWorkflow(ctx, id, ""))
 }
@@ -76,7 +77,7 @@ func (jobs *TemporalJobs) Health(ctx context.Context) error {
 func translateError(err error) error {
 	var missing *serviceerror.NotFound
 	if errors.As(err, &missing) {
-		return fmt.Errorf("%w: %v", contracts.ErrJobNotFound, err)
+		return fmt.Errorf("%w: %v", ErrJobNotFound, err)
 	}
 	return err
 }

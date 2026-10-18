@@ -5,14 +5,15 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
 // validateOperationStep checks advertised capability, workspace ownership, input shapes, and
 // complete outcome routing. Graph-wide reference availability is checked separately.
-func validateOperationStep(step contracts.Step, workers map[string]contracts.WorkerDescriptor) error {
-	c, err := operations.Describe(step)
+func validateOperationStep(step Step, workers map[string]WorkerDescriptor) error {
+	c, err := operations.Describe(step.Operation, step.With)
 	if err != nil {
 		return err
 	}
@@ -20,7 +21,7 @@ func validateOperationStep(step contracts.Step, workers map[string]contracts.Wor
 	if !ok || !slices.Contains(w.Operations, step.Operation) {
 		return fmt.Errorf("worker %s cannot run %s", step.Worker, step.Operation)
 	}
-	if step.Operation == contracts.OperationAgent && !contracts.ValidJobID(w.WorkspaceOwner) {
+	if step.Operation == agent.Operation && !execution.ValidID(w.WorkspaceOwner) {
 		return fmt.Errorf("worker %s requires a workspace owner for agent.run", step.Worker)
 	}
 

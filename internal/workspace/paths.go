@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"path/filepath"
 )
 
@@ -19,7 +18,7 @@ const (
 	VisitHashLength    = 16
 )
 
-func visitDirectory(root string, id contracts.WorkspaceID) string {
+func visitDirectory(root string, id ID) string {
 	data, _ := json.Marshal(id)
 	sum := sha256.Sum256(data)
 	hash := fmt.Sprintf("%x", sum)

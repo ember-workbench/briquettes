@@ -1,5 +1,6 @@
-// Package definition loads public configuration files. It neither connects to
-// Temporal nor imports activity implementations.
+// Package definition parses, validates, and resolves workflow and worker
+// configuration. It uses operation declarations and domain validation without
+// performing Git, network, or Temporal operations.
 package definition
 
 import (
@@ -9,7 +10,6 @@ import (
 	"io"
 	"os"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"gopkg.in/yaml.v3"
 )
 
@@ -18,8 +18,8 @@ const MaxFileSize = 256 * 1024
 
 // Parse checks one workflow’s YAML/schema and graph shape. Resolve adds
 // worker capability and binding validation against deployment descriptors.
-func Parse(data []byte) (contracts.Definition, error) {
-	var d contracts.Definition
+func Parse(data []byte) (Definition, error) {
+	var d Definition
 	if err := decode(data, &d); err != nil {
 		return d, err
 	}
@@ -57,7 +57,7 @@ func decode(data []byte, out any) error {
 	if err := strict.Decode(out); err != nil {
 		return fmt.Errorf("configuration schema: %w", err)
 	}
-	if _, ok := out.(*contracts.Definition); ok {
+	if _, ok := out.(*Definition); ok {
 		return validateExplicitPolicies(encoded)
 	}
 	return nil

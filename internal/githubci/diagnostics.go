@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 // runPage and run carry only the Actions identity needed for failure logs.
@@ -103,7 +101,7 @@ func (a Activities) failureDetails(ctx context.Context, repo, sha string, failed
 // boundResult trims presentation after every result has influenced the outcome.
 // Check the encoded JSON size: escaping and duplicated feedback can exceed the
 // activity limit even when each source excerpt is individually bounded.
-func boundResult(r *contracts.CIResult) {
+func boundResult(r *Result) {
 	for i := range r.Checks.Results {
 		c := &r.Checks.Results[i]
 		c.Name = clip(c.Name, publicCheckNameLimit)

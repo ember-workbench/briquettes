@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
 type fixtureCatalog struct {
-	workflows map[string]contracts.Definition
-	workers   map[string]contracts.WorkerDescriptor
+	workflows map[string]Definition
+	workers   map[string]WorkerDescriptor
 }
 
 func testCatalog(t *testing.T) *fixtureCatalog {
@@ -21,7 +22,7 @@ func testCatalog(t *testing.T) *fixtureCatalog {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &fixtureCatalog{workers: workers, workflows: map[string]contracts.Definition{}}
+	c := &fixtureCatalog{workers: workers, workflows: map[string]Definition{}}
 	for _, name := range []string{"software-change", "report-fixture"} {
 		path := "../../config/workflows/" + name + ".yaml"
 		if name == "report-fixture" {
@@ -39,7 +40,7 @@ func testCatalog(t *testing.T) *fixtureCatalog {
 	}
 	return c
 }
-func (c *fixtureCatalog) Resolve(id, name string, inputs map[string]string) (contracts.Execution, error) {
+func (c *fixtureCatalog) Resolve(id, name string, inputs map[string]string) (Execution, error) {
 	if name == "report-fixture" {
 		clean := map[string]string{}
 		for key, value := range inputs {
@@ -49,7 +50,7 @@ func (c *fixtureCatalog) Resolve(id, name string, inputs map[string]string) (con
 		}
 		inputs = clean
 	}
-	return Resolve(contracts.Job{ID: id, Workflow: name, Inputs: inputs}, c.workflows[name], contracts.WorkflowSource{}, c.workers)
+	return Resolve(id, name, inputs, c.workflows[name], WorkflowSource{}, c.workers)
 }
 
 func jobInputs() map[string]string {
@@ -67,7 +68,7 @@ func TestResolveExplicitBranch(t *testing.T) {
 	}
 	oldDigest := e.Digest
 	d := c.workflows["software-change"]
-	d.Steps[0].With["task"] = contracts.Binding{Value: json.RawMessage(`"changed"`)}
+	d.Steps[0].With["task"] = operations.Binding{Value: json.RawMessage(`"changed"`)}
 	c.workflows[d.Name] = d
 	if string(e.Definition.Steps[0].With["task"].Value) != "" || e.Digest != oldDigest {
 		t.Fatal("snapshot mutated")
@@ -80,21 +81,21 @@ func TestIncomingFeedback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := contracts.BindingState{Request: e.Request, Inputs: e.Inputs, Workers: e.Workers, Outputs: map[string]contracts.StepResult{"checkout-coder": {Exports: map[string]json.RawMessage{"workspace": json.RawMessage(`{"job_id":"job","owner_id":"coder"}`)}}}}
-	_, input, err := operations.BuildInput(e.Definition.Steps[0], contracts.Invocation{JobID: "job"}, state)
+	state := operations.BindingState{Workflow: e.Request.Workflow, Inputs: e.Inputs, Outputs: map[string]execution.StepResult{"checkout-coder": {Exports: map[string]json.RawMessage{"workspace": json.RawMessage(`{"job_id":"job","owner_id":"coder"}`)}}}}
+	_, input, err := operations.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, execution.Invocation{JobID: "job"}, state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := input.(contracts.ImplementationInput)
+	first := input.(agent.ImplementationInput)
 	if first.Feedback != "" || first.IssueURL != "" {
 		t.Fatal(first)
 	}
-	state.Incoming = contracts.StepResult{Outcome: "failed", Exports: map[string]json.RawMessage{"feedback": json.RawMessage(`"test failed: see CI run"`)}}
-	_, input, err = operations.BuildInput(e.Definition.Steps[0], contracts.Invocation{JobID: "job"}, state)
+	state.Incoming = execution.StepResult{Outcome: "failed", Exports: map[string]json.RawMessage{"feedback": json.RawMessage(`"test failed: see CI run"`)}}
+	_, input, err = operations.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, execution.Invocation{JobID: "job"}, state)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if input.(contracts.ImplementationInput).Feedback != "test failed: see CI run" {
+	if input.(agent.ImplementationInput).Feedback != "test failed: see CI run" {
 		t.Fatal(input)
 	}
 }
@@ -117,7 +118,7 @@ func TestResolveRejectsInvalidContract(t *testing.T) {
 			case "capability":
 				delete(c.workers, "github")
 			case "binding":
-				d.Steps[0].With["task"] = contracts.Binding{From: "steps.review.feedback"}
+				d.Steps[0].With["task"] = operations.Binding{From: "steps.review.feedback"}
 			case "route":
 				for n := range d.Steps {
 					if d.Steps[n].ID == "checks" {
@@ -127,7 +128,7 @@ func TestResolveRejectsInvalidContract(t *testing.T) {
 			case "bounds":
 				d.Steps[0].MaxVisits = 101
 			case "message_type":
-				d.Steps[2].With["candidate"] = contracts.Binding{Value: json.RawMessage(`42`)}
+				d.Steps[2].With["candidate"] = operations.Binding{Value: json.RawMessage(`42`)}
 			}
 			c.workflows[d.Name] = d
 			if _, err := c.Resolve("job", d.Name, in); err == nil {

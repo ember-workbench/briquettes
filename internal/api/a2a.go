@@ -13,7 +13,7 @@ import (
 
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2asrv"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/execution"
 )
 
 // a2aHandler adapts the SDK's typed requests to our application service. It uses
@@ -36,10 +36,10 @@ func (handler *a2aHandler) OnSendMessage(ctx context.Context, params *a2a.Messag
 	if err != nil {
 		return nil, a2aError(err)
 	}
-	return taskFromStatus(contracts.JobStatus{
+	return taskFromStatus(Status{
 		ID:                submission.JobID,
-		State:             contracts.JobStateRunning,
-		ExecutionProgress: &contracts.ExecutionProgress{Stage: contracts.ProgressStageQueued},
+		State:             JobStateRunning,
+		ExecutionProgress: &execution.Progress{Stage: execution.ProgressStageQueued},
 	})
 }
 
@@ -65,7 +65,7 @@ func (handler *a2aHandler) OnCancelTask(ctx context.Context, params *a2a.TaskIDP
 	if err != nil {
 		return nil, a2aError(err)
 	}
-	if status.State != contracts.JobStateRunning {
+	if status.State != JobStateRunning {
 		return nil, a2a.ErrTaskNotCancelable
 	}
 	if err := handler.jobs.Cancel(ctx, id); err != nil {
@@ -76,12 +76,12 @@ func (handler *a2aHandler) OnCancelTask(ctx context.Context, params *a2a.TaskIDP
 	return taskFromStatus(status)
 }
 
-func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
+func jobFromMessage(params *a2a.MessageSendParams) (Request, error) {
 	if params == nil || params.Message == nil || params.Message.ID == "" || params.Message.Role != a2a.MessageRoleUser {
-		return contracts.Job{}, fmt.Errorf("a user message with messageId is required: %w", a2a.ErrInvalidParams)
+		return Request{}, fmt.Errorf("a user message with messageId is required: %w", a2a.ErrInvalidParams)
 	}
 	if params.Config != nil && params.Config.Blocking != nil && *params.Config.Blocking {
-		return contracts.Job{}, fmt.Errorf("use blocking:false and poll tasks/get: %w", a2a.ErrInvalidParams)
+		return Request{}, fmt.Errorf("use blocking:false and poll tasks/get: %w", a2a.ErrInvalidParams)
 	}
 
 	var options struct {
@@ -92,24 +92,24 @@ func jobFromMessage(params *a2a.MessageSendParams) (contracts.Job, error) {
 	if value, exists := params.Metadata["factory"]; exists {
 		encoded, err := json.Marshal(value)
 		if err != nil {
-			return contracts.Job{}, a2a.ErrInvalidParams
+			return Request{}, a2a.ErrInvalidParams
 		}
 		decoder := json.NewDecoder(bytes.NewReader(encoded))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&options); err != nil {
-			return contracts.Job{}, a2a.ErrInvalidParams
+			return Request{}, a2a.ErrInvalidParams
 		}
 	}
 	// Stable IDs make a retransmitted message address the original workflow.
 	sum := sha256.Sum256([]byte("factory:" + params.Message.ID))
-	return contracts.Job{
+	return Request{
 		ID:       hex.EncodeToString(sum[:16]),
 		Workflow: options.Workflow,
 		Inputs:   options.Inputs,
 	}, nil
 }
 
-func taskFromStatus(status contracts.JobStatus) (*a2a.Task, error) {
+func taskFromStatus(status Status) (*a2a.Task, error) {
 	now := time.Now().UTC()
 	task := &a2a.Task{
 		ID:        a2a.TaskID(status.ID),
@@ -133,11 +133,11 @@ func taskFromStatus(status contracts.JobStatus) (*a2a.Task, error) {
 
 func taskState(state string) a2a.TaskState {
 	switch state {
-	case contracts.JobStateCompleted:
+	case JobStateCompleted:
 		return a2a.TaskStateCompleted
-	case contracts.JobStateFailed, contracts.JobStateTimedOut:
+	case JobStateFailed, JobStateTimedOut:
 		return a2a.TaskStateFailed
-	case contracts.JobStateCanceled, contracts.JobStateTerminated:
+	case JobStateCanceled, JobStateTerminated:
 		return a2a.TaskStateCanceled
 	default:
 		return a2a.TaskStateWorking
@@ -146,9 +146,9 @@ func taskState(state string) a2a.TaskState {
 
 func a2aError(err error) error {
 	switch {
-	case errors.Is(err, contracts.ErrInvalidJob):
+	case errors.Is(err, ErrInvalidJob):
 		return fmt.Errorf("%v: %w", err, a2a.ErrInvalidParams)
-	case errors.Is(err, contracts.ErrJobNotFound):
+	case errors.Is(err, ErrJobNotFound):
 		return a2a.ErrTaskNotFound
 	default:
 		return fmt.Errorf("%v: %w", err, a2a.ErrInternalError)

@@ -5,21 +5,21 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/harness"
 )
 
 // BuildPrompt assembles the bound task, current feedback, and invocation context.
 // Prior session logs are not loaded; only explicit inputs and retained files can
 // inform the new agent. Prompt text cannot grant deployment-level permissions.
-func BuildPrompt(input contracts.AgentContext, runtime contracts.InvocationContext) string {
+func BuildPrompt(input AgentContext, runtime InvocationContext) string {
 	var b strings.Builder
 	fmt.Fprint(&b, "Execution protocol:\nReturn the requested structured response. The worker owns commits, pushes, and pull requests; do not perform those operations yourself.\n")
-	if runtime.ResultContract == contracts.ResultReview {
+	if runtime.ResultContract == harness.ResultReview {
 		fmt.Fprint(&b, "Review the supplied exact candidate. You may edit files to address findings. Return a proposed commit_message, including when no edits are needed.\n")
 	}
 	fmt.Fprintln(&b)
 	for _, file := range runtime.InstructionFiles {
-		fmt.Fprintf(&b, "Project instruction file (%s/%s):\n%s\n\n", contracts.InstructionDirectory, file.Path, file.Content)
+		fmt.Fprintf(&b, "Project instruction file (%s/%s):\n%s\n\n", InstructionDirectory, file.Path, file.Content)
 	}
 	if strings.TrimSpace(input.Instructions) != "" {
 		fmt.Fprintf(&b, "Step instructions:\n%s\n\n", input.Instructions)

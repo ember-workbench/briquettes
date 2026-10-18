@@ -8,7 +8,7 @@ workflow-defined instructions to implement, review, or report.
 This guide describes the current implementation. Start with the diagrams, then
 follow the source links for the recovery and ownership details. For running the
 application, use the [README](../README.md); for the complete configuration
-language, use the [workflow contract](superpowers/specs/2026-10-17-workflow-contract.md).
+language, use the [workflow contract](workflow-contract.md).
 
 ## The components
 
@@ -101,7 +101,30 @@ mean any worker has completed it.
 
 Sources: [resolution](../internal/definition/resolve.go),
 [snapshot freezing](../internal/definition/freeze.go), and
-[wire names](../internal/contracts/temporal.go).
+[workflow wire names](../internal/orchestrator/names.go).
+
+The `definition` package owns this configuration preparation: `Parse` reads the
+workflow YAML, `LoadWorkers` reads deployment capabilities, and `Resolve` validates
+the configured graph and submitted inputs before `Freeze` copies and hashes the
+execution. `operations` declares each supported operation's inputs and results;
+`definition` checks how the YAML uses them. The orchestrator runs the resulting
+snapshot.
+
+`definition` also owns [policy defaults and override resolution](../internal/definition/policy.go).
+`definition.StepPolicy` contains the policy fields and `definition.EffectivePolicy`
+applies defaults and step overrides. Domain messages live with their owners, such
+as [Git inputs/results](../internal/gitops/messages.go),
+[CI reports](../internal/githubci/messages.go),
+[agent inputs/results](../internal/agent/messages.go),
+[workspace identity](../internal/workspace/identity.go), and
+[artifact references](../internal/artifact/reference.go).
+[API messages](../internal/api/messages.go) describe submissions and status;
+[definition models](../internal/definition/model.go) and
+[frozen snapshots](../internal/definition/execution.go) describe configuration.
+The small `execution` package owns shared invocation identity, progress, and
+result history. There is no generic contracts package. Operation declarations
+accept an operation name and its bindings; they do not depend on whole workflow
+definitions or the API request type.
 
 ## The development workflow
 
@@ -164,7 +187,7 @@ Filenames and subdirectories are configurable within the fixed `.midnight/instru
 root. See the [README](../README.md) for configuration
 and file limits.
 
-For example, the PR step binds its candidate from `steps.implement.candidate`
+For example, the PR step binds its candidate from `incoming.candidate`
 and exports `url`. The checks step returns `checks` and `feedback`. A failed
 checks edge makes that feedback the incoming result for coding:
 
@@ -234,6 +257,10 @@ concrete [Git client](../internal/gitops/client.go) owns Git commands and
 recovery under those leases. Agents receive its narrow checkout-verification
 interface and do not call Git activities directly.
 
+Local Git operations use the installed `git` CLI; PR/CI adapters call GitHub
+through `gh`. The custom Go code coordinates visit identity, validation, recovery
+records, and publication around those commands.
+
 A candidate contains the canonical repository, baseline SHA, candidate SHA, and
 working branch. Each code visit fetches that exact published SHA into private
 storage on the supplied working branch and checks its baseline ancestry. Initial
@@ -279,7 +306,7 @@ or recloning the working files during a retry. A new visit gets a fresh workspac
 sequenceDiagram
     participant T as Temporal
     participant Old as Original coder pod
-    participant Disk as Persona persistent storage
+    participant Disk as Worker persistent storage
     participant New as Replacement coder pod
     T->>Old: Run implementation, attempt 1
     Old->>Disk: Write partial working files
@@ -387,7 +414,7 @@ instructions under `.midnight/instructions/` and workflows under
 | --- | --- |
 | Unit and Temporal workflow tests | Contract validation, routing, retry/visit limits, candidate identity, diagnostics, session isolation, and reconciliation failures |
 | Isolated integration stack | Real Git and Temporal with deterministic model/GitHub substitutes: CI failure and revision, PR reuse, worker replacement, and persisted-history replay |
-| Real PR smoke | Deployed catalog, live coding/commit/push, PR-triggered CI, returned PR URL, and review |
+| Recorded real PR smoke | Earlier deployed workflow configuration, live coding/commit/push, PR-triggered CI, returned PR URL, and review |
 | Real recovery test | Active uncommitted work survives normal coder pod replacement across nodes; a fresh session completes attempt 2 with one commit and one PR |
 
 Run the automated checks using [README verification instructions](../README.md#verify).
@@ -395,6 +422,8 @@ The [integration test](../tests/integration/factory_test.go) checks the combined
 mock flow. Recorded live results are separate:
 [PR smoke](superpowers/verification/2026-10-17-pr-smoke.md) and
 [worker recovery](superpowers/verification/2026-10-17-worker-recovery.md).
+Those dated reports describe the revision tested at the time, rather than live
+verification of the current branch. See the [historical records guide](superpowers/README.md).
 
 A deliberate live GitHub CI failure followed by repair from a real coder has not
 yet been exercised. Automated tests cover that routing and feedback path; neither

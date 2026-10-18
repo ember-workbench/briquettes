@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	historypb "go.temporal.io/api/history/v1"
 	"io"
 	"net/http"
 	"os"
@@ -14,9 +13,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	factoryapi "github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/ember-workbench/briquettes/internal/orchestrator"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 	"github.com/stretchr/testify/require"
+	historypb "go.temporal.io/api/history/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
@@ -31,7 +35,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	defer cancel()
 	api := env("FACTORY_URL", "http://localhost:18000")
 	id := fmt.Sprintf("recovery-%d", time.Now().UnixNano())
-	job := contracts.Job{ID: id, Workflow: "software-change", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "working_branch": "factory/" + id, "task": fixtureTask}}
+	job := factoryapi.Request{ID: id, Workflow: "software-change", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "working_branch": "factory/" + id, "task": fixtureTask}}
 	data, err := json.Marshal(job)
 	require.NoError(t, err)
 	response, err := http.Post(api+"/jobs", "application/json", bytes.NewReader(data))
@@ -39,7 +43,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	body, _ := io.ReadAll(response.Body)
 	response.Body.Close()
 	require.Equal(t, http.StatusAccepted, response.StatusCode, string(body))
-	var status contracts.JobStatus
+	var status factoryapi.Status
 	restarted := false
 	originalWorkspace := ""
 	for ctx.Err() == nil {
@@ -49,7 +53,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 		response.Body.Close()
 		require.NoError(t, err)
 		if !restarted && status.ExecutionProgress != nil && status.ExecutionProgress.Step == "checks" {
-			originalWorkspace = visitWorkspace(t, "coder", contracts.WorkspaceID{JobID: id, OwnerID: "coder", StepID: "implement", Visit: 1})
+			originalWorkspace = visitWorkspace(t, "coder", workspace.ID{JobID: id, OwnerID: "coder", StepID: "implement", Visit: 1})
 			compose(t, "exec", "-T", "coder", "sh", "-c", "printf preserved > "+originalWorkspace+"/recovery-marker")
 			compose(t, "restart", "coder")
 			require.Equal(t, "preserved", compose(t, "exec", "-T", "coder", "cat", originalWorkspace+"/recovery-marker"))
@@ -67,7 +71,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.Equal(t, "approved", status.ExecutionResult.Outcome)
 	implementations := 0
 	var prURLs []string
-	var candidate contracts.CandidateRef
+	var candidate gitops.CandidateRef
 	for _, visit := range status.ExecutionResult.History {
 		if visit.Invocation.StepID == "pull-request" {
 			var u string
@@ -75,7 +79,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 			prURLs = append(prURLs, u)
 		}
 		if visit.Invocation.StepID == "checks" {
-			var report contracts.CICheckReport
+			var report githubci.CheckReport
 			require.NoError(t, json.Unmarshal(visit.Result.Exports["checks"], &report))
 			require.Equal(t, candidate.Commit, report.CandidateCommit)
 		}
@@ -90,7 +94,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.Len(t, prURLs, 2)
 	require.Equal(t, prURLs[0], prURLs[1])
 	require.Equal(t, candidate.Commit, trim(compose(t, "exec", "-T", "coder", "git", "--git-dir=/fixtures/repository.git", "rev-parse", "refs/heads/factory/"+id)))
-	finalWorkspace := visitWorkspace(t, "coder", contracts.WorkspaceID{JobID: id, OwnerID: "coder", StepID: "implement", Visit: implementations})
+	finalWorkspace := visitWorkspace(t, "coder", workspace.ID{JobID: id, OwnerID: "coder", StepID: "implement", Visit: implementations})
 	require.NotEqual(t, originalWorkspace, finalWorkspace)
 	compose(t, "exec", "-T", "coder", "test", "!", "-e", finalWorkspace+"/recovery-marker")
 	require.Equal(t, "preserved", compose(t, "exec", "-T", "coder", "cat", originalWorkspace+"/recovery-marker"))
@@ -116,7 +120,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.Empty(t, rpc.Error)
 	require.NotEmpty(t, rpc.Result.ID)
 	run := temporalClient.GetWorkflow(ctx, rpc.Result.ID, "")
-	var result contracts.ExecutionResult
+	var result execution.Result
 	require.NoError(t, run.Get(ctx, &result))
 	require.Equal(t, "approved", result.Outcome)
 	replay(t, ctx, temporalClient, rpc.Result.ID)
@@ -133,7 +137,7 @@ func replay(t *testing.T, ctx context.Context, c client.Client, id string) {
 		history.Events = append(history.Events, event)
 	}
 	replayer := worker.NewWorkflowReplayer()
-	replayer.RegisterWorkflowWithOptions(orchestrator.Workflow, workflow.RegisterOptions{Name: contracts.WorkflowName})
+	replayer.RegisterWorkflowWithOptions(orchestrator.Workflow, workflow.RegisterOptions{Name: orchestrator.WorkflowName})
 	require.NoError(t, replayer.ReplayWorkflowHistory(nil, history))
 }
 func compose(t *testing.T, args ...string) string {
@@ -188,7 +192,7 @@ func composeArgs(args ...string) []string {
 const fixtureTask = "Implement Slugify(text string) string in slugify.go according to the README."
 
 // Discover the visit by its persisted full identity; do not duplicate its hash algorithm.
-func visitWorkspace(t *testing.T, service string, id contracts.WorkspaceID) string {
+func visitWorkspace(t *testing.T, service string, id workspace.ID) string {
 	t.Helper()
 	encoded, err := json.Marshal(id)
 	require.NoError(t, err)

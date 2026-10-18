@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/temporal"
@@ -21,16 +20,16 @@ func TestCandidateCheckoutRetriesPreserveFilesAndNewVisitsAreFresh(t *testing.T)
 	checkoutCodingRepository(t, coder)
 	changeWorkspace(t, coder)
 	ctx := context.Background()
-	committed, err := coder.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "candidate"})
+	committed, err := coder.Commit(ctx, CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "candidate"})
 	require.NoError(t, err)
 	manager, err := workspace.New(t.TempDir(), "reviewer")
 	require.NoError(t, err)
 	reviewer := &Activities{Workspaces: manager, Artifacts: coder.Artifacts, Client: &Client{GitEnv: coder.Client.GitEnv}}
-	in := contracts.CheckoutInput{Invocation: invocation("checkout-reviewer"), Workspace: testWorkspace("checkout-reviewer"), Candidate: &committed.Candidate}
+	in := CheckoutInput{Invocation: invocation("checkout-reviewer"), Workspace: testWorkspace("checkout-reviewer"), Candidate: &committed.Candidate}
 	in.WorkerID = "reviewer"
 	_, err = reviewer.Checkout(ctx, in)
 	require.Error(t, err, "unpublished candidate must not be consumed")
-	_, err = coder.Push(ctx, contracts.PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: committed.Candidate})
+	_, err = coder.Push(ctx, PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: committed.Candidate})
 	require.NoError(t, err)
 	// A moving branch must not change the exact candidate chosen for checkout.
 	newer := testGit(t, remote, "commit-tree", committed.Candidate.Commit+"^{tree}", "-p", committed.Candidate.Commit, "-m", "newer")
@@ -55,7 +54,7 @@ func TestCandidateCheckoutRetriesPreserveFilesAndNewVisitsAreFresh(t *testing.T)
 	require.NoError(t, os.WriteFile(filepath.Join(checkout, "stale.txt"), []byte("old candidate"), 0600))
 	in.Visit++
 	in.Workspace.Visit++
-	in.Candidate = &contracts.CandidateRef{Repository: committed.Candidate.Repository, BaseCommit: committed.Candidate.BaseCommit, Commit: newer, WorkingBranch: committed.Candidate.WorkingBranch}
+	in.Candidate = &CandidateRef{Repository: committed.Candidate.Repository, BaseCommit: committed.Candidate.BaseCommit, Commit: newer, WorkingBranch: committed.Candidate.WorkingBranch}
 	_, err = reviewer.Checkout(ctx, in)
 	require.NoError(t, err)
 	next, err := manager.Acquire(ctx, in.Workspace)
@@ -81,7 +80,7 @@ func TestCheckoutRejectsMixedModesBeforeChangingFiles(t *testing.T) {
 	a, _ := fixture(t)
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
-	_, err := a.Checkout(context.Background(), contracts.CheckoutInput{Invocation: invocation("mixed"), Workspace: testWorkspace("mixed"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job", Candidate: &contracts.CandidateRef{Commit: "bad"}})
+	_, err := a.Checkout(context.Background(), CheckoutInput{Invocation: invocation("mixed"), Workspace: testWorkspace("mixed"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job", Candidate: &CandidateRef{Commit: "bad"}})
 	require.Error(t, err)
 	lease, err := a.Workspaces.Acquire(context.Background(), testWorkspace("implement"))
 	require.NoError(t, err)
@@ -108,7 +107,7 @@ func TestBranchCheckoutRejectsChangedRepositoryState(t *testing.T) {
 			case "origin":
 				testGit(t, root, "remote", "set-url", "origin", "https://github.com/other/project.git")
 			}
-			_, err = a.Checkout(context.Background(), contracts.CheckoutInput{Invocation: invocation("checkout-coder"), Workspace: testWorkspace("checkout-coder"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"})
+			_, err = a.Checkout(context.Background(), CheckoutInput{Invocation: invocation("checkout-coder"), Workspace: testWorkspace("checkout-coder"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"})
 			require.Error(t, err, "receipt must not conceal an incorrect checkout")
 		})
 	}
@@ -172,9 +171,9 @@ func TestCandidateCheckoutFetchesOnlyShallowHistory(t *testing.T) {
 	testGit(t, seed, "push", remote, "main")
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
-	committed, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: candidate"})
+	committed, err := a.Commit(context.Background(), CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: candidate"})
 	require.NoError(t, err)
-	_, err = a.Push(context.Background(), contracts.PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: committed.Candidate})
+	_, err = a.Push(context.Background(), PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: committed.Candidate})
 	require.NoError(t, err)
 	destination := filepath.Join(t.TempDir(), "candidate")
 	require.NoError(t, a.Client.materialize(context.Background(), committed.Candidate, destination))
@@ -194,11 +193,11 @@ func TestRevisionCheckoutDoesNotReplaceSourceDirectories(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(root, "candidate", "source.txt"), []byte("source data"), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes"), []byte("source notes"), 0600))
 	lease.Close()
-	committed, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "source with private-looking names"})
+	committed, err := a.Commit(ctx, CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "source with private-looking names"})
 	require.NoError(t, err)
-	_, err = a.Push(ctx, contracts.PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: committed.Candidate})
+	_, err = a.Push(ctx, PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: committed.Candidate})
 	require.NoError(t, err)
-	_, err = a.Checkout(ctx, contracts.CheckoutInput{Invocation: invocation("checkout-revision"), Workspace: testWorkspace("checkout-revision"), Candidate: &committed.Candidate})
+	_, err = a.Checkout(ctx, CheckoutInput{Invocation: invocation("checkout-revision"), Workspace: testWorkspace("checkout-revision"), Candidate: &committed.Candidate})
 	require.NoError(t, err)
 	data, err := os.ReadFile(filepath.Join(root, "candidate", "source.txt"))
 	require.NoError(t, err)
@@ -214,7 +213,7 @@ func TestRevisionCheckoutDoesNotReplaceSourceDirectories(t *testing.T) {
 
 func TestPreparationRecoveryPinsSourceAndRejectsChangedInputs(t *testing.T) {
 	a, remote := fixture(t)
-	input := contracts.CheckoutInput{Invocation: invocation("checkout-coder"), Workspace: testWorkspace("implement"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"}
+	input := CheckoutInput{Invocation: invocation("checkout-coder"), Workspace: testWorkspace("implement"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"}
 	out, err := a.Checkout(context.Background(), input)
 	require.NoError(t, err)
 	lease, err := a.Workspaces.Acquire(context.Background(), input.Workspace)
@@ -275,9 +274,9 @@ func TestPrivateGitRejectsAnotherVisit(t *testing.T) {
 	checkoutCodingRepository(t, a)
 	wrong := testWorkspace("implement")
 	wrong.Visit++
-	_, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), Workspace: wrong, CommitMessage: "wrong visit"})
+	_, err := a.Commit(context.Background(), CommitInput{Invocation: invocation("commit"), Workspace: wrong, CommitMessage: "wrong visit"})
 	require.Error(t, err)
-	_, err = a.Push(context.Background(), contracts.PushInput{Invocation: invocation("push"), Workspace: wrong})
+	_, err = a.Push(context.Background(), PushInput{Invocation: invocation("push"), Workspace: wrong})
 	require.Error(t, err)
 }
 
@@ -310,7 +309,7 @@ func TestCandidatePreparationRejectsWorkingOnDeclaredBase(t *testing.T) {
 	candidate := first.Candidate
 	candidate.WorkingBranch = "main"
 	inv := invocation("implement-on-base")
-	input := contracts.CheckoutInput{Invocation: contracts.PhaseInvocation(inv, contracts.PhaseCheckout), Workspace: contracts.WorkspaceFor(inv, "coder"), Repository: candidate.Repository, BaseBranch: "main", WorkingBranch: "main", Candidate: &candidate}
+	input := CheckoutInput{Invocation: workspace.PhaseInvocation(inv, workspace.PhaseCheckout), Workspace: workspace.For(inv, "coder"), Repository: candidate.Repository, BaseBranch: "main", WorkingBranch: "main", Candidate: &candidate}
 	_, err := a.Checkout(context.Background(), input)
 	require.ErrorContains(t, err, "invalid base or working branch")
 }

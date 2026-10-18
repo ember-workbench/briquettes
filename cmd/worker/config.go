@@ -8,7 +8,6 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/agent"
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/ember-workbench/briquettes/internal/githubpr"
@@ -20,7 +19,7 @@ import (
 // Configuration is the worker's composition root. Public descriptors never
 // carry the private environment/native configuration loaded here.
 type configuration struct {
-	Descriptor contracts.WorkerDescriptor
+	Descriptor definition.WorkerDescriptor
 	Workspaces *workspace.Manager
 	Artifacts  *artifact.Store
 	Git        *gitops.Activities
@@ -49,9 +48,9 @@ func loadConfig() (configuration, error) {
 	needsWorkspace := false
 	for _, operation := range descriptor.Operations {
 		switch operation {
-		case contracts.OperationAgent:
+		case agent.Operation:
 			needsWorkspace = true
-		case contracts.OperationInspectCI, contracts.OperationCreatePR:
+		case githubci.Operation, githubpr.Operation:
 		default:
 			return c, fmt.Errorf("unknown worker operation %s", operation)
 		}
@@ -67,7 +66,7 @@ func loadConfig() (configuration, error) {
 		}
 		c.Git = &gitops.Activities{Workspaces: c.Workspaces, Artifacts: c.Artifacts, Client: &gitops.Client{AuthorName: os.Getenv(gitops.EnvAuthorName), AuthorEmail: os.Getenv(gitops.EnvAuthorEmail)}}
 	}
-	if slices.Contains(descriptor.Operations, contracts.OperationAgent) {
+	if slices.Contains(descriptor.Operations, agent.Operation) {
 		native, err := harness.LoadConfig()
 		if err != nil {
 			return c, err
@@ -81,10 +80,10 @@ func loadConfig() (configuration, error) {
 		}
 		c.Agent = &agent.Activities{Checkouts: c.Git.Client, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts}
 	}
-	if slices.Contains(descriptor.Operations, contracts.OperationInspectCI) {
+	if slices.Contains(descriptor.Operations, githubci.Operation) {
 		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}}
 	}
-	if slices.Contains(descriptor.Operations, contracts.OperationCreatePR) {
+	if slices.Contains(descriptor.Operations, githubpr.Operation) {
 		c.PR = &githubpr.Activities{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}
 	}
 	return c, nil

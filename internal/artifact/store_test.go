@@ -1,4 +1,4 @@
-package artifact
+package artifact_test
 
 import (
 	"bytes"
@@ -8,11 +8,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/execution"
 )
 
 func TestArtifactIntegrityAndOwnership(t *testing.T) {
-	s, err := New(t.TempDir())
+	root := t.TempDir()
+	s, err := artifact.New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +44,7 @@ func TestArtifactIntegrityAndOwnership(t *testing.T) {
 		t.Fatal(string(data))
 	}
 	// Store files are immutable to consumers; deliberately tamper as the test's owner.
-	if err := os.WriteFile(filepath.Join(s.root, "job", "objects", first.ID+".data"), []byte("changed"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "job", "objects", first.ID+".data"), []byte("changed"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Open(ctx, "job", first); err == nil {
@@ -51,14 +54,15 @@ func TestArtifactIntegrityAndOwnership(t *testing.T) {
 
 func TestReceiptInputIdentityAndPartialWrite(t *testing.T) {
 	ctx := context.Background()
-	s, _ := New(t.TempDir())
-	inv := contracts.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
-	var result contracts.ImplementationResult
+	root := t.TempDir()
+	s, _ := artifact.New(root)
+	inv := execution.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
+	var result agent.ImplementationResult
 	found, err := s.LoadReceipt(ctx, inv, "input", &result)
 	if err != nil || found {
 		t.Fatal(found, err)
 	}
-	want := contracts.ImplementationResult{Outcome: "completed", CommitMessage: "fix: example"}
+	want := agent.ImplementationResult{Outcome: "completed", CommitMessage: "fix: example"}
 	if err := s.SaveReceipt(ctx, inv, "input", want); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +74,7 @@ func TestReceiptInputIdentityAndPartialWrite(t *testing.T) {
 		t.Fatal("different inputs reused receipt")
 	}
 	inv.Visit = 2
-	dir := filepath.Join(s.root, "job", "receipts", "implement")
+	dir := filepath.Join(root, "job", "receipts", "implement")
 	os.WriteFile(filepath.Join(dir, ".incomplete"), []byte("partial"), 0600)
 	if found, err := s.LoadReceipt(ctx, inv, "input", &result); err != nil || found {
 		t.Fatal("partial receipt appeared complete", err)

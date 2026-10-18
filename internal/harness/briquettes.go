@@ -112,3 +112,10 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 	}
 	return nil
 }
+
+// Result selectors identify the structured response requested from the harness.
+const (
+	ResultImplementation = "implementation"
+	ResultReview         = "review"
+	ResultReport         = "report"
+)

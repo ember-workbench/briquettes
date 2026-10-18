@@ -1,9 +1,11 @@
-package contracts
+package definition
+
+import "github.com/ember-workbench/briquettes/internal/agent"
 
 // EffectivePolicy layers step overrides over workflow defaults and built-in
 // limits. Configuration validation rejects explicit zero values before this merge.
 func EffectivePolicy(defaults, overrides StepPolicy) StepPolicy {
-	p := StepPolicy{Timeout: DefaultActivityTimeout, ScheduleTimeout: DefaultScheduleTimeout, Attempts: DefaultActivityAttempts, MaxVisits: DefaultStepVisits, OnLimit: TerminalRoutePrefix + ReviewOutcomeChangesRequested}
+	p := StepPolicy{Timeout: DefaultActivityTimeout, ScheduleTimeout: DefaultScheduleTimeout, Attempts: DefaultActivityAttempts, MaxVisits: DefaultStepVisits, OnLimit: TerminalRoutePrefix + agent.OutcomeChangesRequested}
 	for _, v := range []StepPolicy{defaults, overrides} {
 		if v.Timeout != "" {
 			p.Timeout = v.Timeout

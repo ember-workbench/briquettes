@@ -6,7 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
@@ -24,7 +25,7 @@ func (w *recordingWorker) RegisterActivityWithOptions(_ any, options activity.Re
 
 func TestCIActivityHasSingleRegistration(t *testing.T) {
 	w := &recordingWorker{}
-	err := registerActivities(w, configuration{Descriptor: contracts.WorkerDescriptor{Operations: []string{"github.ci.inspect"}}, GitHub: &githubci.Activities{}})
+	err := registerActivities(w, configuration{Descriptor: definition.WorkerDescriptor{Operations: []string{"github.ci.inspect"}}, GitHub: &githubci.Activities{}})
 	require.NoError(t, err)
 	require.Equal(t, []string{"InspectGitHubCIV1"}, w.names)
 }
@@ -71,17 +72,17 @@ func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
 }
 
 func TestWorkerRejectsWrongInvocation(t *testing.T) {
-	descriptor := contracts.WorkerDescriptor{ID: "github", Revision: "1"}
+	descriptor := definition.WorkerDescriptor{ID: "github", Revision: "1"}
 	calls := 0
-	fn := guard(descriptor, func(context.Context, contracts.CIInput) (contracts.CIResult, error) {
+	fn := guard(descriptor, func(context.Context, githubci.Input) (githubci.Result, error) {
 		calls++
-		return contracts.CIResult{Outcome: "pending"}, nil
+		return githubci.Result{Outcome: "pending"}, nil
 	})
-	_, err := fn(context.Background(), contracts.CIInput{Invocation: contracts.Invocation{JobID: "job", StepID: "checks", Visit: 1, WorkerID: "coder", WorkerRevision: "1"}})
+	_, err := fn(context.Background(), githubci.Input{Invocation: execution.Invocation{JobID: "job", StepID: "checks", Visit: 1, WorkerID: "coder", WorkerRevision: "1"}})
 	if err == nil || calls != 0 {
 		t.Fatal("wrong-worker task executed")
 	}
-	_, err = fn(context.Background(), contracts.CIInput{Invocation: contracts.Invocation{JobID: "job", StepID: "checks", Visit: 1, WorkerID: "github", WorkerRevision: "1", WorkflowDigest: "snapshot"}})
+	_, err = fn(context.Background(), githubci.Input{Invocation: execution.Invocation{JobID: "job", StepID: "checks", Visit: 1, WorkerID: "github", WorkerRevision: "1", WorkflowDigest: "snapshot"}})
 	if err != nil || calls != 1 {
 		t.Fatal("valid task rejected", err)
 	}

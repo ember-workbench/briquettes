@@ -5,13 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 // Freeze deep-copies normalized configuration and hashes it independently of a
 // previous digest. All defaults are resolved before this boundary.
-func Freeze(execution contracts.Execution) (contracts.Execution, error) {
+func Freeze(execution Execution) (Execution, error) {
 	execution.Digest = ""
 	encoded, err := json.Marshal(execution)
 	if err != nil {
@@ -21,7 +19,7 @@ func Freeze(execution contracts.Execution) (contracts.Execution, error) {
 		return execution, fmt.Errorf("resolved snapshot exceeds 1 MiB")
 	}
 	sum := sha256.Sum256(encoded)
-	var frozen contracts.Execution
+	var frozen Execution
 	if err := json.Unmarshal(encoded, &frozen); err != nil {
 		return execution, err
 	}

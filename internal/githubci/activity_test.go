@@ -9,15 +9,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/temporal"
 )
 
 const candidateSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-func commitInput() contracts.CIInput {
-	return contracts.CIInput{Candidate: contracts.CandidateRef{Repository: "https://github.com/example/project.git", Commit: candidateSHA, WorkingBranch: "factory/job"}}
+func commitInput() Input {
+	return Input{Candidate: gitops.CandidateRef{Repository: "https://github.com/example/project.git", Commit: candidateSHA, WorkingBranch: "factory/job"}}
 }
 func check(id int64, conclusion string) map[string]any {
 	return map[string]any{"id": id, "name": "test", "head_sha": candidateSHA, "status": "completed", "conclusion": conclusion, "started_at": "2026-10-17T00:00:00Z", "html_url": "https://github.com/example/project/actions/runs/12/job/1", "app": map[string]any{"id": 1, "slug": "github-actions"}, "check_suite": map[string]any{"id": 9}, "output": map[string]any{"title": "test result", "summary": "Expected correct output", "annotations_count": 1}}
@@ -86,7 +86,7 @@ func (f *commitCLI) Output(ctx context.Context, args ...string) ([]byte, error) 
 		return nil, fmt.Errorf("unexpected commit CI command: %q", args)
 	}
 }
-func inspectCommit(t *testing.T, f *commitCLI) contracts.CIResult {
+func inspectCommit(t *testing.T, f *commitCLI) Result {
 	t.Helper()
 	r, err := (Activities{Client: &Client{Command: f}}).Inspect(context.Background(), commitInput())
 	require.Equal(t, commitInput().Candidate, r.Candidate)

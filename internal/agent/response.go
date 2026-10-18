@@ -4,9 +4,10 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"io"
 	"strings"
+
+	"github.com/ember-workbench/briquettes/internal/harness"
 )
 
 const (
@@ -20,7 +21,7 @@ var schemas embed.FS
 
 func responseSchema(contract string) ([]byte, error) {
 	switch contract {
-	case contracts.ResultImplementation, contracts.ResultReview, contracts.ResultReport:
+	case harness.ResultImplementation, harness.ResultReview, harness.ResultReport:
 		return schemas.ReadFile(schemaDirectory + contract + schemaExtension)
 	default:
 		return nil, fmt.Errorf("unknown response contract")

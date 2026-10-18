@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 // These records live beside the visit checkout. Their serialized layouts survive activity retries.
@@ -73,7 +71,7 @@ func saveJSON(path string, value any) error {
 	return dir.Sync()
 }
 
-func checkCandidate(candidate contracts.CandidateRef, state repositoryState) error {
+func checkCandidate(candidate CandidateRef, state repositoryState) error {
 	if candidate.Repository != state.Repository || candidate.BaseCommit != state.BaseCommit || candidate.WorkingBranch != state.WorkingBranch {
 		return invalid("candidate repository/baseline/branch mismatch")
 	}
@@ -81,17 +79,17 @@ func checkCandidate(candidate contracts.CandidateRef, state repositoryState) err
 }
 
 type preparation struct {
-	InputDigest string                 `json:"input_digest"`
-	Source      contracts.CandidateRef `json:"source"`
-	State       repositoryState        `json:"state"`
-	Initialized bool                   `json:"initialized"`
+	InputDigest string          `json:"input_digest"`
+	Source      CandidateRef    `json:"source"`
+	State       repositoryState `json:"state"`
+	Initialized bool            `json:"initialized"`
 }
 
 func candidateStatePath(repo string) string {
 	return filepath.Join(filepath.Dir(repo), candidateStateFile)
 }
-func readCandidate(repo string) (contracts.CandidateRef, error) {
-	var c contracts.CandidateRef
+func readCandidate(repo string) (CandidateRef, error) {
+	var c CandidateRef
 	data, err := os.ReadFile(candidateStatePath(repo))
 	if err != nil {
 		return c, err

@@ -5,13 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 // materialize rebuilds a private staging directory from an exact SHA. It must
 // never receive an established visit workspace as its destination.
-func (c *Client) materialize(ctx context.Context, candidate contracts.CandidateRef, destination string) error {
+func (c *Client) materialize(ctx context.Context, candidate CandidateRef, destination string) error {
 	if err := validateCandidate(candidate); err != nil {
 		return err
 	}

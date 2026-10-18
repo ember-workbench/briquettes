@@ -4,7 +4,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"os"
 	"path/filepath"
 )
@@ -20,7 +19,7 @@ var fixedImplementation []byte
 
 func runStructuredMock(request Request) (string, error) {
 	switch request.ResultContract {
-	case contracts.ResultImplementation:
+	case ResultImplementation:
 		if err := os.WriteFile(request.LogPath, []byte("Mock implementation; no model was called.\n"), 0600); err != nil {
 			return "", err
 		}
@@ -36,7 +35,7 @@ func runStructuredMock(request Request) (string, error) {
 			CommitMessage string `json:"commit_message"`
 		}{"Implemented the fixture task", "fix: implement slugify requirements"})
 		return string(data), err
-	case contracts.ResultReview:
+	case ResultReview:
 		if err := os.WriteFile(request.LogPath, []byte("Mock review; no model was called.\n"), 0600); err != nil {
 			return "", err
 		}
@@ -47,7 +46,7 @@ func runStructuredMock(request Request) (string, error) {
 			CommitMessage string `json:"commit_message"`
 		}{"Reviewed the candidate", true, "Mock review approved the candidate after CI.", "fix: address review findings"})
 		return string(data), err
-	case contracts.ResultReport:
+	case ResultReport:
 		if err := os.WriteFile(request.LogPath, []byte("Mock investigation; no model was called.\n"), 0600); err != nil {
 			return "", err
 		}

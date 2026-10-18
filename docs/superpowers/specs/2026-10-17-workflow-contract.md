@@ -1,6 +1,10 @@
 # Workflow and worker contract, version 1
 
-Status: implemented initial contract. This supplements
+Historical snapshot: this document describes an earlier implementation and
+contains superseded configuration and activity contracts. Use the
+[current workflow and worker contract](../../workflow-contract.md).
+
+Original status: implemented initial contract. This supplements
 the [factory design](2026-10-17-configurable-factory-design.md).
 The [development workflow example](../../../config/workflows/software-change.yaml) is the complete
 YAML shape. These files define the initial language; they are not a

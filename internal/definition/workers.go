@@ -7,7 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/ember-workbench/briquettes/internal/githubpr"
 )
 
 // DefaultWorkerDir locates the image-bundled deployment worker descriptors.
@@ -17,12 +20,12 @@ const DefaultWorkerDir = "config/workers"
 const EnvWorkerDirectory = "WORKER_DIR"
 
 // LoadWorkers reads deployment-owned capabilities independently of workflows.
-func LoadWorkers(dir string) (map[string]contracts.WorkerDescriptor, error) {
+func LoadWorkers(dir string) (map[string]WorkerDescriptor, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	workers := map[string]contracts.WorkerDescriptor{}
+	workers := map[string]WorkerDescriptor{}
 	queues := map[string]string{}
 	for _, entry := range entries {
 		ext := filepath.Ext(entry.Name())
@@ -50,11 +53,11 @@ func LoadWorkers(dir string) (map[string]contracts.WorkerDescriptor, error) {
 		if err := decode(data, &config); err != nil {
 			return nil, fmt.Errorf("worker %s: %w", id, err)
 		}
-		w := contracts.WorkerDescriptor{ID: id, Queue: config.Queue, Revision: config.Revision, WorkspaceOwner: config.WorkspaceOwner, Operations: config.Operations}
+		w := WorkerDescriptor{ID: id, Queue: config.Queue, Revision: config.Revision, WorkspaceOwner: config.WorkspaceOwner, Operations: config.Operations}
 		if strings.TrimSpace(w.Queue) == "" || strings.TrimSpace(w.Revision) == "" || len(w.Operations) == 0 {
 			return nil, fmt.Errorf("worker %s requires queue, revision and operations", id)
 		}
-		if w.WorkspaceOwner != "" && !contracts.ValidJobID(w.WorkspaceOwner) {
+		if w.WorkspaceOwner != "" && !execution.ValidID(w.WorkspaceOwner) {
 			return nil, fmt.Errorf("worker %s has invalid workspace owner", id)
 		}
 		if other, ok := queues[w.Queue]; ok {
@@ -62,11 +65,11 @@ func LoadWorkers(dir string) (map[string]contracts.WorkerDescriptor, error) {
 		}
 		for _, op := range w.Operations {
 			switch op {
-			case contracts.OperationAgent:
+			case agent.Operation:
 				if w.WorkspaceOwner == "" {
 					return nil, fmt.Errorf("worker %s requires a workspace owner for %s", id, op)
 				}
-			case contracts.OperationCreatePR, contracts.OperationInspectCI:
+			case githubpr.Operation, githubci.Operation:
 			default:
 				return nil, fmt.Errorf("worker %s has unknown operation %q", id, op)
 			}

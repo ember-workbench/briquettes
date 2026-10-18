@@ -1,6 +1,6 @@
 package githubci
 
-import "github.com/ember-workbench/briquettes/internal/contracts"
+import "github.com/ember-workbench/briquettes/internal/execution"
 
 // GitHub's external check vocabulary is independent of normalized workflow outcomes.
 const (
@@ -41,7 +41,7 @@ const (
 	failureFeedbackLimit       = 8 * 1024
 	enrichedFeedbackLimit      = 12 * 1024
 	resultPresentationHeadroom = 4 * 1024
-	resultPresentationLimit    = contracts.OperationResultLimit - resultPresentationHeadroom
+	resultPresentationLimit    = execution.StepResultLimit - resultPresentationHeadroom
 	truncationLabel            = "[truncated]"
 	truncationMarker           = "\n" + truncationLabel
 )

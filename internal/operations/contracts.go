@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/ember-workbench/briquettes/internal/githubpr"
+	"github.com/ember-workbench/briquettes/internal/harness"
 )
 
 // ExecutionKind describes how one configured operation completes.
@@ -35,55 +38,57 @@ type Contract struct {
 }
 
 // Describe maps a configured operation to its typed activity, fields, and outcomes.
-func Describe(step contracts.Step) (Contract, error) {
-	c := Contract{Outcomes: []string{contracts.OutcomeCompleted}}
-	switch step.Operation {
-	case contracts.OperationCreatePR:
-		c.Activity = contracts.CreateGitHubPRActivity
-		c.Inputs = fields(contracts.FieldCandidate, contracts.ValueKindCandidate, contracts.FieldBaseBranch, contracts.ValueKindString, contracts.FieldTitle, contracts.ValueKindString, contracts.FieldBody, contracts.ValueKindString)
-		c.Outputs = outputs(contracts.FieldURL, contracts.ValueKindString)
-	case contracts.OperationInspectCI:
-		c.Activity = contracts.InspectGitHubCIActivity
-		c.Inputs = fields(contracts.FieldCandidate, contracts.ValueKindCandidate)
-		c.Outputs = outputs(contracts.FieldCandidate, contracts.ValueKindCandidate, contracts.FieldChecks, contracts.ValueKindChecks, contracts.FieldFeedback, contracts.ValueKindString)
-		c.Outcomes = []string{contracts.CIOutcomePending, contracts.CIOutcomePassed, contracts.CIOutcomeFailed}
-	case contracts.OperationAgent:
+func Describe(operation string, bindings map[string]Binding) (Contract, error) {
+	c := Contract{}
+	switch operation {
+	case githubpr.Operation:
+		c.Outcomes = []string{githubpr.OutcomeCompleted}
+		c.Activity = githubpr.ActivityName
+		c.Inputs = fields(FieldCandidate, ValueKindCandidate, FieldBaseBranch, ValueKindString, FieldTitle, ValueKindString, FieldBody, ValueKindString)
+		c.Outputs = outputs(FieldURL, ValueKindString)
+	case githubci.Operation:
+		c.Activity = githubci.ActivityName
+		c.Inputs = fields(FieldCandidate, ValueKindCandidate)
+		c.Outputs = outputs(FieldCandidate, ValueKindCandidate, FieldChecks, ValueKindChecks, FieldFeedback, ValueKindString)
+		c.Outcomes = []string{githubci.OutcomePending, githubci.OutcomePassed, githubci.OutcomeFailed}
+	case agent.Operation:
+		c.Outcomes = []string{agent.OutcomeCompleted}
 		var kind string
-		if err := json.Unmarshal(step.With[contracts.FieldResultContract].Value, &kind); err != nil {
+		if err := json.Unmarshal(bindings[FieldResultContract].Value, &kind); err != nil {
 			return c, fmt.Errorf("agent result_contract must be a literal")
 		}
-		c.Inputs = fields(contracts.FieldResultContract, contracts.ValueKindString, contracts.FieldTask, contracts.ValueKindString)
-		c.Inputs[contracts.FieldInstructions] = Field{contracts.ValueKindString, true}
-		c.Inputs[contracts.FieldIssueURL] = Field{contracts.ValueKindString, true}
-		c.Inputs[contracts.FieldInstructionFiles] = Field{contracts.ValueKindInstructionFiles, true}
+		c.Inputs = fields(FieldResultContract, ValueKindString, FieldTask, ValueKindString)
+		c.Inputs[FieldInstructions] = Field{ValueKindString, true}
+		c.Inputs[FieldIssueURL] = Field{ValueKindString, true}
+		c.Inputs[FieldInstructionFiles] = Field{ValueKindInstructionFiles, true}
 		switch kind {
-		case contracts.ResultImplementation:
-			c.Inputs[contracts.FieldRepository] = Field{contracts.ValueKindString, false}
-			c.Inputs[contracts.FieldBaseBranch] = Field{contracts.ValueKindString, false}
-			c.Inputs[contracts.FieldWorkingBranch] = Field{contracts.ValueKindString, false}
-			c.Inputs[contracts.FieldCandidate] = Field{contracts.ValueKindCandidate, true}
+		case harness.ResultImplementation:
+			c.Inputs[FieldRepository] = Field{ValueKindString, false}
+			c.Inputs[FieldBaseBranch] = Field{ValueKindString, false}
+			c.Inputs[FieldWorkingBranch] = Field{ValueKindString, false}
+			c.Inputs[FieldCandidate] = Field{ValueKindCandidate, true}
 			c.Execution = ExecutionCodeVisit
-			c.Activity = contracts.ImplementActivity
-			c.Inputs[contracts.FieldFeedback] = Field{contracts.ValueKindString, true}
-			c.ActivityOutputs = outputs(contracts.FieldSummary, contracts.ValueKindString, contracts.FieldCommitMessage, contracts.ValueKindString)
+			c.Activity = agent.ImplementActivity
+			c.Inputs[FieldFeedback] = Field{ValueKindString, true}
+			c.ActivityOutputs = outputs(FieldSummary, ValueKindString, FieldCommitMessage, ValueKindString)
 			c.Outputs = publishedOutputs(c.ActivityOutputs)
-		case contracts.ResultReview:
+		case harness.ResultReview:
 			c.Execution = ExecutionCodeVisit
-			c.Activity = contracts.AgentReviewActivity
-			c.Inputs[contracts.FieldCandidate] = Field{contracts.ValueKindCandidate, false}
-			c.Inputs[contracts.FieldChecks] = Field{contracts.ValueKindChecks, true}
-			c.ActivityOutputs = outputs(contracts.FieldSummary, contracts.ValueKindString, contracts.FieldFeedback, contracts.ValueKindString, contracts.FieldCommitMessage, contracts.ValueKindString)
+			c.Activity = agent.AgentReviewActivity
+			c.Inputs[FieldCandidate] = Field{ValueKindCandidate, false}
+			c.Inputs[FieldChecks] = Field{ValueKindChecks, true}
+			c.ActivityOutputs = outputs(FieldSummary, ValueKindString, FieldFeedback, ValueKindString, FieldCommitMessage, ValueKindString)
 			c.Outputs = publishedOutputs(c.ActivityOutputs)
-			c.Outcomes = []string{contracts.ReviewOutcomeApproved, contracts.ReviewOutcomeChangesRequested}
-		case contracts.ResultReport:
-			c.Activity = contracts.ReportActivity
-			c.Inputs[contracts.FieldFeedback] = Field{contracts.ValueKindString, true}
-			c.Outputs = outputs(contracts.FieldSummary, contracts.ValueKindString, contracts.FieldReport, contracts.ValueKindArtifact)
+			c.Outcomes = []string{agent.OutcomeApproved, agent.OutcomeChangesRequested}
+		case harness.ResultReport:
+			c.Activity = agent.ReportActivity
+			c.Inputs[FieldFeedback] = Field{ValueKindString, true}
+			c.Outputs = outputs(FieldSummary, ValueKindString, FieldReport, ValueKindArtifact)
 		default:
 			return c, fmt.Errorf("unknown agent result_contract %q", kind)
 		}
 	default:
-		return c, fmt.Errorf("unknown operation %q", step.Operation)
+		return c, fmt.Errorf("unknown operation %q", operation)
 	}
 	if c.ActivityOutputs == nil {
 		c.ActivityOutputs = maps.Clone(c.Outputs)
@@ -108,7 +113,7 @@ func outputs(pairs ...string) map[string]string {
 
 func publishedOutputs(answer map[string]string) map[string]string {
 	out := maps.Clone(answer)
-	out[contracts.FieldCandidate] = contracts.ValueKindCandidate
-	out[contracts.FieldWorkingBranch] = contracts.ValueKindString
+	out[FieldCandidate] = ValueKindCandidate
+	out[FieldWorkingBranch] = ValueKindString
 	return out
 }

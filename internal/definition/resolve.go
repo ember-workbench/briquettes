@@ -5,51 +5,50 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/gitops"
 )
 
 // MaxInputSize limits each submitted workflow input in bytes.
 const MaxInputSize = 16 * 1024
 
 // ValidateLocator checks the bootstrap fields before Git or workflow parsing.
-func ValidateLocator(job contracts.Job) error {
-	if !namePattern.MatchString(job.Workflow) {
+func ValidateLocator(workflow, repository, baseBranch string) error {
+	if !namePattern.MatchString(workflow) {
 		return fmt.Errorf("invalid or missing workflow name")
 	}
-	if err := validateInput(contracts.InputTypeRepositoryURL, job.Inputs[contracts.FieldRepository]); err != nil {
+	if err := validateInput(InputTypeRepositoryURL, repository); err != nil {
 		return fmt.Errorf("repository: %w", err)
 	}
-	if !contracts.ValidBranch(job.Inputs[contracts.FieldBaseBranch]) {
+	if !gitops.ValidBranch(baseBranch) {
 		return fmt.Errorf("invalid or missing base_branch")
 	}
 	return nil
 }
 
 // ValidateRequest checks only universal request identity. Workflow inputs are validated by Resolve.
-func ValidateRequest(job contracts.Job) error {
-	if !namePattern.MatchString(job.Workflow) {
+func ValidateRequest(workflow string) error {
+	if !namePattern.MatchString(workflow) {
 		return fmt.Errorf("invalid or missing workflow name")
 	}
 	return nil
 }
 
 // Resolve validates one supplied definition and freezes its used worker descriptors.
-func Resolve(job contracts.Job, d contracts.Definition, source contracts.WorkflowSource, workers map[string]contracts.WorkerDescriptor) (contracts.Execution, error) {
-	var e contracts.Execution
-	if !contracts.ValidJobID(job.ID) {
+func Resolve(jobID, workflow string, inputs map[string]string, d Definition, source WorkflowSource, workers map[string]WorkerDescriptor) (Execution, error) {
+	var e Execution
+	if !execution.ValidID(jobID) {
 		return e, fmt.Errorf("invalid job ID")
 	}
-	if err := ValidateRequest(job); err != nil {
+	if err := ValidateRequest(workflow); err != nil {
 		return e, err
 	}
-	if d.Name != job.Workflow {
-		return e, fmt.Errorf("workflow name %q does not match requested %q", d.Name, job.Workflow)
+	if d.Name != workflow {
+		return e, fmt.Errorf("workflow name %q does not match requested %q", d.Name, workflow)
 	}
 	if err := validateDefinition(d, workers); err != nil {
 		return e, err
 	}
-	inputs := job.Inputs
-	jobID := job.ID
 	normalized := map[string]string{}
 	for key, value := range inputs {
 		if _, ok := d.Inputs[key]; !ok {
@@ -83,16 +82,16 @@ func Resolve(job contracts.Job, d contracts.Definition, source contracts.Workflo
 		}
 		normalized[key] = value
 	}
-	e = contracts.Execution{JobID: jobID, Definition: d, Inputs: normalized,
-		Request: contracts.RequestContext{Workflow: job.Workflow}, Source: source,
-		Workers: map[string]contracts.WorkerDescriptor{}}
+	e = Execution{JobID: jobID, Definition: d, Inputs: normalized,
+		Request: RequestContext{Workflow: workflow}, Source: source,
+		Workers: map[string]WorkerDescriptor{}}
 	for _, step := range d.Steps {
 		e.Workers[step.Worker] = workers[step.Worker]
 	}
 	return Freeze(e)
 }
 
-func validateDefinition(d contracts.Definition, workers map[string]contracts.WorkerDescriptor) error {
+func validateDefinition(d Definition, workers map[string]WorkerDescriptor) error {
 	if err := validate(d); err != nil {
 		return err
 	}
@@ -107,7 +106,7 @@ func validateDefinition(d contracts.Definition, workers map[string]contracts.Wor
 			return fmt.Errorf("unknown computed default %s", input.DefaultFrom)
 		}
 		switch input.Type {
-		case contracts.InputTypeString, contracts.InputTypeURL, contracts.InputTypeRepositoryURL, contracts.InputTypeGitBranch:
+		case InputTypeString, InputTypeURL, InputTypeRepositoryURL, InputTypeGitBranch:
 		default:
 			return fmt.Errorf("unknown input type %s", input.Type)
 		}
@@ -127,15 +126,15 @@ func validateDefinition(d contracts.Definition, workers map[string]contracts.Wor
 
 func validateInput(kind, value string) error {
 	switch kind {
-	case contracts.InputTypeString:
+	case InputTypeString:
 		return nil
-	case contracts.InputTypeURL, contracts.InputTypeRepositoryURL:
+	case InputTypeURL, InputTypeRepositoryURL:
 		u, err := url.Parse(value)
 		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
 			return fmt.Errorf("expected an absolute HTTP(S) URL without credentials")
 		}
-		if kind == contracts.InputTypeRepositoryURL {
-			u, err := contracts.ParseGitHubURL(value)
+		if kind == InputTypeRepositoryURL {
+			u, err := gitops.ParseGitHubURL(value)
 			if err != nil {
 				return fmt.Errorf("expected a canonical GitHub HTTPS repository URL")
 			}
@@ -145,8 +144,8 @@ func validateInput(kind, value string) error {
 			}
 		}
 
-	case contracts.InputTypeGitBranch:
-		if !contracts.ValidBranch(value) {
+	case InputTypeGitBranch:
+		if !gitops.ValidBranch(value) {
 			return fmt.Errorf("invalid Git branch")
 		}
 	}

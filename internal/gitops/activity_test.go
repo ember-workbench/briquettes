@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/temporal"
@@ -44,32 +44,32 @@ func fixture(t *testing.T) (*Activities, string) {
 	a := &Activities{Workspaces: manager, Artifacts: store, Client: &Client{GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}}
 	return a, remote
 }
-func invocation(step string) contracts.Invocation {
-	inv := contracts.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
+func invocation(step string) execution.Invocation {
+	inv := execution.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
 	phase := ""
 	switch step {
 	case "commit":
-		phase = contracts.PhaseCommit
+		phase = workspace.PhaseCommit
 	case "push":
-		phase = contracts.PhasePush
+		phase = workspace.PhasePush
 	case "checkout-coder":
-		phase = contracts.PhaseCheckout
+		phase = workspace.PhaseCheckout
 	case "checkout-reviewer":
 		inv.StepID = "review"
 		inv.WorkerID = "reviewer"
-		phase = contracts.PhaseCheckout
+		phase = workspace.PhaseCheckout
 	case "checkout-revision":
 		inv.StepID = "revision"
-		phase = contracts.PhaseCheckout
+		phase = workspace.PhaseCheckout
 	default:
 		inv.StepID = step
 	}
 	if phase != "" {
-		return contracts.PhaseInvocation(inv, phase)
+		return workspace.PhaseInvocation(inv, phase)
 	}
 	return inv
 }
-func testWorkspace(step string) contracts.WorkspaceID {
+func testWorkspace(step string) workspace.ID {
 	inv := invocation("implement")
 	if step == "checkout-reviewer" {
 		inv.StepID = "review"
@@ -78,9 +78,9 @@ func testWorkspace(step string) contracts.WorkspaceID {
 	if step == "checkout-revision" {
 		inv.StepID = "revision"
 	}
-	return contracts.WorkspaceFor(inv, inv.WorkerID)
+	return workspace.For(inv, inv.WorkerID)
 }
-func preparedSource(t *testing.T, a *Activities, repo string) contracts.CandidateRef {
+func preparedSource(t *testing.T, a *Activities, repo string) CandidateRef {
 	t.Helper()
 	c, err := readCandidate(repo)
 	if err != nil {
@@ -88,9 +88,9 @@ func preparedSource(t *testing.T, a *Activities, repo string) contracts.Candidat
 	}
 	return c
 }
-func checkoutCodingRepository(t *testing.T, a *Activities) contracts.CheckoutResult {
+func checkoutCodingRepository(t *testing.T, a *Activities) CheckoutResult {
 	t.Helper()
-	out, err := a.Checkout(context.Background(), contracts.CheckoutInput{Invocation: invocation("checkout-coder"), Workspace: testWorkspace("checkout-coder"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"})
+	out, err := a.Checkout(context.Background(), CheckoutInput{Invocation: invocation("checkout-coder"), Workspace: testWorkspace("checkout-coder"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestCommitLostReply(t *testing.T) {
 	checkoutCodingRepository(t, a)
 	ctx := context.Background()
 	changeWorkspace(t, a)
-	input := contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: task\n\nPreserve $(commands) and --flags as text."}
+	input := CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: task\n\nPreserve $(commands) and --flags as text."}
 	first, err := a.Commit(ctx, input)
 	if err != nil {
 		t.Fatal(err)
@@ -162,11 +162,11 @@ func TestPushLostReplyAndConflict(t *testing.T) {
 	checkoutCodingRepository(t, a)
 	ctx := context.Background()
 	changeWorkspace(t, a)
-	candidate, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: task"})
+	candidate, err := a.Commit(ctx, CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: task"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := contracts.PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: candidate.Candidate}
+	input := PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: candidate.Candidate}
 	if _, err := a.Push(ctx, input); err != nil {
 		t.Fatal(err)
 	}
@@ -192,9 +192,9 @@ func TestPushLostReplyAndConflict(t *testing.T) {
 func TestPushReceiptDoesNotBypassCheckoutIdentity(t *testing.T) {
 	a, _ := fixture(t)
 	out := checkoutCodingRepository(t, a)
-	committed, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), Workspace: out.Workspace, CommitMessage: "fix: task"})
+	committed, err := a.Commit(context.Background(), CommitInput{Invocation: invocation("commit"), Workspace: out.Workspace, CommitMessage: "fix: task"})
 	require.NoError(t, err)
-	input := contracts.PushInput{Invocation: invocation("push"), Workspace: out.Workspace, Candidate: committed.Candidate}
+	input := PushInput{Invocation: invocation("push"), Workspace: out.Workspace, Candidate: committed.Candidate}
 	_, err = a.Push(context.Background(), input)
 	require.NoError(t, err)
 	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
@@ -211,7 +211,7 @@ func TestPushReceiptDoesNotBypassCheckoutIdentity(t *testing.T) {
 func TestGitRecoveryRecordFormats(t *testing.T) {
 	a, _ := fixture(t)
 	out := checkoutCodingRepository(t, a)
-	_, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), Workspace: out.Workspace, CommitMessage: "fix: task"})
+	_, err := a.Commit(context.Background(), CommitInput{Invocation: invocation("commit"), Workspace: out.Workspace, CommitMessage: "fix: task"})
 	require.NoError(t, err)
 	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
 	require.NoError(t, err)
@@ -238,11 +238,11 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	checkoutCodingRepository(t, a)
 	ctx := context.Background()
 	changeWorkspace(t, a)
-	result, err := a.Commit(ctx, contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: candidate"})
+	result, err := a.Commit(ctx, CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: candidate"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	candidate := contracts.CandidateRef{Repository: result.Candidate.Repository, BaseCommit: result.Candidate.BaseCommit, Commit: result.Candidate.Commit, WorkingBranch: result.Candidate.WorkingBranch}
+	candidate := CandidateRef{Repository: result.Candidate.Repository, BaseCommit: result.Candidate.BaseCommit, Commit: result.Candidate.Commit, WorkingBranch: result.Candidate.WorkingBranch}
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "url."+remote+".insteadOf")
 	t.Setenv("GIT_CONFIG_VALUE_0", "https://github.com/example/project.git")
@@ -251,7 +251,7 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	if err := reader.Client.materialize(ctx, candidate, checkout); err == nil {
 		t.Fatal("review accepted an unpublished commit")
 	}
-	if _, err := a.Push(ctx, contracts.PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: candidate}); err != nil {
+	if _, err := a.Push(ctx, PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: candidate}); err != nil {
 		t.Fatal(err)
 	}
 	// Advance the published branch after CI: review must still inspect the exact candidate SHA.
@@ -279,7 +279,7 @@ func TestCandidateConsumerFetchesExactPublishedCommit(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(checkout, "stale.txt")); !os.IsNotExist(err) {
 		t.Fatal("stale candidate files survived", err)
 	}
-	for _, bad := range []contracts.CandidateRef{
+	for _, bad := range []CandidateRef{
 		{Repository: "file:///tmp/untrusted", BaseCommit: candidate.BaseCommit, Commit: candidate.Commit},
 		{Repository: candidate.Repository, BaseCommit: candidate.BaseCommit, Commit: "--upload-pack=bad"},
 		{Repository: candidate.Repository, BaseCommit: "invalid", Commit: candidate.Commit},
@@ -298,7 +298,7 @@ func TestRejectInvalidCommitMessages(t *testing.T) {
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	for _, message := range []string{" ", "bad\x00text", string([]byte{0xff}), strings.Repeat("x", 8193)} {
-		if _, err := a.Commit(context.Background(), contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: message}); err == nil {
+		if _, err := a.Commit(context.Background(), CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: message}); err == nil {
 			t.Fatal("invalid message accepted")
 		}
 	}
@@ -309,7 +309,7 @@ func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T)
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
-	input := contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: prepared candidate"}
+	input := CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: prepared candidate"}
 	first, err := a.Commit(ctx, input)
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +340,7 @@ func TestCommitRetryRejectsNewEditsWithoutErasingThem(t *testing.T) {
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
-	input := contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: task"}
+	input := CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: task"}
 	first, err := a.Commit(ctx, input)
 	if err != nil {
 		t.Fatal(err)
@@ -370,7 +370,7 @@ func TestCommitRetryPreservesUnexpectedStagedChanges(t *testing.T) {
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
-	input := contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: task"}
+	input := CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: task"}
 	first, err := a.Commit(ctx, input)
 	if err != nil {
 		t.Fatal(err)
@@ -405,7 +405,7 @@ func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
-	input := contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: prepared candidate"}
+	input := CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: prepared candidate"}
 	prepared, err := a.Commit(ctx, input)
 	if err != nil {
 		t.Fatal(err)
@@ -438,7 +438,7 @@ func TestCommitOperationalDiffFailureRemainsRetryable(t *testing.T) {
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
-	input := contracts.CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: task"}
+	input := CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: task"}
 	if _, err := a.Commit(ctx, input); err != nil {
 		t.Fatal(err)
 	}

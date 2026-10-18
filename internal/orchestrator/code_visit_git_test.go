@@ -11,7 +11,9 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/agent"
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/githubci"
+	"github.com/ember-workbench/briquettes/internal/githubpr"
 	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/workspace"
@@ -91,13 +93,13 @@ func TestCodeVisitsPublishReviewerChangesIntoFreshCoder(t *testing.T) {
 	}
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
-	env.RegisterActivityWithOptions(func(ctx context.Context, i contracts.CheckoutInput) (contracts.CheckoutResult, error) {
+	env.RegisterActivityWithOptions(func(ctx context.Context, i gitops.CheckoutInput) (gitops.CheckoutResult, error) {
 		return selectGit(i.WorkerID).Checkout(ctx, i)
-	}, activity.RegisterOptions{Name: contracts.CheckoutActivity})
-	env.RegisterActivityWithOptions(coder.Implement, activity.RegisterOptions{Name: contracts.ImplementActivity})
-	env.RegisterActivityWithOptions(reviewer.Review, activity.RegisterOptions{Name: contracts.AgentReviewActivity})
+	}, activity.RegisterOptions{Name: gitops.CheckoutActivity})
+	env.RegisterActivityWithOptions(coder.Implement, activity.RegisterOptions{Name: agent.ImplementActivity})
+	env.RegisterActivityWithOptions(reviewer.Review, activity.RegisterOptions{Name: agent.AgentReviewActivity})
 	lostCommit, lostPush := false, false
-	env.RegisterActivityWithOptions(func(ctx context.Context, i contracts.CommitInput) (contracts.CommitResult, error) {
+	env.RegisterActivityWithOptions(func(ctx context.Context, i gitops.CommitInput) (gitops.CommitResult, error) {
 		result, err := selectGit(i.WorkerID).Commit(ctx, i)
 		if err != nil {
 			return result, err
@@ -107,8 +109,8 @@ func TestCodeVisitsPublishReviewerChangesIntoFreshCoder(t *testing.T) {
 			return result, errors.New("lost commit reply")
 		}
 		return result, nil
-	}, activity.RegisterOptions{Name: contracts.CommitWorkspaceActivity})
-	env.RegisterActivityWithOptions(func(ctx context.Context, i contracts.PushInput) (contracts.PushResult, error) {
+	}, activity.RegisterOptions{Name: gitops.CommitWorkspaceActivity})
+	env.RegisterActivityWithOptions(func(ctx context.Context, i gitops.PushInput) (gitops.PushResult, error) {
 		result, err := selectGit(i.WorkerID).Push(ctx, i)
 		if err != nil {
 			return result, err
@@ -127,20 +129,20 @@ func TestCodeVisitsPublishReviewerChangesIntoFreshCoder(t *testing.T) {
 			return result, errors.New("lost push reply")
 		}
 		return result, nil
-	}, activity.RegisterOptions{Name: contracts.PushCandidateActivity})
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.PRInput) (contracts.PRResult, error) {
-		return contracts.PRResult{Outcome: "completed", URL: "https://github.com/a/b/pull/1"}, nil
-	}, activity.RegisterOptions{Name: contracts.CreateGitHubPRActivity})
-	env.RegisterActivityWithOptions(func(_ context.Context, i contracts.CIInput) (contracts.CIResult, error) {
-		return contracts.CIResult{Outcome: "passed", Candidate: i.Candidate, Checks: contracts.CICheckReport{Status: "passed", CandidateCommit: i.Candidate.Commit}}, nil
-	}, activity.RegisterOptions{Name: contracts.InspectGitHubCIActivity})
-	execution := configuredExecution(t)
-	for n := range execution.Definition.Steps {
-		delete(execution.Definition.Steps[n].With, "instruction_files")
+	}, activity.RegisterOptions{Name: gitops.PushCandidateActivity})
+	env.RegisterActivityWithOptions(func(_ context.Context, i githubpr.Input) (githubpr.Result, error) {
+		return githubpr.Result{Outcome: "completed", URL: "https://github.com/a/b/pull/1"}, nil
+	}, activity.RegisterOptions{Name: githubpr.ActivityName})
+	env.RegisterActivityWithOptions(func(_ context.Context, i githubci.Input) (githubci.Result, error) {
+		return githubci.Result{Outcome: "passed", Candidate: i.Candidate, Checks: githubci.CheckReport{Status: "passed", CandidateCommit: i.Candidate.Commit}}, nil
+	}, activity.RegisterOptions{Name: githubci.ActivityName})
+	snapshot := configuredExecution(t)
+	for n := range snapshot.Definition.Steps {
+		delete(snapshot.Definition.Steps[n].With, "instruction_files")
 	}
-	env.ExecuteWorkflow(Workflow, execution)
+	env.ExecuteWorkflow(Workflow, snapshot)
 	require.NoError(t, env.GetWorkflowError())
-	var result contracts.ExecutionResult
+	var result execution.Result
 	require.NoError(t, env.GetWorkflowResult(&result))
 	require.Equal(t, "approved", result.Outcome)
 	require.Equal(t, 2, codeCalls)

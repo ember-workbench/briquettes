@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/execution"
 )
 
 // Manager owns one workflow-assigned workspace storage root. It never infers
@@ -24,7 +24,7 @@ type Lease struct {
 // New binds a storage root to one workflow-declared workspace owner. The caller must
 // provide durable storage and enforce its access/fencing across worker instances.
 func New(root, owner string) (*Manager, error) {
-	if !contracts.ValidJobID(owner) {
+	if !execution.ValidID(owner) {
 		return nil, fmt.Errorf("invalid workspace owner")
 	}
 	absolute, err := filepath.Abs(root)
@@ -42,8 +42,8 @@ func (m *Manager) Owner() string { return m.owner }
 // Acquire waits for exclusive access and verifies the saved workspace identity.
 // Existing files are retained; an established but missing checkout is an error,
 // not permission to silently recreate lost work.
-func (m *Manager) Acquire(ctx context.Context, id contracts.WorkspaceID) (*Lease, error) {
-	if !contracts.ValidJobID(id.JobID) || id.OwnerID != m.owner || !contracts.ValidJobID(id.StepID) || id.Visit < 1 {
+func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
+	if !execution.ValidID(id.JobID) || id.OwnerID != m.owner || !execution.ValidID(id.StepID) || id.Visit < 1 {
 		return nil, fmt.Errorf("workspace identity does not match worker owner")
 	}
 	dir := visitDirectory(m.root, id)
@@ -84,7 +84,7 @@ func (m *Manager) Acquire(ctx context.Context, id contracts.WorkspaceID) (*Lease
 			err = closeErr
 		}
 	} else if err == nil {
-		var saved contracts.WorkspaceID
+		var saved ID
 		err = json.Unmarshal(data, &saved)
 		if err == nil && saved != id {
 			err = fmt.Errorf("workspace identity changed")

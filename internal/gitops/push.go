@@ -4,12 +4,11 @@ import (
 	"context"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 // validatePush checks local identity before an activity can trust its saved receipt.
-func (c *Client) validatePush(input contracts.PushInput, lease *workspace.Lease) error {
+func (c *Client) validatePush(input PushInput, lease *workspace.Lease) error {
 	state, err := readState(lease.Path())
 	if err != nil {
 		return err
@@ -18,8 +17,8 @@ func (c *Client) validatePush(input contracts.PushInput, lease *workspace.Lease)
 }
 
 // push reconciles the exact committed candidate without force-pushing unexpected remote movement.
-func (c *Client) push(ctx context.Context, input contracts.PushInput, lease *workspace.Lease) (contracts.PushResult, error) {
-	var result contracts.PushResult
+func (c *Client) push(ctx context.Context, input PushInput, lease *workspace.Lease) (PushResult, error) {
+	var result PushResult
 	repo := lease.Path()
 	state, err := readState(repo)
 	if err != nil {
@@ -28,7 +27,7 @@ func (c *Client) push(ctx context.Context, input contracts.PushInput, lease *wor
 	if err := checkCandidate(input.Candidate, state); err != nil {
 		return result, err
 	}
-	ref := contracts.GitBranchRefPrefix + state.WorkingBranch
+	ref := BranchRefPrefix + state.WorkingBranch
 	remote, err := c.git(ctx, repo, "ls-remote", "--heads", state.Repository, ref)
 	if err != nil {
 		return result, err
@@ -58,6 +57,6 @@ func (c *Client) push(ctx context.Context, input contracts.PushInput, lease *wor
 	if err := saveJSON(statePath(repo), state); err != nil {
 		return result, err
 	}
-	result = contracts.PushResult{Outcome: contracts.OutcomeCompleted, Repository: state.Repository, WorkingBranch: state.WorkingBranch, Commit: input.Candidate.Commit}
+	result = PushResult{Outcome: OutcomeCompleted, Repository: state.Repository, WorkingBranch: state.WorkingBranch, Commit: input.Candidate.Commit}
 	return result, nil
 }

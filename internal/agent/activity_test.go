@@ -10,7 +10,8 @@ import (
 	"testing"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/workspace"
@@ -20,15 +21,15 @@ import (
 
 type rejectingCheckout struct{ err error }
 
-func (v rejectingCheckout) VerifyCheckout(context.Context, contracts.CandidateRef, *workspace.Lease) error {
+func (v rejectingCheckout) VerifyCheckout(context.Context, gitops.CandidateRef, *workspace.Lease) error {
 	return v.err
 }
 
 func TestCheckoutValidationErrorIsNonRetryable(t *testing.T) {
 	a, fake, input := agentFixture(t)
-	input.Workspace = contracts.WorkspaceFor(input.Invocation, "coder")
-	input.Candidate = &contracts.CandidateRef{}
-	a.Checkouts = rejectingCheckout{&contracts.GitValidationError{Message: "wrong source"}}
+	input.Workspace = workspace.For(input.Invocation, "coder")
+	input.Candidate = &gitops.CandidateRef{}
+	a.Checkouts = rejectingCheckout{&gitops.ValidationError{Message: "wrong source"}}
 	_, err := a.Implement(context.Background(), input)
 	var app *temporal.ApplicationError
 	require.ErrorAs(t, err, &app)
@@ -67,13 +68,13 @@ func (f *fakeHarness) Run(_ context.Context, r harness.Request) (string, error) 
 	return `{"summary":"implemented","commit_message":"fix: task"}`, nil
 }
 
-func agentFixture(t *testing.T) (*Activities, *fakeHarness, contracts.ImplementationInput) {
+func agentFixture(t *testing.T) (*Activities, *fakeHarness, ImplementationInput) {
 	t.Helper()
 	manager, _ := workspace.New(t.TempDir(), "coder")
 	store, _ := artifact.New(t.TempDir())
 	fake := &fakeHarness{}
 	a := &Activities{Harness: fake, Workspaces: manager, Artifacts: store}
-	input := contracts.ImplementationInput{Invocation: contracts.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "flow"}, AgentContext: contracts.AgentContext{Instructions: "Implement", Task: "fix slugify", IssueURL: "https://trollee.example/issues/123", ResultContract: "implementation"}}
+	input := ImplementationInput{Invocation: execution.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "flow"}, AgentContext: AgentContext{Instructions: "Implement", Task: "fix slugify", IssueURL: "https://trollee.example/issues/123", ResultContract: "implementation"}}
 	return a, fake, input
 }
 
@@ -135,7 +136,7 @@ func TestNewAgentVisitUsesFreshWorkspace(t *testing.T) {
 func TestReportDoesNotRequireGit(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	fake.response = `{"summary":"triaged","report":"investigation details"}`
-	report := contracts.ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
+	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	report.ResultContract = "report"
 	result, err := a.Report(context.Background(), report)
 	if err != nil || result.Report.ID == "" {
@@ -163,10 +164,10 @@ func TestReviewDoesNotPrepareMissingCheckout(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	a.Checkouts = &gitops.Client{}
 	fake.response = `{"commit_message":"fix: review","summary":"reviewed","approved":true}`
-	review := contracts.AgentReviewInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
+	review := AgentReviewInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	review.ResultContract = "review"
-	review.Candidate = &contracts.CandidateRef{Commit: "candidate"}
-	review.Workspace = contracts.WorkspaceFor(review.Invocation, "coder")
+	review.Candidate = &gitops.CandidateRef{Commit: "candidate"}
+	review.Workspace = workspace.For(review.Invocation, "coder")
 	if _, err := a.Review(context.Background(), review); err == nil {
 		t.Fatal("review silently prepared its own checkout")
 	}
@@ -175,15 +176,15 @@ func TestReviewDoesNotPrepareMissingCheckout(t *testing.T) {
 	}
 }
 
-func reviewFixture(t *testing.T) (*Activities, *fakeHarness, contracts.AgentReviewInput, *gitops.Activities, string) {
+func reviewFixture(t *testing.T) (*Activities, *fakeHarness, AgentReviewInput, *gitops.Activities, string) {
 	t.Helper()
 	a, fake, input, coder, root := implementationFixture(t)
 	ctx := context.Background()
-	committed, err := coder.Commit(ctx, contracts.CommitInput{Invocation: contracts.PhaseInvocation(input.Invocation, contracts.PhaseCommit), Workspace: input.Workspace, CommitMessage: "candidate"})
+	committed, err := coder.Commit(ctx, gitops.CommitInput{Invocation: workspace.PhaseInvocation(input.Invocation, workspace.PhaseCommit), Workspace: input.Workspace, CommitMessage: "candidate"})
 	require.NoError(t, err)
 	inv := input.Invocation
-	inv = contracts.PhaseInvocation(input.Invocation, contracts.PhasePush)
-	_, err = coder.Push(ctx, contracts.PushInput{Invocation: inv, Workspace: input.Workspace, Candidate: committed.Candidate})
+	inv = workspace.PhaseInvocation(input.Invocation, workspace.PhasePush)
+	_, err = coder.Push(ctx, gitops.PushInput{Invocation: inv, Workspace: input.Workspace, Candidate: committed.Candidate})
 	require.NoError(t, err)
 	manager, err := workspace.New(t.TempDir(), "reviewer")
 	require.NoError(t, err)
@@ -192,16 +193,16 @@ func reviewFixture(t *testing.T) (*Activities, *fakeHarness, contracts.AgentRevi
 	a.Checkouts = reviewer.Client
 	inv.WorkerID = "reviewer"
 	inv.StepID = "review"
-	checkout, err := reviewer.Checkout(ctx, contracts.CheckoutInput{Invocation: contracts.PhaseInvocation(inv, contracts.PhaseCheckout), Workspace: contracts.WorkspaceFor(inv, inv.WorkerID), Candidate: &committed.Candidate})
+	checkout, err := reviewer.Checkout(ctx, gitops.CheckoutInput{Invocation: workspace.PhaseInvocation(inv, workspace.PhaseCheckout), Workspace: workspace.For(inv, inv.WorkerID), Candidate: &committed.Candidate})
 	require.NoError(t, err)
-	review := contracts.AgentReviewInput{Invocation: inv, Workspace: checkout.Workspace, AgentContext: contracts.AgentContext{ResultContract: "review", Task: "task", Instructions: "review", Candidate: &committed.Candidate}}
+	review := AgentReviewInput{Invocation: inv, Workspace: checkout.Workspace, AgentContext: AgentContext{ResultContract: "review", Task: "task", Instructions: "review", Candidate: &committed.Candidate}}
 	review.StepID = "review"
 	return a, fake, review, reviewer, filepath.Join(root, "remote.git")
 }
 
 func TestReviewValidatesDecisionAndCandidateChecks(t *testing.T) {
 	a, fake, review, _, _ := reviewFixture(t)
-	review.Checks = &contracts.CICheckReport{Status: "passed", CandidateCommit: "other"}
+	review.Checks = &githubci.CheckReport{Status: "passed", CandidateCommit: "other"}
 	if _, err := a.Review(context.Background(), review); err == nil {
 		t.Fatal("mismatched CI accepted")
 	}
@@ -266,14 +267,14 @@ func TestReviewPreservesNotesAcrossRetryAndCandidateReplacement(t *testing.T) {
 	}
 	require.NoError(t, os.Rename(remote+"-offline", remote))
 	review.Visit = 2
-	review.Workspace = contracts.WorkspaceFor(review.Invocation, "reviewer")
+	review.Workspace = workspace.For(review.Invocation, "reviewer")
 	next := *review.Candidate
 	next.Commit = gitCommand(t, remote, "commit-tree", next.Commit+"^{tree}", "-p", next.Commit, "-m", "next")
 	gitCommand(t, remote, "update-ref", "refs/heads/"+next.WorkingBranch, next.Commit)
 	review.Candidate = &next
 	inv := review.Invocation
 	inv.StepID = "review"
-	_, err = checkout.Checkout(context.Background(), contracts.CheckoutInput{Invocation: contracts.PhaseInvocation(inv, contracts.PhaseCheckout), Workspace: review.Workspace, Candidate: &next})
+	_, err = checkout.Checkout(context.Background(), gitops.CheckoutInput{Invocation: workspace.PhaseInvocation(inv, workspace.PhaseCheckout), Workspace: review.Workspace, Candidate: &next})
 	require.NoError(t, err)
 	nextLease, err := a.Workspaces.Acquire(context.Background(), review.Workspace)
 	require.NoError(t, err)
@@ -325,7 +326,7 @@ func TestImplementationRejectsUnpreparedWorkspaceBeforeAgent(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	git := &gitops.Activities{Workspaces: a.Workspaces, Artifacts: a.Artifacts, Client: &gitops.Client{}}
 	a.Checkouts = git.Client
-	input.Workspace = contracts.WorkspaceFor(input.Invocation, a.Workspaces.Owner())
+	input.Workspace = workspace.For(input.Invocation, a.Workspaces.Owner())
 	_, err := a.Implement(context.Background(), input)
 	require.Error(t, err)
 	require.Empty(t, fake.requests)
@@ -370,15 +371,15 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 	lease.Close()
 	require.Equal(t, input.Candidate.Commit, gitCommand(t, repo, "rev-parse", "HEAD"), "agent must not commit")
 	inv := input.Invocation
-	inv = contracts.PhaseInvocation(input.Invocation, contracts.PhaseCommit)
-	committed, err := git.Commit(ctx, contracts.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: answer.CommitMessage})
+	inv = workspace.PhaseInvocation(input.Invocation, workspace.PhaseCommit)
+	committed, err := git.Commit(ctx, gitops.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: answer.CommitMessage})
 	require.NoError(t, err)
-	recovered, err := git.Commit(ctx, contracts.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: answer.CommitMessage})
+	recovered, err := git.Commit(ctx, gitops.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: answer.CommitMessage})
 	require.NoError(t, err)
 	require.Equal(t, committed, recovered)
 	require.NotEqual(t, input.Candidate.Commit, committed.Candidate.Commit)
-	inv = contracts.PhaseInvocation(input.Invocation, contracts.PhasePush)
-	_, err = git.Push(ctx, contracts.PushInput{Invocation: inv, Workspace: input.Workspace, Candidate: committed.Candidate})
+	inv = workspace.PhaseInvocation(input.Invocation, workspace.PhasePush)
+	_, err = git.Push(ctx, gitops.PushInput{Invocation: inv, Workspace: input.Workspace, Candidate: committed.Candidate})
 	require.NoError(t, err)
 	require.Equal(t, committed.Candidate.Commit, gitCommand(t, remote, "rev-parse", "refs/heads/factory/job"))
 	// A distinct coder workspace receives the reviewer's exact published changes.
@@ -387,7 +388,7 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 	coder := &gitops.Activities{Workspaces: manager, Artifacts: a.Artifacts, Client: &gitops.Client{GitEnv: git.Client.GitEnv}}
 	inv = input.Invocation
 	inv.WorkerID, inv.StepID = "coder", "revision"
-	checkout, err := coder.Checkout(ctx, contracts.CheckoutInput{Invocation: contracts.PhaseInvocation(inv, contracts.PhaseCheckout), Workspace: contracts.WorkspaceFor(inv, "coder"), Candidate: &committed.Candidate})
+	checkout, err := coder.Checkout(ctx, gitops.CheckoutInput{Invocation: workspace.PhaseInvocation(inv, workspace.PhaseCheckout), Workspace: workspace.For(inv, "coder"), Candidate: &committed.Candidate})
 	require.NoError(t, err)
 	lease, err = manager.Acquire(ctx, checkout.Workspace)
 	require.NoError(t, err)
@@ -395,12 +396,12 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 	lease.Close()
 	// A review with no further edits reuses its input SHA and survives commit retry.
 	git = coder
-	inv = contracts.PhaseInvocation(inv, contracts.PhaseCommit)
+	inv = workspace.PhaseInvocation(inv, workspace.PhaseCommit)
 	input.Workspace = checkout.Workspace
-	unchanged, err := git.Commit(ctx, contracts.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: "review: no further changes"})
+	unchanged, err := git.Commit(ctx, gitops.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: "review: no further changes"})
 	require.NoError(t, err)
 	require.Equal(t, committed.Candidate, unchanged.Candidate)
-	again, err := git.Commit(ctx, contracts.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: "review: no further changes"})
+	again, err := git.Commit(ctx, gitops.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: "review: no further changes"})
 	require.NoError(t, err)
 	require.Equal(t, unchanged, again)
 }
@@ -408,7 +409,7 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 func TestReportVisitsHaveFreshDirectories(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	fake.response = `{"summary":"done","report":"details"}`
-	report := contracts.ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
+	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	report.ResultContract = "report"
 	_, err := a.Report(context.Background(), report)
 	require.NoError(t, err)

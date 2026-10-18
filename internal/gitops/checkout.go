@@ -5,13 +5,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 // prepare pins a visit source and recovers initialization without replacing established work.
-func (c *Client) prepare(ctx context.Context, input contracts.CheckoutInput, digest string, lease *workspace.Lease) (contracts.CheckoutResult, error) {
-	var result contracts.CheckoutResult
+func (c *Client) prepare(ctx context.Context, input CheckoutInput, digest string, lease *workspace.Lease) (CheckoutResult, error) {
+	var result CheckoutResult
 	intentPath := filepath.Join(lease.Dir(), preparationFile)
 	stage := filepath.Join(lease.Dir(), initializationDirectory)
 	repo := lease.Path()
@@ -46,7 +45,7 @@ func (c *Client) prepare(ctx context.Context, input contracts.CheckoutInput, dig
 			if _, err := c.git(ctx, stage, "switch", "-c", input.WorkingBranch); err != nil {
 				return result, err
 			}
-			prep.Source = contracts.CandidateRef{Repository: input.Repository, BaseCommit: base, Commit: base, WorkingBranch: input.WorkingBranch}
+			prep.Source = CandidateRef{Repository: input.Repository, BaseCommit: base, Commit: base, WorkingBranch: input.WorkingBranch}
 			prep.State = repositoryState{Repository: input.Repository, BaseBranch: input.BaseBranch, BaseCommit: base, WorkingBranch: input.WorkingBranch}
 		}
 		if err := saveJSON(intentPath, prep); err != nil {
@@ -85,6 +84,6 @@ func (c *Client) prepare(ctx context.Context, input contracts.CheckoutInput, dig
 	if err := os.RemoveAll(stage); err != nil {
 		return result, err
 	}
-	result = contracts.CheckoutResult{Outcome: contracts.OutcomeCompleted, Workspace: input.Workspace, Candidate: prep.Source}
+	result = CheckoutResult{Outcome: OutcomeCompleted, Workspace: input.Workspace, Candidate: prep.Source}
 	return result, nil
 }

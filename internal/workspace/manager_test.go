@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 func TestWorkspaceRetryPreservesFiles(t *testing.T) {
@@ -17,7 +15,7 @@ func TestWorkspaceRetryPreservesFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := contracts.WorkspaceID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
 	lease, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +37,7 @@ func TestWorkspaceRetryPreservesFiles(t *testing.T) {
 	if err != nil || lease.Path() != original || string(data) != "unfinished change" {
 		t.Fatalf("%q %v", data, err)
 	}
-	other, err := manager.Acquire(context.Background(), contracts.WorkspaceID{JobID: "other", OwnerID: "coder", StepID: "implement", Visit: 1})
+	other, err := manager.Acquire(context.Background(), ID{JobID: "other", OwnerID: "coder", StepID: "implement", Visit: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +49,7 @@ func TestWorkspaceRetryPreservesFiles(t *testing.T) {
 
 func TestWorkspaceWaitCancellation(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	id := contracts.WorkspaceID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
 	first, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +69,7 @@ func TestWorkspaceWaitCancellation(t *testing.T) {
 
 func TestWorkspaceRejectsOwnerAndPathTraversal(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	for _, id := range []contracts.WorkspaceID{{JobID: "job", OwnerID: "reviewer"}, {JobID: "../outside", OwnerID: "coder", StepID: "implement", Visit: 1}} {
+	for _, id := range []ID{{JobID: "job", OwnerID: "reviewer"}, {JobID: "../outside", OwnerID: "coder", StepID: "implement", Visit: 1}} {
 		if _, err := manager.Acquire(context.Background(), id); err == nil {
 			t.Fatal("accepted invalid workspace", id)
 		}
@@ -80,7 +78,7 @@ func TestWorkspaceRejectsOwnerAndPathTraversal(t *testing.T) {
 
 func TestWorkspaceDoesNotRecreateMissingEstablishedFiles(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	id := contracts.WorkspaceID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
 	first, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -98,13 +96,13 @@ func TestWorkspaceDoesNotRecreateMissingEstablishedFiles(t *testing.T) {
 
 func TestDifferentVisitsAreIndependent(t *testing.T) {
 	m, _ := New(t.TempDir(), "coder")
-	id := contracts.WorkspaceID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
 	first, err := m.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	for _, other := range []contracts.WorkspaceID{{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 2}, {JobID: "job", OwnerID: "coder", StepID: "other", Visit: 1}} {
+	for _, other := range []ID{{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 2}, {JobID: "job", OwnerID: "coder", StepID: "other", Visit: 1}} {
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		lease, err := m.Acquire(ctx, other)
 		cancel()
@@ -120,7 +118,7 @@ func TestDifferentVisitsAreIndependent(t *testing.T) {
 
 func TestWorkspaceRejectsTamperedIdentity(t *testing.T) {
 	m, _ := New(t.TempDir(), "coder")
-	id := contracts.WorkspaceID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
 	lease, err := m.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +136,7 @@ func TestWorkspaceRejectsTamperedIdentity(t *testing.T) {
 
 func TestWorkspaceRejectsMissingEstablishedIdentity(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	id := contracts.WorkspaceID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{JobID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
 	lease, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)

@@ -3,8 +3,6 @@ package githubci
 import (
 	"fmt"
 	"sort"
-
-	"github.com/ember-workbench/briquettes/internal/contracts"
 )
 
 type checkRun struct {
@@ -47,25 +45,25 @@ type commitStatus struct {
 func checkOutcome(status, conclusion string) (string, error) {
 	switch status {
 	case checkStatusQueued, checkStatusInProgress, checkStatusPending, checkStatusWaiting, checkStatusRequested:
-		return contracts.CIOutcomePending, nil
+		return OutcomePending, nil
 	case checkStatusCompleted:
 		switch conclusion {
 		case conclusionSuccess:
-			return contracts.CIOutcomePassed, nil
+			return OutcomePassed, nil
 		case conclusionFailure, conclusionNeutral, conclusionCancelled, conclusionSkipped, conclusionTimedOut, conclusionActionRequired, conclusionStale, conclusionStartupFailure:
-			return contracts.CIOutcomeFailed, nil
+			return OutcomeFailed, nil
 		}
 	}
 	return "", fmt.Errorf("unrecognized GitHub check state %q/%q", status, conclusion)
 }
 func aggregate(current, next string) string {
-	if current == contracts.CIOutcomeFailed || next == contracts.CIOutcomeFailed {
-		return contracts.CIOutcomeFailed
+	if current == OutcomeFailed || next == OutcomeFailed {
+		return OutcomeFailed
 	}
-	if current == contracts.CIOutcomePending || next == contracts.CIOutcomePending {
-		return contracts.CIOutcomePending
+	if current == OutcomePending || next == OutcomePending {
+		return OutcomePending
 	}
-	return contracts.CIOutcomePassed
+	return OutcomePassed
 }
 
 // selectChecks reconciles reruns within an app/suite/name using increasing check IDs.
@@ -112,6 +110,6 @@ func selectStatuses(statuses []commitStatus) ([]commitStatus, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Context < out[j].Context })
 	return out, nil
 }
-func publicCheck(c checkRun) contracts.CICheck {
-	return contracts.CICheck{Name: c.Name, Source: contracts.CheckSourceRun, AppID: c.App.ID, Status: c.Status, Conclusion: c.Conclusion, URL: c.URL}
+func publicCheck(c checkRun) Check {
+	return Check{Name: c.Name, Source: CheckSourceRun, AppID: c.App.ID, Status: c.Status, Conclusion: c.Conclusion, URL: c.URL}
 }

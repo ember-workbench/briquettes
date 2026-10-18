@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/operations"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
@@ -14,28 +16,27 @@ import (
 // executeStep keeps resolved inputs fixed across retries and polls. Temporal owns
 // activity retries; this loop creates new inspection activities after pending
 // outcomes and waits with workflow timers, within one visit’s polling deadline.
-func executeStep(ctx workflow.Context, step contracts.Step, policy contracts.StepPolicy, inv contracts.Invocation, state contracts.BindingState) (contracts.StepResult, error) {
-	operation, input, err := operations.BuildInput(step, inv, state)
+func executeStep(ctx workflow.Context, step definition.Step, policy definition.StepPolicy, inv execution.Invocation, state operations.BindingState, w definition.WorkerDescriptor) (execution.StepResult, error) {
+	operation, input, err := operations.BuildInput(step.Operation, step.With, inv, state)
 	if err != nil {
-		return contracts.StepResult{}, err
+		return execution.StepResult{}, err
 	}
-	w, ok := state.Workers[step.Worker]
-	if !ok || w.Queue == "" {
-		return contracts.StepResult{}, fmt.Errorf("worker %s has no queue", step.Worker)
+	if w.Queue == "" {
+		return execution.StepResult{}, fmt.Errorf("worker %s has no queue", step.Worker)
 	}
 	timeout, err := time.ParseDuration(policy.Timeout)
 	if err != nil {
-		return contracts.StepResult{}, err
+		return execution.StepResult{}, err
 	}
 	schedule, err := time.ParseDuration(policy.ScheduleTimeout)
 	if err != nil {
-		return contracts.StepResult{}, err
+		return execution.StepResult{}, err
 	}
 	var deadline time.Time
 	if step.Poll != nil {
 		wait, err := time.ParseDuration(step.Poll.Timeout)
 		if err != nil {
-			return contracts.StepResult{}, err
+			return execution.StepResult{}, err
 		}
 		deadline = workflow.Now(ctx).Add(wait)
 	}
@@ -43,13 +44,13 @@ func executeStep(ctx workflow.Context, step contracts.Step, policy contracts.Ste
 		// The poll number distinguishes scheduled inspections. Temporal attempts
 		// reuse an ActivityID, while invocation receipts are keyed by step/visit.
 		options := workflow.ActivityOptions{ActivityID: fmt.Sprintf("%s/%d/%d", step.ID, inv.Visit, poll), TaskQueue: w.Queue, StartToCloseTimeout: timeout, ScheduleToCloseTimeout: schedule, WaitForCancellation: true, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: int32(policy.Attempts)}}
-		if step.Operation == contracts.OperationAgent {
+		if step.Operation == agent.Operation {
 			options.HeartbeatTimeout = agentHeartbeatTimeout
 		}
 		if !deadline.IsZero() {
 			remaining := deadline.Sub(workflow.Now(ctx))
 			if remaining <= 0 {
-				return contracts.StepResult{}, fmt.Errorf("CI-wait timeout")
+				return execution.StepResult{}, fmt.Errorf("CI-wait timeout")
 			}
 			options.StartToCloseTimeout = min(timeout, remaining)
 			options.ScheduleToCloseTimeout = min(schedule, remaining)
@@ -60,9 +61,9 @@ func executeStep(ctx workflow.Context, step contracts.Step, policy contracts.Ste
 		callCtx := workflow.WithActivityOptions(ctx, options)
 		var raw json.RawMessage
 		if err := workflow.ExecuteActivity(callCtx, operation.Activity, input).Get(ctx, &raw); err != nil {
-			return contracts.StepResult{}, err
+			return execution.StepResult{}, err
 		}
-		output, err := operations.DecodeActivityResult(step, raw)
+		output, err := operations.DecodeActivityResult(operation, raw)
 		if err != nil {
 			return output, err
 		}

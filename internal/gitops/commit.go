@@ -9,14 +9,13 @@ import (
 	"path/filepath"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 // commit recovers the accepted commit intent before advancing the working branch.
-func (c *Client) commit(ctx context.Context, input contracts.CommitInput, lease *workspace.Lease) (contracts.CommitResult, error) {
-	var result contracts.CommitResult
-	if err := contracts.ValidateCommitMessage(input.CommitMessage); err != nil {
+func (c *Client) commit(ctx context.Context, input CommitInput, lease *workspace.Lease) (CommitResult, error) {
+	var result CommitResult
+	if err := ValidateCommitMessage(input.CommitMessage); err != nil {
 		return result, invalid("%v", err)
 	}
 	repo := lease.Path()
@@ -28,7 +27,7 @@ func (c *Client) commit(ctx context.Context, input contracts.CommitInput, lease 
 	if err != nil {
 		return result, err
 	}
-	if branch != contracts.GitBranchRefPrefix+state.WorkingBranch {
+	if branch != BranchRefPrefix+state.WorkingBranch {
 		return result, invalid("working branch changed")
 	}
 	digest, err := artifact.InputDigest(input)
@@ -90,7 +89,7 @@ func (c *Client) commit(ctx context.Context, input contracts.CommitInput, lease 
 			return result, err
 		}
 	}
-	if !contracts.ValidGitCommit(intent.Parent) || !contracts.ValidGitCommit(intent.Commit) {
+	if !ValidCommit(intent.Parent) || !ValidCommit(intent.Commit) {
 		return result, invalid("invalid saved commit intent")
 	}
 	var parent string
@@ -129,7 +128,7 @@ func (c *Client) commit(ctx context.Context, input contracts.CommitInput, lease 
 			return result, err
 		}
 	}
-	result = contracts.CommitResult{Outcome: contracts.OutcomeCompleted, Candidate: contracts.CandidateRef{Repository: state.Repository, BaseCommit: state.BaseCommit, Commit: intent.Commit, WorkingBranch: state.WorkingBranch}}
+	result = CommitResult{Outcome: OutcomeCompleted, Candidate: CandidateRef{Repository: state.Repository, BaseCommit: state.BaseCommit, Commit: intent.Commit, WorkingBranch: state.WorkingBranch}}
 	return result, c.verifyCandidate(ctx, result.Candidate, lease)
 }
 

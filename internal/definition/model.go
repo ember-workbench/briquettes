@@ -1,9 +1,9 @@
-package contracts
+package definition
 
-import "encoding/json"
+import "github.com/ember-workbench/briquettes/internal/operations"
 
-// Definition is the public, serializable workflow contract. YAML decoding and
-// deployment configuration stay outside this package.
+// Definition is the public, serializable workflow configuration validated by
+// this package before it becomes a frozen execution.
 type Definition struct {
 	SchemaVersion int                         `json:"schema_version"`
 	Name          string                      `json:"name"`
@@ -14,8 +14,8 @@ type Definition struct {
 	Steps         []Step                      `json:"steps"`
 }
 
-// InputDeclaration limits accepted job inputs and their defaults. DefaultFrom
-// names a supported computed default; it is not an arbitrary expression.
+// InputDeclaration limits accepted job inputs and their defaults. DefaultFrom is
+// part of the serialized schema, but computed defaults are currently rejected.
 type InputDeclaration struct {
 	Type        string  `json:"type"`
 	Required    bool    `json:"required,omitempty"`
@@ -26,21 +26,13 @@ type InputDeclaration struct {
 // Step selects an operation and worker, binds its inputs, and routes each allowed
 // outcome. Graph execution is serial.
 type Step struct {
-	ID        string             `json:"id"`
-	Operation string             `json:"operation"`
-	Worker    string             `json:"worker"`
-	With      map[string]Binding `json:"with,omitempty"`
-	Routes    map[string]string  `json:"routes"`
-	Poll      *PollPolicy        `json:"poll,omitempty"`
+	ID        string                        `json:"id"`
+	Operation string                        `json:"operation"`
+	Worker    string                        `json:"worker"`
+	With      map[string]operations.Binding `json:"with,omitempty"`
+	Routes    map[string]string             `json:"routes"`
+	Poll      *PollPolicy                   `json:"poll,omitempty"`
 	StepPolicy
-}
-
-// Binding supplies either a literal Value or a reference From the execution state.
-// Default is a fallback for an unavailable reference, not for an empty value.
-type Binding struct {
-	From    string          `json:"from,omitempty"`
-	Value   json.RawMessage `json:"value,omitempty"`
-	Default json.RawMessage `json:"default,omitempty"`
 }
 
 // StepPolicy separates infrastructure retries (Attempts) from graph revisits
@@ -70,6 +62,3 @@ type WorkerDescriptor struct {
 	Operations     []string `json:"operations"`
 	WorkspaceOwner string   `json:"workspace_owner,omitempty"`
 }
-
-// WorkflowSchemaVersion is the supported workflow definition format.
-const WorkflowSchemaVersion = 1

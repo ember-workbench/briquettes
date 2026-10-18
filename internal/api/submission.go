@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/contracts"
 	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/operations"
+	"github.com/ember-workbench/briquettes/internal/orchestrator"
 	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -21,57 +23,57 @@ const progressQueryTimeout = 3 * time.Second
 // Submit validates and freezes a job before starting Temporal. Job ID is the
 // Temporal Workflow ID; a valid duplicate acknowledges the original execution
 // rather than replacing its inputs or restarting completed work.
-func (jobs *TemporalJobs) Submit(ctx context.Context, job contracts.Job) (contracts.Submission, error) {
+func (jobs *TemporalJobs) Submit(ctx context.Context, job Request) (Submission, error) {
 	execution, err := jobs.prepareSubmission(ctx, job)
 	if err != nil {
-		return contracts.Submission{}, err
+		return Submission{}, err
 	}
 	deadline := jobs.ExecutionTimeout
 	if deadline == 0 {
 		deadline = DefaultExecutionTimeout
 	}
-	_, err = jobs.Client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: execution.JobID, TaskQueue: contracts.OrchestratorQueue, WorkflowIDReusePolicy: enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, WorkflowExecutionErrorWhenAlreadyStarted: true, WorkflowExecutionTimeout: deadline}, contracts.WorkflowName, execution)
+	_, err = jobs.Client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: execution.JobID, TaskQueue: orchestrator.TaskQueue, WorkflowIDReusePolicy: enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, WorkflowExecutionErrorWhenAlreadyStarted: true, WorkflowExecutionTimeout: deadline}, orchestrator.WorkflowName, execution)
 	var duplicate *serviceerror.WorkflowExecutionAlreadyStarted
 	if err != nil && !errors.As(err, &duplicate) {
-		return contracts.Submission{}, err
+		return Submission{}, err
 	}
-	return contracts.Submission{JobID: execution.JobID, StatusURL: "/jobs/" + execution.JobID}, nil
+	return Submission{JobID: execution.JobID, StatusURL: "/jobs/" + execution.JobID}, nil
 }
 
-func (jobs *TemporalJobs) prepareSubmission(ctx context.Context, job contracts.Job) (contracts.Execution, error) {
-	var empty contracts.Execution
+func (jobs *TemporalJobs) prepareSubmission(ctx context.Context, job Request) (definition.Execution, error) {
+	var empty definition.Execution
 	if job.ID == "" {
-		id, err := contracts.NewJobID()
+		id, err := newJobID()
 		if err != nil {
 			return empty, err
 		}
 		job.ID = id
 	}
-	if !contracts.ValidJobID(job.ID) {
-		return empty, fmt.Errorf("%w: invalid job ID", contracts.ErrInvalidJob)
+	if !execution.ValidID(job.ID) {
+		return empty, fmt.Errorf("%w: invalid job ID", ErrInvalidJob)
 	}
-	if err := definition.ValidateLocator(job); err != nil {
-		return empty, fmt.Errorf("%w: %v", contracts.ErrInvalidJob, err)
+	if err := definition.ValidateLocator(job.Workflow, job.Inputs[operations.FieldRepository], job.Inputs[operations.FieldBaseBranch]); err != nil {
+		return empty, fmt.Errorf("%w: %v", ErrInvalidJob, err)
 	}
-	loaded, err := jobs.Loader.Load(ctx, job.Inputs[contracts.FieldRepository], job.Inputs[contracts.FieldBaseBranch], job.Workflow)
+	loaded, err := jobs.Loader.Load(ctx, job.Inputs[operations.FieldRepository], job.Inputs[operations.FieldBaseBranch], job.Workflow)
 	if err != nil {
 		if errors.Is(err, repositoryworkflow.ErrInvalidSource) {
-			return empty, fmt.Errorf("%w: %v", contracts.ErrInvalidJob, err)
+			return empty, fmt.Errorf("%w: %v", ErrInvalidJob, err)
 		}
 		return empty, err
 	}
-	execution, err := definition.Resolve(job, loaded.Definition, loaded.Source, jobs.Workers)
+	execution, err := definition.Resolve(job.ID, job.Workflow, job.Inputs, loaded.Definition, loaded.Source, jobs.Workers)
 	if err != nil {
-		return empty, fmt.Errorf("%w: %v", contracts.ErrInvalidJob, err)
+		return empty, fmt.Errorf("%w: %v", ErrInvalidJob, err)
 	}
 	return execution, nil
 }
 
-func (jobs *TemporalJobs) progress(ctx context.Context, id string) *contracts.ExecutionProgress {
-	progress := &contracts.ExecutionProgress{Stage: contracts.ProgressStageQueued}
+func (jobs *TemporalJobs) progress(ctx context.Context, id string) *execution.Progress {
+	progress := &execution.Progress{Stage: execution.ProgressStageQueued}
 	ctx, cancel := context.WithTimeout(ctx, progressQueryTimeout)
 	defer cancel()
-	value, err := jobs.Client.QueryWorkflow(ctx, id, "", contracts.StatusQuery)
+	value, err := jobs.Client.QueryWorkflow(ctx, id, "", orchestrator.StatusQuery)
 	if err == nil {
 		_ = value.Get(progress)
 	}
