@@ -1,7 +1,7 @@
 # Workflow and worker contract
 
 This reference describes the current implementation with `schema_version: 1`.
-Use the [software-change template](../config/workflows/software-change.yaml) for
+Use the [software-change example](../tests/fixtures/slug-project/.midnight/workflows/software-change/workflow.yaml) for
 a complete coding workflow and [How briquettes works](how-it-works.md) for
 execution and recovery details. Dated [implementation records](superpowers/README.md)
 describe earlier revisions.
@@ -10,7 +10,7 @@ describe earlier revisions.
 
 HTTP submissions contain `workflow`, `inputs`, and optional `job_id`. The API
 generates an ID when omitted. `inputs.repository` and `inputs.base_branch` locate
-`.midnight/workflows/<workflow>.yaml` in the target repository. They are required
+`.midnight/workflows/<workflow>/workflow.yaml` in the target repository. They are required
 even for report workflows and must also be declared as workflow inputs. There
 is no bundled workflow fallback. The YAML's `name` must match the requested name.
 
@@ -55,7 +55,7 @@ Each input declaration has `type`, optional `required`, and an optional string
 An optional value may be absent; absence differs from an empty string. Defaults
 are checked against their declared types. Computed defaults (`default_from`)
 are unsupported. No working branch is generated automatically. The
-software-change template requires explicit `repository`, `base_branch`,
+software-change example requires explicit `repository`, `base_branch`,
 `working_branch`, and `task`; `issue_url` is optional. Other workflows declare
 their own inputs. Checkout preparation rejects a working branch equal to the
 base branch.
@@ -192,12 +192,17 @@ Durable storage and fencing are deployment responsibilities.
 Agents receive a fresh native session for each invocation. Prompt order is the
 fixed execution protocol, ordered project instruction files, optional inline
 instructions, and task/context. `instruction_files` is an ordered list under
-the checkout's `.midnight/instructions/` directory. For example,
+the selected workflow's folder beside `workflow.yaml` in the checkout. For example,
 `instruction_files: {value: [IMPLEMENT.md]}` selects
-`.midnight/instructions/IMPLEMENT.md`. Files must remain within that directory,
+`.midnight/workflows/software-change/IMPLEMENT.md` for `software-change`. The
+orchestrator resolves workflow-relative paths into repository-relative activity inputs;
+the worker reads those files and inserts their contents into the prompt. Files must
+remain within the selected workflow directory,
 including symlink targets, and contain UTF-8 text with at most 64 KiB combined.
-Missing/invalid files fail before agent invocation. The software-change template
-requires `IMPLEMENT.md` and `REVIEW.md`. Report workspaces start empty, so report
+The selected workflow folder itself must be a real directory.
+Missing/invalid files fail before agent invocation. The software-change example
+requires `IMPLEMENT.md` and `REVIEW.md` beside its `workflow.yaml`. A `README.md`
+is included only when explicitly listed. Report workspaces start empty, so report
 steps have no repository instruction files unless supplied there separately.
 
 Fresh invocations reread retained instruction files. Recovery from an accepted

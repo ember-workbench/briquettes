@@ -17,7 +17,7 @@ func TestAgentInstructionFilesBinding(t *testing.T) {
 				"result_contract": literal(kind), "instructions": literal("step guidance"), "task": literal("task"),
 				"instruction_files": literal([]string{"team-guide.txt", "docs/role-guidance.md"}),
 			}}
-			_, input, err := operations.BuildInput(step.Operation, step.With, execution.Invocation{}, operations.BindingState{})
+			_, input, err := operations.BuildInput(step.Operation, step.With, execution.Invocation{}, operations.BindingState{Workflow: "software-change"})
 			require.NoError(t, err)
 			encoded, err := json.Marshal(input)
 			require.NoError(t, err)
@@ -25,7 +25,7 @@ func TestAgentInstructionFilesBinding(t *testing.T) {
 				InstructionFiles []string `json:"instruction_files"`
 			}
 			require.NoError(t, json.Unmarshal(encoded, &decoded))
-			require.Equal(t, []string{"team-guide.txt", "docs/role-guidance.md"}, decoded.InstructionFiles)
+			require.Equal(t, []string{".midnight/workflows/software-change/team-guide.txt", ".midnight/workflows/software-change/docs/role-guidance.md"}, decoded.InstructionFiles)
 		})
 	}
 }

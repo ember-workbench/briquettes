@@ -6,12 +6,12 @@ import (
 	"strings"
 )
 
-// ValidateInstructionFiles accepts portable paths relative to the checkout's
-// .midnight/instructions directory, with arbitrary filenames and subdirectories.
+// ValidateInstructionFiles accepts portable relative paths without traversal.
+// Declarations use workflow-relative paths; activity inputs use resolved paths.
 func ValidateInstructionFiles(paths []string) error {
 	for _, name := range paths {
 		if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\\x00\r\n") {
-			return fmt.Errorf("instruction file %q must be relative to %s/ without traversal", name, InstructionDirectory)
+			return fmt.Errorf("instruction file %q must be a relative path without traversal", name)
 		}
 	}
 	return nil

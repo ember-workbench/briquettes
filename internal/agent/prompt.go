@@ -19,7 +19,7 @@ func BuildPrompt(input AgentContext, runtime InvocationContext) string {
 	}
 	fmt.Fprintln(&b)
 	for _, file := range runtime.InstructionFiles {
-		fmt.Fprintf(&b, "Project instruction file (%s/%s):\n%s\n\n", InstructionDirectory, file.Path, file.Content)
+		fmt.Fprintf(&b, "Project instruction file (%s):\n%s\n\n", file.Path, file.Content)
 	}
 	if strings.TrimSpace(input.Instructions) != "" {
 		fmt.Fprintf(&b, "Step instructions:\n%s\n\n", input.Instructions)

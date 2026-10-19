@@ -4,15 +4,17 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"unicode/utf8"
 
+	"github.com/ember-workbench/briquettes/internal/workflowpath"
 	"go.temporal.io/sdk/temporal"
 )
 
 const maxInstructionBytes = 64 * 1024
 
-// loadInstructionFiles reads configured files relative to the checkout's
-// .midnight/instructions directory, confining file paths and symlinks to that directory.
+// loadInstructionFiles reads resolved repository-relative paths from one workflow
+// directory, confining file paths and symlinks to that directory.
 func loadInstructionFiles(checkout string, paths []string) ([]InstructionFile, error) {
 	if err := ValidateInstructionFiles(paths); err != nil {
 		return nil, invalidInstructionFiles(err.Error())
@@ -20,23 +22,44 @@ func loadInstructionFiles(checkout string, paths []string) ([]InstructionFile, e
 	if len(paths) == 0 {
 		return nil, nil
 	}
+	relative, ok := strings.CutPrefix(paths[0], workflowpath.RootDirectory+"/")
+	name, _, hasFile := strings.Cut(relative, "/")
+	if !ok || !hasFile {
+		return nil, invalidInstructionFiles("instruction files must resolve inside a workflow directory")
+	}
+	directory := workflowpath.Directory(name)
+	for _, path := range paths {
+		if !strings.HasPrefix(path, directory+"/") {
+			return nil, invalidInstructionFiles("instruction files must resolve inside the same workflow directory")
+		}
+	}
 	repository, err := os.OpenRoot(checkout)
 	if err != nil {
 		return nil, fmt.Errorf("open checkout for instruction files: %w", err)
 	}
 	defer repository.Close()
-	root, err := repository.OpenRoot(InstructionDirectory)
+	info, err := repository.Lstat(directory)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, invalidInstructionFiles(fmt.Sprintf("instruction files directory %s is missing", InstructionDirectory))
+			return nil, invalidInstructionFiles(fmt.Sprintf("instruction files directory %s is missing", directory))
 		}
-		return nil, fmt.Errorf("open instruction files directory %s: %w", InstructionDirectory, err)
+		return nil, fmt.Errorf("inspect instruction files directory %s: %w", directory, err)
+	}
+	if !info.IsDir() {
+		return nil, invalidInstructionFiles(fmt.Sprintf("instruction files directory %s must be a real directory", directory))
+	}
+	root, err := repository.OpenRoot(directory)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, invalidInstructionFiles(fmt.Sprintf("instruction files directory %s is missing", directory))
+		}
+		return nil, fmt.Errorf("open instruction files directory %s: %w", directory, err)
 	}
 	defer root.Close()
 	var files []InstructionFile
 	remaining := maxInstructionBytes
 	for _, path := range paths {
-		content, err := readInstructionFile(root, path, remaining)
+		content, err := readInstructionFile(root, strings.TrimPrefix(path, directory+"/"), remaining)
 		if err != nil {
 			return nil, err
 		}

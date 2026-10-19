@@ -13,7 +13,7 @@ func TestInputBindingsAndFrozenSource(t *testing.T) {
 	c := testCatalog(t)
 	id, workflow, inputs := "job", "software-change", jobInputs()
 	inputs["base_branch"] = "feature/base"
-	source := WorkflowSource{Repository: inputs["repository"], BaseBranch: "feature/base", Commit: "abc123", Path: ".midnight/workflows/software-change.yaml"}
+	source := WorkflowSource{Repository: inputs["repository"], BaseBranch: "feature/base", Commit: "abc123", Path: ".midnight/workflows/software-change/workflow.yaml"}
 	e, err := Resolve(id, workflow, inputs, c.workflows[workflow], source, c.workers)
 	require.NoError(t, err)
 	for key, want := range inputs {

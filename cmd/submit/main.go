@@ -13,6 +13,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/agent"
 	factoryapi "github.com/ember-workbench/briquettes/internal/api"
 	"github.com/ember-workbench/briquettes/internal/operations"
+	"github.com/ember-workbench/briquettes/internal/workflowpath"
 )
 
 func main() {
@@ -32,7 +33,7 @@ func run() (int, error) {
 	url := flag.String("url", baseURL, "Factory API URL")
 	useA2A := flag.Bool("a2a", false, "Use the official A2A client for submission and polling")
 	wait := flag.Bool("wait", false, "Wait for completion")
-	workflowName := flag.String(operations.FieldWorkflow, "", "Workflow name under .midnight/workflows/")
+	workflowName := flag.String(operations.FieldWorkflow, "", "Workflow folder name under "+workflowpath.RootDirectory+"/")
 	repository := flag.String(operations.FieldRepository, "", "Canonical GitHub HTTPS repository URL")
 	baseBranch := flag.String("base-branch", "", "Starting repository branch")
 	workingBranch := flag.String("branch", "", "Workflow working branch input")
