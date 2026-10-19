@@ -16,7 +16,7 @@ checkout → agent → commit → push. Report steps run without that Git sequen
 Different configured steps can reuse the same operation with different inputs
 and instructions.
 
-The example [software-change workflow](config/workflows/software-change.yaml) runs:
+The example [software-change workflow](tests/fixtures/slug-project/.midnight/workflows/software-change/workflow.yaml) runs:
 
 ```text
 implement → PR → CI → review → approved
@@ -38,10 +38,23 @@ that GitHub has not reported.
 There is one CI activity, `InspectGitHubCIV1`, which accepts the candidate.
 Workflow, event, and required-job selection are not supported.
 
-The image bundles worker defaults in `config/workers/`. Workflow files in
-`config/workflows/` are templates: commit the ones you need under
-`.midnight/workflows/` in the target repository. Homelab owns its deployment
-settings; no workflow catalog ConfigMaps or mounts are required.
+The image bundles worker defaults in `config/workers/`. Each target repository
+owns its workflow definitions, instructions, and documentation under
+`.midnight/workflows/`:
+
+```text
+.midnight/workflows/software-change/
+  workflow.yaml
+  README.md
+  IMPLEMENT.md
+  REVIEW.md
+```
+
+The folder name selects the workflow, and `workflow.yaml` declares it. Keep its
+instructions and documentation alongside the definition. The [test repository's
+software-change workflow](tests/fixtures/slug-project/.midnight/workflows/software-change/)
+is a complete working example. Homelab owns deployment settings; no workflow
+catalog ConfigMaps or mounts are required.
 
 ## Run with real agents
 
@@ -68,7 +81,7 @@ docker compose run --rm client \
   'Implement the requested change'
 ```
 
-Use `--a2a` for A2A submission. The software-change template requires `--branch`;
+Use `--a2a` for A2A submission. The software-change example requires `--branch`;
 other workflows follow their declared input requirements and defaults.
 The optional issue URL is explicit prompt
 context. An agent accesses it only through tools supplied by its deployment.
@@ -141,13 +154,13 @@ factory status as HTTP.
 
 The request root contains `job_id`, `workflow`, and `inputs`. The selected
 workflow declares accepted inputs, their types, requirements, and defaults;
-unknown inputs are rejected. The software-change template requires `repository`,
+unknown inputs are rejected. The software-change example requires `repository`,
 `base_branch`, `working_branch`, and `task`. It explicitly binds those values
 through `inputs.*`. The working branch has no generated default, and the PR
 targets the supplied base branch.
 
 The current repository workflow loader also needs `inputs.repository` and
-`inputs.base_branch` to locate `.midnight/workflows/<workflow>.yaml`, including for
+`inputs.base_branch` to locate `.midnight/workflows/<workflow>/workflow.yaml`, including for
 report-only submissions. That lookup happens before loading the YAML. The YAML's
 `name` must match the request. Missing branches/files and invalid definitions
 reject submission; there is no bundled fallback or default workflow.
@@ -187,21 +200,29 @@ instruction_files:
   value: [IMPLEMENT.md]
 ```
 
-Review can instead list `[REVIEW.md]`. Paths are relative to the `.midnight/instructions/`
-directory in the executing worker's checkout: `IMPLEMENT.md` loads
-`.midnight/instructions/IMPLEMENT.md`, and `REVIEW.md` loads `.midnight/instructions/REVIEW.md`. Arbitrary
-filenames and subdirectories inside `.midnight/instructions/` are supported. Review reads from
-the exact candidate checkout. Files appear in list order after the fixed execution protocol.
-Inline `instructions` are optional and can add step-specific guidance after the
-project files. Omitting both leaves the execution protocol and task context. Configured files
-must exist, remain inside `.midnight/instructions/` (including symlink targets), and contain
-UTF-8 text with at most 64 KiB of combined contents. A file error prevents agent
-invocation. Each fresh attempt rereads the retained files; recovering an accepted
-implementation answer or a completion receipt does not invoke the agent again.
-The bundled `software-change` workflow declares `IMPLEMENT.md` for implementation
-and `REVIEW.md` for review, so its target repository must contain
-`.midnight/instructions/IMPLEMENT.md` and `.midnight/instructions/REVIEW.md`. Custom workflows can omit
-`instruction_files` when project files are not needed. The bundled flow supplies
+Review can instead list `[REVIEW.md]`. Paths are relative to the selected workflow's
+folder beside `workflow.yaml`. For `software-change`, `IMPLEMENT.md` loads
+`.midnight/workflows/software-change/IMPLEMENT.md`, and `REVIEW.md` loads
+`.midnight/workflows/software-change/REVIEW.md`. Arbitrary filenames and subdirectories
+inside that workflow folder are supported. Files are selected explicitly; a `README.md`
+is only included in the prompt when listed in `instruction_files`.
+
+The orchestrator resolves these paths before sending the activity request. The worker
+reads the files from its checkout and puts their contents into the prompt, in list
+order after the fixed execution protocol. Review reads from the exact candidate
+checkout. Optional inline `instructions` can add step-specific guidance after the
+project files. Omitting both leaves the execution protocol and task context.
+Configured files must exist, remain inside the selected workflow folder (including
+symlink targets), and contain UTF-8 text with at most 64 KiB of combined contents.
+The workflow folder itself must be a real directory.
+A file error prevents agent invocation. Each fresh attempt rereads the retained
+files; recovering an accepted implementation answer or a completion receipt does
+not invoke the agent again.
+
+The example `software-change` workflow declares `IMPLEMENT.md` for implementation
+and `REVIEW.md` for review, so its target repository must contain those files beside
+`.midnight/workflows/software-change/workflow.yaml`. Custom workflows can omit
+`instruction_files` when project files are not needed. The example supplies
 no default inline instructions.
 
 A workspace is identified by `(job_id, owner_id, step_id, visit)`. Its path is

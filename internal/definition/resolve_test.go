@@ -24,9 +24,9 @@ func testCatalog(t *testing.T) *fixtureCatalog {
 	}
 	c := &fixtureCatalog{workers: workers, workflows: map[string]Definition{}}
 	for _, name := range []string{"software-change", "report-fixture"} {
-		path := "../../config/workflows/" + name + ".yaml"
+		path := "../../tests/fixtures/slug-project/.midnight/workflows/" + name + "/workflow.yaml"
 		if name == "report-fixture" {
-			path = "../../tests/fixtures/workflows/report-fixture.yaml"
+			path = "../../tests/fixtures/workflows/report-fixture/workflow.yaml"
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {

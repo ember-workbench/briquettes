@@ -85,7 +85,7 @@ func (l *fixtureLoader) Load(_ context.Context, repository, baseBranch, name str
 	if commit == "" {
 		commit = "abc123"
 	}
-	return repositoryworkflow.Loaded{Definition: d, Source: definition.WorkflowSource{Repository: repository, BaseBranch: baseBranch, Commit: commit, Path: ".midnight/workflows/" + name + ".yaml"}}, nil
+	return repositoryworkflow.Loaded{Definition: d, Source: definition.WorkflowSource{Repository: repository, BaseBranch: baseBranch, Commit: commit, Path: ".midnight/workflows/" + name + "/workflow.yaml"}}, nil
 }
 func configuredJobs(t *testing.T) (*TemporalJobs, *captureTemporal) {
 	t.Helper()
@@ -93,9 +93,9 @@ func configuredJobs(t *testing.T) (*TemporalJobs, *captureTemporal) {
 	require.NoError(t, err)
 	loader := &fixtureLoader{definitions: map[string]definition.Definition{}}
 	for _, name := range []string{"software-change", "report-fixture"} {
-		path := "../../config/workflows/" + name + ".yaml"
+		path := "../../tests/fixtures/slug-project/.midnight/workflows/" + name + "/workflow.yaml"
 		if name == "report-fixture" {
-			path = "../../tests/fixtures/workflows/report-fixture.yaml"
+			path = "../../tests/fixtures/workflows/report-fixture/workflow.yaml"
 		}
 		data, err := os.ReadFile(path)
 		require.NoError(t, err)

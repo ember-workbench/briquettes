@@ -45,7 +45,7 @@ type configuredScenario struct {
 
 func configuredExecution(t *testing.T) definition.Execution {
 	t.Helper()
-	data, err := os.ReadFile("../../config/workflows/software-change.yaml")
+	data, err := os.ReadFile("../../tests/fixtures/slug-project/.midnight/workflows/software-change/workflow.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,8 +212,8 @@ func TestConfiguredProjectInstructionFiles(t *testing.T) {
 	s := &configuredScenario{}
 	_, err := runConfigured(t, s)
 	require.NoError(t, err)
-	require.Equal(t, [][]string{{"IMPLEMENT.md"}}, s.implementationFiles)
-	require.Equal(t, [][]string{{"REVIEW.md"}}, s.reviewFiles)
+	require.Equal(t, [][]string{{".midnight/workflows/software-change/IMPLEMENT.md"}}, s.implementationFiles)
+	require.Equal(t, [][]string{{".midnight/workflows/software-change/REVIEW.md"}}, s.reviewFiles)
 }
 func TestConfiguredPushRetry(t *testing.T) {
 	s := &configuredScenario{pushFailure: true}

@@ -2,9 +2,7 @@ package agent
 
 const (
 	// Operation invokes a typed implementation, review, or report handler.
-	Operation = "agent.run"
-	// InstructionDirectory contains project instructions read by agent activities.
-	InstructionDirectory    = ".midnight/instructions"
+	Operation               = "agent.run"
 	OutcomeApproved         = "approved"
 	OutcomeChangesRequested = "changes_requested"
 	ImplementActivity       = "ImplementV1"

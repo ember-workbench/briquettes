@@ -14,6 +14,7 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/gitops"
+	"github.com/ember-workbench/briquettes/internal/workflowpath"
 )
 
 // LoadTimeout bounds repository workflow retrieval, including all Git subprocesses.
@@ -66,7 +67,7 @@ func (l *Loader) Load(ctx context.Context, repository, baseBranch, name string) 
 		return result, err
 	}
 	commit := strings.TrimSpace(out.String())
-	path := WorkflowDirectory + "/" + name + WorkflowExtension
+	path := workflowpath.Directory(name) + "/" + workflowpath.DefinitionFilename
 	out.Reset()
 	if _, err := git(ctx, dir, &out, "ls-tree", "-z", commit, "--", path); err != nil {
 		return result, err

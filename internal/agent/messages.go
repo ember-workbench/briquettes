@@ -47,6 +47,7 @@ type InvocationContext struct {
 }
 
 // InstructionFile is local prompt context, loaded from the worker's checkout.
+// Path is repository-relative so prompt labels identify the resolved source.
 type InstructionFile struct {
 	Path    string
 	Content string

@@ -7,7 +7,7 @@ import (
 )
 
 func TestParseApprovedExample(t *testing.T) {
-	data, err := os.ReadFile("../../config/workflows/software-change.yaml")
+	data, err := os.ReadFile("../../tests/fixtures/slug-project/.midnight/workflows/software-change/workflow.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestRejectAmbiguousYAML(t *testing.T) {
 }
 
 func TestRejectExplicitZeroPolicy(t *testing.T) {
-	data, err := os.ReadFile("../../config/workflows/software-change.yaml")
+	data, err := os.ReadFile("../../tests/fixtures/slug-project/.midnight/workflows/software-change/workflow.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

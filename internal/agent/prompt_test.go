@@ -10,9 +10,9 @@ import (
 func TestPromptWithOptionalInlineInstructions(t *testing.T) {
 	for _, inline := range []string{"", "Step-only guidance"} {
 		prompt := BuildPrompt(AgentContext{Instructions: inline, Task: "Requested task"}, InvocationContext{
-			InstructionFiles: []InstructionFile{{Path: "IMPLEMENT.md", Content: "Project-only guidance"}},
+			InstructionFiles: []InstructionFile{{Path: ".midnight/workflows/software-change/IMPLEMENT.md", Content: "Project-only guidance"}},
 		})
-		require.Contains(t, prompt, ".midnight/instructions/IMPLEMENT.md")
+		require.Contains(t, prompt, ".midnight/workflows/software-change/IMPLEMENT.md")
 		require.Contains(t, prompt, "Project-only guidance")
 		require.Contains(t, prompt, "Requested task")
 		if inline == "" {

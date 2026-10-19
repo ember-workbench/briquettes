@@ -9,6 +9,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/ember-workbench/briquettes/internal/githubpr"
+	"github.com/ember-workbench/briquettes/internal/workflowpath"
 )
 
 // ResolveBinding reads declared inputs, the incoming result, or a named step’s
@@ -98,6 +99,11 @@ func BuildInput(operation string, bindings map[string]Binding, inv execution.Inv
 		var context agent.AgentContext
 		if err = json.Unmarshal(encoded, &context); err != nil {
 			return Contract{}, nil, err
+		}
+		// Activity inputs use repository-relative paths; declarations stay relative
+		// to the selected workflow folder. The worker reads them from its checkout.
+		for i, name := range context.InstructionFiles {
+			context.InstructionFiles[i] = workflowpath.Directory(state.Workflow) + "/" + name
 		}
 		switch c.Activity {
 		case agent.ImplementActivity:
