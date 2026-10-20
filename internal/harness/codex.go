@@ -34,7 +34,6 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 	args := []string{
 		"-a", "never",
 		"exec",
-		"--ephemeral",
 		"--color", "never",
 		"--sandbox", briquettes.codexSandbox(reviewing),
 		"--output-last-message", answerPath,

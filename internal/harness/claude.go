@@ -25,7 +25,6 @@ func (briquettes *Briquettes) runClaude(ctx context.Context, request Request, re
 	args := []string{
 		"--print",
 		"--output-format", "json",
-		"--no-session-persistence",
 		"--permission-mode", "dontAsk",
 		"--tools", tools,
 		"--allowedTools", tools,
