@@ -10,14 +10,22 @@ focused on one reviewable change and name the resulting behavior or purpose.
 
 ## Constants
 
-Use named constants for shared domain/protocol values, filesystem conventions,
-and operational limits. Define each constant in the package that owns its meaning
+No magic numbers or strings for domain rules, protocol values, filesystem
+conventions, timeouts, sizes, retry policies, or operational limits: use named
+constants. Ordinary arithmetic, indexing, and language/API idioms do not need
+artificial constants. Define each constant in the package that owns its meaning
 and reuse existing constants across validation, dispatch, registration, and loading.
 Keep unrelated values separate even when their current literals happen to match.
 Tests should use literal expected values when checking an external contract, so
 changing a production constant cannot silently change the expectation too.
 
 ## Responsibilities
+
+Apply SOLID principles in practical Go terms: give modules one cohesive
+responsibility, extend behavior through established seams, preserve contracts
+when substituting implementations, keep consumer interfaces narrow, and depend
+on behavioral abstractions where substitution is needed. Introduce abstractions
+for actual responsibilities and variation rather than speculative patterns.
 
 Keep HTTP handlers focused on transport translation, application services on
 behavior, and repositories on persistence. Reuse existing modules and add a layer
