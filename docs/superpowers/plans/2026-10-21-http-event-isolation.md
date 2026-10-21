@@ -10,6 +10,8 @@
 
 **Spec:** [Approved design](../specs/2026-10-21-http-event-isolation-design.md).
 
+**Status:** Implemented. Independent review findings were fixed with regression tests; see the verification record below. The checkboxes retain the original execution brief; task-by-task evidence is recorded in the implementation commits.
+
 ## Global constraints
 
 - Read repository `AGENTS.md` and the complete approved spec before implementation. Work on the existing feature branch in an isolated checkout when required by the execution skill; preserve unrelated research files.
@@ -244,3 +246,21 @@ if storedInlineBodyBytes != 0 { t.Fatal("large original was copied into PostgreS
 Recommended cost-conscious execution: a fresh GPT-6.1 Sol agent at medium reasoning reads `AGENTS.md`, the approved spec, and this plan, then implements tasks sequentially with focused commits and checks. Give it fresh context rather than this exploratory conversation. A separate capable reviewer checks the completed branch against the spec, emphasizing durability and mount isolation. Review findings must be resolved and reverified before completion. This is a proposed method, not authorization to start an implementer.
 
 The more thorough alternative is a fresh implementer and reviewer for each task plus a final whole-branch review; that adds repeated context and review cost. User selects execution after reviewing this plan. Do not spawn implementation agents or change product code before that review.
+
+## Implementation and verification record
+
+Implementation used a fresh GPT-6.1 Sol agent at medium reasoning, followed by a separate GPT-6 Astra review. The six task commits are `e7d146a`, `9a0c312`, `72f6a80`, `c66dabf`, `ac28025`, and `ee9d810`. Final implementation/test HEAD is `ec9b2cb`.
+
+The independent review found three Important issues, with no Critical or Minor findings: acknowledgement cleanup could strand pending delivery, corrupt bundles could block unrelated records, and early successful upload responses raced streaming hash state. Permanent regressions failed before fixes `9a233e6` and `c7bbd9b`, then passed, including race checks. The storage fix also covers inline publication after rename but before successful directory synchronization. No review finding remains unresolved.
+
+Verification evidence:
+
+- `scripts/ci-go.sh` passed at `e883071`, including all Go tests, PostgreSQL tests, race suites, and vet. Subsequent changes affect only test fixtures/assertions, and the affected ordinary integration package passes at `ec9b2cb`.
+- The corrected `scripts/ci-integration.sh` passed with image/test sources from `d68c84e`, in 137.175 seconds. Cases covered factory recovery, process-child cleanup on container replacement, actual distinct artifact/workspace mounts, large original retrieval, and accepted report recovery after force-recreating the real coder container.
+- The report case observed accepted state in the worker's private persistent volume while the API was offline, retained that mount/content across replacement, downloaded the completed report, and verified exactly one agent session.
+- The final SQL assertion change in `ec9b2cb` was also executed directly against that integration database: no artifact-referenced source contained a redundant inline body (`count = 0`).
+- OpenAPI generation was reproducible and both Compose configurations validated. Permission-failure regressions ran and passed on the unprivileged host; they explicitly skip under Docker UID 0, which bypasses chmod restrictions.
+
+Implementation rulings: upload validation avoids kin-openapi's binary-body buffering only after the credential middleware authenticates the request; ordinary JSON validation stays intact. Claude response parsing uses a bounded 16 MiB stdout buffer after removing its previous dependency on the merged log archive. Static Compose tests supplied the pre-change failing isolation assertion, followed by actual runtime mount checks. Implementation stayed in the existing feature checkout; ignored execution logs were retained locally for handoff. No merge, push, live deployment migration, or external provider execution was performed.
+
+Verification does not establish deployed Grafana/Loki delivery or retention, physical power-loss behavior, or live provider compatibility. Existing deployments should follow the [data-preserving cutover guide](../../operations/http-event-isolation-cutover.md) before changing mounts. Stronger common provider payload schemas remain the agreed separate follow-up.
