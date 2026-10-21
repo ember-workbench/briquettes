@@ -98,7 +98,7 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 			response.Body.Close()
 			require.NoError(t, err)
 			require.Equal(t, original, downloaded)
-			sql := fmt.Sprintf("SELECT count(*) FROM source_records WHERE job_id='%s' AND id='%s' AND body IS NOT NULL", job, id)
+			sql := "SELECT count(*) FROM source_records WHERE envelope->'body'->'artifact' IS NOT NULL AND body IS NOT NULL"
 			require.Equal(t, "0", strings.TrimSpace(compose(t, "exec", "-T", "history-db", "psql", "-U", "factory", "-d", "factory", "-Atc", sql)))
 		}
 		require.Eventually(t, func() bool {
