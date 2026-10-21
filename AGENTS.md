@@ -62,6 +62,11 @@ contracts in addition to implementing the generated interfaces.
 
 ## Database changes
 
+Use named SQL parameters for bound values rather than positional placeholders.
+With pgx, use `@parameter_name` and `pgx.StrictNamedArgs` so missing or extra
+arguments fail explicitly. SQL identifiers require separate validated quoting;
+never interpolate data values into query text.
+
 Manage schema changes through checked-in, ordered SQL up/down migrations using
 `golang-migrate/migrate/v4`. Keep applied migrations immutable, run migrations
 through an explicit migration command, and verify fresh installation and upgrades
