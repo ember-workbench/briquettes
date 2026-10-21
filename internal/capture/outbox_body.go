@@ -50,6 +50,7 @@ func (b *Outbox) AppendContent(ctx context.Context, record history.Record, media
 	if b.lock == nil {
 		return os.ErrClosed
 	}
+	b.retryCleanup(ctx)
 	if b.used+size > b.capacity {
 		return ErrCapacity
 	}
@@ -92,7 +93,7 @@ func (b *Outbox) AppendContent(ctx context.Context, record history.Record, media
 		if prior.digest != digest {
 			return history.ErrConflict
 		}
-		return nil
+		return syncDirectory(pending)
 	}
 	cost := size + int64(len(data))
 	if b.used+cost > b.capacity {

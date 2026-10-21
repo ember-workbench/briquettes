@@ -21,15 +21,16 @@ import (
 )
 
 const (
-	pendingDirectory           = "pending"
-	quarantineDirectory        = "quarantine"
-	lockFilename               = ".lock"
-	recordTempPrefix           = ".record-"
-	recordExtension            = ".json"
-	positionWidth              = 20
-	directoryPermissions       = 0700
-	recordPermissions          = 0600
-	recordDiskLimit      int64 = 8 << 20
+	pendingDirectory             = "pending"
+	quarantineDirectory          = "quarantine"
+	lockFilename                 = ".lock"
+	recordTempPrefix             = ".record-"
+	acknowledgedTempPrefix       = ".acked-"
+	recordExtension              = ".json"
+	positionWidth                = 20
+	directoryPermissions         = 0700
+	recordPermissions            = 0600
+	recordDiskLimit        int64 = 8 << 20
 )
 
 var (
@@ -52,6 +53,7 @@ type Outbox struct {
 	position       uint64
 	lock           *os.File
 	records        map[string]queuedRecord
+	garbage        map[string]int64
 }
 
 func OpenOutbox(directory string, capacity int64) (_ *Outbox, resultErr error) {
@@ -68,7 +70,7 @@ func OpenOutbox(directory string, capacity int64) (_ *Outbox, resultErr error) {
 	if err = unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return nil, errors.Join(fmt.Errorf("lock outbox: %w", err), lock.Close())
 	}
-	box := &Outbox{directory: directory, capacity: capacity, lock: lock, records: make(map[string]queuedRecord)}
+	box := &Outbox{directory: directory, capacity: capacity, lock: lock, records: make(map[string]queuedRecord), garbage: make(map[string]int64)}
 	defer func() {
 		if resultErr != nil {
 			resultErr = errors.Join(resultErr, box.Close())
@@ -94,9 +96,15 @@ func (b *Outbox) recover() error {
 		for _, entry := range entries {
 			name := entry.Name()
 			path := filepath.Join(b.directory, directory, name)
-			if directory == pendingDirectory && strings.HasPrefix(name, recordTempPrefix) {
+			if directory == pendingDirectory && (strings.HasPrefix(name, recordTempPrefix) || strings.HasPrefix(name, acknowledgedTempPrefix)) {
 				if err := os.RemoveAll(path); err != nil {
-					return err
+					size, sizeErr := queuedSize(path)
+					if sizeErr != nil {
+						return errors.Join(err, sizeErr)
+					}
+					b.garbage[name] = size
+					b.used += size
+					slog.Warn("acknowledged outbox cleanup deferred", "filename", name, "error", err)
 				}
 				continue
 			}
@@ -145,11 +153,15 @@ func (b *Outbox) recover() error {
 }
 
 func readRecord(path string) ([]byte, history.Record, error) {
-	if strings.HasSuffix(path, bundleExtension) {
+	bundle := strings.HasSuffix(path, bundleExtension)
+	if bundle {
 		path = filepath.Join(path, bundleRecordFilename)
 	}
 	file, err := os.Open(path)
 	if err != nil {
+		if bundle && errors.Is(err, os.ErrNotExist) {
+			err = fmt.Errorf("%w: missing bundle manifest: %w", errCorruptRecord, err)
+		}
 		return nil, history.Record{}, err
 	}
 	data, readErr := io.ReadAll(io.LimitReader(file, recordDiskLimit+1))
@@ -190,11 +202,12 @@ func (b *Outbox) Append(ctx context.Context, record history.Record) error {
 		return os.ErrClosed
 	}
 	digest := sha256.Sum256(data)
+	b.retryCleanup(ctx)
 	if previous, exists := b.records[record.ID]; exists {
 		if previous.digest != digest {
 			return history.ErrConflict
 		}
-		return nil
+		return syncDirectory(filepath.Join(b.directory, pendingDirectory))
 	}
 	if b.used+int64(len(data)) > b.capacity {
 		return ErrCapacity
@@ -204,11 +217,14 @@ func (b *Outbox) Append(ctx context.Context, record history.Record) error {
 	}
 	b.position++
 	name := fmt.Sprintf("%0*d-%s%s", positionWidth, b.position, record.ID, recordExtension)
-	if err := writeAtomic(filepath.Join(b.directory, pendingDirectory), name, data); err != nil {
+	published, err := publishAtomic(filepath.Join(b.directory, pendingDirectory), name, data)
+	if published {
+		b.records[record.ID] = queuedRecord{name: name, size: int64(len(data)), digest: digest}
+		b.used += int64(len(data))
+	}
+	if err != nil {
 		return fmt.Errorf("persist outbox record: %w", err)
 	}
-	b.records[record.ID] = queuedRecord{name: name, size: int64(len(data)), digest: digest}
-	b.used += int64(len(data))
 	return nil
 }
 
@@ -224,6 +240,7 @@ func (b *Outbox) Pending(ctx context.Context, maxRecords, maxBytes int) ([]histo
 	if b.lock == nil {
 		return nil, os.ErrClosed
 	}
+	b.retryCleanup(ctx)
 	queue := make([]queuedRecord, 0, len(b.records))
 	for _, entry := range b.records {
 		queue = append(queue, entry)
@@ -235,7 +252,11 @@ func (b *Outbox) Pending(ctx context.Context, maxRecords, maxBytes int) ([]histo
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		_, record, err := readRecord(filepath.Join(b.directory, pendingDirectory, entry.name))
+		path := filepath.Join(b.directory, pendingDirectory, entry.name)
+		_, record, err := readRecord(path)
+		if err == nil && strings.HasSuffix(entry.name, bundleExtension) {
+			err = verifyBundle(ctx, path, record)
+		}
 		if err != nil {
 			if errors.Is(err, errCorruptRecord) {
 				var id string
@@ -244,6 +265,11 @@ func (b *Outbox) Pending(ctx context.Context, maxRecords, maxBytes int) ([]histo
 						id = key
 						break
 					}
+				}
+				if actual, sizeErr := queuedSize(path); sizeErr == nil {
+					b.used += actual - entry.size
+					entry.size = actual
+					b.records[id] = entry
 				}
 				if moveErr := b.quarantine(id); moveErr != nil {
 					return nil, errors.Join(err, moveErr)
@@ -286,20 +312,20 @@ func (b *Outbox) Ack(ctx context.Context, ids []string) error {
 		path := filepath.Join(b.directory, pendingDirectory, entry.name)
 		// Rename first: a crash during recursive removal must never recover a
 		// partly deleted acknowledged bundle as a pending source record.
-		removed := filepath.Join(b.directory, pendingDirectory, recordTempPrefix+entry.name)
+		removedName := acknowledgedTempPrefix + entry.name
+		removed := filepath.Join(b.directory, pendingDirectory, removedName)
 		if err := os.Rename(path, removed); err != nil {
 			return err
 		}
+		// Once renamed the record is no longer pending, regardless of whether
+		// cleanup or directory sync succeeds. Retain its charge until cleanup.
+		delete(b.records, id)
+		b.garbage[removedName] = entry.size
 		if err := syncDirectory(filepath.Dir(path)); err != nil {
 			return err
 		}
-		if err := os.RemoveAll(removed); err != nil {
-			return err
-		}
-		delete(b.records, id)
-		b.used -= entry.size
 	}
-	return syncDirectory(filepath.Join(b.directory, pendingDirectory))
+	return b.cleanupGarbage()
 }
 
 func (b *Outbox) Close() error {
@@ -340,10 +366,12 @@ func (b *Outbox) quarantine(id string) error {
 	return errors.Join(syncDirectory(filepath.Join(b.directory, pendingDirectory)), syncDirectory(filepath.Join(b.directory, quarantineDirectory)))
 }
 
-func writeAtomic(directory, name string, data []byte) (resultErr error) {
+// publishAtomic reports a successful rename separately from durability errors,
+// so callers never lose live accounting for an already published entry.
+func publishAtomic(directory, name string, data []byte) (published bool, resultErr error) {
 	file, err := os.CreateTemp(directory, recordTempPrefix)
 	if err != nil {
-		return err
+		return false, err
 	}
 	path := file.Name()
 	defer func() {
@@ -354,12 +382,40 @@ func writeAtomic(directory, name string, data []byte) (resultErr error) {
 	_, writeErr := file.Write(data)
 	resultErr = errors.Join(writeErr, file.Sync(), file.Close())
 	if resultErr != nil {
-		return resultErr
+		return false, resultErr
 	}
 	if err := os.Rename(path, filepath.Join(directory, name)); err != nil {
-		return err
+		return false, err
 	}
-	return syncDirectory(directory)
+	return true, syncDirectory(directory)
+}
+func writeAtomic(directory, name string, data []byte) error {
+	_, err := publishAtomic(directory, name, data)
+	return err
+}
+
+// cleanupGarbage requires the mutex. Failure retains both attribution and quota;
+// a later queue operation or restart retries cleanup without blocking delivery.
+func (b *Outbox) cleanupGarbage() error {
+	var result error
+	for name, size := range b.garbage {
+		if err := os.RemoveAll(filepath.Join(b.directory, pendingDirectory, name)); err != nil {
+			result = errors.Join(result, err)
+			continue
+		}
+		if err := syncDirectory(filepath.Join(b.directory, pendingDirectory)); err != nil {
+			result = errors.Join(result, err)
+			continue
+		}
+		delete(b.garbage, name)
+		b.used -= size
+	}
+	return result
+}
+func (b *Outbox) retryCleanup(ctx context.Context) {
+	if err := b.cleanupGarbage(); err != nil {
+		slog.WarnContext(ctx, "acknowledged outbox cleanup deferred", "error", err)
+	}
 }
 
 func syncDirectory(path string) error {
