@@ -4,6 +4,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
+COPY pkg ./pkg
 # Each service has its own executable and startup wiring.
 RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api \
     && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator \

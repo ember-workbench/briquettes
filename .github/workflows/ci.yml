@@ -30,9 +30,18 @@ jobs:
       - uses: docker/setup-compose-action@v2
       - name: Check formatting
         run: |
-          files="$(gofmt -l cmd internal tests/integration)"
+          files="$(gofmt -l api cmd internal pkg tests/integration)"
           if [ -n "$files" ]; then
             printf 'Run gofmt on:\n%s\n' "$files"
+            exit 1
+          fi
+      - name: Verify generated REST contract
+        run: |
+          go generate ./api
+          if [ -n "$(git status --porcelain -- api pkg/factoryapi)" ]; then
+            git diff -- api pkg/factoryapi
+            git status --short -- api pkg/factoryapi
+            echo 'Run go generate ./api and commit the generated output.'
             exit 1
           fi
       - name: Run tests
@@ -44,7 +53,7 @@ jobs:
             sudo apt-get install -y gcc libc6-dev
           fi
       - name: Run race checks
-        run: go test -race ./internal/... -timeout 90s
+        run: go test -race ./internal/... ./pkg/... ./cmd/... -timeout 90s
       - name: Run vet
         run: go vet ./...
       - name: Build image and verify recovery and replay

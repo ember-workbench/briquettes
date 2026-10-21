@@ -6,6 +6,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY internal ./internal
+COPY pkg ./pkg
 COPY config ./config
 COPY tests ./tests
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker

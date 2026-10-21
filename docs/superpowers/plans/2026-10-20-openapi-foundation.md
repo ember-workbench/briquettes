@@ -1,6 +1,6 @@
 # OpenAPI REST Foundation Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Make the existing REST API and Go CLI use an authored OpenAPI contract
 with generated Go server/client code, preserving current application behavior.
@@ -17,7 +17,9 @@ standard-library net/http. Tool choices follow adjacent Findur.
 **Spec:** `docs/superpowers/specs/2026-10-20-openapi-foundation-design.md`.
 Read that design, `api/openapi.yaml`, and `AGENTS.md` before implementation.
 
-**Status:** Draft for review. Application code has not been implemented.
+**Status:** Implemented and verified on `feat/execution-history`. See
+`docs/superpowers/verification/2026-10-20-openapi-foundation.md` for checks,
+implementation rulings and the user-approved structured logging follow-up.
 
 ## Global Constraints
 
@@ -91,7 +93,7 @@ Read that design, `api/openapi.yaml`, and `AGENTS.md` before implementation.
 - Config package is `factoryapi`, output `../pkg/factoryapi/api.gen.go`; enable
   models, std-http-server, strict-server, embedded-spec, client, skip-prune.
 
-- [ ] **Write contract tests:** `TestOpenAPIContract` loads the authored document
+- [x] **Write contract tests:** `TestOpenAPIContract` loads the authored document
   and generated embedded document, validates both, and compares canonical JSON.
   Assert precisely these operation IDs:
 
@@ -105,18 +107,18 @@ Read that design, `api/openapi.yaml`, and `AGENTS.md` before implementation.
   `{"nested":{"number":9007199254740993},"nil":null}` through generated
   StepResult exports and asserts the integer's exact encoded decimal value.
   Keep helpers test-local; do not add production introspection abstractions.
-- [ ] **Run the tests before generating:**
+- [x] **Run the tests before generating:**
   `go test ./pkg/factoryapi -run 'TestOpenAPIContract|TestJSONValue' -count=1`.
   Expected failure: the generated package/functions/types do not yet exist.
-- [ ] **Pin and generate:** add the oapi-codegen v2.8.0 Go tool dependency and
+- [x] **Pin and generate:** add the oapi-codegen v2.8.0 Go tool dependency and
   the three runtime/validation dependencies at the versions above. Add the
   generation files, run `go generate ./api`, then `go mod tidy`. Resolve any
   generator incompatibility in the authored schema/configuration, never by
   editing generated output. Inspect the generated binary response visitor and
   raw JSON types before the next task.
-- [ ] **Verify:** run the focused tests, then `go test ./...`. Regenerate again
+- [x] **Verify:** run the focused tests, then `go test ./...`. Regenerate again
   and compare output byte-for-byte. Existing application tests remain green.
-- [ ] **Checkpoint:** review the contract/generated public interface and commit
+- [x] **Checkpoint:** review the contract/generated public interface and commit
   this task's files with `feat: define generated REST API contract`. Keep any
   unrelated work out of the commit; no push or PR is part of this plan.
 
@@ -150,7 +152,7 @@ Read that design, `api/openapi.yaml`, and `AGENTS.md` before implementation.
 - Preserve `NewHandler` as the public composition function. Mount SDK A2A/card
   routes on the same mux; generated REST middleware does not process SDK routes.
 
-- [ ] **Write generated-adapter tests:** `TestGeneratedRESTAdapterRoundTrip`
+- [x] **Write generated-adapter tests:** `TestGeneratedRESTAdapterRoundTrip`
   mounts `newRESTHandler` on an httptest server and exercises the generated
   client, backed by a small `Jobs` fake. Assert literal 202 submission/status URL,
   running progress, completed history, cancellation response, health 200/503,
@@ -165,7 +167,7 @@ Read that design, `api/openapi.yaml`, and `AGENTS.md` before implementation.
   Validate response bodies against the operation response schemas with
   kin-openapi test helpers. Round-trip null/empty history, omitted result/progress,
   nested RawMessage exports, and the large integer from Task 1.
-- [ ] **Write the compatibility cases:** table-driven submission cases cover
+- [x] **Write the compatibility cases:** table-driven submission cases cover
   unknown root fields, malformed/trailing JSON, exactly-at/over 1048576 bytes,
   missing Content-Type and `text/plain` carrying valid JSON. Use a fake accepting
   Jobs implementation for boundary-size tests, separating HTTP size policy from
@@ -174,15 +176,15 @@ Read that design, `api/openapi.yaml`, and `AGENTS.md` before implementation.
   Test invalid job paths returning 400 for status/cancel and 404 for artifacts.
   Assert unknown GET/POST paths are 404, unsupported methods on known routes are
   405, root is exact, and HEAD on GET routes remains supported.
-- [ ] **Write streaming tests:** `TestArtifactResponseStreamsAndCloses` uses a
+- [x] **Write streaming tests:** `TestArtifactResponseStreamsAndCloses` uses a
   gated io.ReadCloser to prove bytes are written before EOF and closure occurs
   on both success and writer failure. Test actual content type/disposition,
   binary bytes, missing/cross-job/corrupt artifacts and literal status classes.
   Keep existing `TestDurableArtifactDownload` and REST/A2A parity tests.
-- [ ] **Run the focused tests before implementation:**
+- [x] **Run the focused tests before implementation:**
   `go test ./internal/api -run 'TestGeneratedREST|TestRESTSubmission|TestRESTRouting|TestArtifactResponse' -count=1`.
   Expected failure: the new strict-adapter/streaming seam is not implemented.
-- [ ] **Implement the adapters and middleware:** load/validate the static
+- [x] **Implement the adapters and middleware:** load/validate the static
   generated spec once when composing the handler; use nethttp-middleware for
   schema validation. Before submission validation/binding, enforce MaxBytesReader,
   decode one RawMessage and require EOF, rewind the bounded body, and normalize
@@ -201,11 +203,11 @@ Read that design, `api/openapi.yaml`, and `AGENTS.md` before implementation.
   Put body limit, health timeout, JSON media type/header values and service
   descriptor constants in their owning API package; reuse existing execution
   identity validation. Tests continue to use literal expectations.
-- [ ] **Verify:** run the focused tests, all `./internal/api` and `./cmd/submit`
+- [x] **Verify:** run the focused tests, all `./internal/api` and `./cmd/submit`
   tests, and `go test -race ./internal/api`. Confirm application/workflow packages
   still do not import `pkg/factoryapi`. Inspect generated routing and artifact
   reads for accidental response buffering.
-- [ ] **Checkpoint:** review and commit only this task's files with
+- [x] **Checkpoint:** review and commit only this task's files with
   `refactor: serve REST through generated strict handlers`.
 
 ## Task 3: Adopt the generated Go client in the submit CLI
@@ -229,7 +231,7 @@ client.go focused. No changes to the A2A SDK implementation.
   ParseSubmitJobResponse/ParseGetJobResponse and map generated values explicitly
   to the CLI's existing application structs. Always close response bodies.
 
-- [ ] **Extend client tests first:** retain `TestConfiguredClientTransportParity`;
+- [x] **Extend client tests first:** retain `TestConfiguredClientTransportParity`;
   add httptest cases for trailing-slash base URLs, successful submission/status,
   canceled context, a stalled server, non-success JSON and text, oversized error
   body, invalid base URL construction, and an unexpected successful status/missing response body. Preserve
@@ -243,11 +245,11 @@ client.go focused. No changes to the A2A SDK implementation.
 
   Cancel the stalled request through context instead of waiting 45 seconds.
   Use generated transport in the exercised REST path; keep A2A parity separate.
-- [ ] **Run the existing/new tests as characterization:**
+- [x] **Run the existing/new tests as characterization:**
   `go test ./cmd/submit -count=1`. Existing compatible cases should pass before
   the refactor. Pin any new failing edge case before changing the client; do
   not force an artificial red test merely for a behavior-preserving replacement.
-- [ ] **Replace the REST transport:** construct/use the generated client and
+- [x] **Replace the REST transport:** construct/use the generated client and
   explicit wire conversions, preserving base URL, timeout and context behavior.
   Return constructor errors through `run()` rather than panicking or discarding
   them; construct the generated REST client only for the REST transport.
@@ -255,10 +257,10 @@ client.go focused. No changes to the A2A SDK implementation.
   `HTTP <status>: <body>` diagnostics. Validate expected successful response
   status/body, close resources, and remove the replaced handwritten REST request
   builder. Keep A2A's SDK and namespaced metadata handling unchanged.
-- [ ] **Verify:** run `go test ./cmd/submit ./internal/api -count=1` and
+- [x] **Verify:** run `go test ./cmd/submit ./internal/api -count=1` and
   `go test -race ./cmd/submit`. Inspect imports: generated client use belongs to
   CLI transport, not to workflow/domain code.
-- [ ] **Checkpoint:** review and commit only this task's files with
+- [x] **Checkpoint:** review and commit only this task's files with
   `refactor: use generated REST client in submit CLI`.
 
 ## Task 4: Reproducible generation, clean builds and documentation
@@ -276,17 +278,17 @@ client.go focused. No changes to the A2A SDK implementation.
   package copies. Generated code is committed input; image builds do not invoke
   the generator. No new runtime executable or database is needed.
 
-- [ ] **Wire CI/builds:** include `api` and `pkg` in formatting checks, add
+- [x] **Wire CI/builds:** include `api` and `pkg` in formatting checks, add
   contract validation/regeneration verification before the normal Go suite,
   and include public transport/CLI packages in relevant race coverage. Preserve
   existing integration resource isolation and image publication workflow.
   Add the `COPY pkg ./pkg` dependency in production and test-controller images.
-- [ ] **Document the public contract/client:** explain where to edit OpenAPI,
+- [x] **Document the public contract/client:** explain where to edit OpenAPI,
   how to regenerate, generated-file ownership, how Go callers construct the
   client, and how to stream/close artifacts. Describe the SDK-managed A2A seam.
   Keep later PostgreSQL/history/JSON capture work clearly separate; do not
   document unimplemented endpoints as available.
-- [ ] **Run final verification:**
+- [x] **Run final verification:**
 
   ```sh
   go generate ./api
@@ -303,12 +305,12 @@ client.go focused. No changes to the A2A SDK implementation.
   script only in an environment with Docker; record an explicit limitation if
   unavailable. Local mock verification does not prove deployed Loki delivery,
   which belongs to later capture rollout.
-- [ ] **Self-review against the spec and AGENTS.md:** confirm every route and
+- [x] **Self-review against the spec and AGENTS.md:** confirm every route and
   failure class has coverage, each generated/application conversion preserves
   its wire contract, streams are owned/closed, no domain imports generated HTTP,
   and constants have the correct owner. Remove helpers and imports made obsolete
   by migration. Verify only intended files changed.
-- [ ] **Checkpoint:** commit the reviewed CI/build/documentation changes with
+- [x] **Checkpoint:** commit the reviewed CI/build/documentation changes with
   `build: verify generated API contracts and client integration`. Request the
   execution method's final independent code review before claiming completion.
 
