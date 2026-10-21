@@ -1,0 +1,8 @@
+DROP INDEX collector_executions_poll;
+DROP INDEX execution_events_attempt_cursor;
+DROP INDEX execution_events_session_cursor;
+DROP INDEX execution_events_job_cursor;
+DROP INDEX source_processing_pending;
+DROP INDEX source_records_session_sequence;
+DROP INDEX source_records_job_received;
+DROP INDEX jobs_repository_state_cursor;
