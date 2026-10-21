@@ -44,18 +44,8 @@ jobs:
             echo 'Run go generate ./api and commit the generated output.'
             exit 1
           fi
-      - name: Run tests
-        run: go test ./... -timeout 120s
-      - name: Ensure the race detector has a C compiler
-        run: |
-          if ! command -v gcc >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y gcc libc6-dev
-          fi
-      - name: Run race checks
-        run: go test -race ./internal/... ./pkg/... ./cmd/... -timeout 120s
-      - name: Run vet
-        run: go vet ./...
+      - name: Run Go tests, race checks and vet
+        run: scripts/ci-go.sh
       - name: Build image and verify recovery and replay
         run: |
           log_file="${RUNNER_TEMP}/factory-integration.log"
@@ -72,6 +62,9 @@ jobs:
             cat "$log_file"
             exit 1
           fi
+      - name: Clean Go test resources
+        if: always()
+        run: scripts/ci-go.sh cleanup
 
   image:
     if: >-
