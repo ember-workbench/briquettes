@@ -3,16 +3,19 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/agent"
 	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/capture"
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/ember-workbench/briquettes/internal/githubpr"
 	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/ember-workbench/briquettes/internal/harness"
+	"github.com/ember-workbench/briquettes/internal/history"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
@@ -26,6 +29,8 @@ type configuration struct {
 	Agent      *agent.Activities
 	GitHub     *githubci.Activities
 	PR         *githubpr.Activities
+	History    capture.Config
+	Model      history.Model
 }
 
 const envWorkerID = "WORKER_ID"
@@ -79,6 +84,16 @@ func loadConfig() (configuration, error) {
 			return c, err
 		}
 		c.Agent = &agent.Activities{Checkouts: c.Git.Client, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts}
+		if native.Backend == harness.BackendCodex || native.Backend == harness.BackendMock {
+			c.History, err = capture.LoadConfig(setting(workspace.EnvRoot, workspace.DefaultRoot))
+			if err != nil {
+				return c, err
+			}
+			if os.Getenv(capture.EnvOutboxDirectory) == "" {
+				c.History.Directory = filepath.Join(c.History.Directory, descriptor.ID)
+			}
+			c.Model = captureModel(native)
+		}
 	}
 	if slices.Contains(descriptor.Operations, githubci.Operation) {
 		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}}

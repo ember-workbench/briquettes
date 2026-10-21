@@ -1,0 +1,3 @@
+{"type":"thread.started","thread_id":"mock-thread"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"mock-answer","type":"agent_message","text":"Mock invocation completed; no model was called. Usage is unknown."}}

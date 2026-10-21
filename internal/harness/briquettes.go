@@ -4,10 +4,13 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 
 	"github.com/ember-workbench/briquettes/internal/process"
 )
@@ -17,6 +20,7 @@ const sessionTempPattern = "factory-session-"
 type Config struct {
 	Backend         string
 	Model           string
+	CLIVersion      string
 	BaseURL         string
 	APIKey          string
 	KeyVariable     string
@@ -39,6 +43,15 @@ type Request struct {
 	ResultSchema   []byte
 	ResultContract string
 	ReadOnly       bool
+	Observer       Observer
+}
+
+// Observer receives original stream bytes before the final process outcome.
+// Its implementation owns telemetry failures; they must not retry model work.
+type Observer interface {
+	Output(stream string, data []byte)
+	ProcessExited(code *int, err error)
+	CaptureError(err error)
 }
 
 // Briquettes adapts a configured native CLI. Temporal scheduling, workspace locking,
@@ -75,7 +88,7 @@ func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string,
 
 func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewing bool) (string, error) {
 	if briquettes.config.Backend == BackendMock {
-		return runStructuredMock(request)
+		return runObservedMock(request)
 	}
 	if briquettes.config.APIKey == "" {
 		return "", fmt.Errorf("set %s for the %s backend", briquettes.config.KeyVariable, briquettes.config.Backend)
@@ -87,12 +100,19 @@ func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewin
 	return briquettes.runCodex(ctx, request, reviewing)
 }
 
-func (briquettes *Briquettes) execute(ctx context.Context, request Request, name string, args []string) error {
+func (briquettes *Briquettes) execute(ctx context.Context, request Request, name string, args []string) (resultErr error) {
 	log, err := os.Create(request.LogPath)
 	if err != nil {
 		return fmt.Errorf("create harness log: %w", err)
 	}
-	defer log.Close()
+	defer func() {
+		err := log.Close()
+		if err != nil && request.Observer != nil {
+			request.Observer.CaptureError(err)
+		} else {
+			resultErr = errors.Join(resultErr, err)
+		}
+	}()
 
 	// CommandContext uses the activity's context and deadline. The Go worker
 	// starts the harness; Codex/Claude still owns all model/tool execution.
@@ -104,13 +124,62 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 	command.Stdin = strings.NewReader(request.Prompt)
 	command.Stdout = log
 	command.Stderr = log
+	if request.Observer != nil {
+		output := &observedLog{file: log, observer: request.Observer}
+		// os/exec drains distinct non-file writers concurrently and joins both
+		// copy goroutines during Wait, before process exit is observed below.
+		command.Stdout = streamOutput{log: output, stream: streamStdout}
+		command.Stderr = streamOutput{log: output, stream: streamStderr}
+	}
 	if request.SessionDir != "" {
 		command.Env = briquettes.sessionEnvironment(request.SessionDir)
 	}
-	if err := process.Run(ctx, command); err != nil {
+	err = process.Run(ctx, command)
+	if request.Observer != nil {
+		var code *int
+		if command.ProcessState != nil {
+			value := command.ProcessState.ExitCode()
+			code = &value
+		}
+		request.Observer.ProcessExited(code, err)
+	}
+	if err != nil {
 		return fmt.Errorf("%s failed: %w; log: %s", name, err, request.LogPath)
 	}
 	return nil
+}
+
+const (
+	streamStdout = "stdout"
+	streamStderr = "stderr"
+)
+
+type observedLog struct {
+	mu       sync.Mutex
+	file     *os.File
+	observer Observer
+	failed   bool
+}
+type streamOutput struct {
+	log    *observedLog
+	stream string
+}
+
+func (w streamOutput) Write(data []byte) (int, error) {
+	w.log.observer.Output(w.stream, data)
+	w.log.mu.Lock()
+	defer w.log.mu.Unlock()
+	if !w.log.failed {
+		n, err := w.log.file.Write(data)
+		if err == nil && n != len(data) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			w.log.failed = true
+			w.log.observer.CaptureError(err)
+		}
+	}
+	return len(data), nil
 }
 
 // Result selectors identify the structured response requested from the harness.

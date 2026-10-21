@@ -59,3 +59,19 @@ func runStructuredMock(request Request) (string, error) {
 		return "", fmt.Errorf("unsupported mock result contract %s", request.ResultContract)
 	}
 }
+
+//go:embed fixtures/mock-session.jsonl
+var mockSessionOutput []byte
+
+func runObservedMock(request Request) (string, error) {
+	response, err := runStructuredMock(request)
+	if request.Observer != nil {
+		request.Observer.Output(streamStdout, mockSessionOutput)
+		code := 0
+		if err != nil {
+			code = 1
+		}
+		request.Observer.ProcessExited(&code, err)
+	}
+	return response, err
+}

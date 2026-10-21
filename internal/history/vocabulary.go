@@ -24,6 +24,7 @@ const (
 	CodexJSONL        = "codex.exec.jsonl"
 	CodexVersion      = "0.162.1"
 	UsageScopeTurn    = "turn"
+	UsageScopeSession = "session"
 	EventPayloadLimit = 64 << 10
 )
 

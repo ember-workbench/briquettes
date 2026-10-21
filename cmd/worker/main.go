@@ -3,6 +3,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"os"
 
@@ -19,7 +21,7 @@ func main() {
 		os.Exit(1)
 	}
 }
-func run() error {
+func run() (resultErr error) {
 	c, err := loadConfig()
 	if err != nil {
 		return err
@@ -29,6 +31,11 @@ func run() error {
 		return err
 	}
 	defer connection.Close()
+	history, err := startHistory(context.Background(), &c)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, history.Close()) }()
 	// This queue serves one durable worker identity. Serial activities preserve
 	// private-workspace continuity; additional replicas need explicit storage fencing.
 	executor := worker.New(connection, c.Descriptor.Queue, worker.Options{MaxConcurrentActivityExecutionSize: 1})

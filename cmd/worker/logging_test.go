@@ -42,5 +42,7 @@ func TestActivityLogsInheritInvocationAndAttempt(t *testing.T) {
 		require.Equal(t, float64(1), record["attempt"])
 		require.NotEmpty(t, record["scheduler_run_id"])
 		require.NotEmpty(t, record["activity_id"])
+		require.NotEmpty(t, record["execution_id"])
+		require.NotEmpty(t, record["attempt_id"])
 	}
 }

@@ -26,24 +26,24 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
 		return result, err
 	}
-	response, err := a.invoke(ctx, lease, input.Invocation, input.AgentContext)
-	if err != nil {
-		return result, err
-	}
+
 	var answer struct {
 		Summary string `json:"summary"`
 		Report  string `json:"report"`
 	}
-	if err := decodeResponse(response, &answer); err != nil {
-		return result, err
-	}
-	if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || strings.TrimSpace(answer.Report) == "" {
-		return result, fmt.Errorf("report needs summary and content")
-	}
-	ref, err := a.Artifacts.Put(ctx, input.JobID, "text/markdown", strings.NewReader(answer.Report))
-	if err != nil {
-		return result, err
-	}
-	result = ReportResult{Outcome: OutcomeCompleted, Summary: answer.Summary, Report: ref}
-	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
+	err = a.invoke(ctx, lease, input.Invocation, input.AgentContext, func(response string) error {
+		if err := decodeResponse(response, &answer); err != nil {
+			return err
+		}
+		if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || strings.TrimSpace(answer.Report) == "" {
+			return fmt.Errorf("report needs summary and content")
+		}
+		ref, err := a.Artifacts.Put(ctx, input.JobID, "text/markdown", strings.NewReader(answer.Report))
+		if err != nil {
+			return err
+		}
+		result = ReportResult{Outcome: OutcomeCompleted, Summary: answer.Summary, Report: ref}
+		return a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
+	})
+	return result, err
 }

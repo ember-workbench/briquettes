@@ -21,6 +21,7 @@ RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o 
 ARG CODEX_VERSION=0.162.1
 ARG CLAUDE_VERSION=2.1.287
 RUN npm install -g @openai/codex@${CODEX_VERSION} @anthropic-ai/claude-code@${CLAUDE_VERSION}
+ENV CODEX_VERSION=${CODEX_VERSION}
 COPY --from=build /usr/local/go /usr/local/go
 RUN ln -s /usr/local/go/bin/go /usr/local/bin/go \
     && ln -s /usr/local/go/bin/gofmt /usr/local/bin/gofmt

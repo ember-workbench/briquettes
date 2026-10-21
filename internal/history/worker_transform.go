@@ -37,7 +37,7 @@ func (WorkerTransformer) Transform(ctx context.Context, record Record, body []by
 			return TransformResult{}, err
 		}
 		event.Payload = payload
-	case SessionStarted, SessionContext, ProcessExited, ResponseAccepted, SessionFinished, StreamsCompleted, CaptureDegraded:
+	case SessionStarted, SessionContext, ProcessExited, ResponseAccepted, SessionFinished, StreamsCompleted, CaptureDegraded, UsageReported:
 		if !json.Valid(body) {
 			return TransformResult{}, fmt.Errorf("%w: worker JSON", ErrInvalid)
 		}

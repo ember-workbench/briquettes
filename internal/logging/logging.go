@@ -12,6 +12,9 @@ import (
 // Correlation field names are shared by HTTP and activity logging.
 const (
 	RequestID      = "request_id"
+	ExecutionID    = "execution_id"
+	AttemptID      = "attempt_id"
+	SessionID      = "session_id"
 	JobID          = "job_id"
 	Workflow       = "workflow"
 	StepID         = "step_id"

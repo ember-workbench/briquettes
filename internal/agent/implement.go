@@ -46,17 +46,16 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 		return result, err
 	}
 	if !found {
-		response, err := a.invoke(ctx, lease, input.Invocation, input.AgentContext)
+		err = a.invoke(ctx, lease, input.Invocation, input.AgentContext, func(response string) error {
+			if err := decodeResponse(response, &answer); err != nil {
+				return err
+			}
+			if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
+				return fmt.Errorf("agent must return a summary and valid commit_message")
+			}
+			return accepted.SaveReceipt(ctx, input.Invocation, digest, answer)
+		})
 		if err != nil {
-			return result, err
-		}
-		if err := decodeResponse(response, &answer); err != nil {
-			return result, err
-		}
-		if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
-			return result, fmt.Errorf("agent must return a summary and valid commit_message")
-		}
-		if err := accepted.SaveReceipt(ctx, input.Invocation, digest, answer); err != nil {
 			return result, err
 		}
 	}

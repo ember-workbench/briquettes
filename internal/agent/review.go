@@ -37,26 +37,26 @@ func (a *Activities) Review(ctx context.Context, input AgentReviewInput) (AgentR
 	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
 		return result, err
 	}
-	response, err := a.invoke(ctx, lease, input.Invocation, input.AgentContext)
-	if err != nil {
-		return result, err
-	}
+
 	var answer struct {
 		Summary       string `json:"summary"`
 		Approved      *bool  `json:"approved"`
 		Feedback      string `json:"feedback"`
 		CommitMessage string `json:"commit_message"`
 	}
-	if err := decodeResponse(response, &answer); err != nil {
-		return result, err
-	}
-	if answer.Approved == nil || strings.TrimSpace(answer.Summary) == "" || (!*answer.Approved && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > ReviewFeedbackLimit || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
-		return result, fmt.Errorf("invalid review decision, summary or feedback")
-	}
-	outcome := OutcomeChangesRequested
-	if *answer.Approved {
-		outcome = OutcomeApproved
-	}
-	result = AgentReviewResult{Outcome: outcome, Summary: answer.Summary, Feedback: answer.Feedback, CommitMessage: answer.CommitMessage}
-	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
+	err = a.invoke(ctx, lease, input.Invocation, input.AgentContext, func(response string) error {
+		if err := decodeResponse(response, &answer); err != nil {
+			return err
+		}
+		if answer.Approved == nil || strings.TrimSpace(answer.Summary) == "" || (!*answer.Approved && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > ReviewFeedbackLimit || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
+			return fmt.Errorf("invalid review decision, summary or feedback")
+		}
+		outcome := OutcomeChangesRequested
+		if *answer.Approved {
+			outcome = OutcomeApproved
+		}
+		result = AgentReviewResult{Outcome: outcome, Summary: answer.Summary, Feedback: answer.Feedback, CommitMessage: answer.CommitMessage}
+		return a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
+	})
+	return result, err
 }

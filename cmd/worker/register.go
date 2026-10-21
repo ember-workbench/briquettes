@@ -12,6 +12,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/ember-workbench/briquettes/internal/githubpr"
 	"github.com/ember-workbench/briquettes/internal/gitops"
+	"github.com/ember-workbench/briquettes/internal/history"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
@@ -36,7 +37,9 @@ func guard[I invocationInput, O any](descriptor definition.WorkerDescriptor, cal
 		if activity.IsActivity(ctx) {
 			info := activity.GetInfo(ctx)
 			logging.Enrich(ctx, slog.String(logging.ActivityID, info.ActivityID), slog.String(logging.ActivityType, info.ActivityType.Name),
-				slog.String(logging.SchedulerRunID, info.WorkflowExecution.RunID), slog.Int(logging.Attempt, int(info.Attempt)))
+				slog.String(logging.SchedulerRunID, info.WorkflowExecution.RunID), slog.Int(logging.Attempt, int(info.Attempt)),
+				slog.String(logging.ExecutionID, history.ExecutionID(info.WorkflowNamespace, inv.JobID, info.WorkflowExecution.RunID)),
+				slog.String(logging.AttemptID, history.AttemptID(info.WorkflowNamespace, inv.JobID, info.WorkflowExecution.RunID, info.ActivityID, int(info.Attempt))))
 		}
 		started := time.Now()
 		slog.InfoContext(ctx, "activity started")
