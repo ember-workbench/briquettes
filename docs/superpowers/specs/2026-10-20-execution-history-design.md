@@ -1,10 +1,12 @@
 # Execution history foundation — Codex first
 
-Status: Draft for user review. This is a design, not authorization to implement.
+Status: Approved for implementation in this conversation. The OpenAPI foundation
+and scoped structured logging are implemented; collection/history work continues
+on the same `feat/execution-history` branch.
 
 Prerequisite: the independently reviewable
 [OpenAPI-first REST foundation](2026-10-20-openapi-foundation-design.md), with its
-draft contract in `api/openapi.yaml`, precedes the history implementation here.
+contract in `api/openapi.yaml`, precedes the history implementation here.
 
 ## Purpose and first delivery
 
@@ -387,10 +389,10 @@ artifact responses in that migration and SSE response visitors in the history
 delivery; do not promise automatic streaming behavior based solely on a
 generator's development README.
 
-Review this contract before implementing database, capture, or handler code.
-Database shape follows the agreed domain/contract rather than becoming the public
-wire schema by accident. Additional user requirements are still being gathered;
-do not treat the current draft as a finalized implementation specification.
+Define and validate the history contract before implementing database, capture,
+or handler code. Database shape follows the agreed domain/contract rather than
+becoming the public wire schema by accident. Preserve the approved boundaries
+and record implementation rulings in the execution ledger.
 
 Add `POST /internal/history/records` for authenticated batch ingestion. Keep
 batch sizes bounded and accept typed inline data or existing artifact references.
