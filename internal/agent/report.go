@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
@@ -23,27 +24,45 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 	if err != nil {
 		return result, err
 	}
-	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
+	if found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
 		return result, err
 	}
 
+	if a.Publisher == nil {
+		return result, fmt.Errorf("report content publisher is not configured")
+	}
+	accepted, err := artifact.New(filepath.Join(lease.Dir(), acceptedReportsDirectory))
+	if err != nil {
+		return result, err
+	}
 	var answer struct {
 		Summary string `json:"summary"`
 		Report  string `json:"report"`
 	}
-	err = a.invoke(ctx, lease, input.Invocation, input.AgentContext, func(response string) error {
-		if err := decodeResponse(response, &answer); err != nil {
-			return err
-		}
-		if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || strings.TrimSpace(answer.Report) == "" {
-			return fmt.Errorf("report needs summary and content")
-		}
-		ref, err := a.Artifacts.Put(ctx, input.JobID, "text/markdown", strings.NewReader(answer.Report))
+	found, err := accepted.LoadReceipt(ctx, input.Invocation, digest, &answer)
+	if err != nil {
+		return result, err
+	}
+	if !found {
+		err = a.invoke(ctx, lease, input.Invocation, input.AgentContext, func(response string) error {
+			if err := decodeResponse(response, &answer); err != nil {
+				return err
+			}
+			if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || strings.TrimSpace(answer.Report) == "" {
+				return fmt.Errorf("report needs summary and content")
+			}
+			return accepted.SaveReceipt(ctx, input.Invocation, digest, answer)
+		})
 		if err != nil {
-			return err
+			return result, err
 		}
-		result = ReportResult{Outcome: OutcomeCompleted, Summary: answer.Summary, Report: ref}
-		return a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
-	})
-	return result, err
+	}
+	ref, err := a.Publisher.Put(ctx, input.JobID, reportMediaType, strings.NewReader(answer.Report))
+	if err != nil {
+		return result, err
+	}
+	result = ReportResult{Outcome: OutcomeCompleted, Summary: answer.Summary, Report: ref}
+	return result, a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result)
 }
+
+const reportMediaType = "text/markdown"

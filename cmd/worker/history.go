@@ -6,7 +6,6 @@ import (
 	"net/url"
 
 	"github.com/ember-workbench/briquettes/internal/capture"
-	"github.com/ember-workbench/briquettes/internal/factoryclient"
 	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/history"
 )
@@ -41,18 +40,14 @@ type historyRuntime struct {
 }
 
 func startHistory(ctx context.Context, config *configuration) (*historyRuntime, error) {
-	if !config.History.Enabled() {
+	if !config.History.Enabled() || (config.Model.Backend != harness.BackendCodex && config.Model.Backend != harness.BackendMock) {
 		return nil, nil
 	}
 	box, err := capture.OpenOutbox(config.History.Directory, config.History.Capacity)
 	if err != nil {
 		return nil, err
 	}
-	client, err := factoryclient.New(config.History.URL, config.History.Token)
-	if err != nil {
-		return nil, errors.Join(err, box.Close())
-	}
-	sender, err := capture.NewSender(box, client)
+	sender, err := capture.NewSender(box, config.Publisher)
 	if err != nil {
 		return nil, errors.Join(err, box.Close())
 	}

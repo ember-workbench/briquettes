@@ -10,10 +10,15 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
+type ReceiptStore interface {
+	LoadReceipt(context.Context, execution.Invocation, string, any) (bool, error)
+	SaveReceipt(context.Context, execution.Invocation, string, any) error
+}
+
 // Activities adapts leased Git work and durable receipts to Temporal activities.
 type Activities struct {
 	Workspaces *workspace.Manager
-	Artifacts  *artifact.Store
+	Receipts   ReceiptStore
 	Client     *Client
 }
 
@@ -51,7 +56,7 @@ func (a *Activities) Checkout(ctx context.Context, input CheckoutInput) (Checkou
 	if err != nil {
 		return result, activityError(err)
 	}
-	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
+	return result, a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result)
 }
 
 // Commit completes the accepted edits without rerunning the agent.
@@ -80,12 +85,12 @@ func (a *Activities) Push(ctx context.Context, input PushInput) (PushResult, err
 	if err != nil {
 		return result, err
 	}
-	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
+	if found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
 		return result, err
 	}
 	result, err = a.Client.push(ctx, input, lease)
 	if err != nil {
 		return result, activityError(err)
 	}
-	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
+	return result, a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result)
 }

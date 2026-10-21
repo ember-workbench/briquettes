@@ -27,12 +27,12 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 	if err != nil {
 		return result, err
 	}
-	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil {
+	if found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil {
 		return result, err
 	} else if found {
 		return result, nil
 	}
-	// Preserve answer acceptance independently of the shared result store.
+	// Preserve answer acceptance independently of the completion receipt store.
 	accepted, err := artifact.New(filepath.Join(lease.Dir(), acceptedImplementationsDirectory))
 	if err != nil {
 		return result, err
@@ -60,5 +60,5 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 		}
 	}
 	result = ImplementationResult{Outcome: OutcomeCompleted, Summary: answer.Summary, CommitMessage: answer.CommitMessage}
-	return result, a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
+	return result, a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result)
 }

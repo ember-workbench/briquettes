@@ -34,7 +34,7 @@ func (a *Activities) Review(ctx context.Context, input AgentReviewInput) (AgentR
 	if err != nil {
 		return result, err
 	}
-	if found, err := a.Artifacts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
+	if found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
 		return result, err
 	}
 
@@ -56,7 +56,7 @@ func (a *Activities) Review(ctx context.Context, input AgentReviewInput) (AgentR
 			outcome = OutcomeApproved
 		}
 		result = AgentReviewResult{Outcome: outcome, Summary: answer.Summary, Feedback: answer.Feedback, CommitMessage: answer.CommitMessage}
-		return a.Artifacts.SaveReceipt(ctx, input.Invocation, digest, result)
+		return a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result)
 	})
 	return result, err
 }

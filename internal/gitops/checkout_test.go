@@ -24,7 +24,7 @@ func TestCandidateCheckoutRetriesPreserveFilesAndNewVisitsAreFresh(t *testing.T)
 	require.NoError(t, err)
 	manager, err := workspace.New(t.TempDir(), "reviewer")
 	require.NoError(t, err)
-	reviewer := &Activities{Workspaces: manager, Artifacts: coder.Artifacts, Client: &Client{GitEnv: coder.Client.GitEnv}}
+	reviewer := &Activities{Workspaces: manager, Receipts: coder.Receipts, Client: &Client{GitEnv: coder.Client.GitEnv}}
 	in := CheckoutInput{Invocation: invocation("checkout-reviewer"), Workspace: testWorkspace("checkout-reviewer"), Candidate: &committed.Candidate}
 	in.WorkerID = "reviewer"
 	_, err = reviewer.Checkout(ctx, in)

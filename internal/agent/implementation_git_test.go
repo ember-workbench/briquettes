@@ -32,7 +32,7 @@ func implementationFixture(t *testing.T) (*Activities, *fakeHarness, Implementat
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Artifacts = store
+	a.Receipts = store
 	remote := filepath.Join(root, "remote.git")
 	gitCommand(t, root, "init", "--bare", "--initial-branch=main", remote)
 	seed := filepath.Join(root, "seed")
@@ -46,7 +46,7 @@ func implementationFixture(t *testing.T) (*Activities, *fakeHarness, Implementat
 	gitCommand(t, seed, "add", ".")
 	gitCommand(t, seed, "commit", "-m", "baseline")
 	gitCommand(t, seed, "push", remote, "main")
-	git := &gitops.Activities{Workspaces: a.Workspaces, Artifacts: store, Client: &gitops.Client{GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}}
+	git := &gitops.Activities{Workspaces: a.Workspaces, Receipts: store, Client: &gitops.Client{GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}}
 	a.Checkouts = git.Client
 	input.Workspace = workspace.For(input.Invocation, a.Workspaces.Owner())
 	input.Repository = "https://github.com/example/project.git"

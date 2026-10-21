@@ -12,6 +12,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/capture"
 	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/factoryclient"
 	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/ember-workbench/briquettes/internal/githubpr"
 	"github.com/ember-workbench/briquettes/internal/gitops"
@@ -26,17 +27,21 @@ import (
 type configuration struct {
 	Descriptor definition.WorkerDescriptor
 	Workspaces *workspace.Manager
-	Artifacts  *artifact.Store
+	Receipts   *artifact.Store
 	Git        *gitops.Activities
 	Agent      *agent.Activities
 	GitHub     *githubci.Activities
 	PR         *githubpr.Activities
 	History    capture.Config
 	Model      history.Model
+	Publisher  *factoryclient.Client
 	activities *activityLifecycle
 }
 
-const envWorkerID = "WORKER_ID"
+const (
+	envWorkerID              = "WORKER_ID"
+	privateReceiptsDirectory = "receipts"
+)
 
 func loadConfig() (configuration, error) {
 	var c configuration
@@ -64,7 +69,7 @@ func loadConfig() (configuration, error) {
 		}
 	}
 	if needsWorkspace {
-		c.Artifacts, err = artifact.New(setting(artifact.EnvDirectory, artifact.DefaultDirectory))
+		c.Receipts, err = artifact.New(setting(artifact.EnvDirectory, filepath.Join(setting(workspace.EnvRoot, workspace.DefaultRoot), privateReceiptsDirectory, descriptor.ID)))
 		if err != nil {
 			return c, err
 		}
@@ -72,7 +77,7 @@ func loadConfig() (configuration, error) {
 		if err != nil {
 			return c, err
 		}
-		c.Git = &gitops.Activities{Workspaces: c.Workspaces, Artifacts: c.Artifacts, Client: &gitops.Client{AuthorName: os.Getenv(gitops.EnvAuthorName), AuthorEmail: os.Getenv(gitops.EnvAuthorEmail)}}
+		c.Git = &gitops.Activities{Workspaces: c.Workspaces, Receipts: c.Receipts, Client: &gitops.Client{AuthorName: os.Getenv(gitops.EnvAuthorName), AuthorEmail: os.Getenv(gitops.EnvAuthorEmail)}}
 	}
 	if slices.Contains(descriptor.Operations, agent.Operation) {
 		native, err := harness.LoadConfig()
@@ -86,17 +91,23 @@ func loadConfig() (configuration, error) {
 		if err != nil {
 			return c, err
 		}
-		c.Agent = &agent.Activities{Checkouts: c.Git.Client, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts, StdoutLogger: slog.New(logging.NewHandler(slog.NewJSONHandler(os.Stdout, nil))), StderrLogger: slog.New(logging.NewHandler(slog.NewJSONHandler(os.Stderr, nil)))}
-		if native.Backend == harness.BackendCodex || native.Backend == harness.BackendMock {
-			c.History, err = capture.LoadConfig(setting(workspace.EnvRoot, workspace.DefaultRoot))
+		c.Agent = &agent.Activities{Checkouts: c.Git.Client, Harness: briquettes, Workspaces: c.Workspaces, Receipts: c.Receipts, StdoutLogger: slog.New(logging.NewHandler(slog.NewJSONHandler(os.Stdout, nil))), StderrLogger: slog.New(logging.NewHandler(slog.NewJSONHandler(os.Stderr, nil)))}
+		c.History, err = capture.LoadConfig(setting(workspace.EnvRoot, workspace.DefaultRoot))
+		if err != nil {
+			return c, err
+		}
+		if os.Getenv(capture.EnvOutboxDirectory) == "" {
+			c.History.Directory = filepath.Join(c.History.Directory, descriptor.ID)
+		}
+		if c.History.Enabled() {
+			c.Publisher, err = factoryclient.New(c.History.URL, c.History.Token)
 			if err != nil {
 				return c, err
 			}
-			if os.Getenv(capture.EnvOutboxDirectory) == "" {
-				c.History.Directory = filepath.Join(c.History.Directory, descriptor.ID)
-			}
-			c.Model = captureModel(native)
+			c.Agent.Publisher = c.Publisher
 		}
+		c.Model = captureModel(native)
+
 	}
 	if slices.Contains(descriptor.Operations, githubci.Operation) {
 		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}}

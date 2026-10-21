@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -33,12 +34,21 @@ type CheckoutVerifier interface {
 	VerifyCheckout(context.Context, gitops.CandidateRef, *workspace.Lease) error
 }
 
+type ContentPublisher interface {
+	Put(context.Context, string, string, io.Reader) (artifact.Ref, error)
+}
+type ReceiptStore interface {
+	LoadReceipt(context.Context, execution.Invocation, string, any) (bool, error)
+	SaveReceipt(context.Context, execution.Invocation, string, any) error
+}
+
 // Activities binds one private worker workspace and harness to typed agent work.
 // Worker routing alone does not grant this worker another worker’s credentials.
 type Activities struct {
 	Harness                    Harness
 	Workspaces                 *workspace.Manager
-	Artifacts                  *artifact.Store
+	Receipts                   ReceiptStore
+	Publisher                  ContentPublisher
 	Checkouts                  CheckoutVerifier
 	Capture                    *capture.Factory
 	StdoutLogger, StderrLogger *slog.Logger
@@ -47,6 +57,7 @@ type Activities struct {
 const (
 	notesDirectory                   = "notes"
 	acceptedImplementationsDirectory = "accepted-implementations"
+	acceptedReportsDirectory         = "accepted-reports"
 	invocationLogPattern             = ".invoke-%s-%d-"
 	sessionDirectory                 = "session"
 	heartbeatInterval                = 10 * time.Second
@@ -66,7 +77,7 @@ func (a *Activities) acquire(ctx context.Context, inv execution.Invocation, inpu
 }
 
 // invoke creates an independent session home beside the persistent workspace.
-// The session is removed on return; its invocation log stays for diagnosis.
+// The CLI session is removed on return; process output goes to container logs.
 // A retry can inspect partial working files without resuming a conversation.
 func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv execution.Invocation, input AgentContext, accept func(string) error) error {
 	checkout, notes := lease.Path(), ""
