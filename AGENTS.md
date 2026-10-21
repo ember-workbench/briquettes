@@ -1,8 +1,52 @@
 # Coding conventions
 
+## Branches and commits
+
+Use semantic branch names: `<type>/<short-kebab-case-description>`, such as
+`feat/execution-history` or `fix/worker-recovery`. Use Conventional Commits:
+`<type>(<optional-scope>): <description>`, with types such as `feat`, `fix`,
+`refactor`, `perf`, `docs`, `test`, `build`, `ci`, and `chore`. Keep commits
+focused on one reviewable change and name the resulting behavior or purpose.
+
+## Constants
+
 Use named constants for shared domain/protocol values, filesystem conventions,
 and operational limits. Define each constant in the package that owns its meaning
 and reuse existing constants across validation, dispatch, registration, and loading.
 Keep unrelated values separate even when their current literals happen to match.
 Tests should use literal expected values when checking an external contract, so
 changing a production constant cannot silently change the expectation too.
+
+## Responsibilities
+
+Keep HTTP handlers focused on transport translation, application services on
+behavior, and repositories on persistence. Reuse existing modules and add a layer
+when it owns meaningful behavior. Define narrow interfaces at their consumers
+when substitution or testing needs them; otherwise prefer concrete types.
+Keep dependency construction in the executable composition roots.
+
+## Go implementation
+
+Propagate request/activity contexts through I/O. Make ownership and closure of
+streams, connections, goroutines, and transactions explicit. Bound memory use
+when reading bodies or streaming output. Handle errors explicitly, preserve
+cancellation and error classification, and wrap with context using `%w` where
+callers need `errors.Is` or `errors.As`. Use standard-library HTTP methods and
+status constants. Keep changes focused on the requested behavior.
+
+## HTTP contracts and generation
+
+Define REST changes in the checked-in OpenAPI contract before implementing them.
+Generate Go wire types, server interfaces/routing, and clients from that contract;
+keep domain/workflow types independent of generated transport types. Use the
+standard-library `net/http` server. Keep generated output unedited, pin generation
+tools, and check reproducible generation in CI. Validate requests and test wire
+contracts in addition to implementing the generated interfaces.
+
+## Database changes
+
+Manage schema changes through checked-in, ordered SQL up/down migrations using
+`golang-migrate/migrate/v4`. Keep applied migrations immutable, run migrations
+through an explicit migration command, and verify fresh installation and upgrades
+with existing data. Repositories own SQL and transactions; services own when
+application operations commit atomically.
