@@ -29,7 +29,7 @@ const (
 	positionWidth              = 20
 	directoryPermissions       = 0700
 	recordPermissions          = 0600
-	recordDiskLimit      int64 = 512 << 10
+	recordDiskLimit      int64 = 8 << 20
 )
 
 var (

@@ -61,10 +61,10 @@ func (s *Store) Put(ctx context.Context, jobID, mediaType string, source io.Read
 	if _, err := io.Copy(io.MultiWriter(f, hash), contextReader{ctx, source}); err != nil {
 		return ref, err
 	}
-	ref.Digest = hex.EncodeToString(hash.Sum(nil))
-	ref.MediaType = mediaType
-	identity := sha256.Sum256([]byte(mediaType + "\x00" + ref.Digest))
-	ref.ID = hex.EncodeToString(identity[:])
+	ref, err = NewReference(mediaType, hex.EncodeToString(hash.Sum(nil)))
+	if err != nil {
+		return ref, err
+	}
 	if err := f.Sync(); err != nil {
 		return ref, err
 	}

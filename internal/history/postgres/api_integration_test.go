@@ -123,7 +123,7 @@ func TestHistoryIngestionAuthorizationAndLimits(t *testing.T) {
 	large, err := client.IngestHistoryRecordsWithResponse(ctx, wire.RecordBatch{Records: batch})
 	require.NoError(t, err)
 	require.Equal(t, 413, large.StatusCode())
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/internal/history/records", io.MultiReader(strings.NewReader(strings.Repeat(" ", 8388608)), strings.NewReader(`{"records":[]}`)))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/internal/history/records", io.MultiReader(strings.NewReader(strings.Repeat(" ", 16777216)), strings.NewReader(`{"records":[]}`)))
 	require.NoError(t, err)
 	request.Header.Set("Authorization", "Bearer synthetic-ingestion")
 	response, err := server.Client().Do(request)

@@ -12,11 +12,11 @@ const (
 	SourceCodex                  = "codex"
 	SourceScheduler              = "scheduler"
 	FormatVersion                = "1"
-	InlineBodyLimit        int64 = 256 << 10
+	InlineBodyLimit        int64 = 4 << 20
 	ParsingBodyLimit       int64 = 16 << 20
 	BatchRecordLimit             = 128
-	BatchBodyLimit         int64 = 4 << 20
-	HTTPBodyLimit          int64 = 8 << 20
+	BatchBodyLimit         int64 = 8 << 20
+	HTTPBodyLimit          int64 = 16 << 20
 	DefaultPageSize              = 100
 	MaxPageSize                  = 500
 	ProcessingPoll               = 250 * time.Millisecond

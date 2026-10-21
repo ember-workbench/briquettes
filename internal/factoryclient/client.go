@@ -1,0 +1,44 @@
+// Package factoryclient adapts the generated internal publication operations.
+package factoryclient
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/ember-workbench/briquettes/internal/history/transport"
+	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
+)
+
+const (
+	UploadTimeout    = 2 * time.Minute
+	IngestTimeout    = 10 * time.Second
+	receiptBodyLimit = 64 << 10
+)
+
+type Client struct{ client *wire.Client }
+type ResponseError struct{ StatusCode int }
+
+func (e *ResponseError) Error() string {
+	return fmt.Sprintf("factory publication returned HTTP %d", e.StatusCode)
+}
+func New(baseURL, token string) (*Client, error) {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return nil, fmt.Errorf("history ingestion URL must be an absolute HTTP(S) base URL without credentials, query or fragment")
+	}
+	if strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n\t ") {
+		return nil, fmt.Errorf("history ingestion token must be nonempty without whitespace")
+	}
+	client, err := wire.NewClient(baseURL, wire.WithHTTPClient(&http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}), wire.WithRequestEditorFn(func(ctx context.Context, r *http.Request) error {
+		r.Header.Set(transport.AuthorizationHeader, transport.AuthorizationScheme+" "+token)
+		return nil
+	}))
+	if err != nil {
+		return nil, err
+	}
+	return &Client{client: client}, nil
+}

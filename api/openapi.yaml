@@ -221,6 +221,55 @@ paths:
               example: "404 page not found\n"
         '500':
           $ref: '#/components/responses/OperationalError'
+  /internal/jobs/{id}/artifacts:
+    parameters:
+      - $ref: '#/components/parameters/JobID'
+    post:
+      operationId: UploadArtifact
+      tags: [Artifacts]
+      security:
+        - HistoryIngestion: []
+      description: |
+        Stream at most 64 MiB into API-owned durable storage before acknowledgement.
+        Accepts application/json, application/x-ndjson, text/markdown and
+        application/octet-stream. Identity includes the supplied content type.
+        Repeating identical bytes and media type returns the identical reference.
+      parameters:
+        - name: Content-Type
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          '*/*':
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Durable content reference
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtifactReference'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/HistoryUnauthorized'
+        '413':
+          $ref: '#/components/responses/HistoryTooLarge'
+        '415':
+          description: Unsupported content type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/OperationalError'
+        '503':
+          $ref: '#/components/responses/HistoryUnavailable'
   "/internal/history/records":
     "post":
       "operationId": "IngestHistoryRecords"
@@ -228,7 +277,7 @@ paths:
         - "History"
       "security":
         - "HistoryIngestion": []
-      "description": "Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents."
+      "description": "Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents."
       "requestBody":
         "required": true
         "content":
@@ -650,7 +699,7 @@ components:
         "inline":
           "type": "string"
           "format": "byte"
-          "description": "Exact original bytes, base64-encoded."
+          "description": "Exact original bytes, base64-encoded. At most 4 MiB decoded; larger bodies require an uploaded artifact reference."
         "artifact":
           "$ref": "#/components/schemas/ArtifactReference"
       "required":

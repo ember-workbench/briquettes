@@ -451,7 +451,7 @@ type SessionModelSelectionPolicy string
 type SourceBody struct {
 	Artifact *ArtifactReference `json:"artifact,omitempty"`
 
-	// Inline Exact original bytes, base64-encoded.
+	// Inline Exact original bytes, base64-encoded. At most 4 MiB decoded; larger bodies require an uploaded artifact reference.
 	Inline *[]byte `json:"inline,omitempty"`
 	Size   int64   `json:"size"`
 	union  json.RawMessage
@@ -566,6 +566,11 @@ type JobNotFound = Error
 
 // OperationalError defines model for OperationalError.
 type OperationalError = Error
+
+// UploadArtifactParams defines parameters for UploadArtifact.
+type UploadArtifactParams struct {
+	ContentType string `json:"Content-Type"`
+}
 
 // ListJobsParams defines parameters for ListJobs.
 type ListJobsParams struct {
@@ -815,14 +820,23 @@ type ClientInterface interface {
 	// IngestHistoryRecordsWithBody performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+	// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	IngestHistoryRecordsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// IngestHistoryRecords performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+	// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	IngestHistoryRecords(ctx context.Context, body IngestHistoryRecordsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UploadArtifactWithBody performs a POST /internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Stream at most 64 MiB into API-owned durable storage before acknowledgement.
+	// Accepts application/json, application/x-ndjson, text/markdown and
+	// application/octet-stream. Identity includes the supplied content type.
+	// Repeating identical bytes and media type returns the identical reference.
+	UploadArtifactWithBody(ctx context.Context, id JobID, params *UploadArtifactParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListJobs performs a GET /jobs (the `ListJobs` operationId) request.
 	ListJobs(ctx context.Context, params *ListJobsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -939,7 +953,7 @@ func (c *Client) GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (
 // IngestHistoryRecordsWithBody performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
 // with any type of body and a specified content type.
 //
-// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 func (c *Client) IngestHistoryRecordsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewIngestHistoryRecordsRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -955,9 +969,28 @@ func (c *Client) IngestHistoryRecordsWithBody(ctx context.Context, contentType s
 // IngestHistoryRecords performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 func (c *Client) IngestHistoryRecords(ctx context.Context, body IngestHistoryRecordsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewIngestHistoryRecordsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UploadArtifactWithBody performs a POST /internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
+// with any type of body and a specified content type.
+//
+// Stream at most 64 MiB into API-owned durable storage before acknowledgement.
+// Accepts application/json, application/x-ndjson, text/markdown and
+// application/octet-stream. Identity includes the supplied content type.
+// Repeating identical bytes and media type returns the identical reference.
+func (c *Client) UploadArtifactWithBody(ctx context.Context, id JobID, params *UploadArtifactParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUploadArtifactRequestWithBody(c.Server, id, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1237,6 +1270,55 @@ func NewIngestHistoryRecordsRequestWithBody(server string, contentType string, b
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewUploadArtifactRequestWithBody constructs an http.Request for the UploadArtifact method, with any body, and a specified content type
+func NewUploadArtifactRequestWithBody(server string, id JobID, params *UploadArtifactParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/internal/jobs/%s/artifacts", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Content-Type", params.ContentType, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("Content-Type", headerParam0)
+
+	}
 
 	return req, nil
 }
@@ -1887,7 +1969,7 @@ type ClientWithResponsesInterface interface {
 	// IngestHistoryRecordsWithBodyWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+	// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	IngestHistoryRecordsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestHistoryRecordsResponse, error)
@@ -1895,8 +1977,19 @@ type ClientWithResponsesInterface interface {
 	// IngestHistoryRecordsWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+	// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	IngestHistoryRecordsWithResponse(ctx context.Context, body IngestHistoryRecordsJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestHistoryRecordsResponse, error)
+
+	// UploadArtifactWithBodyWithResponse performs a POST /internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Stream at most 64 MiB into API-owned durable storage before acknowledgement.
+	// Accepts application/json, application/x-ndjson, text/markdown and
+	// application/octet-stream. Identity includes the supplied content type.
+	// Repeating identical bytes and media type returns the identical reference.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UploadArtifactWithBodyWithResponse(ctx context.Context, id JobID, params *UploadArtifactParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadArtifactResponse, error)
 
 	// ListJobsWithResponse performs a GET /jobs (the `ListJobs` operationId) request.
 	//
@@ -2160,6 +2253,96 @@ func (r IngestHistoryRecordsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r IngestHistoryRecordsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// UploadArtifactResponse401Headers the declared response headers of an HTTP 401 response for UploadArtifact
+type UploadArtifactResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type UploadArtifactResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ArtifactReference
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *InvalidRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *HistoryUnauthorized
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *HistoryTooLarge
+	// JSON415 the response for an HTTP 415 `application/json` response
+	JSON415 *Error
+	// JSON500 the response for an HTTP 500 `application/json` response
+	JSON500 *OperationalError
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *HistoryUnavailable
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *UploadArtifactResponse401Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UploadArtifactResponse) GetJSON200() *ArtifactReference {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UploadArtifactResponse) GetJSON400() *InvalidRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UploadArtifactResponse) GetJSON401() *HistoryUnauthorized {
+	return r.JSON401
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r UploadArtifactResponse) GetJSON413() *HistoryTooLarge {
+	return r.JSON413
+}
+
+// GetJSON415 returns the response for an HTTP 415 `application/json` response
+func (r UploadArtifactResponse) GetJSON415() *Error {
+	return r.JSON415
+}
+
+// GetJSON500 returns the response for an HTTP 500 `application/json` response
+func (r UploadArtifactResponse) GetJSON500() *OperationalError {
+	return r.JSON500
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r UploadArtifactResponse) GetJSON503() *HistoryUnavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r UploadArtifactResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UploadArtifactResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UploadArtifactResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UploadArtifactResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -2727,7 +2910,7 @@ func (c *ClientWithResponses) GetHealthWithResponse(ctx context.Context, reqEdit
 // IngestHistoryRecordsWithBodyWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
 // with any type of body and a specified content type.
 //
-// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) IngestHistoryRecordsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestHistoryRecordsResponse, error) {
@@ -2741,13 +2924,30 @@ func (c *ClientWithResponses) IngestHistoryRecordsWithBodyWithResponse(ctx conte
 // IngestHistoryRecordsWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 func (c *ClientWithResponses) IngestHistoryRecordsWithResponse(ctx context.Context, body IngestHistoryRecordsJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestHistoryRecordsResponse, error) {
 	rsp, err := c.IngestHistoryRecords(ctx, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseIngestHistoryRecordsResponse(rsp)
+}
+
+// UploadArtifactWithBodyWithResponse performs a POST /internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
+// with any type of body and a specified content type.
+//
+// Stream at most 64 MiB into API-owned durable storage before acknowledgement.
+// Accepts application/json, application/x-ndjson, text/markdown and
+// application/octet-stream. Identity includes the supplied content type.
+// Repeating identical bytes and media type returns the identical reference.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UploadArtifactWithBodyWithResponse(ctx context.Context, id JobID, params *UploadArtifactParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadArtifactResponse, error) {
+	rsp, err := c.UploadArtifactWithBody(ctx, id, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUploadArtifactResponse(rsp)
 }
 
 // ListJobsWithResponse performs a GET /jobs (the `ListJobs` operationId) request.
@@ -3025,6 +3225,87 @@ func ParseIngestHistoryRecordsResponse(rsp *http.Response) (*IngestHistoryRecord
 	switch {
 	case rsp.StatusCode == 401:
 		var headers IngestHistoryRecordsResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseUploadArtifactResponse parses an HTTP response from a UploadArtifactWithResponse call
+func ParseUploadArtifactResponse(rsp *http.Response) (*UploadArtifactResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UploadArtifactResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ArtifactReference
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest InvalidRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest HistoryUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest HistoryTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 415:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON415 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest OperationalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest HistoryUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers UploadArtifactResponse401Headers
 		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
@@ -3451,6 +3732,9 @@ type ServerInterface interface {
 	// (POST /internal/history/records)
 	IngestHistoryRecords(w http.ResponseWriter, r *http.Request)
 
+	// (POST /internal/jobs/{id}/artifacts)
+	UploadArtifact(w http.ResponseWriter, r *http.Request, id JobID, params UploadArtifactParams)
+
 	// (GET /jobs)
 	ListJobs(w http.ResponseWriter, r *http.Request, params ListJobsParams)
 	// SubmitJob Submit a repository workflow
@@ -3521,6 +3805,60 @@ func (siw *ServerInterfaceWrapper) IngestHistoryRecords(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.IngestHistoryRecords(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UploadArtifact operation middleware
+func (siw *ServerInterfaceWrapper) UploadArtifact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id JobID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UploadArtifactParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Content-Type" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Content-Type")]; found {
+		var ContentType string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Content-Type", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Content-Type", valueList[0], &ContentType, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Content-Type", Err: err})
+			return
+		}
+
+		params.ContentType = ContentType
+
+	} else {
+		err := fmt.Errorf("Header parameter Content-Type is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Content-Type", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UploadArtifact(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4139,6 +4477,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}", wrapper.GetJob)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/jobs/{id}/cancel", wrapper.CancelJob)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/artifacts/{file}", wrapper.DownloadArtifact)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/internal/jobs/{id}/artifacts", wrapper.UploadArtifact)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/internal/history/records", wrapper.IngestHistoryRecords)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/history", wrapper.GetJobHistory)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/events", wrapper.GetJobEvents)
@@ -4311,6 +4650,120 @@ func (response IngestHistoryRecords413JSONResponse) VisitIngestHistoryRecordsRes
 type IngestHistoryRecords503JSONResponse struct{ HistoryUnavailableJSONResponse }
 
 func (response IngestHistoryRecords503JSONResponse) VisitIngestHistoryRecordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadArtifactRequestObject struct {
+	Id          JobID `json:"id"`
+	Params      UploadArtifactParams
+	ContentType string
+	Body        io.Reader
+}
+
+type UploadArtifactResponseObject interface {
+	VisitUploadArtifactResponse(w http.ResponseWriter) error
+}
+
+type UploadArtifact200JSONResponse ArtifactReference
+
+func (response UploadArtifact200JSONResponse) VisitUploadArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadArtifact400JSONResponse struct{ InvalidRequestJSONResponse }
+
+func (response UploadArtifact400JSONResponse) VisitUploadArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadArtifact401JSONResponse struct {
+	HistoryUnauthorizedJSONResponse
+}
+
+func (response UploadArtifact401JSONResponse) VisitUploadArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadArtifact413JSONResponse struct{ HistoryTooLargeJSONResponse }
+
+func (response UploadArtifact413JSONResponse) VisitUploadArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadArtifact415JSONResponse Error
+
+func (response UploadArtifact415JSONResponse) VisitUploadArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadArtifact500JSONResponse struct{ OperationalErrorJSONResponse }
+
+func (response UploadArtifact500JSONResponse) VisitUploadArtifactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UploadArtifact503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response UploadArtifact503JSONResponse) VisitUploadArtifactResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -4927,6 +5380,9 @@ type StrictServerInterface interface {
 	// (POST /internal/history/records)
 	IngestHistoryRecords(ctx context.Context, request IngestHistoryRecordsRequestObject) (IngestHistoryRecordsResponseObject, error)
 
+	// (POST /internal/jobs/{id}/artifacts)
+	UploadArtifact(ctx context.Context, request UploadArtifactRequestObject) (UploadArtifactResponseObject, error)
+
 	// (GET /jobs)
 	ListJobs(ctx context.Context, request ListJobsRequestObject) (ListJobsResponseObject, error)
 	// SubmitJob Submit a repository workflow
@@ -5066,6 +5522,36 @@ func (sh *strictHandler) IngestHistoryRecords(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(IngestHistoryRecordsResponseObject); ok {
 		if err := validResponse.VisitIngestHistoryRecordsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UploadArtifact operation middleware
+func (sh *strictHandler) UploadArtifact(w http.ResponseWriter, r *http.Request, id JobID, params UploadArtifactParams) {
+	var request UploadArtifactRequestObject
+
+	request.Id = id
+	request.Params = params
+	request.ContentType = r.Header.Get("Content-Type")
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UploadArtifact(ctx, request.(UploadArtifactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UploadArtifact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UploadArtifactResponseObject); ok {
+		if err := validResponse.VisitUploadArtifactResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5321,94 +5807,98 @@ func (sh *strictHandler) GetSourceRecord(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"7Fx7b9u4lv8qhPYCd/eubCdtOtvr/pVpOtN022mRZGaArbMBLR1bbCVSQ1JOMoGB/Q77DfeTLA4feliS",
-	"beVR3Bncf4rU4vPwPH7nQd4FkchywYFrFUzvgpxKmoEGaf73TsxPT/CPGFQkWa6Z4MEUfyYsBq7ZgoGc",
-	"ksP/+5//fXlAjs9fn56SFDR2D0nMlkyrkBQ8BqkiIUERIUlymyfA1XjGT/mKpiwmK5oWoIgEXUhOjg4O",
-	"iODki5gTpaku1CSiPIKUUB6To4Mj/EilZgsaaSKBxjjUxxwkxdWNVA4RW7CI0DxPWWR+JGYe+2cuQYFc",
-	"gSI6EQpIzJRmPMJvOFAQBgy3mFOdBGHAaQbBNGBxEAYSfiuYhDiYallAGKgogYwidfRtjq2Ulowvg/V6",
-	"jY1VLrgCQ8a3TGkhb18LvkhZpPGnSHAN3PxZW+jki0IC39XG/ouERTAN/mVSndPEflWTN1IKaedrHtAx",
-	"J3BjNrYkShQyAnJ6QhKqSMwWC5DANWFZVmg6T4G4tahgHfqlXgjxnsolPP1S3YQEqQtKI4fEEIkYYjKn",
-	"OkoI3EQAsSKUpCxjurbInzktdCIk+x3ip1/oB6YU0lNIwhzjMq5BcpoSxpegDHtFEoxg0DQIgwRo7CTp",
-	"119/HR0XOsFvEdXQFqrvgUqQtQFIlNA0Bb6EcbCV2xoUWVGW4ql+u5NjyFUK54xR2MsVhIZUWpGYajqn",
-	"CojwUkoWlKUQ41k6JXBmj//pV+2Vzrvzjz+FZCFpxvgyJHMR3xLFfofQaJ7Tk5CkIqJaSNzFtZBfF6m4",
-	"JoznhRWUd2L+k9A/iIJ/A94zClcROlcouQspMtSWlHGICdxAVBiiJvZAcHWlPqSpHfRbqJzqeCNRpDHh",
-	"QpM5qpcsT0Hjca89HxuZOF4C1+egFLMroHHM7Jo/SRxLM1DBdEFTBWGQ1366C6jWkOX6isUdEhEGEc11",
-	"IeHKT11rNBciBcqxVczokgulWdQ5SEnYvll6fv4i5n09MhFDuovEjiIfTFukmKYaOodTGvK+qQpFl7Br",
-	"qgvxFfjPpuU6DFZMMcMeCyEzqoNpwLj+7igI/eiMa1iCxLYoESD7JndfJayYP9xNrVW3p5+tgXWE8zv2",
-	"5PJ76TjWy3JpYv4FImMcjh02OANj6CIYyFoxWzpFtO+BZxAzemV/3mujbopGz66tvDbAJ6V6uIBYzHTl",
-	"rCrE3RLQy6obqy5PpjVs17JLjTNgveD7bNiYIqN8hCjPIJVKYl8RuEEAeC1kjFaZKaNulEE04yDcsSE7",
-	"XefiV8D1Jyc7AzbANGTNP7YJnrOdZrJgXS6DSkmN/uZwo6+iQqouopyBKjIguLVIp7eELjRIohOmSA5S",
-	"MTwYkhfzEv7agXZTxS69OXsnjbxm/CTFUoJSjydiSjvSAy8yXNNvBRRg4HfBOTYKAwcewqCyLJdht3bs",
-	"nKPUc02y/hdIQa4TlgKxk74iuVBMsxWQhZCEcgJcg4SY4NDEDDPeoh17VSNCid1CV7asKQyzp3J8vxVP",
-	"tq1nhVyT6oEn5SHFvnz9C67HzVSy9WfH12HAizQNLtdhIAodiawLBReKcVCKuBYW7OgEiIIUIuRsT5fd",
-	"/OxnCct9dFHoLdBUJwMJI752adTN+b92T2gXc2wxzMCJaaTZiunbPtNbfu+xR6HHTnsa+hg0ZenOg0c4",
-	"/Qv68Q9BTvdDOo8OW8TcRAjiNnf+ahoQh0OqGIiy2tdR9hXxh+CxLyphCRllHP1YBRhl0UCQeHGRgiQI",
-	"WGr83MdQxgY3qBs2GKI63ApEbW5qC0dac/S4SLy0YTm2lEjF//58MPr75b//JQjvAbqXwJ2XgZ8zxlmG",
-	"huKw67SHA3QRRYWUEF/RJkfFVMNIM6NLWp1yepsKGg8SEUmvr0Sh80J3IzMJEbDVwIUo6zn0bc5GgrZ8",
-	"upIQCRlv73+lEPw5XN0Sue0HonLav7otIq4ljWDLR65wIVcrkGovxujVjf26ZPuAj+wOOakJrcC3Dqfu",
-	"KplvnhmafFNxZoPf2gfZkKougm7TGV5ghzooqVAD2TsSKUIA5PDSXdjWyIaP62DSfzQwsvQiw6AWteqE",
-	"ksMVSQ4c/ZIrp5098G1GFIXSBA+MI4r3Cpq4rpURyUBTjKGNyUUCCgiVQBSnuUoExtfR74kLaRyksk/K",
-	"FhDdRikQQKVuIu9+w0SClrc+XIRmZy9s98mu69hNce5W0OW+5FKsWAxy55CuXeWrWxQg9VDN14Mc9goz",
-	"tFlmC7//4jXEEOd2l1GTJTbf24B8U0S0v+baACd+lZWnUs3XReRTH0g/Qz02GByXKrLpibdNRoNfN7ZQ",
-	"G6R7iSsR3Scks0Vb7HWYj392lTd61euS90WCtp1se+72TF2krRi8pSuP+a0J2dtk4asyjUeEZEuGORhe",
-	"ZCBZhF8iMylhnDi7BjH5URCcT6G6uxktxcjNjuHv8Rm9/gDKx0Hfifnbyu8djoUHh4G8J9ihSUt5Gh5b",
-	"8j27hv0i5ruGOTNiAPE7MXcqPQKTAdtDqbuW50WWUXlbg6b776KRHOjYgeG6wUSx2nuXBkDqNEhfThdW",
-	"Z1zbU4M6nYwt5k8eUtw4rx0RxccJBL4T81ribsjWbB6tt9NdGTpyK6zFjpqK4c0NprKY3szRjYkEE77D",
-	"FCWWDmAG8mouKY8Sm9oDDCvNuO/3ynnoCL2+wq0ynWqFAzEgMMPqA51QTWJYMG5WPp7xNzRKrGbCQLTJ",
-	"U0NMtCCH3z1/eUR+vvhh9JLMbzUoMr/tqUwYz/h7WNLoluBOfVEEYj2fD6eKIOvdEksTV67QOpTKzjQp",
-	"9TG3dH6FkUyRMa0xYWsmE9KNbPfgwvsYq6gU6OlJFaDoOpZ6YLM58U80AyIWJopXHcpIXPNaNA+pJUGJ",
-	"dLVH+L4WGnWc1MOd56ULcJ9cxJboRF6LfG/Nl7ZC5Y1h9gN+mzHc7a5HiYWbp/BeXIOMMA1fTm8KbOBV",
-	"WQNTBVs9gf+qyHwjIjs2qpGiKxFMa1H5vXED7Unc9fkX/9jx0ZQqfYUZiULCIABvOiZApZ4D1YO8He8q",
-	"PoWLtBFObFCrcpmqMGN9LZ2n2kIDw87TJXv2OwznOu/b2i5t79ELroo8F1Lv2WODsn5xtQRWfcT6enoI",
-	"ueErP7JgbGH77cEvE2Fwww7symkGKqc9UUlZ8G3OjXEn+tLXLfpZfPQ91pTdy6vcH4mdm/CanQ9nzujN",
-	"qe13+OyloYj/716eaLdxq8O9oYwQQY4BFlXTsHurrd4Ihl1OP8QMg8r2D8z+7J8zbcR1NtfURcZzkCsW",
-	"wSlfiKFkfEZtbMebwk8fzy/IBH/uDM2beZo9lFjoayphhOkfJEtXx2KeMd3sZ2f6IuaqqweKsZA0vSpY",
-	"s1uidT6dTBD8polQevry2fPnOy23X3m5lDBwe6zN003aWh3TMNrOafQVeE9GKWX1QH/rez322MGCVAkE",
-	"LFewWAipe/nURCDLcq3+JltyKmWRzJZxbFLbAEqRsui2HqwG59kEYRDDgiLwQ4vxlYtr3hGl3jg2T8Im",
-	"wTpm7Dw6s6vvRbzbWgsOHxfB9PNdwK0maYAJV4tlHIT6B8ZTxgF/7uxXfe4b7rIljv7brrhCqzxsHfr5",
-	"Wpj5jakxKkNMxoMLjSf53dEIuHHLEA+XVg9bdEox+31HvuxgJ34wY/Sf1qdGgGZQNc7WMshmwnUPmNRO",
-	"u1TIp4I4PSioK/vSmeAbir7cqrpGa+yxn8DOoD9qenzuRGw3nDDCWJW2DsP+wFeQihzqBHSHc3jZIh0G",
-	"SPHraEWlAWhIP7uKN26gX+w4h0ZEd6Y3/CJ7P21V6PdIvj0o/fSA9Pa++XcvGGUdF2qSG1flbypCOgWh",
-	"lj7P6M174EudBNMXh8/CYSkFpSXQrL4QpWNhU8M6Bin7xDCCfaf/Zon0HSvZTE9tCkIjxV5p8hZjhvUa",
-	"2EoCa+zihHmX/jgx9VQDtcj+wfeWLSix+TCvpdMT2R3oPteQ36vQEG7QAGyNCO/tomyGPf3VMBOyNTcm",
-	"zFyhTyKZZLucMy2prGeZVD3g6fbYXcO4bxmi32Un6RBd3+cuxI5QYKGuCpk2PQHjO0yihPIljA6Png0L",
-	"37kRuzZRu1AwtF49SuDqWjINVyake6VxKDUYNIV2qPjBo2y9OvLAwS2G7xzZFuncf+jKw3nYSBsMYFdc",
-	"I0vX6derf4fmg+pJ9W2SXku/7104UdNK65YjUg5XjtbemrHtUSExLI1jNq51ljUL5S0qc6TmOl8lWOh8",
-	"23tTzMUammrqRNKFNlcxJfocWHCOgfjyGufZm/MLcvzpdEzOYMXgmsxhISQQGovcNCgzNTOeUB6nINWY",
-	"VErFJ1cwqdObhHm1mUWbcZM620gB2LQUF5pQsmA3EJMYMlFdvbV0H8/4jB8/OzYadXT26TWh2sRHTGYN",
-	"NzcZX0OajgxvTegSuB5FVMZjzMljUiISKzBXQ615nnGc1oG7GDNpOAjOcH7yn2ZQ/C4KrVgMtiLXUM0T",
-	"1eXLmDY68AOLOVsmmpwVnIMsCRyEQYlGg8PxwfjAiGUOnOYsmAbPx4fjA1NbpxPDBhP8ZwmGC8srcKdx",
-	"MA1+BF2PL23cCn52cPBo1/Lq03RcznOfCeNWBxjpMcElF5IPTkz7ObhSe9sceJwLxk2yW9Ol9QPst+AS",
-	"+0+SsnbeEaA5788KVJONdSIBRgoiwWNie5MYaIz+N5rbFgFddf69aFcaPFuvr2UB63BPirp5O4h54eJe",
-	"mOqVQKPElA2uw+DFwfPhizLq8JFXVS9nbB7z6wSir+ZEyvaR4NxGhHpP2d9znriSwUktIp4L1XHwr0WW",
-	"sfod8zKG4rqW6itC6U8hXkIGXI/JB3qDNokcPntZtp2QI/KBfV9dDBcxw0DMS/Pr24uLT/jT7Zi8+a2g",
-	"KTk9UcTpeALmF3ckqs1hVnk7TX7mtlXG7nwE7FFktJ6AWDftkOPMJ1MPrbK6zovRm23C4OjgoG/ocq2T",
-	"jRvcptvh7m5dl/hN37/v3bd8UAH7HT7fu1/5ukEltPuutSlXDhOY8GcbDXw2YUovUm/9FSQjUiZ432c3",
-	"3jOl39nofv09js939m2K3wowuQL3OEVZLF7xwj53LdZh93D2lYX6aD76PD08ODDZLAsaXxwc1CDkYReE",
-	"7J6hlgfa9q5BT+8ykNff8/IJRcmXcnXf0refHiA4R7u71V8eeCADt3kz7FHoZ+ZxFuXumpbGw+YSvY13",
-	"YUBbkn6dADdwsqw7x4Kl47L0qCo6ss4lGq6q2siDOwt4C/PyBuXk9GTGaybDTrxgUmni05rVOsg104ko",
-	"NOLdlEY4BNPK14fNeLkLCcgX2GOOVFW+wisuqkKta8ZjcW0w7UUC9r2IjVqvg6OXL/7jO1fnhXA0K5SF",
-	"9JRxIjjY2IJ1KsYz/rPN5RAphCaVP2RQrIQv5rbjmPwgZAmfRlHKgGtDUarZnKVM34YzbsZliuRUKqTA",
-	"Cril/2vL8qOL2xxqL0gIadH7hhSM7d5aNy19lZqjtyEgyWiOR9NXYzfjrsgOSV4Vy1UeRuUuLBiksXLl",
-	"d4Tx6oRa5tr4M6gbB9voGuyqig9r6w2mAU4fNNPUxm1T08lkyXRSzMeRyCZupEkuhTnIpVGXmqqvwTT4",
-	"gd24OjeX/CNzSOiKGQWNW0fPvJxxAVQXEiamcy2mHTRCM1X6u8oY2wbB3sCxVqm5F/Z49niuSRXX6no2",
-	"xEltSNwNa+8oNKXYuiVYR3h68gD9+mKfbq23U5oQ2rJgw4smtXpEr1KN/b7EVEpGb0aoLkZGMQRTpydK",
-	"GDC5Y/G614U6swV2qCRRdUVpEQOhxNcfEseFWEBKXvv78M3WOgEmZ3zTizcSW16hr91pV2PyUScgiQaZ",
-	"GdBuKiqUCZwqmHFTIFl3JsfEhrWxSBXdeGKSbGYXVawgp1LbMlCmZrw6aOdkdon7j1DK+tOZc1cj2sGc",
-	"rwtpnsqq3iL75rb94fx6BjTeKPksrHmy4S7VYtp1C3Z2LaBqMrHPxK0vGxw98Rl5NblbsBT6WfwXkPYS",
-	"tdJCQlzedzOLtNdFvLto34hDtjHCNCY+wjDjfrq/KuILf4h5X8Xc+zBjUa1plGTmDSWWAgLKMXltTKoi",
-	"KsFHi2bcJsecErc0JpJaeUgoJ/MCX1BDXVVwAxesQ3rbxb8n4prjBUxfdLCbk/82+VuTeavSAsZpV4lQ",
-	"h051szkk4vUnkxWBPVmaj5R5tHDClFFtLqa5MXqbiIgskF4ip78VUL3OZ0vGt79c5sSiRgINN3qSp5Q1",
-	"7Ta2JDldWmWyQMrP+Pbhe97+Ch0MMjYnkkKpEUo4rR4VrKWDH8VkWJaipD5NTez8gT1A9sJ2tb85i++O",
-	"ECpIGiFsT8sS8ARuaAwRyxDD146LOBJhDCWccQ8XDWL1SsMRB0M4qeBLE9UThHJhZAS3WL7keNT7oiKy",
-	"zqA3FTeUi32IaPPFyv1VVZ+fY/EIDk5iAfZRoQyou/QR1R5kMs8pluazHVmyjzd1mq/HA1eNF6K6LFh9",
-	"wSUm/UNaMbMEEglH5RU0TqNtxJr8Ym9Bb4vUvxPzN7bR/UXwTxGeqVWx3CM8Uyt4ukfvsg5jcE9/QWFo",
-	"PweSryS97qaqy1e2XmZ5yiBT9QhZh0zXPv6BA01d4jmpCpM6geL5+RvzYicoUiggLJ6SWXFw8Dyqnj2z",
-	"0mZ+hdC+fTD1Lx2EFlBSTX2/+rs3JjhjO45J9xNr76nSI9N4dHpC/lVIN52NtVgg5bDFv43JW3+3B61E",
-	"ZjAmmHzm4QtiE2CYoMXwijQ9lU15mmxMic9rL2AxSVKqtN1U295YkPGPqsUscarxGqR8NOX4T9X1SKrL",
-	"YHDDaKNKJgcgbSM/7nHpzMV7zXDEDveKYOLUyKKVaHQh6tJor+m7FeyXGq31DtZ/HtVYe4JvC3TxvcN7",
-	"4+GnDLH41XUnTcqvf5ozs7pg5PLXkzv7x3proUi9/PKBurvpapW1mwOcracsVWkXw3ZVrHS0+iOzh7sC",
-	"5s/TVGQGk6CWIL7z5+VrL9Zh+ZNxaWr/rwIG68v1/w8A",
+	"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",
+	"kCL+6s/L15/dxvVPJqQJ/t8ABrefbv93AA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

@@ -20,11 +20,11 @@ const (
 func historyAuthorization(config Config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodPost || r.URL.Path != historyIngestPath {
+			if r.Method != http.MethodPost || r.URL.Path != historyIngestPath && !isArtifactUpload(r) {
 				next.ServeHTTP(w, r)
 				return
 			}
-			if config.History == nil || config.History.Ingestor == nil || config.History.IngestToken == "" {
+			if config.History == nil || config.History.IngestToken == "" {
 				writeError(r.Context(), w, http.StatusServiceUnavailable, errors.New(historyUnavailableMessage))
 				return
 			}

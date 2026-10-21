@@ -26,7 +26,7 @@ func NewIngestor(repository RecordWriter, bodies BodyStore) *Ingestor {
 }
 
 // TransportSize measures the envelope and decoded inline bytes. Artifact content
-// is already in shared storage, so only its reference crosses this HTTP boundary.
+// is already in API-owned storage, so only its reference crosses this HTTP boundary.
 func (r Record) TransportSize() (int64, error) {
 	encoded, err := json.Marshal(r)
 	if err != nil {

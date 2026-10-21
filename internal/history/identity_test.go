@@ -20,7 +20,7 @@ func TestRecordValidationRequiresExactBodyAndBoundedEnvelope(t *testing.T) {
 	require.NoError(t, record.Validate())
 	record.Body.Size = 4
 	require.ErrorIs(t, record.Validate(), ErrInvalid)
-	record.Body = InlineBody(make([]byte, 262145))
+	record.Body = InlineBody(make([]byte, 4194305))
 	require.ErrorIs(t, record.Validate(), ErrTooLarge)
 	record.Body = Body{Size: 1}
 	require.ErrorIs(t, record.Validate(), ErrInvalid)

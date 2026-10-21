@@ -110,7 +110,7 @@ func TestSessionRetainsOriginalStreamsLongLinesAndSuppliedContext(t *testing.T) 
 	}
 	require.NoError(t, json.Unmarshal(readCapturedBody(t, store, contextRecord), &supplied))
 	require.Equal(t, prompt, supplied.Prompt)
-	require.NotNil(t, contextRecord.Body.Artifact)
+	require.NotNil(t, contextRecord.Body.Inline)
 	logged := mirrorContents(t, stdout.Bytes(), contextRecord.ID)
 	require.Equal(t, readCapturedBody(t, store, contextRecord), logged)
 	var mirroredOutput []byte

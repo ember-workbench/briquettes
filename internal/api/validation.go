@@ -57,6 +57,32 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 			writeError(ctx, w, status, fmt.Errorf("invalid request: %w", err))
 		},
 	})
+	// kin-openapi buffers request bodies during security validation even when
+	// ExcludeRequestBody is set. Authentication has already run; validate the
+	// upload path/headers against an independent operation without security.
+	uploadSpec, err := wire.GetSpec()
+	if err != nil {
+		panic(err)
+	}
+	uploadSpec.Servers = nil
+	noSecurity := openapi3.SecurityRequirements{}
+	uploadSpec.Paths.Value("/internal/jobs/{id}/artifacts").Post.Security = &noSecurity
+	uploadValidate := requestvalidator.OapiRequestValidatorWithOptions(uploadSpec, &requestvalidator.Options{
+		Options: openapi3filter.Options{AuthenticationFunc: historyAuthentication, ExcludeRequestBody: true},
+		ErrorHandlerWithOpts: func(ctx context.Context, err error, w http.ResponseWriter, r *http.Request, _ requestvalidator.ErrorHandlerOpts) {
+			writeError(ctx, w, http.StatusBadRequest, err)
+		},
+	})
+	routeValidate := func(next http.Handler) http.Handler {
+		jsonHandler, uploadHandler := validate(next), uploadValidate(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isArtifactUpload(r) {
+				uploadHandler.ServeHTTP(w, r)
+			} else {
+				jsonHandler.ServeHTTP(w, r)
+			}
+		})
+	}
 	strict := wire.NewStrictHandlerWithOptions(&restServer{jobs: jobs, config: config}, nil, wire.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeError(r.Context(), w, http.StatusBadRequest, err)
@@ -76,7 +102,7 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeError(r.Context(), w, http.StatusBadRequest, err)
 		},
-		Middlewares: []wire.MiddlewareFunc{validate, requestCompatibility, historyAuthorization(config)},
+		Middlewares: []wire.MiddlewareFunc{routeValidate, artifactUploadBody, requestCompatibility, historyAuthorization(config)},
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		response, ok := w.(*statusWriter)
