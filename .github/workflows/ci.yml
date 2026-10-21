@@ -45,7 +45,7 @@ jobs:
             exit 1
           fi
       - name: Run tests
-        run: go test ./... -timeout 90s
+        run: go test ./... -timeout 120s
       - name: Ensure the race detector has a C compiler
         run: |
           if ! command -v gcc >/dev/null 2>&1; then
@@ -53,7 +53,7 @@ jobs:
             sudo apt-get install -y gcc libc6-dev
           fi
       - name: Run race checks
-        run: go test -race ./internal/... ./pkg/... ./cmd/... -timeout 90s
+        run: go test -race ./internal/... ./pkg/... ./cmd/... -timeout 120s
       - name: Run vet
         run: go vet ./...
       - name: Build image and verify recovery and replay

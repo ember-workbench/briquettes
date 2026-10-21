@@ -11,10 +11,35 @@ x-worker: &worker
     TEMPORAL_NAMESPACE: default
     ARTIFACT_DIR: /artifacts
     WORKSPACE_ROOT: /workspaces
+    HISTORY_INGEST_URL: http://api:8000
+    HISTORY_INGEST_TOKEN: synthetic-ingestion
   volumes:
     - artifacts:/artifacts
 
 services:
+  history-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: factory
+      POSTGRES_USER: factory
+      POSTGRES_PASSWORD: factory
+    volumes:
+      - history-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U factory -d factory']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    image: ${FACTORY_IMAGE:?set FACTORY_IMAGE}
+    command: [migrate]
+    environment:
+      HISTORY_DATABASE_URL: postgres://factory:factory@history-db:5432/factory?sslmode=disable
+    depends_on:
+      history-db:
+        condition: service_healthy
+
   temporal:
     image: temporalio/temporal:latest
     command: [server, start-dev, --ip, 0.0.0.0, --db-filename, /home/temporal/temporal.db]
@@ -34,6 +59,8 @@ services:
       TEMPORAL_NAMESPACE: default
       PUBLIC_URL: http://api:8000
       ARTIFACT_DIR: /artifacts
+      HISTORY_DATABASE_URL: postgres://factory:factory@history-db:5432/factory?sslmode=disable
+      HISTORY_INGEST_TOKEN: synthetic-ingestion
       GIT_CONFIG_COUNT: '1'
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
@@ -42,9 +69,11 @@ services:
         condition: service_healthy
       seed:
         condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
     volumes:
       - mock-git:/fixtures:ro
-      - artifacts:/artifacts:ro
+      - artifacts:/artifacts
     healthcheck:
       test: [CMD, curl, -fsS, 'http://localhost:8000/health']
       interval: 2s
@@ -132,6 +161,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
+  history-data:
   temporal-data:
   artifacts:
   coder-workspaces:

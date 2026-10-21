@@ -46,6 +46,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	var status factoryapi.Status
 	restarted := false
 	originalWorkspace := ""
+	var queuedRecordIDs []string
 	for ctx.Err() == nil {
 		response, err = http.Get(api + "/jobs/" + id)
 		require.NoError(t, err)
@@ -57,6 +58,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 			compose(t, "exec", "-T", "coder", "sh", "-c", "printf preserved > "+originalWorkspace+"/recovery-marker")
 			compose(t, "restart", "coder")
 			require.Equal(t, "preserved", compose(t, "exec", "-T", "coder", "cat", originalWorkspace+"/recovery-marker"))
+			queuedRecordIDs = queueDuringAPIOutage(t, id)
 			restarted = true
 		}
 		if status.State != "running" {
@@ -105,6 +107,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.NoError(t, err)
 	defer temporalClient.Close()
 	replay(t, ctx, temporalClient, id)
+	verifyCapturedHistory(t, ctx, api, id, queuedRecordIDs)
 	// A2A submits the same coding workflow with a separate job and branch.
 	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":%q}]},"metadata":{"factory":{"workflow":"software-change","inputs":{"repository":"https://github.com/example/project.git","base_branch":"main","working_branch":%q,"task":%q}}}}}`, id+"-a2a", fixtureTask, "factory/"+id+"-a2a", fixtureTask)
 	response, err = http.Post(api+"/a2a", "application/json", bytes.NewBufferString(message))

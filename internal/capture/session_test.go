@@ -254,3 +254,54 @@ func TestSessionFlushesAfterActivityCancellation(t *testing.T) {
 	require.NoError(t, json.Unmarshal(*records.records[len(records.records)-1].Body.Inline, &end))
 	require.True(t, end.CaptureComplete)
 }
+
+func TestConcurrentSessionsKeepIndependentSequencesAndLogIdentity(t *testing.T) {
+	root := t.TempDir()
+	store, err := artifact.New(filepath.Join(root, "artifacts"))
+	require.NoError(t, err)
+	box, err := OpenOutbox(filepath.Join(root, "outbox"), 1048576)
+	require.NoError(t, err)
+	defer box.Close()
+	var output bytes.Buffer
+	factory := NewFactory(box, store, history.Model{Backend: "mock", SelectionPolicy: "unknown"}, NewMirror(&output, &output))
+	done := make(chan error, 2)
+	for _, step := range []string{"first", "second"} {
+		go func() {
+			session, err := factory.Begin(context.Background(), SessionInput{Correlation: history.Correlation{JobID: "job", StepID: step}, Directory: root, Prompt: step, Schema: json.RawMessage(`{}`)})
+			if err != nil {
+				done <- err
+				return
+			}
+			for range 10 {
+				session.Output("stdout", []byte("{\"type\":\"turn.started\"}\n"))
+			}
+			code := 0
+			session.ProcessExited(&code, nil)
+			session.Accept(nil)
+			session.Finish()
+			done <- nil
+		}()
+	}
+	for range 2 {
+		require.NoError(t, <-done)
+	}
+	records, err := box.Pending(context.Background(), 128, 4194304)
+	require.NoError(t, err)
+	sequences := map[string]int64{}
+	steps := map[string]string{}
+	for _, record := range records {
+		require.Greater(t, record.Sequence, sequences[record.SessionID])
+		sequences[record.SessionID] = record.Sequence
+		steps[record.SessionID] = record.StepID
+	}
+	require.Len(t, sequences, 2)
+	decoder := json.NewDecoder(bytes.NewReader(output.Bytes()))
+	for decoder.More() {
+		var entry struct {
+			SessionID string `json:"session_id"`
+			StepID    string `json:"step_id"`
+		}
+		require.NoError(t, decoder.Decode(&entry))
+		require.Equal(t, steps[entry.SessionID], entry.StepID)
+	}
+}

@@ -373,8 +373,9 @@ carry `job_id`, `step_id`, `visit`, `worker_id`, `worker_revision`, and
 classification. These scopes are rebuilt at process boundaries from explicit
 job/invocation data. Workflow code uses Temporal's replay-aware logger.
 
-This configures application and SDK logging. Agent prompts, output, tool calls,
-and usage collection remain part of the execution-history capture work.
+Codex and mock capture also mirror supplied context, stdout/stderr, final answers
+and acceptance outcomes to container logs. See [execution history](docs/execution-history.md)
+for storage, live queries, configuration, migrations and operational limits.
 
 ## Verify
 

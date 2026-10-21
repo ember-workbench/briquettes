@@ -14,6 +14,8 @@ x-agent-env: &agent-env
   <<: *temporal-env
   ARTIFACT_DIR: /artifacts
   WORKSPACE_ROOT: /workspaces
+  HISTORY_INGEST_URL: http://api:8000
+  HISTORY_INGEST_TOKEN: ${HISTORY_INGEST_TOKEN:-local-development-history}
   CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
@@ -21,6 +23,31 @@ x-agent-env: &agent-env
   CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
 
 services:
+  history-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: factory
+      POSTGRES_USER: factory
+      POSTGRES_PASSWORD: ${HISTORY_DB_PASSWORD:-factory}
+    volumes:
+      - history-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U factory -d factory']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    <<: *service
+    command: [migrate]
+    restart: "no"
+    environment:
+      HISTORY_DATABASE_URL: postgres://factory:${HISTORY_DB_PASSWORD:-factory}@history-db:5432/factory?sslmode=disable
+    depends_on:
+      history-db:
+        condition: service_healthy
+
   temporal:
     image: temporalio/temporal:latest
     command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/temporal.db", "--ui-ip", "0.0.0.0"]
@@ -39,6 +66,11 @@ services:
   api:
     <<: *service
     command: ["api"]
+    depends_on:
+      temporal:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       <<: *temporal-env
       PUBLIC_URL: http://localhost:${API_PORT:-8000}
@@ -47,10 +79,12 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/
       WORKER_DIR: /opt/factory/config/workers
       ARTIFACT_DIR: /artifacts
+      HISTORY_DATABASE_URL: postgres://factory:${HISTORY_DB_PASSWORD:-factory}@history-db:5432/factory?sslmode=disable
+      HISTORY_INGEST_TOKEN: ${HISTORY_INGEST_TOKEN:-local-development-history}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
-      - artifacts:/artifacts:ro
+      - artifacts:/artifacts
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 5s
@@ -116,6 +150,7 @@ services:
       FACTORY_URL: http://api:8000
 
 volumes:
+  history-data:
   temporal-data:
   artifacts:
   coder-workspaces:

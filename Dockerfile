@@ -5,11 +5,14 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY pkg ./pkg
+COPY db ./db
 # Each service has its own executable and startup wiring.
 RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api \
     && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator \
     && CGO_ENABLED=0 go build -o /out/worker ./cmd/worker \
-    && CGO_ENABLED=0 go build -o /out/submit ./cmd/submit
+    && CGO_ENABLED=0 go build -o /out/submit ./cmd/submit \
+    && CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate \
+    && CGO_ENABLED=0 go build -o /out/history-reprocess ./cmd/history-reprocess
 
 FROM node:22-bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl
