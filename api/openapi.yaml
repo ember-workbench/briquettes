@@ -973,6 +973,11 @@ components:
             - "unavailable"
         "collection_error":
           "type": "string"
+        "pending_activities":
+          "type": "array"
+          "description": "Most recently observed pending activity metadata. These are snapshots, not durable activity lifecycle events or complete retry history."
+          "items":
+            "$ref": "#/components/schemas/PendingActivitySnapshot"
       "required":
         - "id"
         - "job_id"
@@ -1181,6 +1186,33 @@ components:
         - "attempts"
         - "sessions"
         - "processing"
+    "PendingActivitySnapshot":
+      "type": "object"
+      "additionalProperties": false
+      "required":
+        - "activity_id"
+        - "activity_type"
+        - "state"
+        - "attempt"
+        - "observed_at"
+      "properties":
+        "activity_id":
+          "type": "string"
+        "activity_type":
+          "type": "string"
+        "state":
+          "type": "string"
+        "attempt":
+          "type": "integer"
+          "format": "int64"
+        "observed_at":
+          "type": "string"
+          "format": "date-time"
+        "last_heartbeat_at":
+          "type": "string"
+          "format": "date-time"
+        "last_failure":
+          "$ref": "#/components/schemas/JSONValue"
   "securitySchemes":
     "HistoryIngestion":
       "type": "http"

@@ -94,15 +94,32 @@ func toWireHistory(input history.JobHistory) wire.JobHistory {
 		},
 	}
 	for i, e := range input.Executions {
+		var snapshots *[]wire.PendingActivitySnapshot
+		if e.PendingActivities != nil {
+			items := make([]wire.PendingActivitySnapshot, len(*e.PendingActivities))
+			for index, snapshot := range *e.PendingActivities {
+				items[index] = wire.PendingActivitySnapshot{
+					ActivityId:      snapshot.ActivityID,
+					ActivityType:    snapshot.ActivityType,
+					State:           snapshot.State,
+					Attempt:         int64(snapshot.Attempt),
+					ObservedAt:      snapshot.ObservedAt,
+					LastHeartbeatAt: snapshot.LastHeartbeatAt,
+					LastFailure:     optionalJSON(snapshot.LastFailure),
+				}
+			}
+			snapshots = &items
+		}
 		result.Executions[i] = wire.HistoryExecution{
-			Id:               e.ID,
-			JobId:            e.JobID,
-			State:            e.State,
-			Provider:         transport.ToProvider(&e.Provider),
-			StartedAt:        e.StartedAt,
-			ClosedAt:         e.ClosedAt,
-			CollectionStatus: wire.HistoryExecutionCollectionStatus(e.CollectionStatus),
-			CollectionError:  optionalString(e.CollectionError),
+			Id:                e.ID,
+			JobId:             e.JobID,
+			State:             e.State,
+			Provider:          transport.ToProvider(&e.Provider),
+			StartedAt:         e.StartedAt,
+			ClosedAt:          e.ClosedAt,
+			CollectionStatus:  wire.HistoryExecutionCollectionStatus(e.CollectionStatus),
+			CollectionError:   optionalString(e.CollectionError),
+			PendingActivities: snapshots,
 		}
 	}
 	for i, v := range input.Visits {

@@ -14,7 +14,9 @@ type BodyStore interface {
 	Open(context.Context, string, artifact.Ref) (io.ReadCloser, error)
 }
 
-func readBody(ctx context.Context, store BodyStore, record Record) (data []byte, resultErr error) {
+// ReadBody resolves an original for semantic interpretation within the parser's
+// memory bound. Oversized originals remain downloadable without interpretation.
+func ReadBody(ctx context.Context, store BodyStore, record Record) (data []byte, resultErr error) {
 	if record.Body.Size > ParsingBodyLimit {
 		return nil, fmt.Errorf("%w: original exceeds semantic parsing limit", ErrUnsupported)
 	}

@@ -27,7 +27,7 @@ const (
 	ProcessingProcessed          = "processed"
 	ProcessingFailed             = "failed"
 	ProcessingUnsupported        = "unsupported"
-	SchemaVersion                = 2
+	SchemaVersion                = 3
 	FormatNameLimit              = 128
 	FormatVersionLimit           = 32
 	ProviderReferenceLimit       = 256

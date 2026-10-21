@@ -55,7 +55,23 @@ func (r *Repository) Publish(ctx context.Context, id string, expectedGeneration,
 			if err != nil {
 				return err
 			}
+			derived := event.Correlation
 			event.Correlation = record.Correlation
+			if derived.StepID != "" {
+				event.StepID = derived.StepID
+			}
+			if derived.Visit > 0 {
+				event.Visit = derived.Visit
+			}
+			if derived.WorkerID != "" {
+				event.WorkerID = derived.WorkerID
+			}
+			if derived.WorkerRevision != "" {
+				event.WorkerRevision = derived.WorkerRevision
+			}
+			if record.AttemptID == "" {
+				event.AttemptID = derived.AttemptID
+			}
 			event.Cursor = strconv.FormatInt(cursor, 10)
 			event.ID = history.EventID(id, ordinal)
 			event.Generation = generation
@@ -80,7 +96,7 @@ func (r *Repository) Publish(ctx context.Context, id string, expectedGeneration,
 				"ordinal":    ordinal,
 				"job_id":     record.JobID,
 				"session_id": record.SessionID,
-				"attempt_id": record.AttemptID,
+				"attempt_id": event.AttemptID,
 				"source":     record.Source,
 				"event_type": event.Type,
 				"raw_output": event.RawOutput,
@@ -109,54 +125,67 @@ func (r *Repository) Publish(ctx context.Context, id string, expectedGeneration,
 	return tx.Commit(ctx)
 }
 
+type projectionWrite struct {
+	query, id string
+	value     any
+	ordered   bool
+}
+
 func saveProjection(ctx context.Context, tx pgx.Tx, jobID string, p history.Projection) error {
+	sequence := int64(0)
+	var startedAt *time.Time
+	executionID := ""
+	if p.Order != nil {
+		sequence = p.Order.Sequence
+		startedAt = &p.Order.ExecutionStartedAt
+	}
+	if p.Execution != nil {
+		executionID = p.Execution.ID
+	}
 	if j := p.Job; j != nil {
-		_, err := tx.Exec(ctx, `UPDATE jobs SET repository=@repository,workflow=@workflow,state=@state,accepted_snapshot=COALESCE(accepted_snapshot,@snapshot) WHERE id=@id`, pgx.StrictNamedArgs{
-			"repository": j.Repository,
-			"workflow":   j.Workflow,
-			"state":      j.State,
-			"snapshot":   j.AcceptedSnapshot,
-			"id":         jobID,
+		_, err := tx.Exec(ctx, `UPDATE jobs SET repository=CASE WHEN accepted_snapshot IS NULL THEN @repository ELSE repository END,
+   workflow=CASE WHEN accepted_snapshot IS NULL THEN @workflow ELSE workflow END,state=@state,accepted_snapshot=COALESCE(accepted_snapshot,@snapshot),
+   projection_started_at=COALESCE(@started_at,projection_started_at),projection_execution_id=@execution_id,projection_sequence=@sequence
+   WHERE id=@id AND (@started_at::timestamptz IS NULL OR projection_started_at IS NULL OR @started_at>projection_started_at OR
+			(@started_at=projection_started_at AND (@execution_id>projection_execution_id OR (projection_execution_id=@execution_id AND @sequence>=projection_sequence))))`, pgx.StrictNamedArgs{
+			"repository": j.Repository, "workflow": j.Workflow, "state": j.State, "snapshot": j.AcceptedSnapshot, "started_at": startedAt, "execution_id": executionID, "sequence": sequence, "id": jobID,
 		})
 		if err != nil {
 			return err
 		}
 	}
-	updates := []struct {
-		query, id string
-		value     any
-	}{}
+	var updates []projectionWrite
 	if p.Execution != nil {
-		updates = append(updates, struct {
-			query, id string
-			value     any
-		}{`INSERT INTO executions(id,job_id,body) VALUES(@id,@job_id,@body) ON CONFLICT(id) DO UPDATE SET body=EXCLUDED.body`, p.Execution.ID, p.Execution})
+		updates = append(updates, projectionWrite{query: `INSERT INTO executions(id,job_id,body,projection_sequence) VALUES(@id,@job_id,@body,@sequence)
+   ON CONFLICT(id) DO UPDATE SET body=executions.body || (EXCLUDED.body - 'collection_status' - 'collection_error' - 'pending_activities'),projection_sequence=EXCLUDED.projection_sequence
+   WHERE EXCLUDED.projection_sequence>=executions.projection_sequence`, id: p.Execution.ID, value: p.Execution, ordered: true})
 	}
+	visits := p.Visits
 	if p.Visit != nil {
-		key := p.Visit.ExecutionID + ":" + p.Visit.StepID + ":" + strconv.Itoa(p.Visit.Visit)
-		updates = append(updates, struct {
-			query, id string
-			value     any
-		}{`INSERT INTO step_visits(id,job_id,body) VALUES(@id,@job_id,@body) ON CONFLICT(id) DO UPDATE SET body=EXCLUDED.body`, key, p.Visit})
+		visits = append(append([]history.Visit(nil), visits...), *p.Visit)
+	}
+	for _, visit := range visits {
+		key := visit.ExecutionID + ":" + visit.StepID + ":" + strconv.Itoa(visit.Visit)
+		updates = append(updates, projectionWrite{query: `INSERT INTO step_visits(id,job_id,body,projection_sequence) VALUES(@id,@job_id,@body,@sequence)
+   ON CONFLICT(id) DO UPDATE SET body=step_visits.body || EXCLUDED.body,projection_sequence=EXCLUDED.projection_sequence WHERE EXCLUDED.projection_sequence>=step_visits.projection_sequence`, id: key, value: visit, ordered: true})
 	}
 	if p.Attempt != nil {
-		updates = append(updates, struct {
-			query, id string
-			value     any
-		}{`INSERT INTO activity_attempts(id,job_id,body) VALUES(@id,@job_id,@body) ON CONFLICT(id) DO UPDATE SET body=EXCLUDED.body`, p.Attempt.ID, p.Attempt})
+		updates = append(updates, projectionWrite{query: `INSERT INTO activity_attempts(id,job_id,body,projection_sequence) VALUES(@id,@job_id,@body,@sequence)
+   ON CONFLICT(id) DO UPDATE SET body=activity_attempts.body || EXCLUDED.body,projection_sequence=EXCLUDED.projection_sequence WHERE EXCLUDED.projection_sequence>=activity_attempts.projection_sequence`, id: p.Attempt.ID, value: p.Attempt, ordered: true})
 	}
 	if p.Session != nil {
-		updates = append(updates, struct {
-			query, id string
-			value     any
-		}{`INSERT INTO agent_sessions(id,job_id,body) VALUES(@id,@job_id,@body) ON CONFLICT(id) DO UPDATE SET body=EXCLUDED.body`, p.Session.ID, p.Session})
+		updates = append(updates, projectionWrite{query: `INSERT INTO agent_sessions(id,job_id,body) VALUES(@id,@job_id,@body) ON CONFLICT(id) DO UPDATE SET body=EXCLUDED.body`, id: p.Session.ID, value: p.Session})
 	}
 	for _, update := range updates {
 		body, err := encode(update.value)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, update.query, pgx.StrictNamedArgs{"id": update.id, "job_id": jobID, "body": body}); err != nil {
+		args := pgx.StrictNamedArgs{"id": update.id, "job_id": jobID, "body": body}
+		if update.ordered {
+			args["sequence"] = sequence
+		}
+		if _, err := tx.Exec(ctx, update.query, args); err != nil {
 			return err
 		}
 	}

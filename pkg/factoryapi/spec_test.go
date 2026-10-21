@@ -10,6 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPendingActivitiesAreExplicitSnapshots(t *testing.T) {
+	spec, err := GetSwagger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Components.Schemas["HistoryExecution"].Value.Properties["pending_activities"] == nil {
+		t.Fatal("history execution lacks pending activity snapshots")
+	}
+}
+
 func TestOpenAPIContract(t *testing.T) {
 	authored, err := openapi3.NewLoader().LoadFromFile("../../api/openapi.yaml")
 	require.NoError(t, err)

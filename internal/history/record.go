@@ -172,14 +172,15 @@ type JobPage struct {
 	NextCursor string `json:"next_cursor"`
 }
 type Execution struct {
-	ID               string            `json:"id"`
-	JobID            string            `json:"job_id"`
-	State            string            `json:"state"`
-	Provider         ProviderReference `json:"provider"`
-	StartedAt        *time.Time        `json:"started_at,omitempty"`
-	ClosedAt         *time.Time        `json:"closed_at,omitempty"`
-	CollectionStatus string            `json:"collection_status"`
-	CollectionError  string            `json:"collection_error,omitempty"`
+	ID                string              `json:"id"`
+	JobID             string              `json:"job_id"`
+	State             string              `json:"state"`
+	Provider          ProviderReference   `json:"provider"`
+	StartedAt         *time.Time          `json:"started_at,omitempty"`
+	ClosedAt          *time.Time          `json:"closed_at,omitempty"`
+	CollectionStatus  string              `json:"collection_status"`
+	CollectionError   string              `json:"collection_error,omitempty"`
+	PendingActivities *[]ActivitySnapshot `json:"pending_activities,omitempty"`
 }
 type Visit struct {
 	ExecutionID    string          `json:"execution_id"`
@@ -251,6 +252,15 @@ type Projection struct {
 	Visit     *Visit
 	Attempt   *Attempt
 	Session   *Session
+	Visits    []Visit
+	Order     *ProjectionOrder
+}
+
+// ProjectionOrder prevents interpretation of an earlier scheduler source from
+// regressing a later state. Equal positions permit a replacement transform.
+type ProjectionOrder struct {
+	Sequence           int64
+	ExecutionStartedAt time.Time
 }
 type TransformResult struct {
 	Events     []Event

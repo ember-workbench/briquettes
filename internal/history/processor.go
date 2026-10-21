@@ -59,7 +59,7 @@ func (p *Processor) ProcessNext(ctx context.Context) (bool, error) {
 		processingErr = ErrUnsupported
 	} else {
 		version = transformer.Version()
-		body, err := readBody(ctx, p.bodies, record)
+		body, err := ReadBody(ctx, p.bodies, record)
 		if err == nil {
 			result, processingErr = transformer.Transform(ctx, record, body)
 		} else {

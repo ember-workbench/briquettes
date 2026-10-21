@@ -53,12 +53,13 @@ func run() error {
 	if err != nil || deadline <= 0 {
 		return fmt.Errorf("JOB_EXECUTION_TIMEOUT must be a positive duration")
 	}
-	temporalClient, err := client.DialContext(ctx, temporalconfig.Options())
+	temporalOptions := temporalconfig.Options()
+	temporalClient, err := client.DialContext(ctx, temporalOptions)
 	if err != nil {
 		return err
 	}
 	defer temporalClient.Close()
-	historyBackend, err := startHistory(ctx, settings, store)
+	historyBackend, err := startHistory(ctx, settings, store, temporalClient.WorkflowService(), temporalOptions.Namespace)
 	if err != nil {
 		return err
 	}
