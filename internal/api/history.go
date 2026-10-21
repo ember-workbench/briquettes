@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/ember-workbench/briquettes/internal/history"
+	"github.com/ember-workbench/briquettes/internal/history/transport"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
@@ -15,8 +16,8 @@ const (
 	historyUnavailableMessage  = "execution history is not configured"
 	historyFailureMessage      = "execution history is unavailable"
 	historyIngestPath          = "/internal/history/records"
-	historyAuthorizationScheme = "Bearer"
-	historyAuthorizationHeader = "Authorization"
+	historyAuthorizationScheme = transport.AuthorizationScheme
+	historyAuthorizationHeader = transport.AuthorizationHeader
 )
 
 // HistoryConfig supplies the application services at the HTTP composition seam.
@@ -32,7 +33,7 @@ func (s *restServer) IngestHistoryRecords(ctx context.Context, request wire.Inge
 	}
 	records := make([]history.Record, len(request.Body.Records))
 	for i, record := range request.Body.Records {
-		records[i] = fromWireRecord(record)
+		records[i] = transport.FromRecord(record)
 	}
 	ids, err := s.config.History.Ingestor.Ingest(ctx, records)
 	if err != nil {
@@ -102,7 +103,7 @@ func (s *restServer) GetSourceRecord(ctx context.Context, request wire.GetSource
 	if err != nil {
 		return historyFailureFor(ctx, err), nil
 	}
-	return wire.GetSourceRecord200JSONResponse{Record: toWireRecord(result.Record), Processing: wire.SourceProcessing{Status: wire.SourceProcessingStatus(result.Processing.Status), Generation: int64(result.Processing.Generation), TransformVersion: int64(result.Processing.TransformVersion), Diagnostic: optionalString(result.Processing.Diagnostic)}}, nil
+	return wire.GetSourceRecord200JSONResponse{Record: transport.ToRecord(result.Record), Processing: wire.SourceProcessing{Status: wire.SourceProcessingStatus(result.Processing.Status), Generation: int64(result.Processing.Generation), TransformVersion: int64(result.Processing.TransformVersion), Diagnostic: optionalString(result.Processing.Diagnostic)}}, nil
 }
 
 type historyFailure struct {
