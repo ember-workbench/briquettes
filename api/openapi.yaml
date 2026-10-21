@@ -92,6 +92,48 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '500':
           $ref: '#/components/responses/OperationalError'
+    "get":
+      "operationId": "ListJobs"
+      "tags":
+        - "History"
+      "parameters":
+        - "name": "cursor"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+            "pattern": "^[0-9]+$"
+        - "name": "limit"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "integer"
+            "minimum": 1
+            "maximum": 500
+            "default": 100
+        - "name": "repository"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+        - "name": "status"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+      "responses":
+        "200":
+          "description": "JobPage"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/JobPage"
+        "400":
+          "$ref": "#/components/responses/InvalidRequest"
+        "404":
+          "$ref": "#/components/responses/JobNotFound"
+        "503":
+          "$ref": "#/components/responses/HistoryUnavailable"
   /jobs/{id}:
     parameters:
       - $ref: '#/components/parameters/JobID'
@@ -179,6 +221,203 @@ paths:
               example: "404 page not found\n"
         '500':
           $ref: '#/components/responses/OperationalError'
+  "/internal/history/records":
+    "post":
+      "operationId": "IngestHistoryRecords"
+      "tags":
+        - "History"
+      "security":
+        - "HistoryIngestion": []
+      "description": "Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents."
+      "requestBody":
+        "required": true
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/RecordBatch"
+      "responses":
+        "200":
+          "description": "IngestionReceipt"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/IngestionReceipt"
+        "400":
+          "$ref": "#/components/responses/InvalidRequest"
+        "401":
+          "$ref": "#/components/responses/HistoryUnauthorized"
+        "409":
+          "$ref": "#/components/responses/HistoryConflict"
+        "413":
+          "$ref": "#/components/responses/HistoryTooLarge"
+        "503":
+          "$ref": "#/components/responses/HistoryUnavailable"
+  "/jobs/{id}/history":
+    "get":
+      "operationId": "GetJobHistory"
+      "tags":
+        - "History"
+      "parameters":
+        - "$ref": "#/components/parameters/JobID"
+      "responses":
+        "200":
+          "description": "JobHistory"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/JobHistory"
+        "400":
+          "$ref": "#/components/responses/InvalidRequest"
+        "404":
+          "$ref": "#/components/responses/JobNotFound"
+        "503":
+          "$ref": "#/components/responses/HistoryUnavailable"
+  "/jobs/{id}/events":
+    "get":
+      "operationId": "GetJobEvents"
+      "tags":
+        - "History"
+      "parameters":
+        - "$ref": "#/components/parameters/JobID"
+        - "name": "cursor"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+            "pattern": "^[0-9]+$"
+        - "name": "limit"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "integer"
+            "minimum": 1
+            "maximum": 500
+            "default": 100
+        - "name": "session_id"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+        - "name": "attempt_id"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+        - "name": "source"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+        - "name": "type"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+        - "name": "include_raw"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "boolean"
+            "default": false
+      "responses":
+        "200":
+          "description": "EventPage"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/EventPage"
+        "400":
+          "$ref": "#/components/responses/InvalidRequest"
+        "404":
+          "$ref": "#/components/responses/JobNotFound"
+        "503":
+          "$ref": "#/components/responses/HistoryUnavailable"
+  "/jobs/{id}/source-records/{record}":
+    "get":
+      "operationId": "GetSourceRecord"
+      "tags":
+        - "History"
+      "parameters":
+        - "$ref": "#/components/parameters/JobID"
+        - "name": "record"
+          "in": "path"
+          "required": true
+          "schema":
+            "type": "string"
+      "responses":
+        "200":
+          "description": "SourceRecordDetail"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/SourceRecordDetail"
+        "400":
+          "$ref": "#/components/responses/InvalidRequest"
+        "404":
+          "$ref": "#/components/responses/JobNotFound"
+        "503":
+          "$ref": "#/components/responses/HistoryUnavailable"
+  "/jobs/{id}/events/stream":
+    "get":
+      "operationId": "StreamJobEvents"
+      "tags":
+        - "History"
+      "description": "SSE frames use id: <persisted cursor>, event: history, and data: <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event."
+      "parameters":
+        - "$ref": "#/components/parameters/JobID"
+        - "name": "cursor"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+            "pattern": "^[0-9]+$"
+        - "name": "Last-Event-ID"
+          "in": "header"
+          "required": false
+          "schema":
+            "type": "string"
+            "pattern": "^[0-9]+$"
+        - "name": "session_id"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+        - "name": "attempt_id"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+        - "name": "source"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+        - "name": "type"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "string"
+        - "name": "include_raw"
+          "in": "query"
+          "required": false
+          "schema":
+            "type": "boolean"
+            "default": false
+      "responses":
+        "200":
+          "description": "Resumable committed event stream; each data frame is HistoryEvent."
+          "content":
+            "text/event-stream":
+              "schema":
+                "type": "string"
+          "x-event-schema":
+            "$ref": "#/components/schemas/HistoryEvent"
+        "400":
+          "$ref": "#/components/responses/InvalidRequest"
+        "404":
+          "$ref": "#/components/responses/JobNotFound"
+        "503":
+          "$ref": "#/components/responses/HistoryUnavailable"
 components:
   parameters:
     JobID:
@@ -210,6 +449,30 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    "HistoryUnauthorized":
+      "description": "Missing or invalid internal ingestion credential"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "#/components/schemas/Error"
+    "HistoryConflict":
+      "description": "An existing source ID has different immutable contents"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "#/components/schemas/Error"
+    "HistoryTooLarge":
+      "description": "History request or decoded batch exceeds a limit"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "#/components/schemas/Error"
+    "HistoryUnavailable":
+      "description": "History is disabled, unavailable, or its database operation failed"
+      "content":
+        "application/json":
+          "schema":
+            "$ref": "#/components/schemas/Error"
   schemas:
     ServiceInfo:
       type: object
@@ -371,3 +634,516 @@ components:
     JSONValue:
       description: Any JSON value; preserve original numeric precision in generated Go types.
       x-go-type: json.RawMessage
+    "SourceBody":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "size":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 0
+        "inline":
+          "type": "string"
+          "format": "byte"
+          "description": "Exact original bytes, base64-encoded."
+        "artifact":
+          "$ref": "#/components/schemas/ArtifactReference"
+      "required":
+        - "size"
+      "oneOf":
+        - "required":
+            - "inline"
+          "not":
+            "required":
+              - "artifact"
+        - "required":
+            - "artifact"
+          "not":
+            "required":
+              - "inline"
+    "ArtifactReference":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "id":
+          "type": "string"
+        "digest":
+          "type": "string"
+        "media_type":
+          "type": "string"
+      "required":
+        - "id"
+        - "digest"
+        - "media_type"
+    "ProviderReference":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "namespace":
+          "type": "string"
+        "workflow_id":
+          "type": "string"
+        "run_id":
+          "type": "string"
+        "activity_id":
+          "type": "string"
+        "attempt":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "event_id":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+      "required": []
+    "SourceRecord":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "job_id":
+          "type": "string"
+        "execution_id":
+          "type": "string"
+        "attempt_id":
+          "type": "string"
+        "session_id":
+          "type": "string"
+        "step_id":
+          "type": "string"
+        "visit":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "worker_id":
+          "type": "string"
+        "worker_revision":
+          "type": "string"
+        "trace_id":
+          "type": "string"
+        "span_id":
+          "type": "string"
+        "id":
+          "type": "string"
+        "source":
+          "type": "string"
+          "enum":
+            - "worker"
+            - "codex"
+            - "scheduler"
+        "format":
+          "type": "string"
+        "format_version":
+          "type": "string"
+        "captured_at":
+          "type": "string"
+          "format": "date-time"
+        "sequence":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "stream":
+          "type": "string"
+          "enum":
+            - "stdout"
+            - "stderr"
+        "provider":
+          "$ref": "#/components/schemas/ProviderReference"
+        "body":
+          "$ref": "#/components/schemas/SourceBody"
+      "required":
+        - "id"
+        - "source"
+        - "format"
+        - "format_version"
+        - "job_id"
+        - "captured_at"
+        - "sequence"
+        - "body"
+    "RecordBatch":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "records":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/SourceRecord"
+          "minItems": 1
+          "maxItems": 128
+      "required":
+        - "records"
+    "IngestionReceipt":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "record_ids":
+          "type": "array"
+          "items":
+            "type": "string"
+      "required":
+        - "record_ids"
+    "SourceProcessing":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "status":
+          "type": "string"
+          "enum":
+            - "pending"
+            - "processed"
+            - "failed"
+            - "unsupported"
+        "transform_version":
+          "type": "integer"
+          "format": "int64"
+        "generation":
+          "type": "integer"
+          "format": "int64"
+        "diagnostic":
+          "type": "string"
+      "required":
+        - "status"
+        - "transform_version"
+        - "generation"
+    "SourceRecordDetail":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "record":
+          "$ref": "#/components/schemas/SourceRecord"
+        "processing":
+          "$ref": "#/components/schemas/SourceProcessing"
+      "required":
+        - "record"
+        - "processing"
+    "HistoryEvent":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "job_id":
+          "type": "string"
+        "execution_id":
+          "type": "string"
+        "attempt_id":
+          "type": "string"
+        "session_id":
+          "type": "string"
+        "step_id":
+          "type": "string"
+        "visit":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "worker_id":
+          "type": "string"
+        "worker_revision":
+          "type": "string"
+        "trace_id":
+          "type": "string"
+        "span_id":
+          "type": "string"
+        "cursor":
+          "type": "string"
+          "pattern": "^[0-9]+$"
+        "id":
+          "type": "string"
+        "source_record_id":
+          "type": "string"
+        "source":
+          "type": "string"
+        "type":
+          "type": "string"
+        "occurred_at":
+          "type": "string"
+          "format": "date-time"
+        "received_at":
+          "type": "string"
+          "format": "date-time"
+        "payload":
+          "$ref": "#/components/schemas/JSONValue"
+        "raw_output":
+          "type": "boolean"
+      "required":
+        - "cursor"
+        - "id"
+        - "source_record_id"
+        - "job_id"
+        - "source"
+        - "type"
+        - "received_at"
+        - "payload"
+        - "raw_output"
+    "EventPage":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "items":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/HistoryEvent"
+        "next_cursor":
+          "type": "string"
+          "description": "Resume strictly after this persisted publication cursor."
+      "required":
+        - "items"
+        - "next_cursor"
+    "RecordedJob":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "id":
+          "type": "string"
+        "repository":
+          "type": "string"
+        "workflow":
+          "type": "string"
+        "state":
+          "type": "string"
+        "recorded_cursor":
+          "type": "string"
+        "accepted_snapshot":
+          "$ref": "#/components/schemas/JSONValue"
+      "required":
+        - "id"
+        - "state"
+        - "recorded_cursor"
+    "JobPage":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "items":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/RecordedJob"
+        "next_cursor":
+          "type": "string"
+      "required":
+        - "items"
+        - "next_cursor"
+    "HistoryExecution":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "id":
+          "type": "string"
+        "job_id":
+          "type": "string"
+        "state":
+          "type": "string"
+        "provider":
+          "$ref": "#/components/schemas/ProviderReference"
+        "started_at":
+          "type": "string"
+          "format": "date-time"
+        "closed_at":
+          "type": "string"
+          "format": "date-time"
+        "collection_status":
+          "type": "string"
+          "enum":
+            - "collecting"
+            - "complete"
+            - "unavailable"
+        "collection_error":
+          "type": "string"
+      "required":
+        - "id"
+        - "job_id"
+        - "state"
+        - "collection_status"
+    "HistoryVisit":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "execution_id":
+          "type": "string"
+        "step_id":
+          "type": "string"
+        "visit":
+          "type": "integer"
+          "format": "int64"
+        "worker_id":
+          "type": "string"
+        "worker_revision":
+          "type": "string"
+        "result":
+          "$ref": "#/components/schemas/JSONValue"
+      "required":
+        - "execution_id"
+        - "step_id"
+        - "visit"
+        - "worker_id"
+    "HistoryAttempt":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "id":
+          "type": "string"
+        "execution_id":
+          "type": "string"
+        "step_id":
+          "type": "string"
+        "visit":
+          "type": "integer"
+          "format": "int64"
+        "worker_id":
+          "type": "string"
+        "activity_id":
+          "type": "string"
+        "activity_type":
+          "type": "string"
+        "attempt":
+          "type": "integer"
+          "format": "int64"
+        "state":
+          "type": "string"
+        "details":
+          "$ref": "#/components/schemas/JSONValue"
+      "required":
+        - "id"
+        - "execution_id"
+        - "activity_id"
+        - "attempt"
+        - "state"
+    "TokenUsage":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "known":
+          "type": "boolean"
+        "complete":
+          "type": "boolean"
+        "input_tokens":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 0
+        "cached_input_tokens":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 0
+        "output_tokens":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 0
+      "required":
+        - "known"
+        - "complete"
+    "SessionModel":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "backend":
+          "type": "string"
+        "cli_version":
+          "type": "string"
+        "selection_policy":
+          "type": "string"
+          "enum":
+            - "explicit"
+            - "default"
+            - "unknown"
+        "requested_model":
+          "type": "string"
+        "reported_model":
+          "type": "string"
+        "reported_source":
+          "type": "string"
+        "reasoning_effort":
+          "type": "string"
+        "provider":
+          "type": "string"
+      "required":
+        - "backend"
+        - "cli_version"
+        - "selection_policy"
+    "AgentSession":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "id":
+          "type": "string"
+        "job_id":
+          "type": "string"
+        "execution_id":
+          "type": "string"
+        "attempt_id":
+          "type": "string"
+        "step_id":
+          "type": "string"
+        "visit":
+          "type": "integer"
+          "format": "int64"
+        "worker_id":
+          "type": "string"
+        "state":
+          "type": "string"
+        "model":
+          "$ref": "#/components/schemas/SessionModel"
+        "usage":
+          "$ref": "#/components/schemas/TokenUsage"
+        "capture_complete":
+          "type": "boolean"
+        "diagnostic":
+          "type": "string"
+      "required":
+        - "id"
+        - "job_id"
+        - "state"
+        - "model"
+        - "usage"
+        - "capture_complete"
+    "ProcessingSummary":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "pending":
+          "type": "integer"
+          "format": "int64"
+        "failed":
+          "type": "integer"
+          "format": "int64"
+        "unsupported":
+          "type": "integer"
+          "format": "int64"
+        "processed":
+          "type": "integer"
+          "format": "int64"
+      "required":
+        - "pending"
+        - "failed"
+        - "unsupported"
+        - "processed"
+    "JobHistory":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "job":
+          "$ref": "#/components/schemas/RecordedJob"
+        "executions":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/HistoryExecution"
+        "visits":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/HistoryVisit"
+        "attempts":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/HistoryAttempt"
+        "sessions":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/AgentSession"
+        "processing":
+          "$ref": "#/components/schemas/ProcessingSummary"
+      "required":
+        - "job"
+        - "executions"
+        - "visits"
+        - "attempts"
+        - "sessions"
+        - "processing"
+  "securitySchemes":
+    "HistoryIngestion":
+      "type": "http"
+      "scheme": "bearer"

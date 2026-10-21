@@ -29,8 +29,27 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 	}
 	slices.Sort(operations)
-	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetServiceInfo", "SubmitJob"}, operations)
+	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetJobEvents", "GetJobHistory", "GetServiceInfo", "GetSourceRecord", "IngestHistoryRecords", "ListJobs", "StreamJobEvents", "SubmitJob"}, operations)
 	require.Equal(t, "3.1.0", embedded.OpenAPI)
+}
+
+func TestHistoryContract(t *testing.T) {
+	spec, err := GetSpec()
+	require.NoError(t, err)
+	ingest := spec.Paths.Find("/internal/history/records")
+	require.NotNil(t, ingest)
+	require.Equal(t, "IngestHistoryRecords", ingest.Post.OperationID)
+	require.NotNil(t, ingest.Post.Security)
+	require.Equal(t, "http", spec.Components.SecuritySchemes["HistoryIngestion"].Value.Type)
+	require.Equal(t, "bearer", spec.Components.SecuritySchemes["HistoryIngestion"].Value.Scheme)
+	stream := spec.Paths.Find("/jobs/{id}/events/stream")
+	require.NotNil(t, stream)
+	require.Contains(t, stream.Get.Responses.Status(200).Value.Content, "text/event-stream")
+	recordBody := spec.Components.Schemas["SourceBody"].Value
+	require.Equal(t, "byte", recordBody.Properties["inline"].Value.Format)
+	require.Contains(t, recordBody.Properties, "artifact")
+	page := spec.Components.Schemas["EventPage"].Value
+	require.True(t, page.Properties["next_cursor"].Value.Type.Includes("string"))
 }
 
 func TestJSONValuePreservesPrecision(t *testing.T) {

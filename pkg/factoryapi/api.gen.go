@@ -11,12 +11,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/oapi-codegen/runtime"
@@ -24,26 +26,154 @@ import (
 
 // Defines values for ExecutionProgressStage.
 const (
-	Completed ExecutionProgressStage = "completed"
-	Failed    ExecutionProgressStage = "failed"
-	Queued    ExecutionProgressStage = "queued"
-	Running   ExecutionProgressStage = "running"
+	ExecutionProgressStageCompleted ExecutionProgressStage = "completed"
+	ExecutionProgressStageFailed    ExecutionProgressStage = "failed"
+	ExecutionProgressStageQueued    ExecutionProgressStage = "queued"
+	ExecutionProgressStageRunning   ExecutionProgressStage = "running"
 )
 
 // Valid indicates whether the value is a known member of the ExecutionProgressStage enum.
 func (e ExecutionProgressStage) Valid() bool {
 	switch e {
-	case Completed:
+	case ExecutionProgressStageCompleted:
 		return true
-	case Failed:
+	case ExecutionProgressStageFailed:
 		return true
-	case Queued:
+	case ExecutionProgressStageQueued:
 		return true
-	case Running:
+	case ExecutionProgressStageRunning:
 		return true
 	default:
 		return false
 	}
+}
+
+// Defines values for HistoryExecutionCollectionStatus.
+const (
+	Collecting  HistoryExecutionCollectionStatus = "collecting"
+	Complete    HistoryExecutionCollectionStatus = "complete"
+	Unavailable HistoryExecutionCollectionStatus = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the HistoryExecutionCollectionStatus enum.
+func (e HistoryExecutionCollectionStatus) Valid() bool {
+	switch e {
+	case Collecting:
+		return true
+	case Complete:
+		return true
+	case Unavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SessionModelSelectionPolicy.
+const (
+	Default  SessionModelSelectionPolicy = "default"
+	Explicit SessionModelSelectionPolicy = "explicit"
+	Unknown  SessionModelSelectionPolicy = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the SessionModelSelectionPolicy enum.
+func (e SessionModelSelectionPolicy) Valid() bool {
+	switch e {
+	case Default:
+		return true
+	case Explicit:
+		return true
+	case Unknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SourceProcessingStatus.
+const (
+	SourceProcessingStatusFailed      SourceProcessingStatus = "failed"
+	SourceProcessingStatusPending     SourceProcessingStatus = "pending"
+	SourceProcessingStatusProcessed   SourceProcessingStatus = "processed"
+	SourceProcessingStatusUnsupported SourceProcessingStatus = "unsupported"
+)
+
+// Valid indicates whether the value is a known member of the SourceProcessingStatus enum.
+func (e SourceProcessingStatus) Valid() bool {
+	switch e {
+	case SourceProcessingStatusFailed:
+		return true
+	case SourceProcessingStatusPending:
+		return true
+	case SourceProcessingStatusProcessed:
+		return true
+	case SourceProcessingStatusUnsupported:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SourceRecordSource.
+const (
+	Codex     SourceRecordSource = "codex"
+	Scheduler SourceRecordSource = "scheduler"
+	Worker    SourceRecordSource = "worker"
+)
+
+// Valid indicates whether the value is a known member of the SourceRecordSource enum.
+func (e SourceRecordSource) Valid() bool {
+	switch e {
+	case Codex:
+		return true
+	case Scheduler:
+		return true
+	case Worker:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SourceRecordStream.
+const (
+	Stderr SourceRecordStream = "stderr"
+	Stdout SourceRecordStream = "stdout"
+)
+
+// Valid indicates whether the value is a known member of the SourceRecordStream enum.
+func (e SourceRecordStream) Valid() bool {
+	switch e {
+	case Stderr:
+		return true
+	case Stdout:
+		return true
+	default:
+		return false
+	}
+}
+
+// AgentSession defines model for AgentSession.
+type AgentSession struct {
+	AttemptId       *string      `json:"attempt_id,omitempty"`
+	CaptureComplete bool         `json:"capture_complete"`
+	Diagnostic      *string      `json:"diagnostic,omitempty"`
+	ExecutionId     *string      `json:"execution_id,omitempty"`
+	Id              string       `json:"id"`
+	JobId           string       `json:"job_id"`
+	Model           SessionModel `json:"model"`
+	State           string       `json:"state"`
+	StepId          *string      `json:"step_id,omitempty"`
+	Usage           TokenUsage   `json:"usage"`
+	Visit           *int64       `json:"visit,omitempty"`
+	WorkerId        *string      `json:"worker_id,omitempty"`
+}
+
+// ArtifactReference defines model for ArtifactReference.
+type ArtifactReference struct {
+	Digest    string `json:"digest"`
+	Id        string `json:"id"`
+	MediaType string `json:"media_type"`
 }
 
 // Cancellation defines model for Cancellation.
@@ -56,6 +186,14 @@ type Cancellation struct {
 type Error struct {
 	// Error Human-readable diagnostic; exact wording is not stable.
 	Error string `json:"error"`
+}
+
+// EventPage defines model for EventPage.
+type EventPage struct {
+	Items []HistoryEvent `json:"items"`
+
+	// NextCursor Resume strictly after this persisted publication cursor.
+	NextCursor string `json:"next_cursor"`
 }
 
 // ExecutionProgress defines model for ExecutionProgress.
@@ -86,6 +224,79 @@ type Health struct {
 	Ok bool `json:"ok"`
 }
 
+// HistoryAttempt defines model for HistoryAttempt.
+type HistoryAttempt struct {
+	ActivityId   string  `json:"activity_id"`
+	ActivityType *string `json:"activity_type,omitempty"`
+	Attempt      int64   `json:"attempt"`
+
+	// Details Any JSON value; preserve original numeric precision in generated Go types.
+	Details     *JSONValue `json:"details,omitempty"`
+	ExecutionId string     `json:"execution_id"`
+	Id          string     `json:"id"`
+	State       string     `json:"state"`
+	StepId      *string    `json:"step_id,omitempty"`
+	Visit       *int64     `json:"visit,omitempty"`
+	WorkerId    *string    `json:"worker_id,omitempty"`
+}
+
+// HistoryEvent defines model for HistoryEvent.
+type HistoryEvent struct {
+	AttemptId   *string    `json:"attempt_id,omitempty"`
+	Cursor      string     `json:"cursor"`
+	ExecutionId *string    `json:"execution_id,omitempty"`
+	Id          string     `json:"id"`
+	JobId       string     `json:"job_id"`
+	OccurredAt  *time.Time `json:"occurred_at,omitempty"`
+
+	// Payload Any JSON value; preserve original numeric precision in generated Go types.
+	Payload        JSONValue `json:"payload"`
+	RawOutput      bool      `json:"raw_output"`
+	ReceivedAt     time.Time `json:"received_at"`
+	SessionId      *string   `json:"session_id,omitempty"`
+	Source         string    `json:"source"`
+	SourceRecordId string    `json:"source_record_id"`
+	SpanId         *string   `json:"span_id,omitempty"`
+	StepId         *string   `json:"step_id,omitempty"`
+	TraceId        *string   `json:"trace_id,omitempty"`
+	Type           string    `json:"type"`
+	Visit          *int64    `json:"visit,omitempty"`
+	WorkerId       *string   `json:"worker_id,omitempty"`
+	WorkerRevision *string   `json:"worker_revision,omitempty"`
+}
+
+// HistoryExecution defines model for HistoryExecution.
+type HistoryExecution struct {
+	ClosedAt         *time.Time                       `json:"closed_at,omitempty"`
+	CollectionError  *string                          `json:"collection_error,omitempty"`
+	CollectionStatus HistoryExecutionCollectionStatus `json:"collection_status"`
+	Id               string                           `json:"id"`
+	JobId            string                           `json:"job_id"`
+	Provider         *ProviderReference               `json:"provider,omitempty"`
+	StartedAt        *time.Time                       `json:"started_at,omitempty"`
+	State            string                           `json:"state"`
+}
+
+// HistoryExecutionCollectionStatus defines model for HistoryExecution.CollectionStatus.
+type HistoryExecutionCollectionStatus string
+
+// HistoryVisit defines model for HistoryVisit.
+type HistoryVisit struct {
+	ExecutionId string `json:"execution_id"`
+
+	// Result Any JSON value; preserve original numeric precision in generated Go types.
+	Result         *JSONValue `json:"result,omitempty"`
+	StepId         string     `json:"step_id"`
+	Visit          int64      `json:"visit"`
+	WorkerId       string     `json:"worker_id"`
+	WorkerRevision *string    `json:"worker_revision,omitempty"`
+}
+
+// IngestionReceipt defines model for IngestionReceipt.
+type IngestionReceipt struct {
+	RecordIds []string `json:"record_ids"`
+}
+
 // Invocation defines model for Invocation.
 type Invocation struct {
 	JobId          string `json:"job_id"`
@@ -98,6 +309,22 @@ type Invocation struct {
 
 // JSONValue Any JSON value; preserve original numeric precision in generated Go types.
 type JSONValue = json.RawMessage
+
+// JobHistory defines model for JobHistory.
+type JobHistory struct {
+	Attempts   []HistoryAttempt   `json:"attempts"`
+	Executions []HistoryExecution `json:"executions"`
+	Job        RecordedJob        `json:"job"`
+	Processing ProcessingSummary  `json:"processing"`
+	Sessions   []AgentSession     `json:"sessions"`
+	Visits     []HistoryVisit     `json:"visits"`
+}
+
+// JobPage defines model for JobPage.
+type JobPage struct {
+	Items      []RecordedJob `json:"items"`
+	NextCursor string        `json:"next_cursor"`
+}
 
 // JobRequest defines model for JobRequest.
 type JobRequest struct {
@@ -125,12 +352,123 @@ type JobStatus struct {
 	State string `json:"state"`
 }
 
+// ProcessingSummary defines model for ProcessingSummary.
+type ProcessingSummary struct {
+	Failed      int64 `json:"failed"`
+	Pending     int64 `json:"pending"`
+	Processed   int64 `json:"processed"`
+	Unsupported int64 `json:"unsupported"`
+}
+
+// ProviderReference defines model for ProviderReference.
+type ProviderReference struct {
+	ActivityId *string `json:"activity_id,omitempty"`
+	Attempt    *int64  `json:"attempt,omitempty"`
+	EventId    *int64  `json:"event_id,omitempty"`
+	Namespace  *string `json:"namespace,omitempty"`
+	RunId      *string `json:"run_id,omitempty"`
+	WorkflowId *string `json:"workflow_id,omitempty"`
+}
+
+// RecordBatch defines model for RecordBatch.
+type RecordBatch struct {
+	Records []SourceRecord `json:"records"`
+}
+
+// RecordedJob defines model for RecordedJob.
+type RecordedJob struct {
+	// AcceptedSnapshot Any JSON value; preserve original numeric precision in generated Go types.
+	AcceptedSnapshot *JSONValue `json:"accepted_snapshot,omitempty"`
+	Id               string     `json:"id"`
+	RecordedCursor   string     `json:"recorded_cursor"`
+	Repository       *string    `json:"repository,omitempty"`
+	State            string     `json:"state"`
+	Workflow         *string    `json:"workflow,omitempty"`
+}
+
 // ServiceInfo defines model for ServiceInfo.
 type ServiceInfo struct {
 	A2a        string `json:"a2a"`
 	Service    string `json:"service"`
 	Submit     string `json:"submit"`
 	TemporalUi string `json:"temporal_ui"`
+}
+
+// SessionModel defines model for SessionModel.
+type SessionModel struct {
+	Backend         string                      `json:"backend"`
+	CliVersion      string                      `json:"cli_version"`
+	Provider        *string                     `json:"provider,omitempty"`
+	ReasoningEffort *string                     `json:"reasoning_effort,omitempty"`
+	ReportedModel   *string                     `json:"reported_model,omitempty"`
+	ReportedSource  *string                     `json:"reported_source,omitempty"`
+	RequestedModel  *string                     `json:"requested_model,omitempty"`
+	SelectionPolicy SessionModelSelectionPolicy `json:"selection_policy"`
+}
+
+// SessionModelSelectionPolicy defines model for SessionModel.SelectionPolicy.
+type SessionModelSelectionPolicy string
+
+// SourceBody defines model for SourceBody.
+type SourceBody struct {
+	Artifact *ArtifactReference `json:"artifact,omitempty"`
+
+	// Inline Exact original bytes, base64-encoded.
+	Inline *[]byte `json:"inline,omitempty"`
+	Size   int64   `json:"size"`
+	union  json.RawMessage
+}
+
+// SourceBody0 defines model for SourceBody.0.
+type SourceBody0 = interface{}
+
+// SourceBody1 defines model for SourceBody.1.
+type SourceBody1 = interface{}
+
+// SourceProcessing defines model for SourceProcessing.
+type SourceProcessing struct {
+	Diagnostic       *string                `json:"diagnostic,omitempty"`
+	Generation       int64                  `json:"generation"`
+	Status           SourceProcessingStatus `json:"status"`
+	TransformVersion int64                  `json:"transform_version"`
+}
+
+// SourceProcessingStatus defines model for SourceProcessing.Status.
+type SourceProcessingStatus string
+
+// SourceRecord defines model for SourceRecord.
+type SourceRecord struct {
+	AttemptId      *string             `json:"attempt_id,omitempty"`
+	Body           SourceBody          `json:"body"`
+	CapturedAt     time.Time           `json:"captured_at"`
+	ExecutionId    *string             `json:"execution_id,omitempty"`
+	Format         string              `json:"format"`
+	FormatVersion  string              `json:"format_version"`
+	Id             string              `json:"id"`
+	JobId          string              `json:"job_id"`
+	Provider       *ProviderReference  `json:"provider,omitempty"`
+	Sequence       int64               `json:"sequence"`
+	SessionId      *string             `json:"session_id,omitempty"`
+	Source         SourceRecordSource  `json:"source"`
+	SpanId         *string             `json:"span_id,omitempty"`
+	StepId         *string             `json:"step_id,omitempty"`
+	Stream         *SourceRecordStream `json:"stream,omitempty"`
+	TraceId        *string             `json:"trace_id,omitempty"`
+	Visit          *int64              `json:"visit,omitempty"`
+	WorkerId       *string             `json:"worker_id,omitempty"`
+	WorkerRevision *string             `json:"worker_revision,omitempty"`
+}
+
+// SourceRecordSource defines model for SourceRecord.Source.
+type SourceRecordSource string
+
+// SourceRecordStream defines model for SourceRecord.Stream.
+type SourceRecordStream string
+
+// SourceRecordDetail defines model for SourceRecordDetail.
+type SourceRecordDetail struct {
+	Processing SourceProcessing `json:"processing"`
+	Record     SourceRecord     `json:"record"`
 }
 
 // StepResult defines model for StepResult.
@@ -146,6 +484,15 @@ type Submission struct {
 	StatusUrl string `json:"status_url"`
 }
 
+// TokenUsage defines model for TokenUsage.
+type TokenUsage struct {
+	CachedInputTokens *int64 `json:"cached_input_tokens,omitempty"`
+	Complete          bool   `json:"complete"`
+	InputTokens       *int64 `json:"input_tokens,omitempty"`
+	Known             bool   `json:"known"`
+	OutputTokens      *int64 `json:"output_tokens,omitempty"`
+}
+
 // VisitResult defines model for VisitResult.
 type VisitResult struct {
 	Invocation Invocation `json:"invocation"`
@@ -154,6 +501,18 @@ type VisitResult struct {
 
 // JobID defines model for JobID.
 type JobID = string
+
+// HistoryConflict defines model for HistoryConflict.
+type HistoryConflict = Error
+
+// HistoryTooLarge defines model for HistoryTooLarge.
+type HistoryTooLarge = Error
+
+// HistoryUnauthorized defines model for HistoryUnauthorized.
+type HistoryUnauthorized = Error
+
+// HistoryUnavailable defines model for HistoryUnavailable.
+type HistoryUnavailable = Error
 
 // InvalidRequest defines model for InvalidRequest.
 type InvalidRequest = Error
@@ -164,8 +523,164 @@ type JobNotFound = Error
 // OperationalError defines model for OperationalError.
 type OperationalError = Error
 
+// ListJobsParams defines parameters for ListJobs.
+type ListJobsParams struct {
+	Cursor     *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit      *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	Repository *string `form:"repository,omitempty" json:"repository,omitempty"`
+	Status     *string `form:"status,omitempty" json:"status,omitempty"`
+}
+
+// GetJobEventsParams defines parameters for GetJobEvents.
+type GetJobEventsParams struct {
+	Cursor     *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Limit      *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	SessionId  *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	AttemptId  *string `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
+	Source     *string `form:"source,omitempty" json:"source,omitempty"`
+	Type       *string `form:"type,omitempty" json:"type,omitempty"`
+	IncludeRaw *bool   `form:"include_raw,omitempty" json:"include_raw,omitempty"`
+}
+
+// StreamJobEventsParams defines parameters for StreamJobEvents.
+type StreamJobEventsParams struct {
+	Cursor      *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	SessionId   *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	AttemptId   *string `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
+	Source      *string `form:"source,omitempty" json:"source,omitempty"`
+	Type        *string `form:"type,omitempty" json:"type,omitempty"`
+	IncludeRaw  *bool   `form:"include_raw,omitempty" json:"include_raw,omitempty"`
+	LastEventID *string `json:"Last-Event-ID,omitempty"`
+}
+
+// IngestHistoryRecordsJSONRequestBody defines body for IngestHistoryRecords for application/json ContentType.
+type IngestHistoryRecordsJSONRequestBody = RecordBatch
+
 // SubmitJobJSONRequestBody defines body for SubmitJob for application/json ContentType.
 type SubmitJobJSONRequestBody = JobRequest
+
+// AsSourceBody0 returns the union data inside the SourceBody as a SourceBody0
+func (t SourceBody) AsSourceBody0() (SourceBody0, error) {
+	var body SourceBody0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSourceBody0 overwrites any union data inside the SourceBody as the provided SourceBody0
+func (t *SourceBody) FromSourceBody0(v SourceBody0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSourceBody0 performs a merge with any union data inside the SourceBody, using the provided SourceBody0
+func (t *SourceBody) MergeSourceBody0(v SourceBody0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSourceBody1 returns the union data inside the SourceBody as a SourceBody1
+func (t SourceBody) AsSourceBody1() (SourceBody1, error) {
+	var body SourceBody1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSourceBody1 overwrites any union data inside the SourceBody as the provided SourceBody1
+func (t *SourceBody) FromSourceBody1(v SourceBody1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSourceBody1 performs a merge with any union data inside the SourceBody, using the provided SourceBody1
+func (t *SourceBody) MergeSourceBody1(v SourceBody1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SourceBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = json.Unmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if t.Artifact != nil {
+		object["artifact"], err = json.Marshal(t.Artifact)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'artifact': %w", err)
+		}
+	}
+
+	if t.Inline != nil {
+		object["inline"], err = json.Marshal(t.Inline)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'inline': %w", err)
+		}
+	}
+
+	object["size"], err = json.Marshal(t.Size)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'size': %w", err)
+	}
+
+	b, err = json.Marshal(object)
+	return b, err
+}
+
+func (t *SourceBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["artifact"]; found {
+		err = json.Unmarshal(raw, &t.Artifact)
+		if err != nil {
+			return fmt.Errorf("error reading 'artifact': %w", err)
+		}
+	}
+
+	if raw, found := object["inline"]; found {
+		err = json.Unmarshal(raw, &t.Inline)
+		if err != nil {
+			return fmt.Errorf("error reading 'inline': %w", err)
+		}
+	}
+
+	if raw, found := object["size"]; found {
+		err = json.Unmarshal(raw, &t.Size)
+		if err != nil {
+			return fmt.Errorf("error reading 'size': %w", err)
+		}
+	}
+
+	return err
+}
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -253,6 +768,21 @@ type ClientInterface interface {
 	// Corresponds with GET /health (the `GetHealth` operationId).
 	GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// IngestHistoryRecordsWithBody performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+	IngestHistoryRecordsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// IngestHistoryRecords performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+	IngestHistoryRecords(ctx context.Context, body IngestHistoryRecordsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListJobs performs a GET /jobs (the `ListJobs` operationId) request.
+	ListJobs(ctx context.Context, params *ListJobsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// SubmitJobWithBody Submit a repository workflow
 	//
 	// Returns after Temporal accepts the execution, not when work completes.
@@ -314,6 +844,20 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /jobs/{id}/cancel (the `CancelJob` operationId).
 	CancelJob(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetJobEvents performs a GET /jobs/{id}/events (the `GetJobEvents` operationId) request.
+	GetJobEvents(ctx context.Context, id JobID, params *GetJobEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// StreamJobEvents performs a GET /jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
+	//
+	// SSE frames use id: <persisted cursor>, event: history, and data: <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
+	StreamJobEvents(ctx context.Context, id JobID, params *StreamJobEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetJobHistory performs a GET /jobs/{id}/history (the `GetJobHistory` operationId) request.
+	GetJobHistory(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetSourceRecord performs a GET /jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
+	GetSourceRecord(ctx context.Context, id JobID, record string, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GetServiceInfo Describe the service endpoints
@@ -338,6 +882,51 @@ func (c *Client) GetServiceInfo(ctx context.Context, reqEditors ...RequestEditor
 // Corresponds with GET /health (the `GetHealth` operationId).
 func (c *Client) GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetHealthRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IngestHistoryRecordsWithBody performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
+// with any type of body and a specified content type.
+//
+// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+func (c *Client) IngestHistoryRecordsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIngestHistoryRecordsRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// IngestHistoryRecords performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+func (c *Client) IngestHistoryRecords(ctx context.Context, body IngestHistoryRecordsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewIngestHistoryRecordsRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListJobs performs a GET /jobs (the `ListJobs` operationId) request.
+func (c *Client) ListJobs(ctx context.Context, params *ListJobsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListJobsRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -460,6 +1049,60 @@ func (c *Client) CancelJob(ctx context.Context, id JobID, reqEditors ...RequestE
 	return c.Client.Do(req)
 }
 
+// GetJobEvents performs a GET /jobs/{id}/events (the `GetJobEvents` operationId) request.
+func (c *Client) GetJobEvents(ctx context.Context, id JobID, params *GetJobEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetJobEventsRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// StreamJobEvents performs a GET /jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
+//
+// SSE frames use id: <persisted cursor>, event: history, and data: <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
+func (c *Client) StreamJobEvents(ctx context.Context, id JobID, params *StreamJobEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewStreamJobEventsRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetJobHistory performs a GET /jobs/{id}/history (the `GetJobHistory` operationId) request.
+func (c *Client) GetJobHistory(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetJobHistoryRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetSourceRecord performs a GET /jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
+func (c *Client) GetSourceRecord(ctx context.Context, id JobID, record string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetSourceRecordRequest(c.Server, id, record)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // NewGetServiceInfoRequest constructs an http.Request for the GetServiceInfo method
 func NewGetServiceInfoRequest(server string) (*http.Request, error) {
 	var err error
@@ -504,6 +1147,136 @@ func NewGetHealthRequest(server string) (*http.Request, error) {
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewIngestHistoryRecordsRequest calls the generic IngestHistoryRecords builder with application/json body
+func NewIngestHistoryRecordsRequest(server string, body IngestHistoryRecordsJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewIngestHistoryRecordsRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewIngestHistoryRecordsRequestWithBody constructs an http.Request for the IngestHistoryRecords method, with any body, and a specified content type
+func NewIngestHistoryRecordsRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/internal/history/records")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListJobsRequest constructs an http.Request for the ListJobs method
+func NewListJobsRequest(server string, params *ListJobsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/jobs")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Repository != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "repository", *params.Repository, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Status != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "status", *params.Status, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -663,6 +1436,350 @@ func NewCancelJobRequest(server string, id JobID) (*http.Request, error) {
 	return req, nil
 }
 
+// NewGetJobEventsRequest constructs an http.Request for the GetJobEvents method
+func NewGetJobEventsRequest(server string, id JobID, params *GetJobEventsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/jobs/%s/events", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.AttemptId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "attempt_id", *params.AttemptId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Source != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "source", *params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Type != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "type", *params.Type, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.IncludeRaw != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include_raw", *params.IncludeRaw, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewStreamJobEventsRequest constructs an http.Request for the StreamJobEvents method
+func NewStreamJobEventsRequest(server string, id JobID, params *StreamJobEventsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/jobs/%s/events/stream", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Cursor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "cursor", *params.Cursor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.SessionId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.AttemptId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "attempt_id", *params.AttemptId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Source != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "source", *params.Source, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Type != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "type", *params.Type, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.IncludeRaw != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "include_raw", *params.IncludeRaw, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.LastEventID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "Last-Event-ID", *params.LastEventID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("Last-Event-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetJobHistoryRequest constructs an http.Request for the GetJobHistory method
+func NewGetJobHistoryRequest(server string, id JobID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/jobs/%s/history", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetSourceRecordRequest constructs an http.Request for the GetSourceRecord method
+func NewGetSourceRecordRequest(server string, id JobID, record string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "record", record, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/jobs/%s/source-records/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -722,6 +1839,25 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /health (the `GetHealth` operationId).
 	GetHealthWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHealthResponse, error)
+
+	// IngestHistoryRecordsWithBodyWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	IngestHistoryRecordsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestHistoryRecordsResponse, error)
+
+	// IngestHistoryRecordsWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+	IngestHistoryRecordsWithResponse(ctx context.Context, body IngestHistoryRecordsJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestHistoryRecordsResponse, error)
+
+	// ListJobsWithResponse performs a GET /jobs (the `ListJobs` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListJobsWithResponse(ctx context.Context, params *ListJobsParams, reqEditors ...RequestEditorFn) (*ListJobsResponse, error)
 
 	// SubmitJobWithBodyWithResponse Submit a repository workflow
 	//
@@ -790,6 +1926,28 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /jobs/{id}/cancel (the `CancelJob` operationId).
 	CancelJobWithResponse(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*CancelJobResponse, error)
+
+	// GetJobEventsWithResponse performs a GET /jobs/{id}/events (the `GetJobEvents` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetJobEventsWithResponse(ctx context.Context, id JobID, params *GetJobEventsParams, reqEditors ...RequestEditorFn) (*GetJobEventsResponse, error)
+
+	// StreamJobEventsWithResponse performs a GET /jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
+	//
+	// SSE frames use id: <persisted cursor>, event: history, and data: <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	StreamJobEventsWithResponse(ctx context.Context, id JobID, params *StreamJobEventsParams, reqEditors ...RequestEditorFn) (*StreamJobEventsResponse, error)
+
+	// GetJobHistoryWithResponse performs a GET /jobs/{id}/history (the `GetJobHistory` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetJobHistoryWithResponse(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*GetJobHistoryResponse, error)
+
+	// GetSourceRecordWithResponse performs a GET /jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetSourceRecordWithResponse(ctx context.Context, id JobID, record string, reqEditors ...RequestEditorFn) (*GetSourceRecordResponse, error)
 }
 
 type GetServiceInfoResponse struct {
@@ -875,6 +2033,144 @@ func (r GetHealthResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetHealthResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type IngestHistoryRecordsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *IngestionReceipt
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *InvalidRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *HistoryUnauthorized
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *HistoryConflict
+	// JSON413 the response for an HTTP 413 `application/json` response
+	JSON413 *HistoryTooLarge
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *HistoryUnavailable
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r IngestHistoryRecordsResponse) GetJSON200() *IngestionReceipt {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r IngestHistoryRecordsResponse) GetJSON400() *InvalidRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r IngestHistoryRecordsResponse) GetJSON401() *HistoryUnauthorized {
+	return r.JSON401
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r IngestHistoryRecordsResponse) GetJSON409() *HistoryConflict {
+	return r.JSON409
+}
+
+// GetJSON413 returns the response for an HTTP 413 `application/json` response
+func (r IngestHistoryRecordsResponse) GetJSON413() *HistoryTooLarge {
+	return r.JSON413
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r IngestHistoryRecordsResponse) GetJSON503() *HistoryUnavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r IngestHistoryRecordsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r IngestHistoryRecordsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r IngestHistoryRecordsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r IngestHistoryRecordsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListJobsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *JobPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *InvalidRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *JobNotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *HistoryUnavailable
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListJobsResponse) GetJSON200() *JobPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListJobsResponse) GetJSON400() *InvalidRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListJobsResponse) GetJSON404() *JobNotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListJobsResponse) GetJSON503() *HistoryUnavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListJobsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListJobsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListJobsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListJobsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -1108,6 +2404,247 @@ func (r CancelJobResponse) ContentType() string {
 	return ""
 }
 
+type GetJobEventsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *EventPage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *InvalidRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *JobNotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *HistoryUnavailable
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetJobEventsResponse) GetJSON200() *EventPage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetJobEventsResponse) GetJSON400() *InvalidRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetJobEventsResponse) GetJSON404() *JobNotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetJobEventsResponse) GetJSON503() *HistoryUnavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetJobEventsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetJobEventsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetJobEventsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetJobEventsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type StreamJobEventsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *InvalidRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *JobNotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *HistoryUnavailable
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r StreamJobEventsResponse) GetJSON400() *InvalidRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r StreamJobEventsResponse) GetJSON404() *JobNotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r StreamJobEventsResponse) GetJSON503() *HistoryUnavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r StreamJobEventsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r StreamJobEventsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r StreamJobEventsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r StreamJobEventsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetJobHistoryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *JobHistory
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *InvalidRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *JobNotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *HistoryUnavailable
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetJobHistoryResponse) GetJSON200() *JobHistory {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetJobHistoryResponse) GetJSON400() *InvalidRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetJobHistoryResponse) GetJSON404() *JobNotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetJobHistoryResponse) GetJSON503() *HistoryUnavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetJobHistoryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetJobHistoryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetJobHistoryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetJobHistoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetSourceRecordResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SourceRecordDetail
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *InvalidRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *JobNotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *HistoryUnavailable
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetSourceRecordResponse) GetJSON200() *SourceRecordDetail {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetSourceRecordResponse) GetJSON400() *InvalidRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetSourceRecordResponse) GetJSON404() *JobNotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetSourceRecordResponse) GetJSON503() *HistoryUnavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetSourceRecordResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetSourceRecordResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetSourceRecordResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetSourceRecordResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetServiceInfoWithResponse Describe the service endpoints
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1134,6 +2671,43 @@ func (c *ClientWithResponses) GetHealthWithResponse(ctx context.Context, reqEdit
 		return nil, err
 	}
 	return ParseGetHealthResponse(rsp)
+}
+
+// IngestHistoryRecordsWithBodyWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
+// with any type of body and a specified content type.
+//
+// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) IngestHistoryRecordsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestHistoryRecordsResponse, error) {
+	rsp, err := c.IngestHistoryRecordsWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIngestHistoryRecordsResponse(rsp)
+}
+
+// IngestHistoryRecordsWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Commit immutable original records before acknowledgement. Maximum 128 records / 4 MiB decoded bodies, 8 MiB HTTP body. Equal IDs require equal contents.
+func (c *ClientWithResponses) IngestHistoryRecordsWithResponse(ctx context.Context, body IngestHistoryRecordsJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestHistoryRecordsResponse, error) {
+	rsp, err := c.IngestHistoryRecords(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseIngestHistoryRecordsResponse(rsp)
+}
+
+// ListJobsWithResponse performs a GET /jobs (the `ListJobs` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListJobsWithResponse(ctx context.Context, params *ListJobsParams, reqEditors ...RequestEditorFn) (*ListJobsResponse, error) {
+	rsp, err := c.ListJobs(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListJobsResponse(rsp)
 }
 
 // SubmitJobWithBodyWithResponse Submit a repository workflow
@@ -1234,6 +2808,52 @@ func (c *ClientWithResponses) CancelJobWithResponse(ctx context.Context, id JobI
 	return ParseCancelJobResponse(rsp)
 }
 
+// GetJobEventsWithResponse performs a GET /jobs/{id}/events (the `GetJobEvents` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetJobEventsWithResponse(ctx context.Context, id JobID, params *GetJobEventsParams, reqEditors ...RequestEditorFn) (*GetJobEventsResponse, error) {
+	rsp, err := c.GetJobEvents(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetJobEventsResponse(rsp)
+}
+
+// StreamJobEventsWithResponse performs a GET /jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
+//
+// SSE frames use id: <persisted cursor>, event: history, and data: <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) StreamJobEventsWithResponse(ctx context.Context, id JobID, params *StreamJobEventsParams, reqEditors ...RequestEditorFn) (*StreamJobEventsResponse, error) {
+	rsp, err := c.StreamJobEvents(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStreamJobEventsResponse(rsp)
+}
+
+// GetJobHistoryWithResponse performs a GET /jobs/{id}/history (the `GetJobHistory` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetJobHistoryWithResponse(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*GetJobHistoryResponse, error) {
+	rsp, err := c.GetJobHistory(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetJobHistoryResponse(rsp)
+}
+
+// GetSourceRecordWithResponse performs a GET /jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetSourceRecordWithResponse(ctx context.Context, id JobID, record string, reqEditors ...RequestEditorFn) (*GetSourceRecordResponse, error) {
+	rsp, err := c.GetSourceRecord(ctx, id, record, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetSourceRecordResponse(rsp)
+}
+
 // ParseGetServiceInfoResponse parses an HTTP response from a GetServiceInfoWithResponse call
 func ParseGetServiceInfoResponse(rsp *http.Response) (*GetServiceInfoResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -1283,6 +2903,114 @@ func ParseGetHealthResponse(rsp *http.Response) (*GetHealthResponse, error) {
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Health
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseIngestHistoryRecordsResponse parses an HTTP response from a IngestHistoryRecordsWithResponse call
+func ParseIngestHistoryRecordsResponse(rsp *http.Response) (*IngestHistoryRecordsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &IngestHistoryRecordsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest IngestionReceipt
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest InvalidRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest HistoryUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest HistoryConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest HistoryTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest HistoryUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListJobsResponse parses an HTTP response from a ListJobsWithResponse call
+func ParseListJobsResponse(rsp *http.Response) (*ListJobsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListJobsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest JobPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest InvalidRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest JobNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest HistoryUnavailable
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -1466,6 +3194,187 @@ func ParseCancelJobResponse(rsp *http.Response) (*CancelJobResponse, error) {
 	return response, nil
 }
 
+// ParseGetJobEventsResponse parses an HTTP response from a GetJobEventsWithResponse call
+func ParseGetJobEventsResponse(rsp *http.Response) (*GetJobEventsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetJobEventsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest EventPage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest InvalidRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest JobNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest HistoryUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseStreamJobEventsResponse parses an HTTP response from a StreamJobEventsWithResponse call
+func ParseStreamJobEventsResponse(rsp *http.Response) (*StreamJobEventsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &StreamJobEventsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest InvalidRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest JobNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest HistoryUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetJobHistoryResponse parses an HTTP response from a GetJobHistoryWithResponse call
+func ParseGetJobHistoryResponse(rsp *http.Response) (*GetJobHistoryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetJobHistoryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest JobHistory
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest InvalidRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest JobNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest HistoryUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetSourceRecordResponse parses an HTTP response from a GetSourceRecordWithResponse call
+func ParseGetSourceRecordResponse(rsp *http.Response) (*GetSourceRecordResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetSourceRecordResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SourceRecordDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest InvalidRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest JobNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest HistoryUnavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetServiceInfo Describe the service endpoints
@@ -1474,6 +3383,12 @@ type ServerInterface interface {
 	// GetHealth Check the Temporal connection
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
+
+	// (POST /internal/history/records)
+	IngestHistoryRecords(w http.ResponseWriter, r *http.Request)
+
+	// (GET /jobs)
+	ListJobs(w http.ResponseWriter, r *http.Request, params ListJobsParams)
 	// SubmitJob Submit a repository workflow
 	// (POST /jobs)
 	SubmitJob(w http.ResponseWriter, r *http.Request)
@@ -1486,6 +3401,18 @@ type ServerInterface interface {
 	// CancelJob Request cooperative cancellation
 	// (POST /jobs/{id}/cancel)
 	CancelJob(w http.ResponseWriter, r *http.Request, id JobID)
+
+	// (GET /jobs/{id}/events)
+	GetJobEvents(w http.ResponseWriter, r *http.Request, id JobID, params GetJobEventsParams)
+
+	// (GET /jobs/{id}/events/stream)
+	StreamJobEvents(w http.ResponseWriter, r *http.Request, id JobID, params StreamJobEventsParams)
+
+	// (GET /jobs/{id}/history)
+	GetJobHistory(w http.ResponseWriter, r *http.Request, id JobID)
+
+	// (GET /jobs/{id}/source-records/{record})
+	GetSourceRecord(w http.ResponseWriter, r *http.Request, id JobID, record string)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1516,6 +3443,92 @@ func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealth(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// IngestHistoryRecords operation middleware
+func (siw *ServerInterfaceWrapper) IngestHistoryRecords(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.IngestHistoryRecords(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListJobs operation middleware
+func (siw *ServerInterfaceWrapper) ListJobs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListJobsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "repository" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "repository", r.URL.Query(), &params.Repository, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "repository"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "repository", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListJobs(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1617,6 +3630,315 @@ func (siw *ServerInterfaceWrapper) CancelJob(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CancelJob(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetJobEvents operation middleware
+func (siw *ServerInterfaceWrapper) GetJobEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id JobID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetJobEventsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "attempt_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt_id", r.URL.Query(), &params.AttemptId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "attempt_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "attempt_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "source" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "source", r.URL.Query(), &params.Source, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "source"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "type", r.URL.Query(), &params.Type, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "type", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_raw" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_raw", r.URL.Query(), &params.IncludeRaw, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_raw"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_raw", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetJobEvents(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StreamJobEvents operation middleware
+func (siw *ServerInterfaceWrapper) StreamJobEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id JobID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params StreamJobEventsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "session_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "session_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "session_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "attempt_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt_id", r.URL.Query(), &params.AttemptId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "attempt_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "attempt_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "source" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "source", r.URL.Query(), &params.Source, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "source"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "type", r.URL.Query(), &params.Type, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "type", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include_raw" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "include_raw", r.URL.Query(), &params.IncludeRaw, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include_raw"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include_raw", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Last-Event-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Last-Event-ID")]; found {
+		var LastEventID string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Last-Event-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Last-Event-ID", valueList[0], &LastEventID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Last-Event-ID", Err: err})
+			return
+		}
+
+		params.LastEventID = &LastEventID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StreamJobEvents(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetJobHistory operation middleware
+func (siw *ServerInterfaceWrapper) GetJobHistory(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id JobID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetJobHistory(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSourceRecord operation middleware
+func (siw *ServerInterfaceWrapper) GetSourceRecord(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id JobID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "record" -------------
+	var record string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "record", r.PathValue("record"), &record, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "record", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSourceRecord(w, r, id, record)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1748,13 +4070,27 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/{$}", wrapper.GetServiceInfo)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs", wrapper.ListJobs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/jobs", wrapper.SubmitJob)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}", wrapper.GetJob)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/jobs/{id}/cancel", wrapper.CancelJob)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/artifacts/{file}", wrapper.DownloadArtifact)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/internal/history/records", wrapper.IngestHistoryRecords)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/history", wrapper.GetJobHistory)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/events", wrapper.GetJobEvents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/source-records/{record}", wrapper.GetSourceRecord)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/events/stream", wrapper.StreamJobEvents)
 
 	return m
 }
+
+type HistoryConflictJSONResponse Error
+
+type HistoryTooLargeJSONResponse Error
+
+type HistoryUnauthorizedJSONResponse Error
+
+type HistoryUnavailableJSONResponse Error
 
 type InvalidRequestJSONResponse Error
 
@@ -1807,6 +4143,164 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 type GetHealth503JSONResponse Health
 
 func (response GetHealth503JSONResponse) VisitGetHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestHistoryRecordsRequestObject struct {
+	Body *IngestHistoryRecordsJSONRequestBody
+}
+
+type IngestHistoryRecordsResponseObject interface {
+	VisitIngestHistoryRecordsResponse(w http.ResponseWriter) error
+}
+
+type IngestHistoryRecords200JSONResponse IngestionReceipt
+
+func (response IngestHistoryRecords200JSONResponse) VisitIngestHistoryRecordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestHistoryRecords400JSONResponse struct{ InvalidRequestJSONResponse }
+
+func (response IngestHistoryRecords400JSONResponse) VisitIngestHistoryRecordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestHistoryRecords401JSONResponse struct {
+	HistoryUnauthorizedJSONResponse
+}
+
+func (response IngestHistoryRecords401JSONResponse) VisitIngestHistoryRecordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestHistoryRecords409JSONResponse struct{ HistoryConflictJSONResponse }
+
+func (response IngestHistoryRecords409JSONResponse) VisitIngestHistoryRecordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestHistoryRecords413JSONResponse struct{ HistoryTooLargeJSONResponse }
+
+func (response IngestHistoryRecords413JSONResponse) VisitIngestHistoryRecordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type IngestHistoryRecords503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response IngestHistoryRecords503JSONResponse) VisitIngestHistoryRecordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListJobsRequestObject struct {
+	Params ListJobsParams
+}
+
+type ListJobsResponseObject interface {
+	VisitListJobsResponse(w http.ResponseWriter) error
+}
+
+type ListJobs200JSONResponse JobPage
+
+func (response ListJobs200JSONResponse) VisitListJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListJobs400JSONResponse struct{ InvalidRequestJSONResponse }
+
+func (response ListJobs400JSONResponse) VisitListJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListJobs404JSONResponse struct{ JobNotFoundJSONResponse }
+
+func (response ListJobs404JSONResponse) VisitListJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListJobs503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response ListJobs503JSONResponse) VisitListJobsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -2059,6 +4553,294 @@ func (response CancelJob500JSONResponse) VisitCancelJobResponse(w http.ResponseW
 	return err
 }
 
+type GetJobEventsRequestObject struct {
+	Id     JobID `json:"id"`
+	Params GetJobEventsParams
+}
+
+type GetJobEventsResponseObject interface {
+	VisitGetJobEventsResponse(w http.ResponseWriter) error
+}
+
+type GetJobEvents200JSONResponse EventPage
+
+func (response GetJobEvents200JSONResponse) VisitGetJobEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobEvents400JSONResponse struct{ InvalidRequestJSONResponse }
+
+func (response GetJobEvents400JSONResponse) VisitGetJobEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobEvents404JSONResponse struct{ JobNotFoundJSONResponse }
+
+func (response GetJobEvents404JSONResponse) VisitGetJobEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobEvents503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response GetJobEvents503JSONResponse) VisitGetJobEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamJobEventsRequestObject struct {
+	Id     JobID `json:"id"`
+	Params StreamJobEventsParams
+}
+
+type StreamJobEventsResponseObject interface {
+	VisitStreamJobEventsResponse(w http.ResponseWriter) error
+}
+
+type StreamJobEvents200TexteventStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response StreamJobEvents200TexteventStreamResponse) VisitStreamJobEventsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// If w doesn't support flushing, fall back to io.Copy.
+		_, err := io.Copy(w, response.Body)
+		return err
+	}
+	// text/event-stream messages are typically small; use a
+	// modest buffer and flush after each chunk so clients see
+	// events immediately instead of waiting on OS buffering.
+	buf := make([]byte, 4096)
+	for {
+		n, err := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return writeErr
+			}
+			flusher.Flush()
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+type StreamJobEvents400JSONResponse struct{ InvalidRequestJSONResponse }
+
+func (response StreamJobEvents400JSONResponse) VisitStreamJobEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamJobEvents404JSONResponse struct{ JobNotFoundJSONResponse }
+
+func (response StreamJobEvents404JSONResponse) VisitStreamJobEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StreamJobEvents503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response StreamJobEvents503JSONResponse) VisitStreamJobEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobHistoryRequestObject struct {
+	Id JobID `json:"id"`
+}
+
+type GetJobHistoryResponseObject interface {
+	VisitGetJobHistoryResponse(w http.ResponseWriter) error
+}
+
+type GetJobHistory200JSONResponse JobHistory
+
+func (response GetJobHistory200JSONResponse) VisitGetJobHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobHistory400JSONResponse struct{ InvalidRequestJSONResponse }
+
+func (response GetJobHistory400JSONResponse) VisitGetJobHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobHistory404JSONResponse struct{ JobNotFoundJSONResponse }
+
+func (response GetJobHistory404JSONResponse) VisitGetJobHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetJobHistory503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response GetJobHistory503JSONResponse) VisitGetJobHistoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSourceRecordRequestObject struct {
+	Id     JobID  `json:"id"`
+	Record string `json:"record"`
+}
+
+type GetSourceRecordResponseObject interface {
+	VisitGetSourceRecordResponse(w http.ResponseWriter) error
+}
+
+type GetSourceRecord200JSONResponse SourceRecordDetail
+
+func (response GetSourceRecord200JSONResponse) VisitGetSourceRecordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSourceRecord400JSONResponse struct{ InvalidRequestJSONResponse }
+
+func (response GetSourceRecord400JSONResponse) VisitGetSourceRecordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSourceRecord404JSONResponse struct{ JobNotFoundJSONResponse }
+
+func (response GetSourceRecord404JSONResponse) VisitGetSourceRecordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSourceRecord503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response GetSourceRecord503JSONResponse) VisitGetSourceRecordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetServiceInfo Describe the service endpoints
@@ -2067,6 +4849,12 @@ type StrictServerInterface interface {
 	// GetHealth Check the Temporal connection
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+
+	// (POST /internal/history/records)
+	IngestHistoryRecords(ctx context.Context, request IngestHistoryRecordsRequestObject) (IngestHistoryRecordsResponseObject, error)
+
+	// (GET /jobs)
+	ListJobs(ctx context.Context, request ListJobsRequestObject) (ListJobsResponseObject, error)
 	// SubmitJob Submit a repository workflow
 	// (POST /jobs)
 	SubmitJob(ctx context.Context, request SubmitJobRequestObject) (SubmitJobResponseObject, error)
@@ -2079,6 +4867,18 @@ type StrictServerInterface interface {
 	// CancelJob Request cooperative cancellation
 	// (POST /jobs/{id}/cancel)
 	CancelJob(ctx context.Context, request CancelJobRequestObject) (CancelJobResponseObject, error)
+
+	// (GET /jobs/{id}/events)
+	GetJobEvents(ctx context.Context, request GetJobEventsRequestObject) (GetJobEventsResponseObject, error)
+
+	// (GET /jobs/{id}/events/stream)
+	StreamJobEvents(ctx context.Context, request StreamJobEventsRequestObject) (StreamJobEventsResponseObject, error)
+
+	// (GET /jobs/{id}/history)
+	GetJobHistory(ctx context.Context, request GetJobHistoryRequestObject) (GetJobHistoryResponseObject, error)
+
+	// (GET /jobs/{id}/source-records/{record})
+	GetSourceRecord(ctx context.Context, request GetSourceRecordRequestObject) (GetSourceRecordResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -2161,6 +4961,63 @@ func (sh *strictHandler) GetHealth(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetHealthResponseObject); ok {
 		if err := validResponse.VisitGetHealthResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// IngestHistoryRecords operation middleware
+func (sh *strictHandler) IngestHistoryRecords(w http.ResponseWriter, r *http.Request) {
+	var request IngestHistoryRecordsRequestObject
+
+	var body IngestHistoryRecordsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.IngestHistoryRecords(ctx, request.(IngestHistoryRecordsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "IngestHistoryRecords")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(IngestHistoryRecordsResponseObject); ok {
+		if err := validResponse.VisitIngestHistoryRecordsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListJobs operation middleware
+func (sh *strictHandler) ListJobs(w http.ResponseWriter, r *http.Request, params ListJobsParams) {
+	var request ListJobsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListJobs(ctx, request.(ListJobsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListJobs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListJobsResponseObject); ok {
+		if err := validResponse.VisitListJobsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -2278,60 +5135,201 @@ func (sh *strictHandler) CancelJob(w http.ResponseWriter, r *http.Request, id Jo
 	}
 }
 
+// GetJobEvents operation middleware
+func (sh *strictHandler) GetJobEvents(w http.ResponseWriter, r *http.Request, id JobID, params GetJobEventsParams) {
+	var request GetJobEventsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetJobEvents(ctx, request.(GetJobEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetJobEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetJobEventsResponseObject); ok {
+		if err := validResponse.VisitGetJobEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StreamJobEvents operation middleware
+func (sh *strictHandler) StreamJobEvents(w http.ResponseWriter, r *http.Request, id JobID, params StreamJobEventsParams) {
+	var request StreamJobEventsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StreamJobEvents(ctx, request.(StreamJobEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StreamJobEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StreamJobEventsResponseObject); ok {
+		if err := validResponse.VisitStreamJobEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetJobHistory operation middleware
+func (sh *strictHandler) GetJobHistory(w http.ResponseWriter, r *http.Request, id JobID) {
+	var request GetJobHistoryRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetJobHistory(ctx, request.(GetJobHistoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetJobHistory")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetJobHistoryResponseObject); ok {
+		if err := validResponse.VisitGetJobHistoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSourceRecord operation middleware
+func (sh *strictHandler) GetSourceRecord(w http.ResponseWriter, r *http.Request, id JobID, record string) {
+	var request GetSourceRecordRequestObject
+
+	request.Id = id
+	request.Record = record
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetSourceRecord(ctx, request.(GetSourceRecordRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSourceRecord")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSourceRecordResponseObject); ok {
+		if err := validResponse.VisitGetSourceRecordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"9+HV2yYam054F7c/OSm9/3c5uvu0++8A",
+	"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",
+	"V+v/HwA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
