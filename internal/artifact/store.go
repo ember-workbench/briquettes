@@ -117,7 +117,7 @@ func (s *Store) Open(ctx context.Context, jobID string, ref Ref) (io.ReadCloser,
 		f.Close()
 		return nil, err
 	}
-	return f, nil
+	return &contextReadCloser{contextReader: contextReader{ctx, f}, Closer: f}, nil
 }
 
 // Reference resolves an API-visible opaque ID through its trusted manifest.
@@ -172,6 +172,11 @@ func writeAtomic(path string, data []byte) error {
 type contextReader struct {
 	ctx    context.Context
 	reader io.Reader
+}
+
+type contextReadCloser struct {
+	contextReader
+	io.Closer
 }
 
 func (r contextReader) Read(p []byte) (int, error) {

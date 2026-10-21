@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/operations"
 	"github.com/ember-workbench/briquettes/internal/orchestrator"
 	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
@@ -24,6 +26,7 @@ const progressQueryTimeout = 3 * time.Second
 // Temporal Workflow ID; a valid duplicate acknowledges the original execution
 // rather than replacing its inputs or restarting completed work.
 func (jobs *TemporalJobs) Submit(ctx context.Context, job Request) (Submission, error) {
+	ctx = logging.Enrich(ctx, slog.String(logging.Workflow, job.Workflow))
 	execution, err := jobs.prepareSubmission(ctx, job)
 	if err != nil {
 		return Submission{}, err
@@ -52,6 +55,7 @@ func (jobs *TemporalJobs) prepareSubmission(ctx context.Context, job Request) (d
 	if !execution.ValidID(job.ID) {
 		return empty, fmt.Errorf("%w: invalid job ID", ErrInvalidJob)
 	}
+	ctx = logging.Enrich(ctx, slog.String(logging.JobID, job.ID))
 	if err := definition.ValidateLocator(job.Workflow, job.Inputs[operations.FieldRepository], job.Inputs[operations.FieldBaseBranch]); err != nil {
 		return empty, fmt.Errorf("%w: %v", ErrInvalidJob, err)
 	}

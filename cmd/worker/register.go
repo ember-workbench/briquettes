@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"time"
 
 	"github.com/ember-workbench/briquettes/internal/agent"
 	"github.com/ember-workbench/briquettes/internal/definition"
@@ -10,6 +12,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/ember-workbench/briquettes/internal/githubpr"
 	"github.com/ember-workbench/briquettes/internal/gitops"
+	"github.com/ember-workbench/briquettes/internal/logging"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
@@ -26,7 +29,24 @@ func guard[I invocationInput, O any](descriptor definition.WorkerDescriptor, cal
 			var zero O
 			return zero, temporal.NewNonRetryableApplicationError("worker identity, revision or invocation mismatch", "InvalidWorkerInvocation", nil)
 		}
-		return call(ctx, input)
+		ctx = logging.NewContext(ctx,
+			slog.String(logging.JobID, inv.JobID), slog.String(logging.StepID, inv.StepID),
+			slog.Int(logging.Visit, inv.Visit), slog.String(logging.WorkerID, inv.WorkerID),
+			slog.String(logging.WorkerRevision, inv.WorkerRevision), slog.String(logging.WorkflowDigest, inv.WorkflowDigest))
+		if activity.IsActivity(ctx) {
+			info := activity.GetInfo(ctx)
+			logging.Enrich(ctx, slog.String(logging.ActivityID, info.ActivityID), slog.String(logging.ActivityType, info.ActivityType.Name),
+				slog.String(logging.SchedulerRunID, info.WorkflowExecution.RunID), slog.Int(logging.Attempt, int(info.Attempt)))
+		}
+		started := time.Now()
+		slog.InfoContext(ctx, "activity started")
+		result, err := call(ctx, input)
+		if err != nil {
+			slog.ErrorContext(ctx, "activity failed", "error", err, logging.DurationMS, time.Since(started).Milliseconds())
+		} else {
+			slog.InfoContext(ctx, "activity completed", logging.DurationMS, time.Since(started).Milliseconds())
+		}
+		return result, err
 	}
 }
 

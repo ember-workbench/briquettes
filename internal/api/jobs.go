@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -30,6 +32,7 @@ type TemporalJobs struct {
 
 // Status reads execution state and any completed result from Temporal.
 func (jobs *TemporalJobs) Status(ctx context.Context, id string) (Status, error) {
+	ctx = jobLogContext(ctx, id)
 	status := Status{ID: id}
 	if !execution.ValidID(id) {
 		return status, fmt.Errorf("%w: invalid job ID", ErrInvalidJob)
@@ -62,6 +65,7 @@ func (jobs *TemporalJobs) Status(ctx context.Context, id string) (Status, error)
 
 // Cancel requests cooperative cancellation of the identified execution.
 func (jobs *TemporalJobs) Cancel(ctx context.Context, id string) error {
+	ctx = jobLogContext(ctx, id)
 	if !execution.ValidID(id) {
 		return fmt.Errorf("%w: invalid job ID", ErrInvalidJob)
 	}
@@ -80,4 +84,11 @@ func translateError(err error) error {
 		return fmt.Errorf("%w: %v", ErrJobNotFound, err)
 	}
 	return err
+}
+
+func jobLogContext(ctx context.Context, id string) context.Context {
+	if execution.ValidID(id) {
+		return logging.Enrich(ctx, slog.String(logging.JobID, id))
+	}
+	return ctx
 }

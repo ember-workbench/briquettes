@@ -33,17 +33,17 @@ func NewHandler(jobs Jobs, config Config) http.Handler {
 	mux.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(agentCard(config.PublicURL)))
 	mux.Handle("POST /a2a", a2asrv.NewJSONRPCHandler(&a2aHandler{jobs: jobs}))
 	mux.Handle("/", newRESTHandler(jobs, config))
-	return mux
+	return requestLogging(mux)
 }
 
-func writeJSON(w http.ResponseWriter, status int, value any) {
+func writeJSON(ctx context.Context, w http.ResponseWriter, status int, value any) {
 	w.Header().Set(contentTypeHeader, jsonMediaType)
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(value); err != nil {
-		slog.Error("write HTTP response", "error", err)
+		slog.ErrorContext(ctx, "write HTTP response", "error", err)
 	}
 }
 
-func writeError(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, wire.Error{Error: err.Error()})
+func writeError(ctx context.Context, w http.ResponseWriter, status int, err error) {
+	writeJSON(ctx, w, status, wire.Error{Error: err.Error()})
 }

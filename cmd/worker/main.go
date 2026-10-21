@@ -6,12 +6,14 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 )
 
 func main() {
+	logging.Configure(os.Stdout, "worker")
 	if err := run(); err != nil {
 		slog.Error("worker stopped", "error", err)
 		os.Exit(1)
@@ -33,6 +35,6 @@ func run() error {
 	if err := registerActivities(executor, c); err != nil {
 		return err
 	}
-	slog.Info("starting configured worker", "worker", c.Descriptor.ID, "revision", c.Descriptor.Revision, "queue", c.Descriptor.Queue)
+	slog.Info("starting configured worker", logging.WorkerID, c.Descriptor.ID, logging.WorkerRevision, c.Descriptor.Revision, "queue", c.Descriptor.Queue)
 	return executor.Run(worker.InterruptCh())
 }

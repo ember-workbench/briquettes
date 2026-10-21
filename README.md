@@ -150,6 +150,44 @@ Inputs are explicit in both transports; message text does not populate `task`.
 Reusing a `messageId` produces the same job ID. Result metadata contains the same
 factory status as HTTP.
 
+## REST contract and Go client
+
+Edit [api/openapi.yaml](api/openapi.yaml) before changing REST behavior. Regenerate
+the checked-in Go types, strict server interfaces/routing, embedded specification,
+and public client with the pinned tool:
+
+```sh
+go generate ./api
+```
+
+Generated code lives in `pkg/factoryapi/api.gen.go`; do not edit it directly. CI
+validates the contract and rejects generation changes. The HTTP handlers use
+`net/http` and validate requests against the embedded contract. A2A routing and
+messages remain owned by the A2A SDK.
+
+Go callers can import `github.com/ember-workbench/briquettes/pkg/factoryapi`:
+
+```go
+client, err := factoryapi.NewClient("http://localhost:8000",
+    factoryapi.WithHTTPClient(&http.Client{Timeout: 45 * time.Second}))
+if err != nil {
+    return err
+}
+response, err := client.GetJob(ctx, "change-1")
+if err != nil {
+    return err
+}
+defer response.Body.Close()
+// Check response.StatusCode before decoding into factoryapi.JobStatus.
+```
+
+The raw client operations return an HTTP response whose body the caller owns.
+For artifacts, use `DownloadArtifact`, check the status, stream `response.Body`
+to its destination with `io.Copy`, and close it on every path. Convenience
+`WithResponses` methods buffer bodies, so prefer raw operations for downloads or
+when applying response-size limits. This contract covers the existing job API;
+central event storage and execution-history endpoints are separate work.
+
 ## Configuration and responsibility boundaries
 
 The request root contains `job_id`, `workflow`, and `inputs`. The selected
@@ -320,11 +358,29 @@ decisions and test runs; some describe behavior that has since changed.
 The CLI's [`gh run view`](https://cli.github.com/manual/gh_run_view) and
 [paginated API](https://cli.github.com/manual/gh_api) supply exact CI run data.
 
+## Structured logs
+
+API, orchestrator, and worker processes write JSON logs to stdout using
+`log/slog`; Temporal SDK logs use the same logger. Container log scraping can
+send these records to Loki.
+
+Each HTTP request has its own `request_id`. Once known, validated `job_id` and
+`workflow` fields enrich downstream context-aware logs and the request completion
+record. Job IDs are assigned before repository workflow loading. Activity logs
+carry `job_id`, `step_id`, `visit`, `worker_id`, `worker_revision`, and
+`workflow_digest`, plus `activity_id`, `activity_type`, `scheduler_run_id` and
+`attempt` from Temporal. Activity failures preserve the original error for retry
+classification. These scopes are rebuilt at process boundaries from explicit
+job/invocation data. Workflow code uses Temporal's replay-aware logger.
+
+This configures application and SDK logging. Agent prompts, output, tool calls,
+and usage collection remain part of the execution-history capture work.
+
 ## Verify
 
 ```sh
 go test ./...
-go test -race ./internal/...
+go test -race ./internal/... ./pkg/... ./cmd/...
 go vet ./...
 docker compose config --quiet
 ```

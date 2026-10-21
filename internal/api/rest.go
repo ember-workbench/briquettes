@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/logging"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
@@ -42,8 +43,13 @@ func (s *restServer) GetHealth(ctx context.Context, _ wire.GetHealthRequestObjec
 }
 
 func (s *restServer) SubmitJob(ctx context.Context, request wire.SubmitJobRequestObject) (wire.SubmitJobResponseObject, error) {
+	ctx = logging.Enrich(ctx, slog.String(logging.Workflow, request.Body.Workflow))
+	if request.Body.JobId != nil {
+		ctx = jobLogContext(ctx, *request.Body.JobId)
+	}
 	result, err := s.jobs.Submit(ctx, fromWireRequest(*request.Body))
 	if err == nil {
+		logging.Enrich(ctx, slog.String(logging.JobID, result.JobID))
 		return wire.SubmitJob202JSONResponse(toWireSubmission(result)), nil
 	}
 	slog.ErrorContext(ctx, "factory request failed", "error", err)
@@ -54,6 +60,7 @@ func (s *restServer) SubmitJob(ctx context.Context, request wire.SubmitJobReques
 }
 
 func (s *restServer) GetJob(ctx context.Context, request wire.GetJobRequestObject) (wire.GetJobResponseObject, error) {
+	ctx = jobLogContext(ctx, request.Id)
 	result, err := s.jobs.Status(ctx, request.Id)
 	if err == nil {
 		return wire.GetJob200JSONResponse(toWireStatus(result)), nil
@@ -70,6 +77,7 @@ func (s *restServer) GetJob(ctx context.Context, request wire.GetJobRequestObjec
 }
 
 func (s *restServer) CancelJob(ctx context.Context, request wire.CancelJobRequestObject) (wire.CancelJobResponseObject, error) {
+	ctx = jobLogContext(ctx, request.Id)
 	err := s.jobs.Cancel(ctx, request.Id)
 	if err == nil {
 		return wire.CancelJob202JSONResponse{JobId: request.Id, CancelRequested: true}, nil
@@ -86,6 +94,7 @@ func (s *restServer) CancelJob(ctx context.Context, request wire.CancelJobReques
 }
 
 func (s *restServer) DownloadArtifact(ctx context.Context, request wire.DownloadArtifactRequestObject) (wire.DownloadArtifactResponseObject, error) {
+	ctx = jobLogContext(ctx, request.Id)
 	if !execution.ValidID(request.Id) || s.config.Artifacts == nil {
 		return artifactNotFound{}, nil
 	}

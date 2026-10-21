@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
@@ -41,20 +42,37 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 	// The deployed origin is configuration, not a restriction in the contract.
 	spec.Servers = nil
 	validate := requestvalidator.OapiRequestValidatorWithOptions(spec, &requestvalidator.Options{
-		ErrorHandlerWithOpts: func(_ context.Context, err error, w http.ResponseWriter, _ *http.Request, _ requestvalidator.ErrorHandlerOpts) {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid request: %w", err))
+		ErrorHandlerWithOpts: func(ctx context.Context, err error, w http.ResponseWriter, _ *http.Request, _ requestvalidator.ErrorHandlerOpts) {
+			writeError(ctx, w, http.StatusBadRequest, fmt.Errorf("invalid request: %w", err))
 		},
 	})
 	strict := wire.NewStrictHandlerWithOptions(&restServer{jobs: jobs, config: config}, nil, wire.StrictHTTPServerOptions{
-		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) { writeError(w, http.StatusBadRequest, err) },
-		ResponseErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) {
-			writeError(w, http.StatusInternalServerError, err)
+		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			writeError(r.Context(), w, http.StatusBadRequest, err)
+		},
+		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			slog.ErrorContext(r.Context(), "write HTTP response", "error", err)
+			if response, ok := w.(*statusWriter); ok && response.wrote {
+				// Headers are committed. Abort so clients detect an incomplete
+				// stream instead of accepting a partial artifact with JSON appended.
+				panic(http.ErrAbortHandler)
+			}
+			writeError(r.Context(), w, http.StatusInternalServerError, err)
 		},
 	})
-	return wire.HandlerWithOptions(strict, wire.StdHTTPServerOptions{
-		BaseRouter:       exactRootMux{http.NewServeMux()},
-		ErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, err error) { writeError(w, http.StatusBadRequest, err) },
-		Middlewares:      []wire.MiddlewareFunc{validate, requestCompatibility},
+	handler := wire.HandlerWithOptions(strict, wire.StdHTTPServerOptions{
+		BaseRouter: exactRootMux{http.NewServeMux()},
+		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			writeError(r.Context(), w, http.StatusBadRequest, err)
+		},
+		Middlewares: []wire.MiddlewareFunc{validate, requestCompatibility},
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		response, ok := w.(*statusWriter)
+		if !ok {
+			response = &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		}
+		handler.ServeHTTP(response, r)
 	})
 }
 
@@ -74,11 +92,11 @@ func requestCompatibility(next http.Handler) http.Handler {
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, requestBodyLimit))
 		var body json.RawMessage
 		if err := decoder.Decode(&body); err != nil {
-			writeError(w, http.StatusBadRequest, err)
+			writeError(r.Context(), w, http.StatusBadRequest, err)
 			return
 		}
 		if err := decoder.Decode(new(any)); err != io.EOF {
-			writeError(w, http.StatusBadRequest, fmt.Errorf("expected one JSON value"))
+			writeError(r.Context(), w, http.StatusBadRequest, fmt.Errorf("expected one JSON value"))
 			return
 		}
 		request := r.Clone(r.Context())

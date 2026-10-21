@@ -34,6 +34,15 @@ cancellation and error classification, and wrap with context using `%w` where
 callers need `errors.Is` or `errors.As`. Use standard-library HTTP methods and
 status constants. Keep changes focused on the requested behavior.
 
+## Structured logging
+
+Configure JSON `log/slog` output in executable composition roots. Use
+context-aware log calls throughout request and activity I/O. Start a logging
+scope at each lifecycle boundary and enrich it with validated job/invocation
+identity as soon as it is known. Pass identity explicitly across HTTP/Temporal
+boundaries; a Go context does not cross processes. Workflow logs must use
+Temporal's replay-aware logger.
+
 ## HTTP contracts and generation
 
 Define REST changes in the checked-in OpenAPI contract before implementing them.
