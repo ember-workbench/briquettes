@@ -1,7 +1,6 @@
 # HTTP event delivery and worker storage isolation
 
-Status: Draft for review. The architectural direction is agreed; the detailed
-transport changes below require review before implementation planning.
+Status: Approved for implementation planning on 2026-10-21.
 
 ## Factory requirements
 
@@ -39,6 +38,8 @@ The normalization processor remains inside the API executable and uses existing
 PostgreSQL processing state. No NATS, additional application service, or new
 message broker is introduced. Acknowledgement of ingestion means the original
 record and its referenced content are durable, independently of interpretation.
+Retain the existing in-house parser and provider transforms; do not introduce a
+third-party event parsing dependency in this change.
 
 ## Responsibilities to preserve
 
@@ -90,6 +91,8 @@ change. Actual arrival and retention in Grafana require deployment verification.
 Keep the existing generated JSON batch ingestion client and endpoint. Small
 bodies may remain inline. An inline threshold is a representation optimization,
 not a reason for a worker and API to share files.
+Use a 4 MiB inline cutoff, agreed on 2026-10-21. Larger original bodies live in
+API-owned artifact storage; PostgreSQL retains their references and metadata.
 
 Add an authenticated binary content upload operation in `api/openapi.yaml`, then
 generate the Go client, wire types, and server interface. Proposed route:
