@@ -12,7 +12,6 @@ x-service: &service
 
 x-agent-env: &agent-env
   <<: *temporal-env
-  ARTIFACT_DIR: /artifacts
   WORKSPACE_ROOT: /workspaces
   HISTORY_INGEST_URL: http://api:8000
   HISTORY_INGEST_TOKEN: ${HISTORY_INGEST_TOKEN:-local-development-history}
@@ -111,7 +110,6 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
       - coder-workspaces:/workspaces
-      - artifacts:/artifacts
 
   reviewer:
     <<: *service
@@ -127,7 +125,6 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
       - reviewer-workspaces:/workspaces
-      - artifacts:/artifacts
 
   github:
     <<: *service
@@ -136,10 +133,7 @@ services:
       <<: *temporal-env
       WORKER_ID: github
       WORKER_DIR: /opt/factory/config/workers
-      ARTIFACT_DIR: /artifacts
       GH_TOKEN: ${GH_TOKEN:-}
-    volumes:
-      - artifacts:/artifacts
 
   client:
     image: local/software-factory

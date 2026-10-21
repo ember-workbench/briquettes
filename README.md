@@ -280,7 +280,7 @@ Implementation binds repository/base/working branch and an optional candidate;
 review binds a required candidate and optional matching passed CI report.
 
 The source repository always lives in `workspace/`. Visit metadata, accepted
-answers, logs, intents, and reviewer `notes/` live beside it. Notes survive retries
+answers, intents, and reviewer `notes/` live beside it. Notes survive retries
 of that visit; they are not carried into another visit. A filesystem lock
 serializes writers for one visit. Deployments own durable volumes and fencing.
 Coder and reviewer have separate volumes and exchange published Git references,
@@ -374,8 +374,11 @@ carry `job_id`, `step_id`, `visit`, `worker_id`, `worker_revision`, and
 classification. These scopes are rebuilt at process boundaries from explicit
 job/invocation data. Workflow code uses Temporal's replay-aware logger.
 
-Codex and mock capture also mirror supplied context, stdout/stderr, final answers
-and acceptance outcomes to container logs. See [execution history](docs/execution-history.md)
+Process stdout/stderr reach their matching container streams independently of
+history capture, including Claude. JSON log entries carry base64 bytes in at most
+16 KiB input chunks, stream identity, byte offset and available job/session
+correlation. Codex and mock originals, supplied context, final answers and
+acceptance outcomes reach the API through authenticated HTTP. See [execution history](docs/execution-history.md)
 for storage, live queries, configuration, migrations and operational limits.
 
 ## Verify
@@ -390,7 +393,8 @@ docker compose config --quiet
 The shared worker image includes Git, `gh`, Go, Node.js/npm, curl, and the Codex
 and Claude CLIs. Deployment manifests can select an extended image when a worker
 needs additional runtimes. Mount configuration read-only and supply a writable
-workspace PVC and artifact location. Workers create their directories themselves;
+private workspace PVC. API artifacts have their own volume; workers keep receipts
+and the outbox inside their private workspace volumes. Workers create their directories themselves;
 no init container is required. Native CLIs run noninteractively with fresh session
 homes. Relative and dangling source symlinks are supported when their resolved
 targets remain inside the source tree; escaping links are rejected.

@@ -18,7 +18,7 @@ func queueDuringAPIOutage(t *testing.T, jobID string) []string {
 	t.Helper()
 	compose(t, "stop", "api")
 	t.Cleanup(func() { compose(t, "start", "api") })
-	script := `const fs=require('fs'),path=require('path');const dir='/workspaces/history-outbox/coder/pending';const records=fs.readdirSync(dir).filter(n=>n.endsWith('.json')).map(n=>JSON.parse(fs.readFileSync(path.join(dir,n)))).filter(r=>r.job_id===process.argv[1]);if(!records.some(r=>r.format==='session.started'))process.exit(1);process.stdout.write(JSON.stringify(records.map(r=>r.id)));`
+	script := `const fs=require('fs'),path=require('path');const dir='/workspaces/history-outbox/coder/pending';const records=fs.readdirSync(dir).filter(n=>n.endsWith('.json')||n.endsWith('.bundle')).map(n=>JSON.parse(fs.readFileSync(n.endsWith('.bundle')?path.join(dir,n,'record.json'):path.join(dir,n)))).filter(r=>r.job_id===process.argv[1]);if(!records.some(r=>r.format==='session.started'))process.exit(1);process.stdout.write(JSON.stringify(records.map(r=>r.id)));`
 	var ids []string
 	require.Eventually(t, func() bool {
 		data, err := exec.Command("docker", composeArgs("exec", "-T", "coder", "node", "-e", script, jobID)...).CombinedOutput()
@@ -97,6 +97,8 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, jobID str
 	require.NotEmpty(t, all)
 	ci, pr, git := false, false, false
 	for _, event := range all {
+		require.NotEqual(t, "output.chunk", event.Type)
+		require.NotEqual(t, "streams.completed", event.Type)
 		if event.Source == "scheduler" && event.Type == "activity.completed" {
 			body := string(event.Payload)
 			ci = ci || strings.Contains(body, "InspectGitHubCIV1")
@@ -125,6 +127,8 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, jobID str
 	}
 	require.True(t, found, "SSE must replay the committed event after the resume cursor")
 	logs := compose(t, "logs", "--no-color", "--no-log-prefix", "coder")
-	require.Contains(t, logs, `"format":"session.context"`)
-	require.Contains(t, logs, `"format":"output.chunk"`)
+	require.Contains(t, logs, `"msg":"process output"`)
+	require.Contains(t, logs, `"stream":"stdout"`)
+	require.Contains(t, logs, `"session_id":`)
+	require.NotContains(t, logs, `"format":"output.chunk"`)
 }

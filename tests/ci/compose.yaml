@@ -9,12 +9,9 @@ x-worker: &worker
   environment: &worker-env
     TEMPORAL_ADDRESS: temporal:7233
     TEMPORAL_NAMESPACE: default
-    ARTIFACT_DIR: /artifacts
     WORKSPACE_ROOT: /workspaces
     HISTORY_INGEST_URL: http://api:8000
     HISTORY_INGEST_TOKEN: synthetic-ingestion
-  volumes:
-    - artifacts:/artifacts
 
 services:
   history-db:
@@ -109,7 +106,6 @@ services:
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
     volumes:
-      - artifacts:/artifacts
       - coder-workspaces:/workspaces
       - mock-git:/fixtures
 
@@ -123,7 +119,6 @@ services:
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
     volumes:
-      - artifacts:/artifacts
       - reviewer-workspaces:/workspaces
       - mock-git:/fixtures:ro
 
@@ -139,7 +134,6 @@ services:
       WORKER_ID: github
       GH_COMMAND: /opt/factory/tests/integration/gh
     volumes:
-      - artifacts:/artifacts
       - mock-git:/fixtures:ro
       - mock-ci:/mock-state
 

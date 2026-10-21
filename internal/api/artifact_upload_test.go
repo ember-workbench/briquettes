@@ -1,13 +1,17 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/factoryclient"
@@ -122,4 +126,43 @@ func (r *storageProbe) Read(p []byte) (int, error) {
 	files, _ := filepath.Glob(filepath.Join(r.root, "job", "objects", ".object-*"))
 	r.started = len(files) > 0
 	return copy(p, "streamed"), nil
+}
+
+// Use a real server so the response-controller read deadline must interrupt a
+// blocked chunked request read. The wrapper shortens only the test's deadline.
+type shortUploadDeadline struct {
+	http.ResponseWriter
+	deadline time.Time
+}
+
+func (w *shortUploadDeadline) SetReadDeadline(deadline time.Time) error {
+	w.deadline = deadline
+	if !deadline.IsZero() {
+		deadline = time.Now().Add(25 * time.Millisecond)
+	}
+	return http.NewResponseController(w.ResponseWriter).SetReadDeadline(deadline)
+}
+func (w *shortUploadDeadline) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func TestUploadReadDeadlineInterruptsStalledBody(t *testing.T) {
+	root := t.TempDir()
+	store, err := artifact.New(root)
+	require.NoError(t, err)
+	handler := NewHandler(&restJobs{}, Config{Artifacts: store, History: &HistoryConfig{IngestToken: "secret"}})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(&shortUploadDeadline{ResponseWriter: w}, r)
+	}))
+	defer server.Close()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(server.URL, "http://"))
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+	_, err = io.WriteString(conn, "POST /internal/jobs/job/artifacts HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer secret\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
+	require.NoError(t, err)
+	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, 500, response.StatusCode)
+	manifests, err := filepath.Glob(filepath.Join(root, "job", "objects", "*.json"))
+	require.NoError(t, err)
+	require.Empty(t, manifests)
 }

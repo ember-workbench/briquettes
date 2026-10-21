@@ -3,7 +3,8 @@
 The existing API hosts authenticated ingestion, PostgreSQL history, source
 processing, Temporal collection and resumable SSE. Workers keep a durable local
 outbox and send JSON batches using the generated OpenAPI client. Large content
-uses the existing shared artifact store. No broker is required.
+streams over authenticated HTTP into API-owned artifact storage. Workers never
+mount API artifacts. No broker is required.
 
 ## Configuration and migrations
 
@@ -18,7 +19,10 @@ HISTORY_DATABASE_URL='postgres://factory:password@postgres/factory?sslmode=requi
 
 Agent workers need `HISTORY_INGEST_URL` (the API base URL) and the matching
 `HISTORY_INGEST_TOKEN`. They have no database credentials. Without these settings,
-history is disabled. Local Compose uses development credentials; deployment IaC
+event history is disabled and reports fail before model launch because no content
+publisher is configured. Both settings must be supplied together for every agent
+backend. Claude uses HTTP report publication and process logging; it has no event
+capture adapter. Local Compose uses development credentials; deployment IaC
 supplies the database and internal ingestion credential. Ingestion is
 `POST /internal/history/records` with bearer authentication. History/control
 queries retain the existing trusted-network API boundary; web login and public
@@ -46,13 +50,18 @@ The [OpenAPI contract](../api/openapi.yaml) and generated Go client cover:
 - `GET /jobs/{id}/history`: executions, visits, attempts, sessions, model
   provenance, usage and processing/collection completeness.
 - `GET /jobs/{id}/events`: cursor-paged timeline. `include_raw=true` includes
-  terminal chunks; session, attempt, source and event-type filters are available.
+  historical terminal chunks; new sessions produce semantic records and lifecycle
+  facts. Session, attempt, source and event-type filters are available.
 - `GET /jobs/{id}/events/stream`: SSE with `id`, `event: history` and JSON data.
   Resume strictly after `Last-Event-ID`, or `cursor` when the header is absent.
   Heartbeat comments arrive every 15 seconds. Blocked writes disconnect after
   10 seconds; viewers reconnect using the last received cursor.
 - `GET /jobs/{id}/source-records/{record}`: immutable original and processing
-  status. Large bodies reference the existing artifact download API.
+  status. An inline body is exact original bytes encoded as base64. For an artifact
+  reference, request `GET /jobs/{id}/artifacts/{artifact.id}` to stream all bytes.
+  Timeline payloads above 64 KiB contain `source_record_id`; follow this source
+  detail route, then its inline body or artifact reference. A reference is not
+  missing output.
 
 Publication cursors are independent of provider timestamps. Stable event IDs and
 transform generations identify replacements after reprocessing. Reprocessing
@@ -80,22 +89,45 @@ The default outbox is `/workspaces/history-outbox/{worker_id}`.
 `HISTORY_OUTBOX_CAPACITY_BYTES` defaults to 1GiB. Keep the volume across container
 replacement and give each worker exclusive ownership. Records are removed only
 after committed API acknowledgement. Rejected originals remain in `quarantine`
-and emit an error diagnostic. Capacity measures envelopes and inline content;
-referenced artifacts occupy the separately shared artifact volume.
+and emit an error diagnostic. Capacity includes envelopes, staged bodies and retained quarantine. The inline
+cutoff is 4 MiB; larger originals are staged privately and uploaded before their
+source envelope. Upload acknowledgement alone never deletes pending data. Lost
+responses safely repeat stable content and source identities.
+
+Binary uploads allow 64 MiB with a two-minute read deadline and operation timeout.
+Ingestion allows 128 records, 8 MiB of decoded envelopes/inline bytes and 16 MiB
+encoded JSON. Outbox envelopes allow 8 MiB. Interpretation retains its 16 MiB
+bound: larger originals remain downloadable with an unsupported diagnostic.
+Normalized payloads above 64 KiB reference their original. The in-house parser,
+provider transforms, immutable originals, persisted normalized events, summaries,
+background processing, replacement generations/reprocessing and Temporal
+collection remain. Provider-neutral message/tool/usage payload schemas are a
+separate follow-up before another provider adapter.
 
 Capture must persist initial context before launching a session. Storage failures
-after launch keep draining and mirroring output, mark capture incomplete and
-report observed gaps when persistence recovers. Finite storage does not cover an
-unlimited outage or volume loss. Database/artifact retention and backups remain
-deployment responsibilities. This release does not automatically delete originals
-or promise historical backfill.
+after launch keep draining process output, mark capture incomplete and report
+observed gaps when persistence recovers. A live JSONL frame can spill at most
+64 MiB; an oversized frame is explicitly dropped through its next newline before
+framing resumes. Finite storage does not cover an unlimited outage or volume
+loss. Database/artifact retention and backups remain deployment responsibilities.
+Existing terminal chunks and completed archives remain readable; new sessions
+produce neither and no longer accumulate `harness.log`.
 
-Supplied prompts, instruction contents, schemas, model metadata, final responses
-and acceptance outcomes reach container logs. Stdout/stderr use their matching
-container streams. Content is base64 in reconstructable 16KiB parts carrying
-`record_id`, session/correlation identity, `sequence` and `part`. Semantic records
-reference already-mirrored stdout byte offsets. Delivery retries do not repeat
-these contents. Credentials and private native configuration are not collected.
+Worker receipts default to `WORKSPACE_ROOT/receipts/{worker_id}`. A worker
+`ARTIFACT_DIR` override must point to private persistent storage; the API's setting
+continues to identify API-owned downloaded artifacts. Accepted reports are staged
+under the owning lease's `accepted-reports` directory before upload. Delivery and
+completion-receipt failures recover this accepted state without a new model call.
+See [the cutover procedure](operations/http-event-isolation-cutover.md) before
+removing legacy shared mounts.
+
+Process stdout/stderr reach their matching container streams with capture enabled,
+disabled or offline, including Claude. Reconstructable JSON entries contain
+base64 `data`, `stream`, byte `offset` and available job/session correlation.
+Each entry represents at most 16 KiB input bytes; delivery retries do not repeat
+process logs. Prompt/context, original tool events and acceptance facts are
+available from HTTP history. Credentials and private native configuration are
+not collected.
 
 Loki scraping/retention, Tempo/OTLP infrastructure and tracing remain deployment
 work. Container emissions are tested locally; actual arrival in Loki requires

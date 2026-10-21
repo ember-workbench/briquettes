@@ -11,6 +11,7 @@ COPY internal ./internal
 COPY pkg ./pkg
 COPY config ./config
 COPY tests ./tests
+COPY compose.yaml ./compose.yaml
 
 FROM go-tests AS verify
 ENV GO_TEST_TIMEOUT=120s
