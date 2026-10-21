@@ -215,7 +215,7 @@ if harnessCalls != 1 || recovered.Report != expectedRef { t.Fatal("report recove
 
 ### Task 6: Prove deployment isolation and document cutover
 
-**Files:** Modify `compose.yaml`, `tests/ci/compose.yaml`, `tests/integration/history_test.go`, `compose_test.go`, supporting integration fixtures as needed, and `README.md`. Add `docs/operations/http-event-isolation-cutover.md` for existing installations.
+**Files:** Modify `compose.yaml`, `tests/ci/compose.yaml`, `tests/integration/history_test.go`, `compose_test.go`, supporting integration fixtures as needed, and `README.md`. Document current storage ownership and recovery in `docs/operations/storage-and-recovery.md`.
 
 **Interfaces:** No new application interface. API alone mounts `artifacts:/artifacts`; coder and reviewer retain separate workspace volumes containing their own receipts/outbox. GitHub/orchestrator do not inherit an artifact mount. Read-only repository fixtures in CI are not artifact transport and can remain.
 
@@ -263,4 +263,4 @@ Verification evidence:
 
 Implementation rulings: upload validation avoids kin-openapi's binary-body buffering only after the credential middleware authenticates the request; ordinary JSON validation stays intact. Claude response parsing uses a bounded 16 MiB stdout buffer after removing its previous dependency on the merged log archive. Static Compose tests supplied the pre-change failing isolation assertion, followed by actual runtime mount checks. Implementation stayed in the existing feature checkout; ignored execution logs were retained locally for handoff. No merge, push, live deployment migration, or external provider execution was performed.
 
-Verification does not establish deployed Grafana/Loki delivery or retention, physical power-loss behavior, or live provider compatibility. Existing deployments should follow the [data-preserving cutover guide](../../operations/http-event-isolation-cutover.md) before changing mounts. Stronger common provider payload schemas remain the agreed separate follow-up.
+Verification does not establish deployed Grafana/Loki delivery or retention, physical power-loss behavior, or live provider compatibility. Fresh deployments use the isolated mounts described in [storage ownership and recovery](../../operations/storage-and-recovery.md); there is no deployed legacy state to migrate. Stronger common provider payload schemas remain the agreed separate follow-up.

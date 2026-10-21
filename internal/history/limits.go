@@ -27,11 +27,9 @@ const (
 	ProcessingProcessed          = "processed"
 	ProcessingFailed             = "failed"
 	ProcessingUnsupported        = "unsupported"
-	SchemaVersion                = 3
 	FormatNameLimit              = 128
 	FormatVersionLimit           = 32
 	ProviderReferenceLimit       = 256
-	EnvDatabaseURL               = "HISTORY_DATABASE_URL"
 	EnvIngestToken               = "HISTORY_INGEST_TOKEN"
 	EnvIngestURL                 = "HISTORY_INGEST_URL"
 )

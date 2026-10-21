@@ -8,14 +8,30 @@ mount API artifacts. No broker is required.
 
 ## Configuration and migrations
 
-Compose includes a history database, persistent volumes and an explicit `migrate`
-job that completes before API startup. For other deployments, configure
-`HISTORY_DATABASE_URL` and `HISTORY_INGEST_TOKEN` on the API. Apply migrations
-before starting it; API startup checks the schema and never applies DDL.
+PostgreSQL is the API service database; history is one consumer of that shared
+service persistence. Compose runs `api-db` with database/owner
+`briquettes_api`, a persistent `api-data` volume and an explicit `migrate`
+job before API startup. Configure `DATABASE_URL` on the API and migration command.
+The API owns the connection pool and validates the complete service schema before
+injecting the pool into history. History repositories own their domain SQL, not
+service connection configuration or schema versioning.
 
 ```sh
-HISTORY_DATABASE_URL='postgres://factory:password@postgres/factory?sslmode=require' migrate
+DATABASE_URL='postgres://briquettes_api:password@postgres/briquettes_api?sslmode=require' migrate
 ```
+
+Migrations are ordered, checked-in service schema lineage. Existing migration
+filenames and history-domain tables remain unchanged. They currently create
+unqualified tables in PostgreSQL's `public` schema; there is no separate SQL
+schema or database selected by a history setting. API startup checks compatibility
+and never applies DDL. `migrate` applies service migrations explicitly;
+`history-reprocess` uses the same `DATABASE_URL` when queueing reinterpretation.
+
+The API can still start statelessly with no `DATABASE_URL` or ingestion token.
+Setting `DATABASE_URL` alone opens and checks the service database without
+starting history components. Setting `HISTORY_INGEST_TOKEN` requires the service
+database and enables history ingestion, processing, collection and queries.
+There is no alternate database URL for this feature.
 
 Agent workers need `HISTORY_INGEST_URL` (the API base URL) and the matching
 `HISTORY_INGEST_TOKEN`. They have no database credentials. Without these settings,
@@ -118,8 +134,8 @@ Worker receipts default to `WORKSPACE_ROOT/receipts/{worker_id}`. A worker
 continues to identify API-owned downloaded artifacts. Accepted reports are staged
 under the owning lease's `accepted-reports` directory before upload. Delivery and
 completion-receipt failures recover this accepted state without a new model call.
-See [the cutover procedure](operations/http-event-isolation-cutover.md) before
-removing legacy shared mounts.
+See [storage ownership and recovery](operations/storage-and-recovery.md) for
+deployment responsibilities.
 
 Process stdout/stderr reach their matching container streams with capture enabled,
 disabled or offline, including Claude. Reconstructable JSON entries contain
@@ -137,7 +153,7 @@ checking the deployed scraper and labels.
 
 Database tests use Go Testcontainers with PostgreSQL 17 and isolated schemas.
 Docker is required; these tests fail rather than silently skip when it is absent.
-`HISTORY_TEST_DATABASE_URL` optionally selects an isolated external test database.
+`TEST_DATABASE_URL` optionally selects an isolated external test database.
 
 `scripts/ci-integration.sh` builds isolated images and tests actual Temporal,
 PostgreSQL, workers, API outage/recovery, stored evidence and SSE replay. It uses

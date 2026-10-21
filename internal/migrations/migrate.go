@@ -35,7 +35,7 @@ func Run(ctx context.Context, databaseURL string, steps int) error {
 	}
 	address, err := url.Parse(databaseURL)
 	if err != nil {
-		return fmt.Errorf("invalid history migration database URL")
+		return fmt.Errorf("invalid service migration database URL")
 	}
 	query := address.Query()
 	query.Set(statementTimeoutParameter, strconv.FormatInt(statementTimeout.Milliseconds(), 10))
@@ -75,7 +75,7 @@ func Run(ctx context.Context, databaseURL string, steps int) error {
 	}
 	sourceErr, databaseErr := migrator.Close()
 	if err := errors.Join(runErr, sourceErr, databaseErr); err != nil {
-		return fmt.Errorf("apply history migrations: %w", err)
+		return fmt.Errorf("apply service migrations: %w", err)
 	}
 	return nil
 }

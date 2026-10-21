@@ -16,18 +16,6 @@ type Repository struct{ pool *pgxpool.Pool }
 
 func New(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
 
-func (r *Repository) CheckSchema(ctx context.Context) error {
-	var version int
-	var dirty bool
-	if err := r.pool.QueryRow(ctx, "SELECT version,dirty FROM schema_migrations").Scan(&version, &dirty); err != nil {
-		return fmt.Errorf("history schema missing; run migrate: %w", err)
-	}
-	if version != history.SchemaVersion || dirty {
-		return fmt.Errorf("history schema incompatible: version %d, dirty %t; expected %d", version, dirty, history.SchemaVersion)
-	}
-	return nil
-}
-
 func nextCursor(ctx context.Context, tx pgx.Tx) (int64, error) {
 	var cursor int64
 	err := tx.QueryRow(ctx, "UPDATE history_publication SET value=value+1 WHERE singleton RETURNING value").Scan(&cursor)

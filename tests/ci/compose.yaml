@@ -14,16 +14,16 @@ x-worker: &worker
     HISTORY_INGEST_TOKEN: synthetic-ingestion
 
 services:
-  history-db:
+  api-db:
     image: postgres:17
     environment:
-      POSTGRES_DB: factory
-      POSTGRES_USER: factory
+      POSTGRES_DB: briquettes_api
+      POSTGRES_USER: briquettes_api
       POSTGRES_PASSWORD: factory
     volumes:
-      - history-data:/var/lib/postgresql/data
+      - api-data:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD-SHELL, 'pg_isready -U factory -d factory']
+      test: [CMD-SHELL, 'pg_isready -U briquettes_api -d briquettes_api']
       interval: 2s
       timeout: 5s
       retries: 30
@@ -32,9 +32,9 @@ services:
     image: ${FACTORY_IMAGE:?set FACTORY_IMAGE}
     command: [migrate]
     environment:
-      HISTORY_DATABASE_URL: postgres://factory:factory@history-db:5432/factory?sslmode=disable
+      DATABASE_URL: postgres://briquettes_api:factory@api-db:5432/briquettes_api?sslmode=disable
     depends_on:
-      history-db:
+      api-db:
         condition: service_healthy
 
   temporal:
@@ -56,7 +56,7 @@ services:
       TEMPORAL_NAMESPACE: default
       PUBLIC_URL: http://api:8000
       ARTIFACT_DIR: /artifacts
-      HISTORY_DATABASE_URL: postgres://factory:factory@history-db:5432/factory?sslmode=disable
+      DATABASE_URL: postgres://briquettes_api:factory@api-db:5432/briquettes_api?sslmode=disable
       HISTORY_INGEST_TOKEN: synthetic-ingestion
       GIT_CONFIG_COUNT: '1'
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
@@ -155,7 +155,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
-  history-data:
+  api-data:
   temporal-data:
   artifacts:
   coder-workspaces:

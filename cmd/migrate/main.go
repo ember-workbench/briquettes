@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/ember-workbench/briquettes/internal/history"
+	"github.com/ember-workbench/briquettes/internal/database"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/migrations"
 )
@@ -17,7 +17,7 @@ import (
 func main() {
 	logging.Configure(os.Stdout, "migrate")
 	if err := run(); err != nil {
-		slog.Error("history migration failed", "error", err)
+		slog.Error("service migration failed", "error", err)
 		os.Exit(1)
 	}
 }
@@ -25,15 +25,15 @@ func main() {
 func run() error {
 	steps := flag.Int("steps", 0, "Signed migration steps; zero applies all pending up migrations")
 	flag.Parse()
-	address := os.Getenv(history.EnvDatabaseURL)
+	address := os.Getenv(database.EnvURL)
 	if address == "" {
-		return fmt.Errorf("%s is required", history.EnvDatabaseURL)
+		return fmt.Errorf("%s is required", database.EnvURL)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := migrations.Run(ctx, address, *steps); err != nil {
 		return err
 	}
-	slog.InfoContext(ctx, "history migrations are current")
+	slog.InfoContext(ctx, "service database migrations are current")
 	return nil
 }

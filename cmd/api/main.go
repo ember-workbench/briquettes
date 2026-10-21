@@ -37,9 +37,16 @@ func main() {
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	settings, err := loadHistorySettings()
+	settings, err := loadSettings()
 	if err != nil {
 		return err
+	}
+	pool, err := openDatabase(ctx, settings.databaseURL)
+	if err != nil {
+		return err
+	}
+	if pool != nil {
+		defer pool.Close()
 	}
 	workers, err := definition.LoadWorkers(setting(definition.EnvWorkerDirectory, definition.DefaultWorkerDir))
 	if err != nil {
@@ -59,7 +66,7 @@ func run() error {
 		return err
 	}
 	defer temporalClient.Close()
-	historyBackend, err := startHistory(ctx, settings, store, temporalClient.WorkflowService(), temporalOptions.Namespace)
+	historyBackend, err := startHistory(ctx, pool, settings.history, store, temporalClient.WorkflowService(), temporalOptions.Namespace)
 	if err != nil {
 		return err
 	}

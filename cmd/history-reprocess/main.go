@@ -11,9 +11,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/ember-workbench/briquettes/internal/history"
+	"github.com/ember-workbench/briquettes/internal/database"
 	"github.com/ember-workbench/briquettes/internal/history/postgres"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/migrations"
 )
 
 const reprocessingTimeout = 30 * time.Second
@@ -33,9 +34,9 @@ func run() error {
 	if (*id == "" && !*all) || (*id != "" && *all) {
 		return fmt.Errorf("supply exactly one of --record or --all")
 	}
-	address := os.Getenv(history.EnvDatabaseURL)
+	address := os.Getenv(database.EnvURL)
 	if address == "" {
-		return fmt.Errorf("%s is required", history.EnvDatabaseURL)
+		return fmt.Errorf("%s is required", database.EnvURL)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -47,7 +48,7 @@ func run() error {
 	}
 	defer pool.Close()
 	repository := postgres.New(pool)
-	if err := repository.CheckSchema(ctx); err != nil {
+	if err := migrations.CheckSchema(ctx, pool); err != nil {
 		return err
 	}
 	if err := repository.Reprocess(ctx, *id); err != nil {

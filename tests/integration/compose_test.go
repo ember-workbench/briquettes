@@ -58,3 +58,23 @@ func TestReportRecoveryFixtureContract(t *testing.T) {
 	_, err = definition.Resolve("report-fixture", "report-recovery", inputs, parsed, definition.WorkflowSource{Repository: inputs["repository"], BaseBranch: "main", Commit: strings.Repeat("a", 40), Path: ".midnight/workflows/report-recovery/workflow.yaml"}, workers)
 	require.NoError(t, err)
 }
+
+func TestComposeUsesAPIServiceDatabase(t *testing.T) {
+	for _, name := range []string{"../../compose.yaml", "../ci/compose.yaml"} {
+		data, err := os.ReadFile(name)
+		require.NoError(t, err)
+		var document struct {
+			Services map[string]struct {
+				Environment map[string]string `yaml:"environment"`
+			} `yaml:"services"`
+		}
+		require.NoError(t, yaml.Unmarshal(data, &document))
+		require.Contains(t, document.Services, "api-db")
+		require.NotContains(t, document.Services, "history-db")
+		for _, name := range []string{"api", "migrate"} {
+			settings := document.Services[name].Environment
+			require.NotEmpty(t, settings["DATABASE_URL"])
+
+		}
+	}
+}

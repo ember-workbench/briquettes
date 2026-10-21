@@ -13,13 +13,13 @@ import (
 
 const (
 	testPostgresImage           = "postgres:17"
-	testDatabaseName            = "history"
-	testDatabaseUser            = "history"
-	testDatabasePassword        = "synthetic-history-test"
+	testDatabaseName            = "briquettes_api"
+	testDatabaseUser            = "briquettes_api"
+	testDatabasePassword        = "synthetic-service-test"
 	testContainerStartupTimeout = 60 * time.Second
 	testContainerCleanupTimeout = 15 * time.Second
 	testSchemaCleanupTimeout    = 15 * time.Second
-	testDatabaseURLEnvironment  = "HISTORY_TEST_DATABASE_URL"
+	testDatabaseURLEnvironment  = "TEST_DATABASE_URL"
 )
 
 var (

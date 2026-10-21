@@ -22,16 +22,16 @@ x-agent-env: &agent-env
   CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
 
 services:
-  history-db:
+  api-db:
     image: postgres:17
     environment:
-      POSTGRES_DB: factory
-      POSTGRES_USER: factory
-      POSTGRES_PASSWORD: ${HISTORY_DB_PASSWORD:-factory}
+      POSTGRES_DB: briquettes_api
+      POSTGRES_USER: briquettes_api
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-factory}
     volumes:
-      - history-data:/var/lib/postgresql/data
+      - api-data:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD-SHELL, 'pg_isready -U factory -d factory']
+      test: [CMD-SHELL, 'pg_isready -U briquettes_api -d briquettes_api']
       interval: 2s
       timeout: 5s
       retries: 30
@@ -42,9 +42,9 @@ services:
     command: [migrate]
     restart: "no"
     environment:
-      HISTORY_DATABASE_URL: postgres://factory:${HISTORY_DB_PASSWORD:-factory}@history-db:5432/factory?sslmode=disable
+      DATABASE_URL: postgres://briquettes_api:${DATABASE_PASSWORD:-factory}@api-db:5432/briquettes_api?sslmode=disable
     depends_on:
-      history-db:
+      api-db:
         condition: service_healthy
 
   temporal:
@@ -78,7 +78,7 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/
       WORKER_DIR: /opt/factory/config/workers
       ARTIFACT_DIR: /artifacts
-      HISTORY_DATABASE_URL: postgres://factory:${HISTORY_DB_PASSWORD:-factory}@history-db:5432/factory?sslmode=disable
+      DATABASE_URL: postgres://briquettes_api:${DATABASE_PASSWORD:-factory}@api-db:5432/briquettes_api?sslmode=disable
       HISTORY_INGEST_TOKEN: ${HISTORY_INGEST_TOKEN:-local-development-history}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -144,7 +144,7 @@ services:
       FACTORY_URL: http://api:8000
 
 volumes:
-  history-data:
+  api-data:
   temporal-data:
   artifacts:
   coder-workspaces:

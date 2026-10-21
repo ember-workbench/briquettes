@@ -80,7 +80,7 @@ func TestGeneratedIngestionCommitsOriginalsBeforeAcknowledging(t *testing.T) {
 	require.Equal(t, 409, batchConflict.StatusCode())
 	_, err = repository.Record(ctx, "job", "rollback")
 	require.ErrorIs(t, err, history.ErrNotFound)
-	require.NoError(t, repository.CheckSchema(ctx))
+	require.NoError(t, migrations.CheckSchema(ctx, pool))
 	pool.Close()
 	failure, err := client.IngestHistoryRecordsWithResponse(ctx, wire.RecordBatch{Records: []wire.SourceRecord{record}})
 	require.NoError(t, err)
