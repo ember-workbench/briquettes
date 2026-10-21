@@ -7,6 +7,7 @@ import (
 )
 
 const (
+	EnvelopeMetadataLimit        = 512
 	SourceWorker                 = "worker"
 	SourceCodex                  = "codex"
 	SourceScheduler              = "scheduler"

@@ -37,6 +37,10 @@ func main() {
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	settings, err := loadHistorySettings()
+	if err != nil {
+		return err
+	}
 	workers, err := definition.LoadWorkers(setting(definition.EnvWorkerDirectory, definition.DefaultWorkerDir))
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
@@ -54,10 +58,19 @@ func run() error {
 		return err
 	}
 	defer temporalClient.Close()
-	return serveHTTP(ctx, &api.TemporalJobs{Client: temporalClient, Workers: workers, Loader: &repositoryworkflow.Loader{}, ExecutionTimeout: deadline}, store)
+	historyBackend, err := startHistory(ctx, settings, store)
+	if err != nil {
+		return err
+	}
+	var historyTransport *api.HistoryConfig
+	if historyBackend != nil {
+		defer historyBackend.Close()
+		historyTransport = historyBackend.transport
+	}
+	return serveHTTP(ctx, &api.TemporalJobs{Client: temporalClient, Workers: workers, Loader: &repositoryworkflow.Loader{}, ExecutionTimeout: deadline}, store, historyTransport)
 }
 
-func serveHTTP(ctx context.Context, jobs *api.TemporalJobs, store *artifact.Store) error {
+func serveHTTP(ctx context.Context, jobs *api.TemporalJobs, store *artifact.Store, historyConfig *api.HistoryConfig) error {
 	publicURL := os.Getenv("PUBLIC_URL")
 	if publicURL == "" {
 		publicURL = "http://localhost:8000"
@@ -67,6 +80,7 @@ func serveHTTP(ctx context.Context, jobs *api.TemporalJobs, store *artifact.Stor
 		Handler: api.NewHandler(jobs, api.Config{
 			PublicURL: publicURL,
 			Artifacts: store,
+			History:   historyConfig,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

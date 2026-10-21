@@ -37,7 +37,9 @@ func testDatabase(t *testing.T) (*pgxpool.Pool, string) {
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		pool.Close()
-		_, err := admin.Exec(context.Background(), "DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE")
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), testSchemaCleanupTimeout)
+		defer cancel()
+		_, err := admin.Exec(cleanupCtx, "DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE")
 		if err != nil {
 			t.Error(err)
 		}
@@ -47,7 +49,7 @@ func testDatabase(t *testing.T) (*pgxpool.Pool, string) {
 }
 
 func source(id string) history.Record {
-	return history.Record{ID: id, Correlation: history.Correlation{JobID: "job"}, Source: "worker", Format: "output.chunk", FormatVersion: "1", CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 123, time.UTC), Sequence: 1, Body: history.InlineBody([]byte{0xff, 0, 10, 0x80})}
+	return history.Record{EnvelopeVersion: 1, ID: id, Correlation: history.Correlation{JobID: "job"}, Source: "worker", Format: "output.chunk", FormatVersion: "1", CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 123, time.UTC), Sequence: 1, Body: history.InlineBody([]byte{0xff, 0, 10, 0x80})}
 }
 
 func TestMigrationsPreserveExistingEvidence(t *testing.T) {

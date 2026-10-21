@@ -25,6 +25,7 @@ type Jobs interface {
 type Config struct {
 	PublicURL string
 	Artifacts *artifact.Store
+	History   *HistoryConfig
 }
 
 // NewHandler composes generated REST routing and the SDK-owned A2A protocol.

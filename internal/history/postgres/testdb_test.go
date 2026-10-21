@@ -18,6 +18,7 @@ const (
 	testDatabasePassword        = "synthetic-history-test"
 	testContainerStartupTimeout = 60 * time.Second
 	testContainerCleanupTimeout = 15 * time.Second
+	testSchemaCleanupTimeout    = 15 * time.Second
 	testDatabaseURLEnvironment  = "HISTORY_TEST_DATABASE_URL"
 )
 

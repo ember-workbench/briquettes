@@ -4,21 +4,26 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/ember-workbench/briquettes/internal/history"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 	requestvalidator "github.com/oapi-codegen/nethttp-middleware"
 )
 
 const (
-	requestBodyLimit  = 1 << 20
-	jsonMediaType     = "application/json"
-	contentTypeHeader = "Content-Type"
-	jobsPath          = "/jobs"
-	exactRootPattern  = http.MethodGet + " /{$}"
+	requestBodyLimit    = 1 << 20
+	jsonMediaType       = "application/json"
+	contentTypeHeader   = "Content-Type"
+	jobsPath            = "/jobs"
+	exactRootPattern    = http.MethodGet + " /{$}"
+	schemaMaxItemsField = "maxItems"
 )
 
 // exactRootMux adapts generated prefix-style root registration to an exact root.
@@ -42,8 +47,14 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 	// The deployed origin is configuration, not a restriction in the contract.
 	spec.Servers = nil
 	validate := requestvalidator.OapiRequestValidatorWithOptions(spec, &requestvalidator.Options{
-		ErrorHandlerWithOpts: func(ctx context.Context, err error, w http.ResponseWriter, _ *http.Request, _ requestvalidator.ErrorHandlerOpts) {
-			writeError(ctx, w, http.StatusBadRequest, fmt.Errorf("invalid request: %w", err))
+		Options: openapi3filter.Options{AuthenticationFunc: historyAuthentication},
+		ErrorHandlerWithOpts: func(ctx context.Context, err error, w http.ResponseWriter, r *http.Request, _ requestvalidator.ErrorHandlerOpts) {
+			status := http.StatusBadRequest
+			var schemaErr *openapi3.SchemaError
+			if r.URL.Path == historyIngestPath && errors.As(err, &schemaErr) && schemaErr.SchemaField == schemaMaxItemsField {
+				status = http.StatusRequestEntityTooLarge
+			}
+			writeError(ctx, w, status, fmt.Errorf("invalid request: %w", err))
 		},
 	})
 	strict := wire.NewStrictHandlerWithOptions(&restServer{jobs: jobs, config: config}, nil, wire.StrictHTTPServerOptions{
@@ -65,7 +76,7 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeError(r.Context(), w, http.StatusBadRequest, err)
 		},
-		Middlewares: []wire.MiddlewareFunc{validate, requestCompatibility},
+		Middlewares: []wire.MiddlewareFunc{validate, requestCompatibility, historyAuthorization(config)},
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		response, ok := w.(*statusWriter)
@@ -85,22 +96,38 @@ func requestCompatibility(next http.Handler) http.Handler {
 			next.ServeHTTP(w, request)
 			return
 		}
-		if r.Method != http.MethodPost || r.URL.Path != jobsPath {
+		if r.Method != http.MethodPost || (r.URL.Path != jobsPath && r.URL.Path != historyIngestPath) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, requestBodyLimit))
+		limit := int64(requestBodyLimit)
+		if r.URL.Path == historyIngestPath {
+			limit = history.HTTPBodyLimit
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 		var body json.RawMessage
 		if err := decoder.Decode(&body); err != nil {
-			writeError(r.Context(), w, http.StatusBadRequest, err)
+			status := http.StatusBadRequest
+			var tooLarge *http.MaxBytesError
+			if r.URL.Path == historyIngestPath && errors.As(err, &tooLarge) {
+				status = http.StatusRequestEntityTooLarge
+			}
+			writeError(r.Context(), w, status, err)
 			return
 		}
 		if err := decoder.Decode(new(any)); err != io.EOF {
-			writeError(r.Context(), w, http.StatusBadRequest, fmt.Errorf("expected one JSON value"))
+			status := http.StatusBadRequest
+			var tooLarge *http.MaxBytesError
+			if r.URL.Path == historyIngestPath && errors.As(err, &tooLarge) {
+				status = http.StatusRequestEntityTooLarge
+			}
+			writeError(r.Context(), w, status, fmt.Errorf("expected one JSON value"))
 			return
 		}
 		request := r.Clone(r.Context())
-		request.Header.Set(contentTypeHeader, jsonMediaType)
+		if r.URL.Path == jobsPath {
+			request.Header.Set(contentTypeHeader, jsonMediaType)
+		}
 		request.Body = io.NopCloser(bytes.NewReader(body))
 		request.ContentLength = int64(len(body))
 		next.ServeHTTP(w, request)

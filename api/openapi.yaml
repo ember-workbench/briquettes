@@ -455,6 +455,11 @@ components:
         "application/json":
           "schema":
             "$ref": "#/components/schemas/Error"
+      "headers":
+        "WWW-Authenticate":
+          "description": "Bearer credential challenge."
+          "schema":
+            "type": "string"
     "HistoryConflict":
       "description": "An existing source ID has different immutable contents"
       "content":
@@ -718,10 +723,13 @@ components:
           "type": "string"
         "worker_revision":
           "type": "string"
+          "maxLength": 512
         "trace_id":
           "type": "string"
+          "maxLength": 512
         "span_id":
           "type": "string"
+          "maxLength": 512
         "id":
           "type": "string"
         "source":
@@ -750,7 +758,14 @@ components:
           "$ref": "#/components/schemas/ProviderReference"
         "body":
           "$ref": "#/components/schemas/SourceBody"
+        "envelope_version":
+          "type": "integer"
+          "enum":
+            - 1
+          "x-enum-varnames":
+            - "SourceEnvelopeVersion1"
       "required":
+        - "envelope_version"
         - "id"
         - "source"
         - "format"
@@ -1104,6 +1119,8 @@ components:
         "capture_complete":
           "type": "boolean"
         "diagnostic":
+          "type": "string"
+        "worker_revision":
           "type": "string"
       "required":
         - "id"

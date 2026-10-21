@@ -21,7 +21,16 @@ func (r *Repository) Events(ctx context.Context, filter history.Filter) (history
   WHERE e.job_id=@job_id AND e.cursor>@after AND (@session_id='' OR e.session_id=@session_id)
   AND (@attempt_id='' OR e.attempt_id=@attempt_id) AND (@source='' OR e.source=@source)
   AND (@event_type='' OR e.event_type=@event_type) AND (@include_raw OR NOT e.raw_output)
-  ORDER BY e.cursor LIMIT @limit`, pgx.StrictNamedArgs{"job_id": filter.JobID, "after": filter.After, "session_id": filter.SessionID, "attempt_id": filter.AttemptID, "source": filter.Source, "event_type": filter.Type, "include_raw": filter.IncludeRaw, "limit": filter.Limit})
+  ORDER BY e.cursor LIMIT @limit`, pgx.StrictNamedArgs{
+		"job_id":      filter.JobID,
+		"after":       filter.After,
+		"session_id":  filter.SessionID,
+		"attempt_id":  filter.AttemptID,
+		"source":      filter.Source,
+		"event_type":  filter.Type,
+		"include_raw": filter.IncludeRaw,
+		"limit":       filter.Limit,
+	})
 	if err != nil {
 		return page, err
 	}
@@ -69,7 +78,12 @@ func (r *Repository) Jobs(ctx context.Context, filter history.JobFilter) (histor
 	page := history.JobPage{Items: []history.Job{}, NextCursor: strconv.FormatInt(filter.After, 10)}
 	rows, err := r.pool.Query(ctx, `SELECT id,repository,workflow,state,recorded_cursor,accepted_snapshot FROM jobs
   WHERE recorded_cursor>@after AND (@repository='' OR repository=@repository) AND (@status='' OR state=@status)
-  ORDER BY recorded_cursor LIMIT @limit`, pgx.StrictNamedArgs{"after": filter.After, "repository": filter.Repository, "status": filter.Status, "limit": filter.Limit})
+  ORDER BY recorded_cursor LIMIT @limit`, pgx.StrictNamedArgs{
+		"after":      filter.After,
+		"repository": filter.Repository,
+		"status":     filter.Status,
+		"limit":      filter.Limit,
+	})
 	if err != nil {
 		return page, err
 	}
@@ -88,7 +102,12 @@ func (r *Repository) Jobs(ctx context.Context, filter history.JobFilter) (histor
 }
 
 func (r *Repository) History(ctx context.Context, id string) (history.JobHistory, error) {
-	result := history.JobHistory{Executions: []history.Execution{}, Visits: []history.Visit{}, Attempts: []history.Attempt{}, Sessions: []history.Session{}}
+	result := history.JobHistory{
+		Executions: []history.Execution{},
+		Visits:     []history.Visit{},
+		Attempts:   []history.Attempt{},
+		Sessions:   []history.Session{},
+	}
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return result, err
@@ -162,7 +181,13 @@ func (r *Repository) History(ctx context.Context, id string) (history.JobHistory
 	}
 	err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.status=@pending),count(*) FILTER (WHERE p.status=@failed),
   count(*) FILTER (WHERE p.status=@unsupported),count(*) FILTER (WHERE p.status=@processed)
-  FROM source_processing p JOIN source_records r ON r.id=p.record_id WHERE r.job_id=@job_id`, pgx.StrictNamedArgs{"pending": history.ProcessingPending, "failed": history.ProcessingFailed, "unsupported": history.ProcessingUnsupported, "processed": history.ProcessingProcessed, "job_id": id}).Scan(&result.Processing.Pending, &result.Processing.Failed, &result.Processing.Unsupported, &result.Processing.Processed)
+  FROM source_processing p JOIN source_records r ON r.id=p.record_id WHERE r.job_id=@job_id`, pgx.StrictNamedArgs{
+		"pending":     history.ProcessingPending,
+		"failed":      history.ProcessingFailed,
+		"unsupported": history.ProcessingUnsupported,
+		"processed":   history.ProcessingProcessed,
+		"job_id":      id,
+	}).Scan(&result.Processing.Pending, &result.Processing.Failed, &result.Processing.Unsupported, &result.Processing.Processed)
 	if err != nil {
 		return result, err
 	}

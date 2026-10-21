@@ -88,8 +88,8 @@ func (s *Store) Open(ctx context.Context, jobID string, ref Ref) (io.ReadCloser,
 	if err != nil {
 		return nil, err
 	}
-	if !digestPattern.MatchString(ref.ID) || !digestPattern.MatchString(ref.Digest) {
-		return nil, fmt.Errorf("invalid artifact reference")
+	if err := ref.Validate(); err != nil {
+		return nil, err
 	}
 	path := filepath.Join(dir, "objects", ref.ID)
 	metadata, err := os.ReadFile(path + ".json")
@@ -98,7 +98,7 @@ func (s *Store) Open(ctx context.Context, jobID string, ref Ref) (io.ReadCloser,
 	}
 	var recorded Ref
 	if err := json.Unmarshal(metadata, &recorded); err != nil || recorded != ref {
-		return nil, fmt.Errorf("artifact manifest mismatch")
+		return nil, fmt.Errorf("%w: manifest mismatch", ErrIntegrity)
 	}
 	f, err := os.Open(path + ".data")
 	if err != nil {
@@ -111,7 +111,7 @@ func (s *Store) Open(ctx context.Context, jobID string, ref Ref) (io.ReadCloser,
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != ref.Digest {
 		f.Close()
-		return nil, fmt.Errorf("artifact digest mismatch")
+		return nil, fmt.Errorf("%w: digest mismatch", ErrIntegrity)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		f.Close()

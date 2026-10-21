@@ -55,7 +55,12 @@ func ingest(ctx context.Context, tx pgx.Tx, records []history.Record) error {
 			return err
 		}
 		if record.ExecutionID != "" {
-			execution := history.Execution{ID: record.ExecutionID, JobID: record.JobID, State: history.StateUnknown, CollectionStatus: history.CollectionCollecting}
+			execution := history.Execution{
+				ID:               record.ExecutionID,
+				JobID:            record.JobID,
+				State:            history.StateUnknown,
+				CollectionStatus: history.CollectionCollecting,
+			}
 			if record.Provider != nil {
 				execution.Provider = *record.Provider
 				execution.Provider.ActivityID = ""
@@ -81,7 +86,19 @@ func ingest(ctx context.Context, tx pgx.Tx, records []history.Record) error {
 			return err
 		}
 		command, err := tx.Exec(ctx, `INSERT INTO source_records(id,job_id,execution_id,attempt_id,session_id,source,source_sequence,captured_at,envelope,body,content_digest)
-   VALUES(@id,@job_id,@execution_id,@attempt_id,@session_id,@source,@source_sequence,@captured_at,@envelope,@body,@digest) ON CONFLICT(id) DO NOTHING`, pgx.StrictNamedArgs{"id": record.ID, "job_id": record.JobID, "execution_id": record.ExecutionID, "attempt_id": record.AttemptID, "session_id": record.SessionID, "source": record.Source, "source_sequence": record.Sequence, "captured_at": record.CapturedAt, "envelope": envelope, "body": raw, "digest": digest[:]})
+   VALUES(@id,@job_id,@execution_id,@attempt_id,@session_id,@source,@source_sequence,@captured_at,@envelope,@body,@digest) ON CONFLICT(id) DO NOTHING`, pgx.StrictNamedArgs{
+			"id":              record.ID,
+			"job_id":          record.JobID,
+			"execution_id":    record.ExecutionID,
+			"attempt_id":      record.AttemptID,
+			"session_id":      record.SessionID,
+			"source":          record.Source,
+			"source_sequence": record.Sequence,
+			"captured_at":     record.CapturedAt,
+			"envelope":        envelope,
+			"body":            raw,
+			"digest":          digest[:],
+		})
 		if err != nil {
 			return fmt.Errorf("insert source record: %w", err)
 		}

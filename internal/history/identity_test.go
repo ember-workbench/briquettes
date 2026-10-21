@@ -16,7 +16,7 @@ func TestProviderIdentityTuplesAreStableAndUnambiguous(t *testing.T) {
 }
 
 func TestRecordValidationRequiresExactBodyAndBoundedEnvelope(t *testing.T) {
-	record := Record{ID: "record", Correlation: Correlation{JobID: "job"}, Source: SourceWorker, Format: "session.started", FormatVersion: "1", Sequence: 1, CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), Body: InlineBody([]byte{0xff, 0, 10})}
+	record := Record{EnvelopeVersion: 1, ID: "record", Correlation: Correlation{JobID: "job"}, Source: SourceWorker, Format: "session.started", FormatVersion: "1", Sequence: 1, CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), Body: InlineBody([]byte{0xff, 0, 10})}
 	require.NoError(t, record.Validate())
 	record.Body.Size = 4
 	require.ErrorIs(t, record.Validate(), ErrInvalid)

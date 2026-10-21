@@ -9,6 +9,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/execution"
 )
 
+const EnvelopeVersion = 1
+
 type Correlation struct {
 	JobID          string `json:"job_id"`
 	ExecutionID    string `json:"execution_id,omitempty"`
@@ -37,22 +39,31 @@ type Body struct {
 	Size     int64         `json:"size"`
 }
 
-func InlineBody(data []byte) Body { return Body{Inline: &data, Size: int64(len(data))} }
+func InlineBody(data []byte) Body {
+	if data == nil {
+		data = []byte{}
+	}
+	return Body{Inline: &data, Size: int64(len(data))}
+}
 
 type Record struct {
 	Correlation
-	ID            string             `json:"id"`
-	Source        string             `json:"source"`
-	Format        string             `json:"format"`
-	FormatVersion string             `json:"format_version"`
-	CapturedAt    time.Time          `json:"captured_at"`
-	Sequence      int64              `json:"sequence"`
-	Stream        string             `json:"stream,omitempty"`
-	Provider      *ProviderReference `json:"provider,omitempty"`
-	Body          Body               `json:"body"`
+	EnvelopeVersion int                `json:"envelope_version"`
+	ID              string             `json:"id"`
+	Source          string             `json:"source"`
+	Format          string             `json:"format"`
+	FormatVersion   string             `json:"format_version"`
+	CapturedAt      time.Time          `json:"captured_at"`
+	Sequence        int64              `json:"sequence"`
+	Stream          string             `json:"stream,omitempty"`
+	Provider        *ProviderReference `json:"provider,omitempty"`
+	Body            Body               `json:"body"`
 }
 
 func (r Record) Validate() error {
+	if r.EnvelopeVersion != EnvelopeVersion {
+		return fmt.Errorf("%w: unsupported envelope version", ErrInvalid)
+	}
 	if !execution.ValidID(r.ID) || !execution.ValidID(r.JobID) || r.CapturedAt.IsZero() || r.Sequence < 1 || r.Format == "" || len(r.Format) > FormatNameLimit || r.FormatVersion == "" || len(r.FormatVersion) > FormatVersionLimit {
 		return fmt.Errorf("%w: identity, timestamp, sequence or format", ErrInvalid)
 	}
@@ -67,6 +78,11 @@ func (r Record) Validate() error {
 	if r.Visit < 0 || (r.Stream != "" && r.Stream != "stdout" && r.Stream != "stderr") || r.Body.Size < 0 {
 		return fmt.Errorf("%w: visit, stream or size", ErrInvalid)
 	}
+	for _, value := range []string{r.WorkerRevision, r.TraceID, r.SpanID} {
+		if len(value) > EnvelopeMetadataLimit {
+			return fmt.Errorf("%w: oversized correlation metadata", ErrInvalid)
+		}
+	}
 	if (r.Body.Inline == nil) == (r.Body.Artifact == nil) {
 		return fmt.Errorf("%w: exactly one inline body or artifact is required", ErrInvalid)
 	}
@@ -76,6 +92,11 @@ func (r Record) Validate() error {
 		}
 		if r.Body.Size > InlineBodyLimit {
 			return ErrTooLarge
+		}
+	}
+	if r.Body.Artifact != nil {
+		if err := r.Body.Artifact.Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	}
 	if p := r.Provider; p != nil {

@@ -73,7 +73,19 @@ func (r *Repository) Publish(ctx context.Context, id string, expectedGeneration,
 				return err
 			}
 			_, err = tx.Exec(ctx, `INSERT INTO execution_events(cursor,record_id,generation,ordinal,job_id,session_id,attempt_id,source,event_type,raw_output,body)
-    VALUES(@cursor,@record_id,@generation,@ordinal,@job_id,@session_id,@attempt_id,@source,@event_type,@raw_output,@body)`, pgx.StrictNamedArgs{"cursor": cursor, "record_id": id, "generation": generation, "ordinal": ordinal, "job_id": record.JobID, "session_id": record.SessionID, "attempt_id": record.AttemptID, "source": record.Source, "event_type": event.Type, "raw_output": event.RawOutput, "body": body})
+    VALUES(@cursor,@record_id,@generation,@ordinal,@job_id,@session_id,@attempt_id,@source,@event_type,@raw_output,@body)`, pgx.StrictNamedArgs{
+				"cursor":     cursor,
+				"record_id":  id,
+				"generation": generation,
+				"ordinal":    ordinal,
+				"job_id":     record.JobID,
+				"session_id": record.SessionID,
+				"attempt_id": record.AttemptID,
+				"source":     record.Source,
+				"event_type": event.Type,
+				"raw_output": event.RawOutput,
+				"body":       body,
+			})
 			if err != nil {
 				return fmt.Errorf("publish normalized event: %w", err)
 			}
@@ -83,7 +95,14 @@ func (r *Repository) Publish(ctx context.Context, id string, expectedGeneration,
 		}
 	}
 	_, err = tx.Exec(ctx, `UPDATE source_processing SET generation=@generation,transform_version=@version,status=@status,diagnostic=@diagnostic,
-  selected_generation=CASE WHEN @status=@processed THEN @generation ELSE selected_generation END WHERE record_id=@id`, pgx.StrictNamedArgs{"generation": generation, "version": version, "status": status, "diagnostic": diagnostic, "processed": history.ProcessingProcessed, "id": id})
+  selected_generation=CASE WHEN @status=@processed THEN @generation ELSE selected_generation END WHERE record_id=@id`, pgx.StrictNamedArgs{
+		"generation": generation,
+		"version":    version,
+		"status":     status,
+		"diagnostic": diagnostic,
+		"processed":  history.ProcessingProcessed,
+		"id":         id,
+	})
 	if err != nil {
 		return err
 	}
@@ -92,7 +111,13 @@ func (r *Repository) Publish(ctx context.Context, id string, expectedGeneration,
 
 func saveProjection(ctx context.Context, tx pgx.Tx, jobID string, p history.Projection) error {
 	if j := p.Job; j != nil {
-		_, err := tx.Exec(ctx, `UPDATE jobs SET repository=@repository,workflow=@workflow,state=@state,accepted_snapshot=COALESCE(accepted_snapshot,@snapshot) WHERE id=@id`, pgx.StrictNamedArgs{"repository": j.Repository, "workflow": j.Workflow, "state": j.State, "snapshot": j.AcceptedSnapshot, "id": jobID})
+		_, err := tx.Exec(ctx, `UPDATE jobs SET repository=@repository,workflow=@workflow,state=@state,accepted_snapshot=COALESCE(accepted_snapshot,@snapshot) WHERE id=@id`, pgx.StrictNamedArgs{
+			"repository": j.Repository,
+			"workflow":   j.Workflow,
+			"state":      j.State,
+			"snapshot":   j.AcceptedSnapshot,
+			"id":         jobID,
+		})
 		if err != nil {
 			return err
 		}
