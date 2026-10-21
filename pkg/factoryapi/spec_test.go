@@ -39,7 +39,7 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 	}
 	slices.Sort(operations)
-	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetJobEvents", "GetJobHistory", "GetServiceInfo", "GetSourceRecord", "IngestHistoryRecords", "ListJobs", "StreamJobEvents", "SubmitJob"}, operations)
+	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetJobEvents", "GetJobHistory", "GetServiceInfo", "GetSourceRecord", "IngestHistoryRecords", "ListJobs", "StreamJobEvents", "SubmitJob", "UploadArtifact"}, operations)
 	require.Equal(t, "3.1.0", embedded.OpenAPI)
 }
 
