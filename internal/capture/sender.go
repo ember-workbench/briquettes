@@ -2,48 +2,36 @@ package capture
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/factoryclient"
 	"github.com/ember-workbench/briquettes/internal/history"
-	"github.com/ember-workbench/briquettes/internal/history/transport"
-	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
 const (
-	SenderFlushInterval  = 250 * time.Millisecond
-	SenderRequestTimeout = 10 * time.Second
-	SenderRetryMinimum   = time.Second
-	SenderRetryMaximum   = 30 * time.Second
-	receiptBodyLimit     = 64 << 10
+	SenderFlushInterval = 250 * time.Millisecond
+	SenderRetryMinimum  = time.Second
+	SenderRetryMaximum  = 30 * time.Second
 )
 
+type DeliveryClient interface {
+	Put(context.Context, string, string, io.Reader) (artifact.Ref, error)
+	Ingest(context.Context, []history.Record) ([]string, error)
+}
 type Sender struct {
 	outbox *Outbox
-	client *wire.Client
+	client DeliveryClient
 }
 
-func NewSender(outbox *Outbox, baseURL, token string) (*Sender, error) {
-	u, err := url.Parse(baseURL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("history ingestion URL must be an absolute HTTP(S) base URL without credentials, query or fragment")
-	}
-	if strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n\t ") {
-		return nil, fmt.Errorf("history ingestion token must be nonempty without whitespace")
-	}
-	client, err := wire.NewClient(baseURL, wire.WithHTTPClient(&http.Client{Timeout: SenderRequestTimeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}), wire.WithRequestEditorFn(func(ctx context.Context, r *http.Request) error {
-		r.Header.Set(transport.AuthorizationHeader, transport.AuthorizationScheme+" "+token)
-		return nil
-	}))
-	if err != nil {
-		return nil, err
+func NewSender(outbox *Outbox, client DeliveryClient) (*Sender, error) {
+	if outbox == nil || client == nil {
+		return nil, fmt.Errorf("sender requires outbox and delivery client")
 	}
 	return &Sender{outbox: outbox, client: client}, nil
 }
@@ -59,46 +47,45 @@ func (s *Sender) Deliver(ctx context.Context) error {
 }
 
 func (s *Sender) deliver(ctx context.Context, records []history.Record) error {
-	batch := wire.RecordBatch{Records: make([]wire.SourceRecord, len(records))}
-	for i, record := range records {
-		batch.Records[i] = transport.ToRecord(record)
-	}
-	response, err := s.client.IngestHistoryRecords(ctx, batch)
-	if err != nil {
-		return fmt.Errorf("deliver history batch: %w", err)
-	}
-	if response.StatusCode == http.StatusOK {
-		data, readErr := io.ReadAll(io.LimitReader(response.Body, receiptBodyLimit+1))
-		err := errors.Join(readErr, response.Body.Close())
+	for _, record := range records {
+		reader, staged, err := s.outbox.OpenBody(ctx, record.ID)
 		if err != nil {
-			return err
+			return fmt.Errorf("open queued content: %w", err)
 		}
-		if len(data) > receiptBodyLimit {
-			return fmt.Errorf("history receipt exceeds size limit")
+		if !staged {
+			continue
 		}
-		var receipt wire.IngestionReceipt
-		if err := json.Unmarshal(data, &receipt); err != nil {
-			return fmt.Errorf("decode history receipt: %w", err)
+		ref, uploadErr := s.client.Put(ctx, record.JobID, record.Body.Artifact.MediaType, reader)
+		err = errors.Join(uploadErr, reader.Close())
+		if err != nil {
+			return fmt.Errorf("upload queued content: %w", err)
 		}
-		if len(receipt.RecordIds) != len(records) {
+		if ref != *record.Body.Artifact {
+			return fmt.Errorf("%w: queued upload reference mismatch", artifact.ErrIntegrity)
+		}
+	}
+	ids, err := s.client.Ingest(ctx, records)
+	if err == nil {
+		if len(ids) != len(records) {
 			return fmt.Errorf("history receipt does not acknowledge the complete batch")
 		}
 		expected := make(map[string]struct{}, len(records))
 		for _, record := range records {
 			expected[record.ID] = struct{}{}
 		}
-		for _, id := range receipt.RecordIds {
+		for _, id := range ids {
 			if _, ok := expected[id]; !ok {
 				return fmt.Errorf("history receipt contains unexpected or duplicate identity")
 			}
 			delete(expected, id)
 		}
-		return s.outbox.Ack(ctx, receipt.RecordIds)
+		return s.outbox.Ack(ctx, ids)
 	}
-	status := response.StatusCode
-	if err := response.Body.Close(); err != nil {
-		return fmt.Errorf("close history receipt: %w", err)
+	var responseError *factoryclient.ResponseError
+	if !errors.As(err, &responseError) {
+		return err
 	}
+	status := responseError.StatusCode
 	if status == http.StatusBadRequest || status == http.StatusConflict || status == http.StatusRequestEntityTooLarge || status == http.StatusUnprocessableEntity {
 		if len(records) == 1 {
 			slog.ErrorContext(ctx, "history record quarantined", "record_id", records[0].ID, "job_id", records[0].JobID, "http_status", status)

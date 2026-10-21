@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/ember-workbench/briquettes/internal/capture"
+	"github.com/ember-workbench/briquettes/internal/factoryclient"
 	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/history"
 )
@@ -48,7 +49,11 @@ func startHistory(ctx context.Context, config *configuration) (*historyRuntime, 
 	if err != nil {
 		return nil, err
 	}
-	sender, err := capture.NewSender(box, config.History.URL, config.History.Token)
+	client, err := factoryclient.New(config.History.URL, config.History.Token)
+	if err != nil {
+		return nil, errors.Join(err, box.Close())
+	}
+	sender, err := capture.NewSender(box, client)
 	if err != nil {
 		return nil, errors.Join(err, box.Close())
 	}

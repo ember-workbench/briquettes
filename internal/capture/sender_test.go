@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ember-workbench/briquettes/internal/factoryclient"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 	"github.com/stretchr/testify/require"
 )
@@ -30,7 +31,9 @@ func TestSenderRetainsOutagesAndPartialAcknowledgements(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	sender, err := NewSender(box, server.URL, "test-secret")
+	client, err := factoryclient.New(server.URL, "test-secret")
+	require.NoError(t, err)
+	sender, err := NewSender(box, client)
 	require.NoError(t, err)
 	require.Error(t, sender.Deliver(ctx))
 	status = 401
@@ -61,7 +64,9 @@ func TestSenderRetriesTheSameRecordAfterCommitWithoutReceipt(t *testing.T) {
 		_, _ = w.Write([]byte(`{"record_ids":["one"]}`))
 	}))
 	defer server.Close()
-	sender, err := NewSender(box, server.URL, "secret")
+	client, err := factoryclient.New(server.URL, "secret")
+	require.NoError(t, err)
+	sender, err := NewSender(box, client)
 	require.NoError(t, err)
 	require.Error(t, sender.Deliver(ctx))
 	require.NoError(t, sender.Deliver(ctx))
@@ -98,7 +103,9 @@ func TestSenderIsolatesRejectedRecordsAndReplaysLostAcknowledgement(t *testing.T
 		_ = json.NewEncoder(w).Encode(map[string]any{"record_ids": ids})
 	}))
 	defer server.Close()
-	sender, err := NewSender(box, server.URL, "secret")
+	client, err := factoryclient.New(server.URL, "secret")
+	require.NoError(t, err)
+	sender, err := NewSender(box, client)
 	require.NoError(t, err)
 	require.NoError(t, sender.Deliver(ctx))
 	pending, err := box.Pending(ctx, 128, 4194304)
@@ -124,7 +131,9 @@ func TestSenderRunCancelsDuringRetry(t *testing.T) {
 		w.WriteHeader(503)
 	}))
 	defer server.Close()
-	sender, err := NewSender(box, server.URL, "secret")
+	client, err := factoryclient.New(server.URL, "secret")
+	require.NoError(t, err)
+	sender, err := NewSender(box, client)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
