@@ -95,7 +95,7 @@ func (b *Outbox) recover() error {
 			name := entry.Name()
 			path := filepath.Join(b.directory, directory, name)
 			if directory == pendingDirectory && strings.HasPrefix(name, recordTempPrefix) {
-				if err := os.Remove(path); err != nil {
+				if err := os.RemoveAll(path); err != nil {
 					return err
 				}
 				continue
@@ -104,10 +104,14 @@ func (b *Outbox) recover() error {
 			if err != nil {
 				return err
 			}
-			if !info.Mode().IsRegular() {
+			if !info.Mode().IsRegular() && !(info.IsDir() && strings.HasSuffix(name, bundleExtension)) {
 				return fmt.Errorf("unexpected non-regular outbox entry %q", name)
 			}
-			b.used += info.Size()
+			entrySize, err := queuedSize(path)
+			if err != nil {
+				return err
+			}
+			b.used += entrySize
 			if len(name) > positionWidth {
 				if position, err := strconv.ParseUint(name[:positionWidth], 10, 64); err == nil && position > b.position {
 					b.position = position
@@ -117,10 +121,14 @@ func (b *Outbox) recover() error {
 				continue
 			}
 			data, record, err := readRecord(path)
+			if err == nil && info.IsDir() {
+				err = verifyBundle(context.Background(), path, record)
+			}
 			if err != nil {
 				if !errors.Is(err, errCorruptRecord) {
 					return err
 				}
+				b.used -= entrySize // quarantine is counted in its own recovery pass.
 				slog.Error("corrupt history record quarantined", "filename", name, "error", err)
 				if err := os.Rename(path, filepath.Join(b.directory, quarantineDirectory, name)); err != nil {
 					return err
@@ -130,13 +138,16 @@ func (b *Outbox) recover() error {
 			if _, exists := b.records[record.ID]; exists {
 				return fmt.Errorf("duplicate queued identity %q", record.ID)
 			}
-			b.records[record.ID] = queuedRecord{name: name, size: info.Size(), digest: sha256.Sum256(data)}
+			b.records[record.ID] = queuedRecord{name: name, size: entrySize, digest: sha256.Sum256(data)}
 		}
 	}
 	return errors.Join(syncDirectory(filepath.Join(b.directory, pendingDirectory)), syncDirectory(filepath.Join(b.directory, quarantineDirectory)))
 }
 
 func readRecord(path string) ([]byte, history.Record, error) {
+	if strings.HasSuffix(path, bundleExtension) {
+		path = filepath.Join(path, bundleRecordFilename)
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, history.Record{}, err
@@ -272,7 +283,17 @@ func (b *Outbox) Ack(ctx context.Context, ids []string) error {
 		if !ok {
 			continue
 		}
-		if err := os.Remove(filepath.Join(b.directory, pendingDirectory, entry.name)); err != nil {
+		path := filepath.Join(b.directory, pendingDirectory, entry.name)
+		// Rename first: a crash during recursive removal must never recover a
+		// partly deleted acknowledged bundle as a pending source record.
+		removed := filepath.Join(b.directory, pendingDirectory, recordTempPrefix+entry.name)
+		if err := os.Rename(path, removed); err != nil {
+			return err
+		}
+		if err := syncDirectory(filepath.Dir(path)); err != nil {
+			return err
+		}
+		if err := os.RemoveAll(removed); err != nil {
 			return err
 		}
 		delete(b.records, id)
