@@ -154,7 +154,8 @@ factory status as HTTP.
 
 Edit [api/openapi.yaml](api/openapi.yaml) before changing REST behavior. Regenerate
 the checked-in Go types, strict server interfaces/routing, embedded specification,
-and public client with the pinned tool:
+and public client with the pinned tool using Go 1.27.1, matching `go.mod`, CI
+and the container builds:
 
 ```sh
 go generate ./api

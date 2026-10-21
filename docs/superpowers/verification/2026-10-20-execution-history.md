@@ -155,3 +155,17 @@ was dispatched; the regression tests and full suites verify the single fix pass.
 three integration tests after the fixes, including the new assertion that every
 captured session has a worker-observed attempt summary. Its owned resources were
 cleaned successfully.
+
+## CI toolchain alignment
+
+The first PR run failed its generation check before tests ran: CI selected Go
+1.26.0 from `go.mod`, while local generation used Go 1.27.1. Only the embedded
+OpenAPI DEFLATE bytes changed. Decompressing the committed and CI values produced
+identical 25,027-byte JSON schemas (SHA256
+`b559692a3c4c387c1a1e1320df055d8684496a47034b1c93598d7e9d4df9e938`).
+Running oapi-codegen v2.8.0 under Go 1.26.0 reproduced CI's compressed bytes.
+
+Per the user's preference, the module/workspace Go version and both container
+build images now use Go 1.27.1. Actions already reads `go.mod`, so it selects the
+same version. Generation under Go 1.27.1 leaves the checked-in contract/client
+unchanged; the generator dependency remains pinned.
