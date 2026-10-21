@@ -9,7 +9,7 @@ inputs:
 defaults:
   timeout: 1m
   schedule_timeout: 3m
-  attempts: 20
+  attempts: 10
   max_visits: 1
   on_limit: end:failed
 steps:
