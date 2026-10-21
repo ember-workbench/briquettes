@@ -109,15 +109,18 @@ type SourceDetail struct {
 
 type Event struct {
 	Correlation
-	Cursor         string          `json:"cursor"`
-	ID             string          `json:"id"`
-	SourceRecordID string          `json:"source_record_id"`
-	Source         string          `json:"source"`
-	Type           string          `json:"type"`
-	OccurredAt     *time.Time      `json:"occurred_at,omitempty"`
-	ReceivedAt     time.Time       `json:"received_at"`
-	Payload        json.RawMessage `json:"payload"`
-	RawOutput      bool            `json:"raw_output"`
+	Generation       int             `json:"generation"`
+	TransformVersion int             `json:"transform_version"`
+	Cursor           string          `json:"cursor"`
+	ID               string          `json:"id"`
+	SourceRecordID   string          `json:"source_record_id"`
+	SourceSequence   int64           `json:"source_sequence"`
+	Source           string          `json:"source"`
+	Type             string          `json:"type"`
+	OccurredAt       *time.Time      `json:"occurred_at,omitempty"`
+	ReceivedAt       time.Time       `json:"received_at"`
+	Payload          json.RawMessage `json:"payload"`
+	RawOutput        bool            `json:"raw_output"`
 }
 
 type Filter struct {
@@ -188,11 +191,13 @@ type Model struct {
 	Provider        string `json:"provider,omitempty"`
 }
 type Usage struct {
-	Known             bool   `json:"known"`
-	Complete          bool   `json:"complete"`
-	InputTokens       *int64 `json:"input_tokens,omitempty"`
-	CachedInputTokens *int64 `json:"cached_input_tokens,omitempty"`
-	OutputTokens      *int64 `json:"output_tokens,omitempty"`
+	Known                 bool   `json:"known"`
+	Complete              bool   `json:"complete"`
+	InputTokens           *int64 `json:"input_tokens,omitempty"`
+	CachedInputTokens     *int64 `json:"cached_input_tokens,omitempty"`
+	CacheWriteInputTokens *int64 `json:"cache_write_input_tokens,omitempty"`
+	OutputTokens          *int64 `json:"output_tokens,omitempty"`
+	ReasoningOutputTokens *int64 `json:"reasoning_output_tokens,omitempty"`
 }
 type Session struct {
 	Correlation

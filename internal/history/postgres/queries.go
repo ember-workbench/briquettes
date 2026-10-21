@@ -89,10 +89,18 @@ func (r *Repository) Jobs(ctx context.Context, filter history.JobFilter) (histor
 
 func (r *Repository) History(ctx context.Context, id string) (history.JobHistory, error) {
 	result := history.JobHistory{Executions: []history.Execution{}, Visits: []history.Visit{}, Attempts: []history.Attempt{}, Sessions: []history.Session{}}
-	job, err := r.Job(ctx, id)
+	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return result, err
 	}
+	defer tx.Rollback(ctx)
+	var job history.Job
+	var cursor int64
+	err = tx.QueryRow(ctx, `SELECT id,repository,workflow,state,recorded_cursor,accepted_snapshot FROM jobs WHERE id=@id`, pgx.StrictNamedArgs{"id": id}).Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot)
+	if err != nil {
+		return result, translate(err)
+	}
+	job.RecordedCursor = strconv.FormatInt(cursor, 10)
 	result.Job = job
 	targets := []struct {
 		query  string
@@ -132,7 +140,7 @@ func (r *Repository) History(ctx context.Context, id string) (history.JobHistory
 		}},
 	}
 	for _, target := range targets {
-		rows, err := r.pool.Query(ctx, target.query, pgx.StrictNamedArgs{"job_id": id})
+		rows, err := tx.Query(ctx, target.query, pgx.StrictNamedArgs{"job_id": id})
 		if err != nil {
 			return result, err
 		}
@@ -152,8 +160,11 @@ func (r *Repository) History(ctx context.Context, id string) (history.JobHistory
 			return result, err
 		}
 	}
-	err = r.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.status=@pending),count(*) FILTER (WHERE p.status=@failed),
+	err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.status=@pending),count(*) FILTER (WHERE p.status=@failed),
   count(*) FILTER (WHERE p.status=@unsupported),count(*) FILTER (WHERE p.status=@processed)
   FROM source_processing p JOIN source_records r ON r.id=p.record_id WHERE r.job_id=@job_id`, pgx.StrictNamedArgs{"pending": history.ProcessingPending, "failed": history.ProcessingFailed, "unsupported": history.ProcessingUnsupported, "processed": history.ProcessingProcessed, "job_id": id}).Scan(&result.Processing.Pending, &result.Processing.Failed, &result.Processing.Unsupported, &result.Processing.Processed)
-	return result, err
+	if err != nil {
+		return result, err
+	}
+	return result, tx.Commit(ctx)
 }

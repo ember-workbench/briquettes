@@ -57,8 +57,11 @@ func (r *Repository) Publish(ctx context.Context, id string, expectedGeneration,
 			}
 			event.Correlation = record.Correlation
 			event.Cursor = strconv.FormatInt(cursor, 10)
-			event.ID = history.SessionRecordID(id, int64(ordinal+1))
+			event.ID = history.EventID(id, ordinal)
+			event.Generation = generation
+			event.TransformVersion = version
 			event.SourceRecordID = id
+			event.SourceSequence = record.Sequence
 			event.Source = record.Source
 			event.ReceivedAt = receivedAt
 			if event.OccurredAt == nil {
@@ -142,8 +145,8 @@ func (r *Repository) Reprocess(ctx context.Context, id string) error {
 
 // SessionEvents streams selected semantic records for summary reduction without
 // reading raw terminal output into memory. The replaced source is excluded.
-func (r *Repository) SessionEvents(ctx context.Context, sessionID, excludeID string, consume func(history.Event) error) error {
-	rows, err := r.pool.Query(ctx, `SELECT e.body FROM execution_events e JOIN source_processing p ON p.record_id=e.record_id AND p.selected_generation=e.generation
+func (r *Repository) SessionEvents(ctx context.Context, sessionID, excludeID string, consume func(int64, history.Event) error) error {
+	rows, err := r.pool.Query(ctx, `SELECT r.source_sequence,e.body FROM execution_events e JOIN source_processing p ON p.record_id=e.record_id AND p.selected_generation=e.generation
   JOIN source_records r ON r.id=e.record_id WHERE e.session_id=@session_id AND e.record_id<>@exclude AND NOT e.raw_output
   ORDER BY r.source_sequence,e.ordinal`, pgx.StrictNamedArgs{"session_id": sessionID, "exclude": excludeID})
 	if err != nil {
@@ -152,14 +155,15 @@ func (r *Repository) SessionEvents(ctx context.Context, sessionID, excludeID str
 	defer rows.Close()
 	for rows.Next() {
 		var body []byte
-		if err := rows.Scan(&body); err != nil {
+		var sequence int64
+		if err := rows.Scan(&sequence, &body); err != nil {
 			return err
 		}
 		var event history.Event
 		if err := json.Unmarshal(body, &event); err != nil {
 			return err
 		}
-		if err := consume(event); err != nil {
+		if err := consume(sequence, event); err != nil {
 			return err
 		}
 	}

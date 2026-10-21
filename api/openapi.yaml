@@ -862,6 +862,16 @@ components:
           "$ref": "#/components/schemas/JSONValue"
         "raw_output":
           "type": "boolean"
+        "source_sequence":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 1
+        "generation":
+          "type": "integer"
+          "minimum": 1
+        "transform_version":
+          "type": "integer"
+          "minimum": 1
       "required":
         - "cursor"
         - "id"
@@ -872,6 +882,9 @@ components:
         - "received_at"
         - "payload"
         - "raw_output"
+        - "source_sequence"
+        - "generation"
+        - "transform_version"
     "EventPage":
       "type": "object"
       "additionalProperties": false
@@ -1021,6 +1034,14 @@ components:
           "format": "int64"
           "minimum": 0
         "output_tokens":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 0
+        "cache_write_input_tokens":
+          "type": "integer"
+          "format": "int64"
+          "minimum": 0
+        "reasoning_output_tokens":
           "type": "integer"
           "format": "int64"
           "minimum": 0

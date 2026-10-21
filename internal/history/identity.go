@@ -12,6 +12,7 @@ const (
 	attemptIdentityVersion         = "attempt-v1"
 	schedulerRecordIdentityVersion = "scheduler-record-v1"
 	sessionRecordIdentityVersion   = "session-record-v1"
+	eventIdentityVersion           = "event-v1"
 )
 
 func identity(parts ...string) string {
@@ -34,4 +35,8 @@ func SchedulerRecordID(namespace, jobID, runID string, eventID int64) string {
 
 func SessionRecordID(sessionID string, sequence int64) string {
 	return identity(sessionRecordIdentityVersion, sessionID, strconv.FormatInt(sequence, 10))
+}
+
+func EventID(recordID string, ordinal int) string {
+	return identity(eventIdentityVersion, recordID, strconv.Itoa(ordinal))
 }
