@@ -45,7 +45,10 @@ func run() (int, error) {
 		return 0, fmt.Errorf("--repository, --base-branch and --workflow are required")
 	}
 	task := strings.Join(flag.Args(), " ")
-	jobs := newJobClient(*url, *useA2A)
+	jobs, err := newJobClient(*url, *useA2A)
+	if err != nil {
+		return 0, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
 	defer cancel()
 
