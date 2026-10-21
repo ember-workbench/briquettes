@@ -47,3 +47,12 @@ func (w *statusWriter) Write(body []byte) (int, error) {
 
 // Unwrap keeps net/http response-controller operations available to handlers.
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *statusWriter) FlushError() error {
+	if !w.wrote {
+		w.WriteHeader(http.StatusOK)
+	}
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *statusWriter) Flush() { _ = w.FlushError() }

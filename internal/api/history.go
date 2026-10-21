@@ -79,7 +79,24 @@ func (s *restServer) GetJobEvents(ctx context.Context, request wire.GetJobEvents
 }
 
 func (s *restServer) StreamJobEvents(ctx context.Context, request wire.StreamJobEventsRequestObject) (wire.StreamJobEventsResponseObject, error) {
-	return unavailableHistory(), nil
+	if s.config.History == nil || s.config.History.Queries == nil {
+		return unavailableHistory(), nil
+	}
+	ctx = jobLogContext(ctx, request.Id)
+	cursor := valueOf(request.Params.Cursor)
+	if request.Params.LastEventID != nil {
+		cursor = *request.Params.LastEventID
+	}
+	after, err := history.ParseCursor(cursor)
+	if err != nil {
+		return historyFailureFor(ctx, err), nil
+	}
+	filter := history.Filter{JobID: request.Id, After: after, Limit: history.DefaultPageSize, SessionID: valueOf(request.Params.SessionId), AttemptID: valueOf(request.Params.AttemptId), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
+	page, err := s.config.History.Queries.Events(ctx, filter)
+	if err != nil {
+		return historyFailureFor(ctx, err), nil
+	}
+	return historyStream{ctx: ctx, queries: s.config.History.Queries, filter: filter, initial: page}, nil
 }
 
 func (s *restServer) GetJobHistory(ctx context.Context, request wire.GetJobHistoryRequestObject) (wire.GetJobHistoryResponseObject, error) {
