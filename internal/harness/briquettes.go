@@ -4,13 +4,11 @@ package harness
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 
 	"github.com/ember-workbench/briquettes/internal/process"
 )
@@ -37,7 +35,7 @@ type Config struct {
 type Request struct {
 	Prompt         string
 	Repo           string
-	LogPath        string
+	Stdout, Stderr io.Writer
 	Round          int
 	SessionDir     string
 	ResultSchema   []byte
@@ -101,19 +99,6 @@ func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewin
 }
 
 func (briquettes *Briquettes) execute(ctx context.Context, request Request, name string, args []string) (resultErr error) {
-	log, err := os.Create(request.LogPath)
-	if err != nil {
-		return fmt.Errorf("create harness log: %w", err)
-	}
-	defer func() {
-		err := log.Close()
-		if err != nil && request.Observer != nil {
-			request.Observer.CaptureError(err)
-		} else {
-			resultErr = errors.Join(resultErr, err)
-		}
-	}()
-
 	// CommandContext uses the activity's context and deadline. The Go worker
 	// starts the harness; Codex/Claude still owns all model/tool execution.
 	command := exec.CommandContext(ctx, name, args...)
@@ -122,17 +107,12 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 	}
 	command.Dir = request.Repo
 	command.Stdin = strings.NewReader(request.Prompt)
-	command.Stdout = log
-	command.Stderr = log
-	var streams *observedStreams
-	if request.Observer != nil {
-		streams, err = newObservedStreams(&observedLog{file: log, observer: request.Observer})
-		if err != nil {
-			return fmt.Errorf("open observed output: %w", err)
-		}
-		command.Stdout = streams.stdout.writer
-		command.Stderr = streams.stderr.writer
+	streams, err := newObservedStreams(request)
+	if err != nil {
+		return fmt.Errorf("open process output: %w", err)
 	}
+	command.Stdout = streams.stdout.writer
+	command.Stderr = streams.stderr.writer
 	if request.SessionDir != "" {
 		command.Env = briquettes.sessionEnvironment(request.SessionDir)
 	}
@@ -141,7 +121,9 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 		// Process.Run kills descendants before returning. Close our pipe ends
 		// and join capture separately: slow storage must not alter process success.
 		if captureErr := streams.finish(); captureErr != nil {
-			request.Observer.CaptureError(captureErr)
+			if request.Observer != nil {
+				request.Observer.CaptureError(captureErr)
+			}
 		}
 	}
 	if request.Observer != nil {
@@ -153,7 +135,7 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 		request.Observer.ProcessExited(code, err)
 	}
 	if err != nil {
-		return fmt.Errorf("%s failed: %w; log: %s", name, err, request.LogPath)
+		return fmt.Errorf("%s failed: %w", name, err)
 	}
 	return nil
 }
@@ -163,30 +145,24 @@ const (
 	streamStderr = "stderr"
 )
 
-type observedLog struct {
-	mu       sync.Mutex
-	file     *os.File
-	observer Observer
-	failed   bool
-}
 type streamOutput struct {
-	log    *observedLog
-	stream string
+	destination io.Writer
+	observer    Observer
+	stream      string
 }
 
 func (w streamOutput) Write(data []byte) (int, error) {
-	w.log.observer.Output(w.stream, data)
-	w.log.mu.Lock()
-	defer w.log.mu.Unlock()
-	if !w.log.failed {
-		n, err := w.log.file.Write(data)
+	if w.destination != nil {
+		n, err := w.destination.Write(data)
 		if err == nil && n != len(data) {
 			err = io.ErrShortWrite
 		}
-		if err != nil {
-			w.log.failed = true
-			w.log.observer.CaptureError(err)
+		if err != nil && w.observer != nil {
+			w.observer.CaptureError(err)
 		}
+	}
+	if w.observer != nil {
+		w.observer.Output(w.stream, data)
 	}
 	return len(data), nil
 }

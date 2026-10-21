@@ -36,11 +36,12 @@ type CheckoutVerifier interface {
 // Activities binds one private worker workspace and harness to typed agent work.
 // Worker routing alone does not grant this worker another worker’s credentials.
 type Activities struct {
-	Harness    Harness
-	Workspaces *workspace.Manager
-	Artifacts  *artifact.Store
-	Checkouts  CheckoutVerifier
-	Capture    *capture.Factory
+	Harness                    Harness
+	Workspaces                 *workspace.Manager
+	Artifacts                  *artifact.Store
+	Checkouts                  CheckoutVerifier
+	Capture                    *capture.Factory
+	StdoutLogger, StderrLogger *slog.Logger
 }
 
 const (
@@ -48,7 +49,6 @@ const (
 	acceptedImplementationsDirectory = "accepted-implementations"
 	invocationLogPattern             = ".invoke-%s-%d-"
 	sessionDirectory                 = "session"
-	harnessLogFile                   = "harness.log"
 	heartbeatInterval                = 10 * time.Second
 )
 
@@ -107,7 +107,6 @@ func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv exe
 	request := harness.Request{
 		Repo:           checkout,
 		SessionDir:     session,
-		LogPath:        filepath.Join(logs, harnessLogFile),
 		Round:          inv.Visit,
 		Prompt:         BuildPrompt(input, runtime),
 		ResultSchema:   schema,
@@ -157,6 +156,9 @@ func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv exe
 		ctx = logging.Enrich(ctx, slog.String(logging.ExecutionID, correlation.ExecutionID), slog.String(logging.AttemptID, correlation.AttemptID), slog.String(logging.SessionID, observation.ID()))
 		request.Observer = observation
 	}
+	ctx = logging.Enrich(ctx, slog.String(logging.JobID, inv.JobID), slog.String(logging.WorkerID, inv.WorkerID), slog.String(logging.StepID, inv.StepID), slog.Int(logging.Visit, inv.Visit))
+	request.Stdout = logging.NewStreamWriter(ctx, a.StdoutLogger, history.StreamStdout)
+	request.Stderr = logging.NewStreamWriter(ctx, a.StderrLogger, history.StreamStderr)
 	response, runErr := a.Harness.Run(ctx, request)
 	if observation != nil && (response != "" || runErr == nil) {
 		observation.Response([]byte(response))

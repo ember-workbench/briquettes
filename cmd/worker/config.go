@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/history"
+	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
@@ -84,7 +86,7 @@ func loadConfig() (configuration, error) {
 		if err != nil {
 			return c, err
 		}
-		c.Agent = &agent.Activities{Checkouts: c.Git.Client, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts}
+		c.Agent = &agent.Activities{Checkouts: c.Git.Client, Harness: briquettes, Workspaces: c.Workspaces, Artifacts: c.Artifacts, StdoutLogger: slog.New(logging.NewHandler(slog.NewJSONHandler(os.Stdout, nil))), StderrLogger: slog.New(logging.NewHandler(slog.NewJSONHandler(os.Stderr, nil)))}
 		if native.Backend == harness.BackendCodex || native.Backend == harness.BackendMock {
 			c.History, err = capture.LoadConfig(setting(workspace.EnvRoot, workspace.DefaultRoot))
 			if err != nil {

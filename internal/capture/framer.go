@@ -3,13 +3,17 @@ package capture
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 
 	"github.com/ember-workbench/briquettes/internal/history"
 )
 
-const lineTempPattern = ".line-"
+const (
+	lineTempPattern        = ".line-"
+	FramingBodyLimit int64 = 64 << 20
+)
 
 // lineFramer retains original JSONL bytes including line endings. Large lines
 // spill to disk; no Scanner token limit truncates provider output.
@@ -20,6 +24,7 @@ type lineFramer struct {
 	size, offset int64
 	broken       bool
 	emit         func(io.Reader, int64, int64) error
+	discard      func(error)
 }
 
 func (f *lineFramer) Write(data []byte) error {
@@ -36,6 +41,9 @@ func (f *lineFramer) Write(data []byte) error {
 		data = data[end:]
 		if err := f.append(chunk); err != nil {
 			resultErr = errors.Join(resultErr, err)
+			if !f.broken && f.discard != nil {
+				f.discard(err)
+			}
 			f.broken = true
 		}
 		f.size += int64(len(chunk))
@@ -49,6 +57,9 @@ func (f *lineFramer) Write(data []byte) error {
 func (f *lineFramer) append(data []byte) error {
 	if f.broken {
 		return nil
+	}
+	if f.size+int64(len(data)) > FramingBodyLimit {
+		return fmt.Errorf("%w: provider frame exceeds framing limit", history.ErrTooLarge)
 	}
 	if f.file == nil && f.size+int64(len(data)) > history.InlineBodyLimit {
 		file, err := os.CreateTemp(f.directory, lineTempPattern)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"os"
 
 	"github.com/ember-workbench/briquettes/internal/capture"
 	"github.com/ember-workbench/briquettes/internal/factoryclient"
@@ -59,7 +58,7 @@ func startHistory(ctx context.Context, config *configuration) (*historyRuntime, 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	runtime := &historyRuntime{box: box, cancel: cancel, done: make(chan struct{})}
-	config.Agent.Capture = capture.NewFactory(box, config.Artifacts, config.Model, capture.NewMirror(os.Stdout, os.Stderr))
+	config.Agent.Capture = capture.NewFactory(box, config.Model)
 	go func() { defer close(runtime.done); _ = sender.Run(ctx) }() // Run exits only on owned cancellation.
 	return runtime, nil
 }

@@ -15,12 +15,12 @@ type outputDrain struct {
 	done   chan error
 }
 
-func newObservedStreams(log *observedLog) (*observedStreams, error) {
-	stdout, err := newOutputDrain(streamOutput{log: log, stream: streamStdout})
+func newObservedStreams(request Request) (*observedStreams, error) {
+	stdout, err := newOutputDrain(streamOutput{destination: request.Stdout, observer: request.Observer, stream: streamStdout})
 	if err != nil {
 		return nil, err
 	}
-	stderr, err := newOutputDrain(streamOutput{log: log, stream: streamStderr})
+	stderr, err := newOutputDrain(streamOutput{destination: request.Stderr, observer: request.Observer, stream: streamStderr})
 	if err != nil {
 		return nil, errors.Join(err, stdout.finish())
 	}

@@ -66,7 +66,7 @@ exit 7
 	briquettes, err := New(Config{Backend: "codex", APIKey: "test", Command: binary})
 	require.NoError(t, err)
 	observed := &observedProcess{}
-	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), LogPath: filepath.Join(t.TempDir(), "log"), Prompt: "task", Observer: observed})
+	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", Observer: observed})
 	var exit *exec.ExitError
 	require.True(t, errors.As(err, &exit))
 	require.Equal(t, 7, exit.ExitCode())
@@ -82,7 +82,7 @@ func TestMockObservationHasLifecycleAndProcessExit(t *testing.T) {
 	briquettes, err := New(Config{Backend: "mock"})
 	require.NoError(t, err)
 	observed := &observedProcess{}
-	_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), LogPath: filepath.Join(t.TempDir(), "log"), ResultContract: "report", Observer: observed})
+	_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), ResultContract: "report", Observer: observed})
 	require.NoError(t, err)
 	require.Contains(t, observed.stdout.String(), "thread.started")
 	require.Contains(t, observed.stdout.String(), "agent_message")
@@ -95,7 +95,7 @@ func TestObservedLogFailureDoesNotStopDrainingProcessOutput(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, file.Close())
 	observer := &observedProcess{}
-	writer := streamOutput{log: &observedLog{file: file, observer: observer}, stream: "stdout"}
+	writer := streamOutput{destination: file, observer: observer, stream: "stdout"}
 	data := []byte("still drain and mirror this output")
 	n, err := writer.Write(data)
 	require.NoError(t, err)
@@ -123,7 +123,7 @@ printf '%s' '{"summary":"accepted"}' > "$answer"
 	briquettes, err := New(Config{Backend: "codex", APIKey: "test", Command: binary})
 	require.NoError(t, err)
 	observed := &slowObservation{}
-	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), LogPath: filepath.Join(t.TempDir(), "log"), Prompt: "task", Observer: observed})
+	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", Observer: observed})
 	require.NoError(t, err)
 	require.Equal(t, `{"summary":"accepted"}`, response)
 	require.Equal(t, "complete output", observed.stdout.String())

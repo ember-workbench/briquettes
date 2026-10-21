@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"testing"
 
 	"github.com/ember-workbench/briquettes/internal/capture"
@@ -20,7 +19,7 @@ func TestAgentCaptureAcceptsDurableAnswerAndReceiptRecoveryCreatesNoSession(t *t
 	box, err := capture.OpenOutbox(t.TempDir(), 1048576)
 	require.NoError(t, err)
 	defer box.Close()
-	a.Capture = capture.NewFactory(box, a.Artifacts, history.Model{Backend: "mock", SelectionPolicy: "unknown"}, capture.NewMirror(io.Discard, io.Discard))
+	a.Capture = capture.NewFactory(box, history.Model{Backend: "mock", SelectionPolicy: "unknown"})
 	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	report.ResultContract = "report"
 	first, err := a.Report(context.Background(), report)
@@ -54,7 +53,7 @@ func TestAgentDoesNotLaunchWhenInitialCaptureCannotPersist(t *testing.T) {
 	box, err := capture.OpenOutbox(t.TempDir(), 1)
 	require.NoError(t, err)
 	defer box.Close()
-	a.Capture = capture.NewFactory(box, a.Artifacts, history.Model{Backend: "mock", SelectionPolicy: "unknown"}, capture.NewMirror(io.Discard, io.Discard))
+	a.Capture = capture.NewFactory(box, history.Model{Backend: "mock", SelectionPolicy: "unknown"})
 	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	report.ResultContract = "report"
 	_, err = a.Report(context.Background(), report)

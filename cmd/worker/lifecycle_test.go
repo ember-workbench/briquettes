@@ -3,12 +3,10 @@ package main
 import (
 	"context"
 	"errors"
-	"io"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/capture"
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/execution"
@@ -27,9 +25,7 @@ func TestWorkerShutdownJoinsActiveCaptureBeforeOutboxClose(t *testing.T) {
 	box, err := capture.OpenOutbox(directory, 1048576)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = box.Close() })
-	store, err := artifact.New(t.TempDir())
-	require.NoError(t, err)
-	factory := capture.NewFactory(box, store, history.Model{Backend: "mock", SelectionPolicy: "unknown"}, capture.NewMirror(io.Discard, io.Discard))
+	factory := capture.NewFactory(box, history.Model{Backend: "mock", SelectionPolicy: "unknown"})
 	lifecycle := newActivityLifecycle()
 	entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once

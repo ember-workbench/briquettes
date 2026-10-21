@@ -45,7 +45,7 @@ printf '%s' '{"summary":"done","commit_message":"fix: task"}' > "$answer"
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		out, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), LogPath: filepath.Join(t.TempDir(), "log"), Prompt: "task", ResultSchema: []byte(`{"type":"object"}`)})
+		out, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", ResultSchema: []byte(`{"type":"object"}`)})
 		if err != nil || !strings.Contains(out, "commit_message") {
 			t.Fatalf("%q %v", out, err)
 		}
@@ -72,8 +72,8 @@ func TestCancelStopsProcessTree(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	repo, logPath := t.TempDir(), filepath.Join(t.TempDir(), "log")
-	go func() { _, err := briquettes.Run(ctx, Request{Repo: repo, LogPath: logPath, Prompt: "task"}); done <- err }()
+	repo := t.TempDir()
+	go func() { _, err := briquettes.Run(ctx, Request{Repo: repo, Prompt: "task"}); done <- err }()
 	var data []byte
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -117,7 +117,7 @@ printf '%s' '{"is_error":false,"structured_output":{"summary":"report","report":
 `)
 	briquettes, _ := New(Config{Backend: "claude", APIKey: "test", KeyVariable: "ANTHROPIC_API_KEY", Command: binary, PassEnv: []string{"ARG_TRACE"}, ReadOnly: true})
 	schema := []byte(`{"type":"object","properties":{"report":{"type":"string"}}}`)
-	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), LogPath: filepath.Join(t.TempDir(), "log"), Prompt: "report", ResultSchema: schema})
+	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "report", ResultSchema: schema})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ printf '%s' '{"is_error":false,"structured_output":{"summary":"report","report":
 func TestStructuredMockResponses(t *testing.T) {
 	briquettes, _ := New(Config{Backend: "mock"})
 	for _, contract := range []string{"implementation", "review", "report"} {
-		answer, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), LogPath: filepath.Join(t.TempDir(), "log"), Round: 2, ResultContract: contract})
+		answer, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Round: 2, ResultContract: contract})
 		if err != nil {
 			t.Fatal(err)
 		}
