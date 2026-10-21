@@ -1,8 +1,7 @@
 # API service storage and recovery
 
-This project has no deployed legacy database to migrate. Start fresh deployments
-with the checked-in Compose definitions or the equivalent isolated storage in the
-deployment platform. The checked-in SQL migrations are service schema lineage;
+For a fresh deployment, use the checked-in Compose definitions or equivalent
+isolated storage in the deployment platform. The checked-in SQL migrations are service schema lineage;
 their filenames and history tables remain unchanged.
 
 The API owns three distinct persistence responsibilities:

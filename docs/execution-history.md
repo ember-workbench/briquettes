@@ -27,7 +27,8 @@ schema or database selected by a history setting. API startup checks compatibili
 and never applies DDL. `migrate` applies service migrations explicitly;
 `history-reprocess` uses the same `DATABASE_URL` when queueing reinterpretation.
 
-The API can still start statelessly with no `DATABASE_URL` or ingestion token.
+The API can still start statelessly with both `DATABASE_URL` and
+`HISTORY_INGEST_TOKEN` unset.
 Setting `DATABASE_URL` alone opens and checks the service database without
 starting history components. Setting `HISTORY_INGEST_TOKEN` requires the service
 database and enables history ingestion, processing, collection and queries.

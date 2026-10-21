@@ -264,3 +264,9 @@ Verification evidence:
 Implementation rulings: upload validation avoids kin-openapi's binary-body buffering only after the credential middleware authenticates the request; ordinary JSON validation stays intact. Claude response parsing uses a bounded 16 MiB stdout buffer after removing its previous dependency on the merged log archive. Static Compose tests supplied the pre-change failing isolation assertion, followed by actual runtime mount checks. Implementation stayed in the existing feature checkout; ignored execution logs were retained locally for handoff. No merge, push, live deployment migration, or external provider execution was performed.
 
 Verification does not establish deployed Grafana/Loki delivery or retention, physical power-loss behavior, or live provider compatibility. Fresh deployments use the isolated mounts described in [storage ownership and recovery](../../operations/storage-and-recovery.md); there is no deployed legacy state to migrate. Stronger common provider payload schemas remain the agreed separate follow-up.
+
+
+API database ownership was subsequently corrected: `DATABASE_URL` configures the
+API service database, with history receiving the service-owned pool. Database-only
+API startup is independent of the history ingestion token. See the focused
+[implementation and verification record](../verification/2026-10-21-api-service-database.md).

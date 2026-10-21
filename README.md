@@ -374,7 +374,7 @@ for cluster `briquettes-api-cnpg`, with database/owner `briquettes_api`.
 The API and agent workers share `HISTORY_INGEST_TOKEN`; workers do not receive
 database credentials.
 
-No database or ingestion token preserves stateless API startup. A configured
+Leaving both `DATABASE_URL` and `HISTORY_INGEST_TOKEN` unset preserves stateless API startup. A configured
 service database is always schema-checked, even with history disabled. Supplying
 `HISTORY_INGEST_TOKEN` requires `DATABASE_URL` and starts the history components.
 See [execution history](docs/execution-history.md) for feature-specific settings

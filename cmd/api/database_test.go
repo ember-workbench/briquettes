@@ -12,13 +12,19 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
+const (
+	serviceDatabaseTestStartupTimeout = 60 * time.Second
+	serviceDatabaseTestCleanupTimeout = 15 * time.Second
+	serviceDatabaseTestImage          = "postgres:17"
+)
+
 func TestConfiguredServiceDatabaseChecksSchemaWithoutHistory(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), serviceDatabaseTestStartupTimeout)
 	defer cancel()
-	container, err := tcpostgres.Run(ctx, "postgres:17", tcpostgres.WithDatabase("briquettes_api"), tcpostgres.WithUsername("briquettes_api"), tcpostgres.WithPassword("synthetic-service-test"), tcpostgres.BasicWaitStrategies())
+	container, err := tcpostgres.Run(ctx, serviceDatabaseTestImage, tcpostgres.WithDatabase("briquettes_api"), tcpostgres.WithUsername("briquettes_api"), tcpostgres.WithPassword("synthetic-service-test"), tcpostgres.BasicWaitStrategies())
 	require.NoError(t, err)
 	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		cleanup, cancel := context.WithTimeout(context.Background(), serviceDatabaseTestCleanupTimeout)
 		defer cancel()
 		require.NoError(t, container.Terminate(cleanup))
 	})
