@@ -13,14 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/agent"
+	factoryapi "github.com/ember-workbench/briquettes/internal/api"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/capture"
-	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/factoryclient"
-	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/history"
-	"github.com/ember-workbench/briquettes/internal/workspace"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 	"github.com/stretchr/testify/require"
 )
@@ -120,69 +117,73 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 	}
 }
 
-type countingHarness struct {
-	briquettes *harness.Briquettes
-	calls  int
-}
-
-func (h *countingHarness) Run(ctx context.Context, r harness.Request) (string, error) {
-	h.calls++
-	return h.briquettes.Run(ctx, r)
-}
-
-type lostReportReply struct {
-	publisher *factoryclient.Client
-	lose      bool
-}
-
-func (p *lostReportReply) Put(ctx context.Context, job, media string, r io.Reader) (artifact.Ref, error) {
-	ref, err := p.publisher.Put(ctx, job, media, r)
-	if err == nil && p.lose {
-		p.lose = false
-		return artifact.Ref{}, fmt.Errorf("lost upload response")
-	}
-	return ref, err
-}
+// Exercise accepted state on the actual worker mount, with dispatch frozen while
+// the API is available and model execution beginning only after it goes offline.
 func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	requireIsolationStack(t)
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
 	base := env("FACTORY_URL", "http://localhost:18000")
-	publisher, err := factoryclient.New(base, "synthetic-ingestion")
+	job := fmt.Sprintf("report-%d", time.Now().UnixNano())
+	compose(t, "stop", "coder")
+	t.Cleanup(func() { compose(t, "start", "api", "coder") })
+	request := factoryapi.Request{ID: job, Workflow: "report-recovery", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "task": "investigate accepted-report recovery"}}
+	data, err := json.Marshal(request)
 	require.NoError(t, err)
-	root := t.TempDir()
-	manager, err := workspace.New(root, "coder")
+	response, err := http.Post(base+"/jobs", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
-	receipts, err := artifact.New(root + "/receipts")
+	body, err := io.ReadAll(response.Body)
+	response.Body.Close()
 	require.NoError(t, err)
-	briquettes, err := harness.New(harness.Config{Backend: "mock"})
-	require.NoError(t, err)
-	counting := &countingHarness{briquettes: briquettes}
-	remote := &lostReportReply{publisher: publisher, lose: true}
-	activities := &agent.Activities{Workspaces: manager, Receipts: receipts, Publisher: remote, Harness: counting}
-	input := agent.ReportInput{Invocation: execution.Invocation{JobID: fmt.Sprintf("report-%d", time.Now().UnixNano()), StepID: "report", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "test"}, AgentContext: agent.AgentContext{ResultContract: "report", Task: "investigate"}}
-	_, err = activities.Report(ctx, input)
-	require.ErrorContains(t, err, "lost upload")
-	require.Equal(t, 1, counting.calls)
-	compose(t, "restart", "api")
+	require.Equal(t, http.StatusAccepted, response.StatusCode, string(body))
+	compose(t, "stop", "api")
+	compose(t, "start", "coder")
+	probe := `const fs=require('fs'),path=require('path');const root=path.join('/workspaces/jobs',process.argv[1]);let accepted=[];function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())walk(file);else if(file.includes('/accepted-reports/')&&entry.name.endsWith('.json'))accepted.push(file)}}if(fs.existsSync(root))walk(root);if(accepted.length!==1)process.exit(1);const saved=JSON.parse(fs.readFileSync(accepted[0]));if(saved.invocation.job_id!==process.argv[1]||!saved.result.report)process.exit(2);process.stdout.write(accepted[0]);`
+	var acceptedPath string
 	require.Eventually(t, func() bool {
-		response, err := http.Get(base + "/health")
+		out, err := exec.Command("docker", composeArgs("exec", "-T", "coder", "node", "-e", probe, job)...).CombinedOutput()
+		acceptedPath = strings.TrimSpace(string(out))
+		return err == nil
+	}, 30*time.Second, 100*time.Millisecond, "accepted report must be durable on the owning worker while API is offline")
+	acceptedBefore := compose(t, "exec", "-T", "coder", "cat", acceptedPath)
+	privateMount := runtimeMounts(t, "coder")["/workspaces"]
+	oldContainer := strings.TrimSpace(compose(t, "ps", "-q", "coder"))
+	compose(t, "up", "-d", "--no-deps", "--force-recreate", "coder")
+	require.NotEqual(t, oldContainer, strings.TrimSpace(compose(t, "ps", "-q", "coder")))
+	require.Equal(t, privateMount, runtimeMounts(t, "coder")["/workspaces"])
+	require.Equal(t, acceptedBefore, compose(t, "exec", "-T", "coder", "cat", acceptedPath))
+	compose(t, "start", "api")
+	var status factoryapi.Status
+	require.Eventually(t, func() bool {
+		response, err := http.Get(base + "/jobs/" + job)
 		if err != nil {
 			return false
 		}
-		response.Body.Close()
-		return response.StatusCode == 200
-	}, 30*time.Second, 100*time.Millisecond)
-	manager, err = workspace.New(root, "coder")
+		defer response.Body.Close()
+		return json.NewDecoder(response.Body).Decode(&status) == nil && status.State == "completed"
+	}, 60*time.Second, 100*time.Millisecond)
+	require.NotNil(t, status.ExecutionResult)
+	require.Equal(t, "completed", status.ExecutionResult.Outcome)
+	require.Len(t, status.ExecutionResult.History, 1)
+	var ref artifact.Ref
+	require.NoError(t, json.Unmarshal(status.ExecutionResult.History[0].Result.Exports["report"], &ref))
+	response, err = http.Get(base + "/jobs/" + job + "/artifacts/" + ref.ID)
 	require.NoError(t, err)
-	activities = &agent.Activities{Workspaces: manager, Receipts: receipts, Publisher: publisher, Harness: counting}
-	result, err := activities.Report(ctx, input)
-	require.NoError(t, err)
-	require.Equal(t, 1, counting.calls)
-	response, err := http.Get(base + "/jobs/" + input.JobID + "/artifacts/" + result.Report.ID)
-	require.NoError(t, err)
-	defer response.Body.Close()
 	require.Equal(t, 200, response.StatusCode)
-	data, err := io.ReadAll(response.Body)
+	downloaded, err := io.ReadAll(response.Body)
+	response.Body.Close()
 	require.NoError(t, err)
-	require.Equal(t, "Mock investigation report from explicit task context.", string(data))
+	require.Equal(t, "Mock investigation report from explicit task context.", string(downloaded))
+	client, err := wire.NewClientWithResponses(base)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		response, err := client.GetJobHistoryWithResponse(ctx, job)
+		return err == nil && response.JSON200 != nil && len(response.JSON200.Sessions) == 1 && response.JSON200.Processing.Pending == 0
+	}, 30*time.Second, 100*time.Millisecond, "publication retry after worker replacement must not create another model session")
+	view, err := client.GetJobHistoryWithResponse(ctx, job)
+	require.NoError(t, err)
+	require.NotNil(t, view.JSON200)
+	require.Len(t, view.JSON200.Sessions, 1)
+	require.Equal(t, "accepted", view.JSON200.Sessions[0].State)
+	require.True(t, view.JSON200.Sessions[0].CaptureComplete)
 }
