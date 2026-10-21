@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -101,4 +102,32 @@ func TestObservedLogFailureDoesNotStopDrainingProcessOutput(t *testing.T) {
 	require.Equal(t, len(data), n)
 	require.Equal(t, data, observer.stdout.Bytes())
 	require.ErrorIs(t, observer.captureErr, os.ErrClosed)
+}
+
+type slowObservation struct{ observedProcess }
+
+func (o *slowObservation) Output(stream string, data []byte) {
+	time.Sleep(1500 * time.Millisecond)
+	o.observedProcess.Output(stream, data)
+}
+
+func TestSlowCaptureDoesNotFailSuccessfulProcess(t *testing.T) {
+	binary := script(t, `answer=''
+while [ "$#" -gt 0 ]; do
+ if [ "$1" = '--output-last-message' ]; then shift; answer=$1; fi
+ shift
+done
+printf 'complete output'
+printf '%s' '{"summary":"accepted"}' > "$answer"
+`)
+	briquettes, err := New(Config{Backend: "codex", APIKey: "test", Command: binary})
+	require.NoError(t, err)
+	observed := &slowObservation{}
+	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), LogPath: filepath.Join(t.TempDir(), "log"), Prompt: "task", Observer: observed})
+	require.NoError(t, err)
+	require.Equal(t, `{"summary":"accepted"}`, response)
+	require.Equal(t, "complete output", observed.stdout.String())
+	require.NoError(t, observed.err)
+	require.NoError(t, observed.captureErr)
+	require.Equal(t, 0, *observed.code)
 }

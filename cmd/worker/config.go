@@ -31,6 +31,7 @@ type configuration struct {
 	PR         *githubpr.Activities
 	History    capture.Config
 	Model      history.Model
+	activities *activityLifecycle
 }
 
 const envWorkerID = "WORKER_ID"

@@ -59,6 +59,16 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, jobID str
 		require.True(t, session.CaptureComplete)
 		require.Equal(t, "accepted", session.State)
 	}
+	attempts := make(map[string]wire.HistoryAttempt, len(view.Attempts))
+	for _, attempt := range view.Attempts {
+		attempts[attempt.Id] = attempt
+	}
+	for _, session := range view.Sessions {
+		require.NotNil(t, session.AttemptId)
+		attempt, ok := attempts[*session.AttemptId]
+		require.True(t, ok, "every captured session must have an attempt summary")
+		require.True(t, attempt.WorkerObserved)
+	}
 	retried := false
 	for _, attempt := range view.Attempts {
 		if attempt.Attempt == 2 {

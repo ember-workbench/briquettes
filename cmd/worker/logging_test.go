@@ -20,7 +20,7 @@ func TestActivityLogsInheritInvocationAndAttempt(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(logging.NewHandler(slog.NewJSONHandler(&output, nil))))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	fn := guard(definition.WorkerDescriptor{ID: "github", Revision: "1"}, func(ctx context.Context, input githubci.Input) (githubci.Result, error) {
+	fn := guard(definition.WorkerDescriptor{ID: "github", Revision: "1"}, nil, func(ctx context.Context, input githubci.Input) (githubci.Result, error) {
 		slog.InfoContext(ctx, "inspecting candidate")
 		return githubci.Result{Outcome: "passed"}, nil
 	})

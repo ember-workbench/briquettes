@@ -68,7 +68,10 @@ The collector preserves the accepted frozen workflow input and observed Git,
 PR and CI activity inputs/results. It performs no new GitHub synchronization.
 Collection begins at a durable enablement timestamp, including then-open
 executions. Expired provider history is explicitly unavailable. Pending activity
-metadata is labeled as a snapshot, not complete retry history.
+metadata is labeled as a snapshot, not complete retry history. Worker-captured
+retry attempts also appear in history with `worker_observed: true`. Their
+activity state stays unknown until scheduler evidence supplies it; process exit
+and answer acceptance remain session facts.
 
 ## Durability and logs
 

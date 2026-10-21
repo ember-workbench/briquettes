@@ -124,17 +124,26 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 	command.Stdin = strings.NewReader(request.Prompt)
 	command.Stdout = log
 	command.Stderr = log
+	var streams *observedStreams
 	if request.Observer != nil {
-		output := &observedLog{file: log, observer: request.Observer}
-		// os/exec drains distinct non-file writers concurrently and joins both
-		// copy goroutines during Wait, before process exit is observed below.
-		command.Stdout = streamOutput{log: output, stream: streamStdout}
-		command.Stderr = streamOutput{log: output, stream: streamStderr}
+		streams, err = newObservedStreams(&observedLog{file: log, observer: request.Observer})
+		if err != nil {
+			return fmt.Errorf("open observed output: %w", err)
+		}
+		command.Stdout = streams.stdout.writer
+		command.Stderr = streams.stderr.writer
 	}
 	if request.SessionDir != "" {
 		command.Env = briquettes.sessionEnvironment(request.SessionDir)
 	}
 	err = process.Run(ctx, command)
+	if streams != nil {
+		// Process.Run kills descendants before returning. Close our pipe ends
+		// and join capture separately: slow storage must not alter process success.
+		if captureErr := streams.finish(); captureErr != nil {
+			request.Observer.CaptureError(captureErr)
+		}
+	}
 	if request.Observer != nil {
 		var code *int
 		if command.ProcessState != nil {

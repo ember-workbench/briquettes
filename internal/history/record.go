@@ -191,16 +191,17 @@ type Visit struct {
 	Result         json.RawMessage `json:"result,omitempty"`
 }
 type Attempt struct {
-	ID           string          `json:"id"`
-	ExecutionID  string          `json:"execution_id"`
-	StepID       string          `json:"step_id,omitempty"`
-	Visit        int             `json:"visit,omitempty"`
-	WorkerID     string          `json:"worker_id,omitempty"`
-	ActivityID   string          `json:"activity_id"`
-	ActivityType string          `json:"activity_type,omitempty"`
-	Attempt      int             `json:"attempt"`
-	State        string          `json:"state"`
-	Details      json.RawMessage `json:"details,omitempty"`
+	WorkerObserved bool            `json:"worker_observed,omitempty"`
+	ID             string          `json:"id"`
+	ExecutionID    string          `json:"execution_id"`
+	StepID         string          `json:"step_id,omitempty"`
+	Visit          int             `json:"visit,omitempty"`
+	WorkerID       string          `json:"worker_id,omitempty"`
+	ActivityID     string          `json:"activity_id"`
+	ActivityType   string          `json:"activity_type,omitempty"`
+	Attempt        int             `json:"attempt"`
+	State          string          `json:"state"`
+	Details        json.RawMessage `json:"details,omitempty"`
 }
 type Model struct {
 	Backend         string `json:"backend"`

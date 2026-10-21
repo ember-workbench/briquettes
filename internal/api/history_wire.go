@@ -134,16 +134,17 @@ func toWireHistory(input history.JobHistory) wire.JobHistory {
 	}
 	for i, a := range input.Attempts {
 		result.Attempts[i] = wire.HistoryAttempt{
-			Id:           a.ID,
-			ExecutionId:  a.ExecutionID,
-			ActivityId:   a.ActivityID,
-			ActivityType: optionalString(a.ActivityType),
-			Attempt:      int64(a.Attempt),
-			StepId:       optionalString(a.StepID),
-			Visit:        optionalInt(a.Visit),
-			WorkerId:     optionalString(a.WorkerID),
-			State:        a.State,
-			Details:      optionalJSON(a.Details),
+			Id:             a.ID,
+			ExecutionId:    a.ExecutionID,
+			ActivityId:     a.ActivityID,
+			ActivityType:   optionalString(a.ActivityType),
+			Attempt:        int64(a.Attempt),
+			StepId:         optionalString(a.StepID),
+			Visit:          optionalInt(a.Visit),
+			WorkerId:       optionalString(a.WorkerID),
+			State:          a.State,
+			Details:        optionalJSON(a.Details),
+			WorkerObserved: a.WorkerObserved,
 		}
 	}
 	for i, s := range input.Sessions {

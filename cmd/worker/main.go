@@ -38,10 +38,11 @@ func run() (resultErr error) {
 	defer func() { resultErr = errors.Join(resultErr, history.Close()) }()
 	// This queue serves one durable worker identity. Serial activities preserve
 	// private-workspace continuity; additional replicas need explicit storage fencing.
+	c.activities = newActivityLifecycle()
 	executor := worker.New(connection, c.Descriptor.Queue, worker.Options{MaxConcurrentActivityExecutionSize: 1})
 	if err := registerActivities(executor, c); err != nil {
 		return err
 	}
 	slog.Info("starting configured worker", logging.WorkerID, c.Descriptor.ID, logging.WorkerRevision, c.Descriptor.Revision, "queue", c.Descriptor.Queue)
-	return executor.Run(worker.InterruptCh())
+	return runWorker(executor, c.activities, worker.InterruptCh())
 }

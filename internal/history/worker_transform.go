@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-const workerTransformVersion = 1
+const workerTransformVersion = 2
 
 type WorkerTransformer struct{}
 
@@ -44,5 +44,19 @@ func (WorkerTransformer) Transform(ctx context.Context, record Record, body []by
 	default:
 		return TransformResult{}, ErrUnsupported
 	}
-	return TransformResult{Events: []Event{event}}, nil
+	result := TransformResult{Events: []Event{event}}
+	if record.Format == SessionStarted && record.AttemptID != "" && record.Provider != nil && record.Provider.ActivityID != "" && record.Provider.Attempt > 0 {
+		result.Projection.Attempt = &Attempt{
+			ID:             record.AttemptID,
+			ExecutionID:    record.ExecutionID,
+			StepID:         record.StepID,
+			Visit:          record.Visit,
+			WorkerID:       record.WorkerID,
+			ActivityID:     record.Provider.ActivityID,
+			Attempt:        record.Provider.Attempt,
+			State:          StateUnknown,
+			WorkerObserved: true,
+		}
+	}
+	return result, nil
 }

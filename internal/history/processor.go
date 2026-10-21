@@ -73,7 +73,7 @@ func (p *Processor) ProcessNext(ctx context.Context) (bool, error) {
 		return true, processingErr
 	}
 	if processingErr == nil {
-		if err := p.reduceSession(ctx, record, &result); err != nil {
+		if err := p.reduceSession(ctx, record, &result, detail.Processing.Generation > 0); err != nil {
 			if !errors.Is(err, ErrInvalid) {
 				return true, err
 			}
@@ -115,11 +115,13 @@ func (p *Processor) ProcessNext(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-func (p *Processor) reduceSession(ctx context.Context, record Record, result *TransformResult) error {
+func (p *Processor) reduceSession(ctx context.Context, record Record, result *TransformResult, reprocessing bool) error {
 	if record.SessionID == "" {
 		return nil
 	}
-	affectsSummary := false
+	// A replacement can remove the previous summary events entirely. Rebuild
+	// all reprocessed session records, even when the new result is empty.
+	affectsSummary := reprocessing
 	for _, event := range result.Events {
 		switch event.Type {
 		case SessionStarted, ProcessExited, ResponseAccepted, SessionFinished, CaptureDegraded, UsageReported:

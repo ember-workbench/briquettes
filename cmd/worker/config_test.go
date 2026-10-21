@@ -74,7 +74,7 @@ func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
 func TestWorkerRejectsWrongInvocation(t *testing.T) {
 	descriptor := definition.WorkerDescriptor{ID: "github", Revision: "1"}
 	calls := 0
-	fn := guard(descriptor, func(context.Context, githubci.Input) (githubci.Result, error) {
+	fn := guard(descriptor, nil, func(context.Context, githubci.Input) (githubci.Result, error) {
 		calls++
 		return githubci.Result{Outcome: "pending"}, nil
 	})

@@ -170,8 +170,15 @@ func saveProjection(ctx context.Context, tx pgx.Tx, jobID string, p history.Proj
    ON CONFLICT(id) DO UPDATE SET body=step_visits.body || EXCLUDED.body,projection_sequence=EXCLUDED.projection_sequence WHERE EXCLUDED.projection_sequence>=step_visits.projection_sequence`, id: key, value: visit, ordered: true})
 	}
 	if p.Attempt != nil {
-		updates = append(updates, projectionWrite{query: `INSERT INTO activity_attempts(id,job_id,body,projection_sequence) VALUES(@id,@job_id,@body,@sequence)
+		if p.Order == nil && p.Attempt.WorkerObserved {
+			// Worker capture establishes otherwise invisible retry identity. It
+			// cannot overwrite scheduler lifecycle state or its ordered evidence.
+			updates = append(updates, projectionWrite{query: `INSERT INTO activity_attempts(id,job_id,body) VALUES(@id,@job_id,@body)
+   ON CONFLICT(id) DO UPDATE SET body=EXCLUDED.body || activity_attempts.body`, id: p.Attempt.ID, value: p.Attempt})
+		} else {
+			updates = append(updates, projectionWrite{query: `INSERT INTO activity_attempts(id,job_id,body,projection_sequence) VALUES(@id,@job_id,@body,@sequence)
    ON CONFLICT(id) DO UPDATE SET body=activity_attempts.body || EXCLUDED.body,projection_sequence=EXCLUDED.projection_sequence WHERE EXCLUDED.projection_sequence>=activity_attempts.projection_sequence`, id: p.Attempt.ID, value: p.Attempt, ordered: true})
+		}
 	}
 	if p.Session != nil {
 		updates = append(updates, projectionWrite{query: `INSERT INTO agent_sessions(id,job_id,body) VALUES(@id,@job_id,@body) ON CONFLICT(id) DO UPDATE SET body=EXCLUDED.body`, id: p.Session.ID, value: p.Session})

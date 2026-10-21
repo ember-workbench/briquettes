@@ -1029,6 +1029,9 @@ components:
           "format": "int64"
         "state":
           "type": "string"
+        "worker_observed":
+          "type": "boolean"
+          "description": "Worker capture identifies this attempt; activity completion remains a separate scheduler fact."
         "details":
           "$ref": "#/components/schemas/JSONValue"
       "required":
@@ -1037,6 +1040,7 @@ components:
         - "activity_id"
         - "attempt"
         - "state"
+        - "worker_observed"
     "TokenUsage":
       "type": "object"
       "additionalProperties": false
