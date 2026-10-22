@@ -1,0 +1,67 @@
+package postgres
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/history"
+	"github.com/ember-workbench/briquettes/internal/migrations"
+	"github.com/ember-workbench/briquettes/internal/schedulerhistory"
+	"github.com/stretchr/testify/require"
+	commonpb "go.temporal.io/api/common/v1"
+	enumspb "go.temporal.io/api/enums/v1"
+	historypb "go.temporal.io/api/history/v1"
+	"go.temporal.io/sdk/converter"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+func TestCompletedVisitSurvivesLaterWorkflowFailureAndReprocessing(t *testing.T) {
+	pool, dsn := testDatabase(t)
+	ctx := context.Background()
+	require.NoError(t, migrations.Run(ctx, dsn, 0))
+	repo := New(pool)
+	dc := converter.GetDefaultDataConverter()
+	startInput, err := dc.ToPayloads(definition.Execution{JobID: "job", Definition: definition.Definition{Name: "investigate"}, Inputs: map[string]string{"repository": "https://github.com/example/repo"}})
+	require.NoError(t, err)
+	input, err := dc.ToPayloads(agent.ReportInput{Invocation: execution.Invocation{JobID: "job", StepID: "report", Visit: 1, WorkerID: "coder"}})
+	require.NoError(t, err)
+	output, err := dc.ToPayloads(agent.ReportResult{Outcome: "completed", Summary: "keep this completed report"})
+	require.NoError(t, err)
+	events := []*historypb.HistoryEvent{
+		{EventId: 1, EventType: enumspb.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, Attributes: &historypb.HistoryEvent_WorkflowExecutionStartedEventAttributes{WorkflowExecutionStartedEventAttributes: &historypb.WorkflowExecutionStartedEventAttributes{Input: startInput}}},
+		{EventId: 2, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED, Attributes: &historypb.HistoryEvent_ActivityTaskScheduledEventAttributes{ActivityTaskScheduledEventAttributes: &historypb.ActivityTaskScheduledEventAttributes{ActivityId: "report/1/1", ActivityType: &commonpb.ActivityType{Name: "ReportV1"}, Input: input}}},
+		{EventId: 3, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_STARTED, Attributes: &historypb.HistoryEvent_ActivityTaskStartedEventAttributes{ActivityTaskStartedEventAttributes: &historypb.ActivityTaskStartedEventAttributes{ScheduledEventId: 2, Attempt: 1}}},
+		{EventId: 4, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_COMPLETED, Attributes: &historypb.HistoryEvent_ActivityTaskCompletedEventAttributes{ActivityTaskCompletedEventAttributes: &historypb.ActivityTaskCompletedEventAttributes{ScheduledEventId: 2, StartedEventId: 3, Result: output}}},
+		{EventId: 5, EventType: enumspb.EVENT_TYPE_WORKFLOW_EXECUTION_FAILED},
+	}
+	var records []history.Record
+	for _, event := range events {
+		event.EventTime = timestamppb.New(time.Date(2026, 10, 20, 12, 0, int(event.EventId), 0, time.UTC))
+		data, err := proto.Marshal(event)
+		require.NoError(t, err)
+		records = append(records, history.Record{EnvelopeVersion: 1, ID: history.SchedulerRecordID("ns", "job", "run", event.EventId), Correlation: history.Correlation{JobID: "job", ExecutionID: history.ExecutionID("ns", "job", "run")}, Source: "scheduler", Format: "temporal.history", FormatVersion: "1", CapturedAt: event.EventTime.AsTime(), Sequence: event.EventId, Provider: &history.ProviderReference{Namespace: "ns", WorkflowID: "job", RunID: "run", EventID: event.EventId}, Body: history.InlineBody(data)})
+	}
+	require.NoError(t, repo.Ingest(ctx, records))
+	processor := history.NewProcessor(repo, nil, map[string]history.Transformer{"scheduler": schedulerhistory.NewTransformer(repo, nil)})
+	for range 2 {
+		for {
+			worked, err := processor.ProcessNext(ctx)
+			require.NoError(t, err)
+			if !worked {
+				break
+			}
+		}
+		view, err := repo.History(ctx, "job")
+		require.NoError(t, err)
+		require.Equal(t, "failed", view.Job.State)
+		require.Equal(t, "https://github.com/example/repo", view.Job.Repository)
+		require.Len(t, view.Visits, 1)
+		require.Contains(t, string(view.Visits[0].Result), "keep this completed report")
+		require.NoError(t, repo.Reprocess(ctx, ""))
+	}
+}

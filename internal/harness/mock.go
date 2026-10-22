@@ -20,9 +20,6 @@ var fixedImplementation []byte
 func runStructuredMock(request Request) (string, error) {
 	switch request.ResultContract {
 	case ResultImplementation:
-		if err := os.WriteFile(request.LogPath, []byte("Mock implementation; no model was called.\n"), 0600); err != nil {
-			return "", err
-		}
 		implementation := fixedImplementation
 		if request.Round == 1 {
 			implementation = brokenImplementation
@@ -36,9 +33,6 @@ func runStructuredMock(request Request) (string, error) {
 		}{"Implemented the fixture task", "fix: implement slugify requirements"})
 		return string(data), err
 	case ResultReview:
-		if err := os.WriteFile(request.LogPath, []byte("Mock review; no model was called.\n"), 0600); err != nil {
-			return "", err
-		}
 		data, err := json.Marshal(struct {
 			Summary       string `json:"summary"`
 			Approved      bool   `json:"approved"`
@@ -47,9 +41,6 @@ func runStructuredMock(request Request) (string, error) {
 		}{"Reviewed the candidate", true, "Mock review approved the candidate after CI.", "fix: address review findings"})
 		return string(data), err
 	case ResultReport:
-		if err := os.WriteFile(request.LogPath, []byte("Mock investigation; no model was called.\n"), 0600); err != nil {
-			return "", err
-		}
 		data, err := json.Marshal(struct {
 			Summary string `json:"summary"`
 			Report  string `json:"report"`
@@ -58,4 +49,20 @@ func runStructuredMock(request Request) (string, error) {
 	default:
 		return "", fmt.Errorf("unsupported mock result contract %s", request.ResultContract)
 	}
+}
+
+//go:embed fixtures/mock-session.jsonl
+var mockSessionOutput []byte
+
+func runObservedMock(request Request) (string, error) {
+	response, err := runStructuredMock(request)
+	_, _ = (streamOutput{destination: request.Stdout, observer: request.Observer, stream: streamStdout}).Write(mockSessionOutput)
+	if request.Observer != nil {
+		code := 0
+		if err != nil {
+			code = 1
+		}
+		request.Observer.ProcessExited(&code, err)
+	}
+	return response, err
 }

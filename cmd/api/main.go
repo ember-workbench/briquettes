@@ -4,8 +4,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -15,13 +17,17 @@ import (
 	"github.com/ember-workbench/briquettes/internal/api"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 
 	"go.temporal.io/sdk/client"
 )
 
+const httpShutdownTimeout = 5 * time.Second
+
 func main() {
+	logging.Configure(os.Stdout, "api")
 	if err := run(); err != nil {
 		slog.Error("API stopped", "error", err)
 		os.Exit(1)
@@ -29,6 +35,16 @@ func main() {
 }
 
 func run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	settings := loadSettings()
+	pool, err := openDatabase(ctx, settings.databaseURL)
+	if err != nil {
+		return err
+	}
+	if pool != nil {
+		defer pool.Close()
+	}
 	workers, err := definition.LoadWorkers(setting(definition.EnvWorkerDirectory, definition.DefaultWorkerDir))
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
@@ -41,15 +57,28 @@ func run() error {
 	if err != nil || deadline <= 0 {
 		return fmt.Errorf("JOB_EXECUTION_TIMEOUT must be a positive duration")
 	}
-	temporalClient, err := client.Dial(temporalconfig.Options())
+	temporalOptions := temporalconfig.Options()
+	temporalClient, err := client.DialContext(ctx, temporalOptions)
 	if err != nil {
 		return err
 	}
 	defer temporalClient.Close()
-	return serveHTTP(&api.TemporalJobs{Client: temporalClient, Workers: workers, Loader: &repositoryworkflow.Loader{}, ExecutionTimeout: deadline}, store)
+	var historyBackend *historyRuntime
+	if pool != nil && settings.apiToken != "" {
+		historyBackend, err = startHistory(ctx, pool, store, temporalClient.WorkflowService(), temporalOptions.Namespace)
+		if err != nil {
+			return err
+		}
+	}
+	var historyTransport *api.HistoryConfig
+	if historyBackend != nil {
+		defer historyBackend.Close()
+		historyTransport = historyBackend.transport
+	}
+	return serveHTTP(ctx, &api.TemporalJobs{Client: temporalClient, Workers: workers, Loader: &repositoryworkflow.Loader{}, ExecutionTimeout: deadline}, store, historyTransport, settings.apiToken)
 }
 
-func serveHTTP(jobs *api.TemporalJobs, store *artifact.Store) error {
+func serveHTTP(ctx context.Context, jobs *api.TemporalJobs, store *artifact.Store, historyConfig *api.HistoryConfig, token string) error {
 	publicURL := os.Getenv("PUBLIC_URL")
 	if publicURL == "" {
 		publicURL = "http://localhost:8000"
@@ -57,28 +86,47 @@ func serveHTTP(jobs *api.TemporalJobs, store *artifact.Store) error {
 	server := &http.Server{
 		Addr: ":8000",
 		Handler: api.NewHandler(jobs, api.Config{
+			Token:     token,
 			PublicURL: publicURL,
 			Artifacts: store,
+			History:   historyConfig,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "starting API", "address", server.Addr)
+	return serve(ctx, server, listener)
+}
+
+// serve owns the listener and shutdown goroutine, canceling request contexts on
+// shutdown and waiting for active handlers before releasing their dependencies.
+func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	server.BaseContext = func(net.Listener) context.Context { return ctx }
+	stopped := make(chan error, 1)
 	go func() {
 		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		// Cleanup must outlive cancellation, but retains metadata and a deadline.
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), httpShutdownTimeout)
 		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			slog.Error("HTTP shutdown failed", "error", err)
+		err := server.Shutdown(shutdownCtx)
+		if err != nil {
+			err = errors.Join(err, server.Close())
 		}
+		stopped <- err
 	}()
 
-	slog.Info("starting API", "address", server.Addr)
-	err := server.ListenAndServe()
-	if err == http.ErrServerClosed {
-		return nil
+	err := server.Serve(listener)
+	cancel()
+	shutdownErr := <-stopped
+	if errors.Is(err, http.ErrServerClosed) {
+		return shutdownErr
 	}
-	return err
+	return errors.Join(err, shutdownErr)
 }
 
 func setting(name, fallback string) string {

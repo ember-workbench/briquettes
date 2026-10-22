@@ -9,12 +9,34 @@ x-worker: &worker
   environment: &worker-env
     TEMPORAL_ADDRESS: temporal:7233
     TEMPORAL_NAMESPACE: default
-    ARTIFACT_DIR: /artifacts
     WORKSPACE_ROOT: /workspaces
-  volumes:
-    - artifacts:/artifacts
+    API_SERVICE_URL: http://api:8000
+    API_SERVICE_TOKEN: synthetic-ingestion
 
 services:
+  api-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: briquettes_api
+      POSTGRES_USER: briquettes_api
+      POSTGRES_PASSWORD: factory
+    volumes:
+      - api-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U briquettes_api -d briquettes_api']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    image: ${FACTORY_IMAGE:?set FACTORY_IMAGE}
+    command: [migrate]
+    environment:
+      DATABASE_URL: postgres://briquettes_api:factory@api-db:5432/briquettes_api?sslmode=disable
+    depends_on:
+      api-db:
+        condition: service_healthy
+
   temporal:
     image: temporalio/temporal:latest
     command: [server, start-dev, --ip, 0.0.0.0, --db-filename, /home/temporal/temporal.db]
@@ -34,6 +56,8 @@ services:
       TEMPORAL_NAMESPACE: default
       PUBLIC_URL: http://api:8000
       ARTIFACT_DIR: /artifacts
+      DATABASE_URL: postgres://briquettes_api:factory@api-db:5432/briquettes_api?sslmode=disable
+      API_TOKEN: synthetic-ingestion
       GIT_CONFIG_COUNT: '1'
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
@@ -42,9 +66,11 @@ services:
         condition: service_healthy
       seed:
         condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
     volumes:
       - mock-git:/fixtures:ro
-      - artifacts:/artifacts:ro
+      - artifacts:/artifacts
     healthcheck:
       test: [CMD, curl, -fsS, 'http://localhost:8000/health']
       interval: 2s
@@ -80,7 +106,6 @@ services:
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
     volumes:
-      - artifacts:/artifacts
       - coder-workspaces:/workspaces
       - mock-git:/fixtures
 
@@ -94,7 +119,6 @@ services:
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
     volumes:
-      - artifacts:/artifacts
       - reviewer-workspaces:/workspaces
       - mock-git:/fixtures:ro
 
@@ -110,7 +134,6 @@ services:
       WORKER_ID: github
       GH_COMMAND: /opt/factory/tests/integration/gh
     volumes:
-      - artifacts:/artifacts
       - mock-git:/fixtures:ro
       - mock-ci:/mock-state
 
@@ -120,7 +143,8 @@ services:
     profiles: [tools]
     environment:
       FACTORY_INTEGRATION: '1'
-      FACTORY_URL: http://api:8000
+      API_SERVICE_TOKEN: synthetic-ingestion
+      API_SERVICE_URL: http://api:8000
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       FACTORY_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}
@@ -132,6 +156,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
 
 volumes:
+  api-data:
   temporal-data:
   artifacts:
   coder-workspaces:

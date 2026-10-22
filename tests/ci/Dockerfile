@@ -1,13 +1,25 @@
-# Only the integration test controller runs here, beside the remote containers.
-# Unit tests, race checks and vet run directly on the Actions briquettes.
+# Go verification and integration controllers run beside the Docker daemon.
 FROM docker:cli AS docker-cli
-FROM golang:1.26-bookworm
+FROM golang:1.27.1-bookworm AS go-tests
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+COPY api ./api
+COPY cmd ./cmd
+COPY db ./db
 COPY internal ./internal
+COPY pkg ./pkg
 COPY config ./config
 COPY tests ./tests
+COPY compose.yaml ./compose.yaml
+
+FROM go-tests AS verify
+ENV GO_TEST_TIMEOUT=120s
+# PostgreSQL-owning packages share a Testcontainers reaper session. Serialize
+# package execution so one package cannot reap another package's live database.
+CMD ["bash", "-ec", "go test -p 1 -count=1 ./... -timeout \"$GO_TEST_TIMEOUT\"; go test -race -p 1 -count=1 ./internal/... ./pkg/... ./cmd/... -timeout \"$GO_TEST_TIMEOUT\"; go vet ./..."]
+
+FROM go-tests AS integration
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 CMD ["go", "test", "-count=1", "-v", "./tests/integration", "-timeout", "5m"]

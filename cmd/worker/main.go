@@ -3,21 +3,25 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"os"
 
+	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 )
 
 func main() {
+	logging.Configure(os.Stdout, "worker")
 	if err := run(); err != nil {
 		slog.Error("worker stopped", "error", err)
 		os.Exit(1)
 	}
 }
-func run() error {
+func run() (resultErr error) {
 	c, err := loadConfig()
 	if err != nil {
 		return err
@@ -27,12 +31,18 @@ func run() error {
 		return err
 	}
 	defer connection.Close()
+	history, err := startHistory(context.Background(), &c)
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = errors.Join(resultErr, history.Close()) }()
 	// This queue serves one durable worker identity. Serial activities preserve
 	// private-workspace continuity; additional replicas need explicit storage fencing.
+	c.activities = newActivityLifecycle()
 	executor := worker.New(connection, c.Descriptor.Queue, worker.Options{MaxConcurrentActivityExecutionSize: 1})
 	if err := registerActivities(executor, c); err != nil {
 		return err
 	}
-	slog.Info("starting configured worker", "worker", c.Descriptor.ID, "revision", c.Descriptor.Revision, "queue", c.Descriptor.Queue)
-	return executor.Run(worker.InterruptCh())
+	slog.Info("starting configured worker", logging.WorkerID, c.Descriptor.ID, logging.WorkerRevision, c.Descriptor.Revision, "queue", c.Descriptor.Queue)
+	return runWorker(executor, c.activities, worker.InterruptCh())
 }

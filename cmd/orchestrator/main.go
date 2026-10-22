@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/orchestrator"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 	"go.temporal.io/sdk/client"
@@ -13,6 +14,7 @@ import (
 )
 
 func main() {
+	logging.Configure(os.Stdout, "orchestrator")
 	if err := run(); err != nil {
 		slog.Error("orchestrator stopped", "error", err)
 		os.Exit(1)

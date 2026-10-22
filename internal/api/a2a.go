@@ -8,12 +8,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2asrv"
+	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/logging"
 )
 
 // a2aHandler adapts the SDK's typed requests to our application service. It uses
@@ -32,6 +35,8 @@ func (handler *a2aHandler) OnSendMessage(ctx context.Context, params *a2a.Messag
 	if err != nil {
 		return nil, err
 	}
+	ctx = jobLogContext(ctx, job.ID)
+	ctx = logging.Enrich(ctx, slog.String(logging.Workflow, job.Workflow))
 	submission, err := handler.jobs.Submit(ctx, job)
 	if err != nil {
 		return nil, a2aError(err)
@@ -48,6 +53,7 @@ func (handler *a2aHandler) OnGetTask(ctx context.Context, params *a2a.TaskQueryP
 	if params == nil {
 		return nil, a2a.ErrInvalidParams
 	}
+	ctx = jobLogContext(ctx, string(params.ID))
 	status, err := handler.jobs.Status(ctx, string(params.ID))
 	if err != nil {
 		return nil, a2aError(err)
@@ -61,6 +67,7 @@ func (handler *a2aHandler) OnCancelTask(ctx context.Context, params *a2a.TaskIDP
 		return nil, a2a.ErrInvalidParams
 	}
 	id := string(params.ID)
+	ctx = jobLogContext(ctx, id)
 	status, err := handler.jobs.Status(ctx, id)
 	if err != nil {
 		return nil, a2aError(err)
@@ -157,6 +164,8 @@ func a2aError(err error) error {
 
 func agentCard(publicURL string) *a2a.AgentCard {
 	return &a2a.AgentCard{
+		Security:           []a2a.SecurityRequirements{{a2a.SecuritySchemeName(apiauth.SecuritySchemeName): {}}},
+		SecuritySchemes:    a2a.NamedSecuritySchemes{a2a.SecuritySchemeName(apiauth.SecuritySchemeName): a2a.HTTPAuthSecurityScheme{Scheme: apiauth.Scheme}},
 		Name:               "software_factory",
 		Description:        "Run configured durable workflows using ordinary activities and agent operations.",
 		Version:            "1.0.0",

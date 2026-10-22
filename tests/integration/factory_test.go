@@ -33,12 +33,12 @@ func TestFactoryMockRecovery(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	api := env("FACTORY_URL", "http://localhost:18000")
+	api := env("API_SERVICE_URL", "http://localhost:18000")
 	id := fmt.Sprintf("recovery-%d", time.Now().UnixNano())
 	job := factoryapi.Request{ID: id, Workflow: "software-change", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "working_branch": "factory/" + id, "task": fixtureTask}}
 	data, err := json.Marshal(job)
 	require.NoError(t, err)
-	response, err := http.Post(api+"/jobs", "application/json", bytes.NewReader(data))
+	response, err := apiPost(api+"/jobs", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
 	body, _ := io.ReadAll(response.Body)
 	response.Body.Close()
@@ -46,8 +46,9 @@ func TestFactoryMockRecovery(t *testing.T) {
 	var status factoryapi.Status
 	restarted := false
 	originalWorkspace := ""
+	var queuedRecordIDs []string
 	for ctx.Err() == nil {
-		response, err = http.Get(api + "/jobs/" + id)
+		response, err = apiGet(api + "/jobs/" + id)
 		require.NoError(t, err)
 		err = json.NewDecoder(response.Body).Decode(&status)
 		response.Body.Close()
@@ -57,6 +58,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 			compose(t, "exec", "-T", "coder", "sh", "-c", "printf preserved > "+originalWorkspace+"/recovery-marker")
 			compose(t, "restart", "coder")
 			require.Equal(t, "preserved", compose(t, "exec", "-T", "coder", "cat", originalWorkspace+"/recovery-marker"))
+			queuedRecordIDs = queueDuringAPIOutage(t, id)
 			restarted = true
 		}
 		if status.State != "running" {
@@ -105,9 +107,10 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.NoError(t, err)
 	defer temporalClient.Close()
 	replay(t, ctx, temporalClient, id)
+	verifyCapturedHistory(t, ctx, api, id, queuedRecordIDs)
 	// A2A submits the same coding workflow with a separate job and branch.
 	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":%q}]},"metadata":{"factory":{"workflow":"software-change","inputs":{"repository":"https://github.com/example/project.git","base_branch":"main","working_branch":%q,"task":%q}}}}}`, id+"-a2a", fixtureTask, "factory/"+id+"-a2a", fixtureTask)
-	response, err = http.Post(api+"/a2a", "application/json", bytes.NewBufferString(message))
+	response, err = apiPost(api+"/a2a", "application/json", bytes.NewBufferString(message))
 	require.NoError(t, err)
 	var rpc struct {
 		Result struct {

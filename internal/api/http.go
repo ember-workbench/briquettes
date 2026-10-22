@@ -5,16 +5,12 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/a2aproject/a2a-go/a2asrv"
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/execution"
+	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
 // Jobs is the application boundary used by both transports. The implementation
@@ -27,153 +23,38 @@ type Jobs interface {
 }
 
 type Config struct {
+	Token     string
 	PublicURL string
 	Artifacts *artifact.Store
+	History   *HistoryConfig
 }
 
-type server struct {
-	jobs   Jobs
-	config Config
-}
-
-// NewHandler returns a standard http.Handler, so it can be hosted directly or
-// mounted in another HTTP framework. A2A parsing and JSON-RPC errors are handled
-// by the official SDK; our adapter only translates factory jobs and task states.
+// NewHandler composes generated REST routing and the SDK-owned A2A protocol.
 func NewHandler(jobs Jobs, config Config) http.Handler {
-	server := &server{jobs: jobs, config: config}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", server.health)
-	mux.HandleFunc("POST /jobs", server.submit)
-	mux.HandleFunc("GET /jobs/{id}", server.status)
-	mux.HandleFunc("POST /jobs/{id}/cancel", server.cancel)
-	mux.HandleFunc("GET /jobs/{id}/artifacts/{file}", server.artifact)
-	mux.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(agentCard(config.PublicURL)))
+	card := a2asrv.NewStaticAgentCardHandler(agentCard(config.PublicURL))
+	mux.Handle(a2asrv.WellKnownAgentCardPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			request := r.Clone(r.Context())
+			request.Method = http.MethodGet
+			card.ServeHTTP(w, request)
+			return
+		}
+		card.ServeHTTP(w, r)
+	}))
 	mux.Handle("POST /a2a", a2asrv.NewJSONRPCHandler(&a2aHandler{jobs: jobs}))
-	mux.HandleFunc("GET /{$}", server.index)
-	return mux
+	mux.Handle("/", newRESTHandler(jobs, config))
+	return requestLogging(authorization(config)(mux))
 }
 
-func (server *server) submit(w http.ResponseWriter, r *http.Request) {
-	var job Request
-	if err := decodeJSON(w, r, &job); err != nil {
-		writeError(w, http.StatusBadRequest, err)
-		return
-	}
-	submission, err := server.jobs.Submit(r.Context(), job)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusAccepted, submission)
-}
-
-func (server *server) status(w http.ResponseWriter, r *http.Request) {
-	status, err := server.jobs.Status(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, status)
-}
-
-func (server *server) cancel(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if err := server.jobs.Cancel(r.Context(), id); err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	response := struct {
-		JobID           string `json:"job_id"`
-		CancelRequested bool   `json:"cancel_requested"`
-	}{JobID: id, CancelRequested: true}
-	writeJSON(w, http.StatusAccepted, response)
-}
-
-func (server *server) health(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
-	response := struct {
-		OK bool `json:"ok"`
-	}{OK: server.jobs.Health(ctx) == nil}
-	code := http.StatusOK
-	if !response.OK {
-		code = http.StatusServiceUnavailable
-	}
-	writeJSON(w, code, response)
-}
-
-func (server *server) artifact(w http.ResponseWriter, r *http.Request) {
-	id, name := r.PathValue("id"), r.PathValue("file")
-	if execution.ValidID(id) && server.config.Artifacts != nil && len(name) == 64 {
-		ref, err := server.config.Artifacts.Reference(id, name)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		reader, err := server.config.Artifacts.Open(r.Context(), id, ref)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, fmt.Errorf("artifact unavailable"))
-			return
-		}
-		defer reader.Close()
-		w.Header().Set("Content-Type", ref.MediaType)
-		w.Header().Set("Content-Disposition", "attachment; filename="+name)
-		_, _ = io.Copy(w, reader)
-		return
-	}
-	http.NotFound(w, r)
-}
-
-func (server *server) index(w http.ResponseWriter, r *http.Request) {
-	response := struct {
-		Service    string `json:"service"`
-		Submit     string `json:"submit"`
-		A2A        string `json:"a2a"`
-		TemporalUI string `json:"temporal_ui"`
-	}{
-		Service:    "software-factory",
-		Submit:     "POST /jobs",
-		A2A:        "POST /a2a",
-		TemporalUI: "http://localhost:8233",
-	}
-	writeJSON(w, http.StatusOK, response)
-}
-
-func decodeJSON(w http.ResponseWriter, r *http.Request, value any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(value); err != nil {
-		return err
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return fmt.Errorf("expected one JSON value")
-	}
-	return nil
-}
-
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
+func writeJSON(ctx context.Context, w http.ResponseWriter, status int, value any) {
+	w.Header().Set(contentTypeHeader, jsonMediaType)
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(value); err != nil {
-		slog.Error("write HTTP response", "error", err)
+		slog.ErrorContext(ctx, "write HTTP response", "error", err)
 	}
 }
 
-func writeError(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, struct {
-		Error string `json:"error"`
-	}{Error: err.Error()})
-}
-
-func writeServiceError(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
-	switch {
-	case errors.Is(err, ErrInvalidJob):
-		status = http.StatusBadRequest
-	case errors.Is(err, ErrJobNotFound):
-		status = http.StatusNotFound
-	}
-	slog.Error("factory request failed", "error", err)
-	writeError(w, status, err)
+func writeError(ctx context.Context, w http.ResponseWriter, status int, err error) {
+	writeJSON(ctx, w, status, wire.Error{Error: err.Error()})
 }

@@ -12,8 +12,9 @@ x-service: &service
 
 x-agent-env: &agent-env
   <<: *temporal-env
-  ARTIFACT_DIR: /artifacts
   WORKSPACE_ROOT: /workspaces
+  API_SERVICE_URL: http://api:8000
+  API_SERVICE_TOKEN: ${API_TOKEN:-local-development-api}
   CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
@@ -21,6 +22,31 @@ x-agent-env: &agent-env
   CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
 
 services:
+  api-db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: briquettes_api
+      POSTGRES_USER: briquettes_api
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-factory}
+    volumes:
+      - api-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U briquettes_api -d briquettes_api']
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  migrate:
+    <<: *service
+    command: [migrate]
+    restart: "no"
+    environment:
+      DATABASE_URL: postgres://briquettes_api:${DATABASE_PASSWORD:-factory}@api-db:5432/briquettes_api?sslmode=disable
+    depends_on:
+      api-db:
+        condition: service_healthy
+
   temporal:
     image: temporalio/temporal:latest
     command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/temporal.db", "--ui-ip", "0.0.0.0"]
@@ -39,6 +65,11 @@ services:
   api:
     <<: *service
     command: ["api"]
+    depends_on:
+      temporal:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       <<: *temporal-env
       PUBLIC_URL: http://localhost:${API_PORT:-8000}
@@ -47,10 +78,12 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/
       WORKER_DIR: /opt/factory/config/workers
       ARTIFACT_DIR: /artifacts
+      DATABASE_URL: postgres://briquettes_api:${DATABASE_PASSWORD:-factory}@api-db:5432/briquettes_api?sslmode=disable
+      API_TOKEN: ${API_TOKEN:-local-development-api}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
-      - artifacts:/artifacts:ro
+      - artifacts:/artifacts
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 5s
@@ -77,7 +110,6 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
       - coder-workspaces:/workspaces
-      - artifacts:/artifacts
 
   reviewer:
     <<: *service
@@ -93,7 +125,6 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
       - reviewer-workspaces:/workspaces
-      - artifacts:/artifacts
 
   github:
     <<: *service
@@ -102,10 +133,7 @@ services:
       <<: *temporal-env
       WORKER_ID: github
       WORKER_DIR: /opt/factory/config/workers
-      ARTIFACT_DIR: /artifacts
       GH_TOKEN: ${GH_TOKEN:-}
-    volumes:
-      - artifacts:/artifacts
 
   client:
     image: local/software-factory
@@ -113,9 +141,11 @@ services:
     profiles: ["tools"]
     entrypoint: ["submit"]
     environment:
-      FACTORY_URL: http://api:8000
+      API_SERVICE_URL: http://api:8000
+      API_SERVICE_TOKEN: ${API_TOKEN:-local-development-api}
 
 volumes:
+  api-data:
   temporal-data:
   artifacts:
   coder-workspaces:

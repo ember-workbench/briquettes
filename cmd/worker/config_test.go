@@ -46,7 +46,7 @@ func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
 	if config.Descriptor.ID != "github" || config.Workspaces != nil || config.Agent != nil {
 		t.Fatalf("CI worker loaded agent dependencies: %+v", config)
 	}
-	require.Nil(t, config.Artifacts)
+	require.Nil(t, config.Receipts)
 }
 
 func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
@@ -74,7 +74,7 @@ func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
 func TestWorkerRejectsWrongInvocation(t *testing.T) {
 	descriptor := definition.WorkerDescriptor{ID: "github", Revision: "1"}
 	calls := 0
-	fn := guard(descriptor, func(context.Context, githubci.Input) (githubci.Result, error) {
+	fn := guard(descriptor, nil, func(context.Context, githubci.Input) (githubci.Result, error) {
 		calls++
 		return githubci.Result{Outcome: "pending"}, nil
 	})
@@ -94,4 +94,44 @@ func TestWorkerRejectsUnknownIdentity(t *testing.T) {
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("accepted unknown worker")
 	}
+}
+
+func TestWorkerPrivateReceipts(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("WORKER_ID", "coder")
+	t.Setenv("WORKER_DIR", "../../config/workers")
+	t.Setenv("WORKSPACE_ROOT", root)
+	t.Setenv("ARTIFACT_DIR", "")
+	t.Setenv("AGENT_BACKEND", "mock")
+	t.Setenv("API_SERVICE_URL", "")
+	t.Setenv("API_SERVICE_TOKEN", "")
+	c, err := loadConfig()
+	require.NoError(t, err)
+	inv := execution.Invocation{JobID: "job", StepID: "step", Visit: 1, WorkerID: "coder"}
+	require.NoError(t, c.Receipts.SaveReceipt(context.Background(), inv, "digest", map[string]string{"status": "done"}))
+	_, err = os.Stat(filepath.Join(root, "receipts", "coder", "job", "receipts", "step", "1.json"))
+	require.NoError(t, err)
+	require.Same(t, c.Receipts, c.Agent.Receipts)
+	require.Same(t, c.Receipts, c.Git.Receipts)
+}
+func TestClaudeUsesPairedPublisherSettingsWithoutCapture(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("WORKER_ID", "coder")
+	t.Setenv("WORKER_DIR", "../../config/workers")
+	t.Setenv("WORKSPACE_ROOT", root)
+	t.Setenv("ARTIFACT_DIR", "")
+	t.Setenv("AGENT_BACKEND", "claude")
+	t.Setenv("ANTHROPIC_API_KEY", "test")
+	t.Setenv("API_SERVICE_URL", "")
+	t.Setenv("API_SERVICE_TOKEN", "token")
+	_, err := loadConfig()
+	require.ErrorContains(t, err, "configured together")
+	t.Setenv("API_SERVICE_URL", "http://api:8000")
+	c, err := loadConfig()
+	require.NoError(t, err)
+	require.NotNil(t, c.Agent.Publisher)
+	runtime, err := startHistory(context.Background(), &c)
+	require.NoError(t, err)
+	require.Nil(t, runtime)
+	require.Nil(t, c.Agent.Capture)
 }

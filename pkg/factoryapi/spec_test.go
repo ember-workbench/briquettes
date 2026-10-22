@@ -1,0 +1,90 @@
+package factoryapi
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/stretchr/testify/require"
+)
+
+func TestPendingActivitiesAreExplicitSnapshots(t *testing.T) {
+	spec, err := GetSwagger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Components.Schemas["HistoryExecution"].Value.Properties["pending_activities"] == nil {
+		t.Fatal("history execution lacks pending activity snapshots")
+	}
+}
+
+func TestOpenAPIContract(t *testing.T) {
+	authored, err := openapi3.NewLoader().LoadFromFile("../../api/openapi.yaml")
+	require.NoError(t, err)
+	require.NoError(t, authored.Validate(context.Background()))
+	embedded, err := GetSpec()
+	require.NoError(t, err)
+	require.NoError(t, embedded.Validate(context.Background()))
+	authoredJSON, err := json.Marshal(authored)
+	require.NoError(t, err)
+	embeddedJSON, err := json.Marshal(embedded)
+	require.NoError(t, err)
+	require.JSONEq(t, string(authoredJSON), string(embeddedJSON))
+	var operations []string
+	for _, path := range embedded.Paths.Map() {
+		for _, operation := range path.Operations() {
+			operations = append(operations, operation.OperationID)
+		}
+	}
+	slices.Sort(operations)
+	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetJobEvents", "GetJobHistory", "GetServiceInfo", "GetSourceRecord", "IngestHistoryRecords", "ListJobs", "StreamJobEvents", "SubmitJob", "UploadArtifact"}, operations)
+	require.Equal(t, "3.1.0", embedded.OpenAPI)
+}
+
+func TestHistoryContract(t *testing.T) {
+	spec, err := GetSpec()
+	require.NoError(t, err)
+	ingest := spec.Paths.Find("/internal/history/records")
+	require.NotNil(t, ingest)
+	require.Equal(t, "IngestHistoryRecords", ingest.Post.OperationID)
+	require.Equal(t, openapi3.SecurityRequirements{{"APIBearer": []string{}}}, spec.Security)
+	require.Equal(t, "http", spec.Components.SecuritySchemes["APIBearer"].Value.Type)
+	require.Equal(t, "bearer", spec.Components.SecuritySchemes["APIBearer"].Value.Scheme)
+	stream := spec.Paths.Find("/jobs/{id}/events/stream")
+	require.NotNil(t, stream)
+	require.Contains(t, stream.Get.Responses.Status(200).Value.Content, "text/event-stream")
+	recordBody := spec.Components.Schemas["SourceBody"].Value
+	require.Equal(t, "byte", recordBody.Properties["inline"].Value.Format)
+	require.Contains(t, recordBody.Properties, "artifact")
+	page := spec.Components.Schemas["EventPage"].Value
+	require.True(t, page.Properties["next_cursor"].Value.Type.Includes("string"))
+}
+
+func TestJSONValuePreservesPrecision(t *testing.T) {
+	const original = `{"outcome":"completed","exports":{"nested":{"number":9007199254740993},"nil":null}}`
+	var result StepResult
+	require.NoError(t, json.Unmarshal([]byte(original), &result))
+	encoded, err := json.Marshal(result)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), "9007199254740993")
+	require.JSONEq(t, original, string(encoded))
+}
+
+func TestServiceAuthenticationContract(t *testing.T) {
+	spec, err := GetSpec()
+	require.NoError(t, err)
+	for path, item := range spec.Paths.Map() {
+		for method, operation := range item.Operations() {
+			if (path == "/" || path == "/health") && method == "GET" {
+				require.NotNil(t, operation.Security)
+				require.Empty(t, *operation.Security)
+				continue
+			}
+			require.Nil(t, operation.Security, operation.OperationID)
+			require.NotNil(t, operation.Responses.Status(401), operation.OperationID)
+			require.NotNil(t, operation.Responses.Status(503), operation.OperationID)
+		}
+	}
+}

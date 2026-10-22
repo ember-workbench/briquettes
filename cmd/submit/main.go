@@ -7,14 +7,19 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/agent"
 	factoryapi "github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/factoryclient"
 	"github.com/ember-workbench/briquettes/internal/operations"
 	"github.com/ember-workbench/briquettes/internal/workflowpath"
 )
+
+const defaultAPIServiceURL = "http://localhost:8000"
 
 func main() {
 	exitCode, err := run()
@@ -26,9 +31,9 @@ func main() {
 }
 
 func run() (int, error) {
-	baseURL := os.Getenv("FACTORY_URL")
+	baseURL := os.Getenv(factoryclient.EnvServiceURL)
 	if baseURL == "" {
-		baseURL = "http://localhost:8000"
+		baseURL = defaultAPIServiceURL
 	}
 	url := flag.String("url", baseURL, "Factory API URL")
 	useA2A := flag.Bool("a2a", false, "Use the official A2A client for submission and polling")
@@ -45,8 +50,13 @@ func run() (int, error) {
 		return 0, fmt.Errorf("--repository, --base-branch and --workflow are required")
 	}
 	task := strings.Join(flag.Args(), " ")
-	jobs := newJobClient(*url, *useA2A)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
+	jobs, err := newJobClient(*url, *useA2A)
+	if err != nil {
+		return 0, err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Hour)
 	defer cancel()
 
 	inputs := map[string]string{}

@@ -73,7 +73,7 @@ func agentFixture(t *testing.T) (*Activities, *fakeHarness, ImplementationInput)
 	manager, _ := workspace.New(t.TempDir(), "coder")
 	store, _ := artifact.New(t.TempDir())
 	fake := &fakeHarness{}
-	a := &Activities{Harness: fake, Workspaces: manager, Artifacts: store}
+	a := &Activities{Harness: fake, Workspaces: manager, Receipts: store, Publisher: store}
 	input := ImplementationInput{Invocation: execution.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "flow"}, AgentContext: AgentContext{Instructions: "Implement", Task: "fix slugify", IssueURL: "https://trollee.example/issues/123", ResultContract: "implementation"}}
 	return a, fake, input
 }
@@ -189,7 +189,7 @@ func reviewFixture(t *testing.T) (*Activities, *fakeHarness, AgentReviewInput, *
 	manager, err := workspace.New(t.TempDir(), "reviewer")
 	require.NoError(t, err)
 	a.Workspaces = manager
-	reviewer := &gitops.Activities{Workspaces: manager, Artifacts: a.Artifacts, Client: &gitops.Client{GitEnv: coder.Client.GitEnv}}
+	reviewer := &gitops.Activities{Workspaces: manager, Receipts: a.Receipts, Client: &gitops.Client{GitEnv: coder.Client.GitEnv}}
 	a.Checkouts = reviewer.Client
 	inv.WorkerID = "reviewer"
 	inv.StepID = "review"
@@ -324,7 +324,7 @@ func TestReviewRejectsMissingOrWrongCheckout(t *testing.T) {
 
 func TestImplementationRejectsUnpreparedWorkspaceBeforeAgent(t *testing.T) {
 	a, fake, input := agentFixture(t)
-	git := &gitops.Activities{Workspaces: a.Workspaces, Artifacts: a.Artifacts, Client: &gitops.Client{}}
+	git := &gitops.Activities{Workspaces: a.Workspaces, Receipts: a.Receipts, Client: &gitops.Client{}}
 	a.Checkouts = git.Client
 	input.Workspace = workspace.For(input.Invocation, a.Workspaces.Owner())
 	_, err := a.Implement(context.Background(), input)
@@ -385,7 +385,7 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 	// A distinct coder workspace receives the reviewer's exact published changes.
 	manager, err := workspace.New(t.TempDir(), "coder")
 	require.NoError(t, err)
-	coder := &gitops.Activities{Workspaces: manager, Artifacts: a.Artifacts, Client: &gitops.Client{GitEnv: git.Client.GitEnv}}
+	coder := &gitops.Activities{Workspaces: manager, Receipts: a.Receipts, Client: &gitops.Client{GitEnv: git.Client.GitEnv}}
 	inv = input.Invocation
 	inv.WorkerID, inv.StepID = "coder", "revision"
 	checkout, err := coder.Checkout(ctx, gitops.CheckoutInput{Invocation: workspace.PhaseInvocation(inv, workspace.PhaseCheckout), Workspace: workspace.For(inv, "coder"), Candidate: &committed.Candidate})

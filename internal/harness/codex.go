@@ -34,6 +34,7 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 	args := []string{
 		"-a", "never",
 		"exec",
+		"--json",
 		"--color", "never",
 		"--sandbox", briquettes.codexSandbox(reviewing),
 		"--output-last-message", answerPath,
@@ -54,10 +55,11 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 
 	// '-' reads the task from stdin. Task text is never parsed as CLI options.
 	args = append(args, "-")
-	if err := briquettes.execute(ctx, request, codexCommand, args); err != nil {
-		return "", err
-	}
+	processErr := briquettes.execute(ctx, request, codexCommand, args)
 	answer, err := os.ReadFile(answerPath)
+	if processErr != nil {
+		return string(answer), processErr
+	}
 	if err != nil {
 		return "", fmt.Errorf("read Codex final response: %w", err)
 	}

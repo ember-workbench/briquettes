@@ -15,6 +15,7 @@ const (
 	DefaultExternalSandbox   = false
 	EnvBackend               = "AGENT_BACKEND"
 	EnvModel                 = "AGENT_MODEL"
+	EnvCodexVersion          = "CODEX_VERSION"
 	EnvExternalSandbox       = "CODEX_EXTERNAL_SANDBOX"
 	EnvCodexAPIKey           = "CODEX_API_KEY"
 	EnvCodexBaseURL          = "OPENAI_BASE_URL"
@@ -41,6 +42,7 @@ func LoadConfig() (Config, error) {
 	return Config{
 		Backend:         backend,
 		Model:           os.Getenv(EnvModel),
+		CLIVersion:      os.Getenv(EnvCodexVersion),
 		BaseURL:         baseURL,
 		APIKey:          os.Getenv(keyName),
 		KeyVariable:     keyName,

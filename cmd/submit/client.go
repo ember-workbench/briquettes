@@ -1,45 +1,76 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2aclient"
 	factoryapi "github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"github.com/ember-workbench/briquettes/internal/operations"
+	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
-const submissionHTTPTimeout = 45 * time.Second
+const (
+	submissionHTTPTimeout = 45 * time.Second
+	responseErrorLimit    = 4096
+	httpScheme            = "http"
+	httpsScheme           = "https"
+)
 
 type jobClient struct {
 	baseURL string
 	http    *http.Client
 	a2a     a2aclient.Transport
+	rest    *wire.Client
 }
 
-func newJobClient(baseURL string, useA2A bool) *jobClient {
+func newJobClient(baseURL string, useA2A bool) (*jobClient, error) {
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse factory URL: %w", err)
+	}
+	if (parsed.Scheme != httpScheme && parsed.Scheme != httpsScheme) || parsed.Host == "" || parsed.User != nil {
+		return nil, fmt.Errorf("factory URL must be an absolute HTTP or HTTPS URL")
+	}
 	client := &jobClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    &http.Client{Timeout: submissionHTTPTimeout},
+		http:    &http.Client{Timeout: submissionHTTPTimeout, Transport: credentialTransport{origin: parsed, token: os.Getenv(apiauth.EnvServiceToken)}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 	if useA2A {
 		client.a2a = a2aclient.NewJSONRPCTransport(client.baseURL+"/a2a", client.http)
+	} else {
+		client.rest, err = wire.NewClient(client.baseURL, wire.WithHTTPClient(client.http))
+		if err != nil {
+			return nil, fmt.Errorf("create factory client: %w", err)
+		}
 	}
-	return client
+	return client, nil
 }
 
 func (client *jobClient) submit(ctx context.Context, job factoryapi.Request) (factoryapi.Submission, error) {
 	if client.a2a == nil {
-		var submission factoryapi.Submission
-		err := client.request(ctx, http.MethodPost, "/jobs", job, &submission)
-		return submission, err
+		response, err := client.rest.SubmitJob(ctx, toWireRequest(job))
+		if err != nil {
+			return factoryapi.Submission{}, err
+		}
+		defer response.Body.Close()
+		if err := checkRESTResponse(response, http.StatusAccepted); err != nil {
+			return factoryapi.Submission{}, err
+		}
+		var submission wire.Submission
+		if err := json.NewDecoder(response.Body).Decode(&submission); err != nil {
+			return factoryapi.Submission{}, err
+		}
+		return factoryapi.Submission{JobID: submission.JobId, StatusURL: submission.StatusUrl}, nil
 	}
 
 	text := job.Inputs[operations.FieldTask]
@@ -69,8 +100,19 @@ func (client *jobClient) submit(ctx context.Context, job factoryapi.Request) (fa
 func (client *jobClient) status(ctx context.Context, id string) (factoryapi.Status, error) {
 	var status factoryapi.Status
 	if client.a2a == nil {
-		err := client.request(ctx, http.MethodGet, "/jobs/"+id, nil, &status)
-		return status, err
+		response, err := client.rest.GetJob(ctx, id)
+		if err != nil {
+			return status, err
+		}
+		defer response.Body.Close()
+		if err := checkRESTResponse(response, http.StatusOK); err != nil {
+			return status, err
+		}
+		var body wire.JobStatus
+		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+			return status, err
+		}
+		return fromWireStatus(body), nil
 	}
 
 	task, err := client.a2a.GetTask(ctx, &a2a.TaskQueryParams{ID: a2a.TaskID(id)})
@@ -91,29 +133,16 @@ func (client *jobClient) status(ctx context.Context, id string) (factoryapi.Stat
 	return status, err
 }
 
-func (client *jobClient) request(ctx context.Context, method, path string, input, output any) error {
-	var body io.Reader
-	if input != nil {
-		data, err := json.Marshal(input)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(data)
+func checkRESTResponse(response *http.Response, expected int) error {
+	if response.StatusCode == expected {
+		return nil
 	}
-	request, err := http.NewRequestWithContext(ctx, method, client.baseURL+path, body)
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	response, err := client.http.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-
 	if response.StatusCode >= 300 {
-		data, _ := io.ReadAll(io.LimitReader(response.Body, 4096))
+		data, err := io.ReadAll(io.LimitReader(response.Body, responseErrorLimit))
+		if err != nil {
+			return fmt.Errorf("read HTTP %d response: %w", response.StatusCode, err)
+		}
 		return fmt.Errorf("HTTP %d: %s", response.StatusCode, data)
 	}
-	return json.NewDecoder(response.Body).Decode(output)
+	return fmt.Errorf("unexpected HTTP status %d", response.StatusCode)
 }

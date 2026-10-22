@@ -106,7 +106,7 @@ Docker Compose 2.24.4 or newer is needed for the override file's `!override` tag
 ```sh
 docker compose -p briquettes-test -f compose.yaml -f compose.mock.yaml \
   up --build -d --wait
-FACTORY_INTEGRATION=1 go test ./tests/integration -v -timeout 5m
+API_SERVICE_TOKEN=local-development-api FACTORY_INTEGRATION=1 go test ./tests/integration -v -timeout 5m
 # Stop this test stack while retaining its data:
 docker compose -p briquettes-test -f compose.yaml -f compose.mock.yaml \
   down
@@ -118,8 +118,23 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 
 ## Submit over HTTP or A2A
 
+All REST operations and `/a2a` require `Authorization: Bearer <API_SERVICE_TOKEN>`, except
+GET/HEAD `/health`, `/`, and `/.well-known/agent-card.json`. Missing or invalid
+credentials return 401 with a Bearer challenge. The agent card advertises the
+same bearer scheme. Callers use `API_SERVICE_URL` as their API base URL; `submit --url` overrides
+that setting. The API uses `PUBLIC_URL` for advertised links and discovery.
+The optional `submit` CLI reads `API_SERVICE_TOKEN` for both REST and
+A2A, binds it to the configured API origin, and refuses redirects. Workers use
+that same service credential for HTTP publication. Filtering inherited environment
+variables is not credential isolation against arbitrary code running in a worker
+pod.
+
+Compose reads `.env` for its containers; it does not export those values into a
+host shell. Export the same configured token before using host clients:
+
 ```sh
-curl -fsS http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{
+export API_SERVICE_TOKEN=local-development-api # replace if configured differently
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{
   "job_id": "change-1",
   "workflow": "software-change",
   "inputs": {
@@ -130,8 +145,8 @@ curl -fsS http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{
     "issue_url": "https://trollee.example/issues/123"
   }
 }'
-curl -fsS http://localhost:8000/jobs/change-1
-curl -fsS -X POST http://localhost:8000/jobs/change-1/cancel
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/jobs/change-1
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/jobs/change-1/cancel
 ```
 
 Submission returns 202 after Temporal accepts it. Status exposes
@@ -149,6 +164,53 @@ The A2A agent card is at `/.well-known/agent-card.json`. A2A 0.3 supports
 Inputs are explicit in both transports; message text does not populate `task`.
 Reusing a `messageId` produces the same job ID. Result metadata contains the same
 factory status as HTTP.
+
+## REST contract and Go client
+
+Edit [api/openapi.yaml](api/openapi.yaml) before changing REST behavior. Regenerate
+the checked-in Go types, strict server interfaces/routing, embedded specification,
+and public client with the pinned tool using Go 1.27.1, matching `go.mod`, CI
+and the container builds:
+
+```sh
+go generate ./api
+```
+
+Generated code lives in `pkg/factoryapi/api.gen.go`; do not edit it directly. CI
+validates the contract and rejects generation changes. The HTTP handlers use
+`net/http` and validate requests against the embedded contract. A2A routing and
+messages remain owned by the A2A SDK.
+
+Go callers can import `github.com/ember-workbench/briquettes/pkg/factoryapi`:
+
+```go
+token := os.Getenv("API_SERVICE_TOKEN")
+client, err := factoryapi.NewClient("http://localhost:8000",
+    factoryapi.WithHTTPClient(&http.Client{
+        Timeout: 45 * time.Second,
+        CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+    }),
+    factoryapi.WithRequestEditorFn(func(_ context.Context, request *http.Request) error {
+        request.Header.Set("Authorization", "Bearer " + token)
+        return nil
+    }))
+if err != nil {
+    return err
+}
+response, err := client.GetJob(ctx, "change-1")
+if err != nil {
+    return err
+}
+defer response.Body.Close()
+// Check response.StatusCode before decoding into factoryapi.JobStatus.
+```
+
+The raw client operations return an HTTP response whose body the caller owns.
+For artifacts, use `DownloadArtifact`, check the status, stream `response.Body`
+to its destination with `io.Copy`, and close it on every path. Convenience
+`WithResponses` methods buffer bodies, so prefer raw operations for downloads or
+when applying response-size limits. This contract covers the existing job API;
+the execution-history endpoints use the same service credential.
 
 ## Configuration and responsibility boundaries
 
@@ -241,7 +303,7 @@ Implementation binds repository/base/working branch and an optional candidate;
 review binds a required candidate and optional matching passed CI report.
 
 The source repository always lives in `workspace/`. Visit metadata, accepted
-answers, logs, intents, and reviewer `notes/` live beside it. Notes survive retries
+answers, intents, and reviewer `notes/` live beside it. Notes survive retries
 of that visit; they are not carried into another visit. A filesystem lock
 serializes writers for one visit. Deployments own durable volumes and fencing.
 Coder and reviewer have separate volumes and exchange published Git references,
@@ -320,11 +382,59 @@ decisions and test runs; some describe behavior that has since changed.
 The CLI's [`gh run view`](https://cli.github.com/manual/gh_run_view) and
 [paginated API](https://cli.github.com/manual/gh_api) supply exact CI run data.
 
+## API service database
+
+`DATABASE_URL` configures PostgreSQL persistence for the API service. History is
+one consumer, not a separate database. The API owns the pool and service schema
+compatibility check; feature repositories receive that pool. Run `migrate` with
+the same `DATABASE_URL` before starting the API. Migrations remain immutable and
+currently use PostgreSQL's `public` schema.
+
+Development and CI Compose use `api-db`, database/owner `briquettes_api`,
+and the `api-data` volume. `DATABASE_PASSWORD` sets the development password.
+For Kubernetes, the service can consume the application URI generated by CNPG
+for cluster `briquettes-api-cnpg`, with database/owner `briquettes_api`.
+The API reads `API_TOKEN`; outgoing workers and clients read
+`API_SERVICE_TOKEN`. Both names carry the same credential value. Compose maps
+its single configured `API_TOKEN` value into the appropriate container variable;
+workers do not receive database credentials.
+
+`API_TOKEN` authenticates the service independently of the database. Without a
+configured token the API starts for health/discovery, while protected operations
+fail closed with 503. With a token and no `DATABASE_URL`, stateless authenticated
+job and artifact operations remain available. A configured service database is
+always schema-checked; history starts only when both the pool and token exist.
+
+See [execution history](docs/execution-history.md) for feature-specific settings
+and [storage ownership](docs/operations/storage-and-recovery.md) for recovery.
+
+## Structured logs
+
+API, orchestrator, and worker processes write JSON logs to stdout using
+`log/slog`; Temporal SDK logs use the same logger. Container log scraping can
+send these records to Loki.
+
+Each HTTP request has its own `request_id`. Once known, validated `job_id` and
+`workflow` fields enrich downstream context-aware logs and the request completion
+record. Job IDs are assigned before repository workflow loading. Activity logs
+carry `job_id`, `step_id`, `visit`, `worker_id`, `worker_revision`, and
+`workflow_digest`, plus `activity_id`, `activity_type`, `scheduler_run_id` and
+`attempt` from Temporal. Activity failures preserve the original error for retry
+classification. These scopes are rebuilt at process boundaries from explicit
+job/invocation data. Workflow code uses Temporal's replay-aware logger.
+
+Process stdout/stderr reach their matching container streams independently of
+history capture, including Claude. JSON log entries carry base64 bytes in at most
+16 KiB input chunks, stream identity, byte offset and available job/session
+correlation. Codex and mock originals, supplied context, final answers and
+acceptance outcomes reach the API through authenticated HTTP. See [execution history](docs/execution-history.md)
+for storage, live queries, configuration, migrations and operational limits.
+
 ## Verify
 
 ```sh
 go test ./...
-go test -race ./internal/...
+go test -race ./internal/... ./pkg/... ./cmd/...
 go vet ./...
 docker compose config --quiet
 ```
@@ -332,14 +442,18 @@ docker compose config --quiet
 The shared worker image includes Git, `gh`, Go, Node.js/npm, curl, and the Codex
 and Claude CLIs. Deployment manifests can select an extended image when a worker
 needs additional runtimes. Mount configuration read-only and supply a writable
-workspace PVC and artifact location. Workers create their directories themselves;
+private workspace PVC. API artifacts have their own volume; workers keep receipts
+and the outbox inside their private workspace volumes. Workers create their directories themselves;
 no init container is required. Native CLIs run noninteractively with fresh session
 homes. Relative and dangling source symlinks are supported when their resolved
 targets remain inside the source tree; escaping links are rejected.
 
 GitHub Actions runs the [CI workflow](.github/workflows/ci.yml) on pull request
 creation/updates/reopening and pushes to `main`, using the same self-hosted runner
-scale set as Trollee. Go tests, race checks and vet run on the briquettes. The
+scale set as Trollee. `scripts/ci-go.sh` runs Go tests, race checks and vet in a
+Go container beside the Docker daemon, with its Unix socket mounted for
+Testcontainers, matching Trollee's backend tests. Formatting and generation checks
+run on the Actions briquettes. The
 [integration script](scripts/ci-integration.sh) builds the application and runs
 mock recovery/replay beside the Docker daemon, so remote Docker needs no checkout
 bind mounts or host port forwarding. Each run owns separate images, volumes and

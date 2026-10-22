@@ -61,10 +61,10 @@ func (s *Store) Put(ctx context.Context, jobID, mediaType string, source io.Read
 	if _, err := io.Copy(io.MultiWriter(f, hash), contextReader{ctx, source}); err != nil {
 		return ref, err
 	}
-	ref.Digest = hex.EncodeToString(hash.Sum(nil))
-	ref.MediaType = mediaType
-	identity := sha256.Sum256([]byte(mediaType + "\x00" + ref.Digest))
-	ref.ID = hex.EncodeToString(identity[:])
+	ref, err = NewReference(mediaType, hex.EncodeToString(hash.Sum(nil)))
+	if err != nil {
+		return ref, err
+	}
 	if err := f.Sync(); err != nil {
 		return ref, err
 	}
@@ -88,8 +88,8 @@ func (s *Store) Open(ctx context.Context, jobID string, ref Ref) (io.ReadCloser,
 	if err != nil {
 		return nil, err
 	}
-	if !digestPattern.MatchString(ref.ID) || !digestPattern.MatchString(ref.Digest) {
-		return nil, fmt.Errorf("invalid artifact reference")
+	if err := ref.Validate(); err != nil {
+		return nil, err
 	}
 	path := filepath.Join(dir, "objects", ref.ID)
 	metadata, err := os.ReadFile(path + ".json")
@@ -98,7 +98,7 @@ func (s *Store) Open(ctx context.Context, jobID string, ref Ref) (io.ReadCloser,
 	}
 	var recorded Ref
 	if err := json.Unmarshal(metadata, &recorded); err != nil || recorded != ref {
-		return nil, fmt.Errorf("artifact manifest mismatch")
+		return nil, fmt.Errorf("%w: manifest mismatch", ErrIntegrity)
 	}
 	f, err := os.Open(path + ".data")
 	if err != nil {
@@ -111,13 +111,13 @@ func (s *Store) Open(ctx context.Context, jobID string, ref Ref) (io.ReadCloser,
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != ref.Digest {
 		f.Close()
-		return nil, fmt.Errorf("artifact digest mismatch")
+		return nil, fmt.Errorf("%w: digest mismatch", ErrIntegrity)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		f.Close()
 		return nil, err
 	}
-	return f, nil
+	return &contextReadCloser{contextReader: contextReader{ctx, f}, Closer: f}, nil
 }
 
 // Reference resolves an API-visible opaque ID through its trusted manifest.
@@ -172,6 +172,11 @@ func writeAtomic(path string, data []byte) error {
 type contextReader struct {
 	ctx    context.Context
 	reader io.Reader
+}
+
+type contextReadCloser struct {
+	contextReader
+	io.Closer
 }
 
 func (r contextReader) Read(p []byte) (int, error) {

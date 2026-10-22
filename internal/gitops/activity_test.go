@@ -41,7 +41,7 @@ func fixture(t *testing.T) (*Activities, string) {
 	testGit(t, seed, "push", remote, "main")
 	manager, _ := workspace.New(filepath.Join(root, "workspaces"), "coder")
 	store, _ := artifact.New(filepath.Join(root, "artifacts"))
-	a := &Activities{Workspaces: manager, Artifacts: store, Client: &Client{GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}}
+	a := &Activities{Workspaces: manager, Receipts: store, Client: &Client{GitEnv: []string{"GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=url." + remote + ".insteadOf", "GIT_CONFIG_VALUE_0=https://github.com/example/project.git", "GIT_CONFIG_KEY_1=commit.gpgsign", "GIT_CONFIG_VALUE_1=false"}}}
 	return a, remote
 }
 func invocation(step string) execution.Invocation {

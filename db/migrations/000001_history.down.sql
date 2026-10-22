@@ -1,0 +1,11 @@
+DROP TABLE collector_executions;
+DROP TABLE collector_state;
+DROP TABLE execution_events;
+DROP TABLE source_processing;
+DROP TABLE source_records;
+DROP TABLE agent_sessions;
+DROP TABLE activity_attempts;
+DROP TABLE step_visits;
+DROP TABLE executions;
+DROP TABLE jobs;
+DROP TABLE history_publication;

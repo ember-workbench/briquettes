@@ -2,13 +2,19 @@
 package temporalconfig
 
 import (
+	"log/slog"
 	"os"
 
 	"go.temporal.io/sdk/client"
+	temporallog "go.temporal.io/sdk/log"
 )
 
 func Options() client.Options {
-	return client.Options{HostPort: setting("TEMPORAL_ADDRESS", "localhost:7233"), Namespace: setting("TEMPORAL_NAMESPACE", "briquettes")}
+	return client.Options{
+		HostPort:  setting("TEMPORAL_ADDRESS", "localhost:7233"),
+		Namespace: setting("TEMPORAL_NAMESPACE", "briquettes"),
+		Logger:    temporallog.NewStructuredLogger(slog.Default()),
+	}
 }
 
 func setting(name, fallback string) string {
