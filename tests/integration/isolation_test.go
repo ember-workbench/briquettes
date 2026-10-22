@@ -62,7 +62,7 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	base := env("FACTORY_URL", "http://localhost:18000")
+	base := env("API_SERVICE_URL", "http://localhost:18000")
 	publisher, err := factoryclient.New(base, os.Getenv(apiauth.EnvServiceToken))
 	require.NoError(t, err)
 	client, err := wire.NewClientWithResponses(base, wire.WithRequestEditorFn(authorizeAPIRequest))
@@ -124,7 +124,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	requireIsolationStack(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	base := env("FACTORY_URL", "http://localhost:18000")
+	base := env("API_SERVICE_URL", "http://localhost:18000")
 	job := fmt.Sprintf("report-%d", time.Now().UnixNano())
 	compose(t, "stop", "coder")
 	t.Cleanup(func() { compose(t, "start", "api", "coder") })

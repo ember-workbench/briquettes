@@ -14,9 +14,12 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/agent"
 	factoryapi "github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/factoryclient"
 	"github.com/ember-workbench/briquettes/internal/operations"
 	"github.com/ember-workbench/briquettes/internal/workflowpath"
 )
+
+const defaultAPIServiceURL = "http://localhost:8000"
 
 func main() {
 	exitCode, err := run()
@@ -28,9 +31,9 @@ func main() {
 }
 
 func run() (int, error) {
-	baseURL := os.Getenv("FACTORY_URL")
+	baseURL := os.Getenv(factoryclient.EnvServiceURL)
 	if baseURL == "" {
-		baseURL = "http://localhost:8000"
+		baseURL = defaultAPIServiceURL
 	}
 	url := flag.String("url", baseURL, "Factory API URL")
 	useA2A := flag.Bool("a2a", false, "Use the official A2A client for submission and polling")

@@ -10,7 +10,7 @@ x-worker: &worker
     TEMPORAL_ADDRESS: temporal:7233
     TEMPORAL_NAMESPACE: default
     WORKSPACE_ROOT: /workspaces
-    HISTORY_INGEST_URL: http://api:8000
+    API_SERVICE_URL: http://api:8000
     API_SERVICE_TOKEN: synthetic-ingestion
 
 services:
@@ -144,7 +144,7 @@ services:
     environment:
       FACTORY_INTEGRATION: '1'
       API_SERVICE_TOKEN: synthetic-ingestion
-      FACTORY_URL: http://api:8000
+      API_SERVICE_URL: http://api:8000
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       FACTORY_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME}

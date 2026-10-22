@@ -121,7 +121,9 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 All REST operations and `/a2a` require `Authorization: Bearer <API_SERVICE_TOKEN>`, except
 GET/HEAD `/health`, `/`, and `/.well-known/agent-card.json`. Missing or invalid
 credentials return 401 with a Bearer challenge. The agent card advertises the
-same bearer scheme. The optional `submit` CLI reads `API_SERVICE_TOKEN` for both REST and
+same bearer scheme. Callers use `API_SERVICE_URL` as their API base URL; `submit --url` overrides
+that setting. The API uses `PUBLIC_URL` for advertised links and discovery.
+The optional `submit` CLI reads `API_SERVICE_TOKEN` for both REST and
 A2A, binds it to the configured API origin, and refuses redirects. Workers use
 that same service credential for HTTP publication. Filtering inherited environment
 variables is not credential isolation against arbitrary code running in a worker

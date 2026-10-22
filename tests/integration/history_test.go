@@ -25,7 +25,7 @@ func queueDuringAPIOutage(t *testing.T, jobID string) []string {
 	}, 60*time.Second, 250*time.Millisecond, "new session records must remain queued while API is stopped")
 	compose(t, "start", "api")
 	require.Eventually(t, func() bool {
-		response, err := apiGet(env("FACTORY_URL", "http://localhost:18000") + "/health")
+		response, err := apiGet(env("API_SERVICE_URL", "http://localhost:18000") + "/health")
 		if err != nil {
 			return false
 		}

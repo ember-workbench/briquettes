@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCaptureConfigurationRequiresBothIngestionSettings(t *testing.T) {
-	t.Setenv("HISTORY_INGEST_URL", "")
+func TestCaptureConfigurationRequiresAPIServiceSettings(t *testing.T) {
+	t.Setenv("API_SERVICE_URL", "")
 	t.Setenv("API_SERVICE_TOKEN", "")
 	t.Setenv("API_TOKEN", "server-only-token")
 	t.Setenv("HISTORY_OUTBOX_DIR", "")
@@ -16,7 +16,7 @@ func TestCaptureConfigurationRequiresBothIngestionSettings(t *testing.T) {
 	config, err := LoadConfig("/workspaces")
 	require.NoError(t, err)
 	require.False(t, config.Enabled())
-	t.Setenv("HISTORY_INGEST_URL", "http://api:8000")
+	t.Setenv("API_SERVICE_URL", "http://api:8000")
 	_, err = LoadConfig("/workspaces")
 	require.Error(t, err)
 	t.Setenv("API_SERVICE_TOKEN", "secret")

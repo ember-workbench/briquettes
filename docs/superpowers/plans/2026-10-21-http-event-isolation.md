@@ -1,5 +1,8 @@
 # HTTP event delivery and storage isolation implementation plan
 
+> Historical implementation plan. Shared API connection/authentication settings
+> have since changed; use the current [README](../../../README.md) for configuration.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Deliver complete original agent events and reports over HTTP while removing shared worker/API storage and terminal archives.
@@ -268,5 +271,25 @@ Verification does not establish deployed Grafana/Loki delivery or retention, phy
 
 API database ownership was subsequently corrected: `DATABASE_URL` configures the
 API service database, with history receiving the service-owned pool. Database-only
-API startup is independent of the history ingestion token. See the focused
+API startup is independent of history components. See the focused
 [implementation and verification record](../verification/2026-10-21-api-service-database.md).
+
+
+## API service connection naming follow-up
+
+The shared caller address is now `API_SERVICE_URL` for workers, submit, and
+integration clients. It replaces both `HISTORY_INGEST_URL` and `FACTORY_URL`,
+without aliases. The client package owns the configuration constant. Callers
+continue to read `API_SERVICE_TOKEN`; the server reads `API_TOKEN`. `PUBLIC_URL`
+remains the server's advertised address, and history outbox settings/paths retain
+their feature-specific meaning. The audit covered active Go configuration,
+Compose, homelab, current docs/examples, and PR descriptions; old settings remain
+only in explicitly historical records. Independent review found no omissions.
+
+The configuration regression failed before the loader change, then focused
+capture/client/submit/worker tests passed. Full `scripts/ci-go.sh` passed all
+ordinary/race/vet checks (PostgreSQL 27.866s / 29.994s). Full
+`scripts/ci-integration.sh` passed in 138.523s with the new caller URL setting,
+including REST/A2A recovery, distinct storage, streaming and report replacement.
+Homelab rendering/schema checks passed. No HTTP contract, authentication policy,
+SQL schema, filesystem paths, workflow flags, or deployed cluster state changed.

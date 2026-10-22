@@ -30,7 +30,6 @@ const (
 	FormatNameLimit              = 128
 	FormatVersionLimit           = 32
 	ProviderReferenceLimit       = 256
-	EnvIngestURL                 = "HISTORY_INGEST_URL"
 )
 
 var (

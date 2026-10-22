@@ -13,7 +13,7 @@ x-service: &service
 x-agent-env: &agent-env
   <<: *temporal-env
   WORKSPACE_ROOT: /workspaces
-  HISTORY_INGEST_URL: http://api:8000
+  API_SERVICE_URL: http://api:8000
   API_SERVICE_TOKEN: ${API_TOKEN:-local-development-api}
   CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -141,7 +141,7 @@ services:
     profiles: ["tools"]
     entrypoint: ["submit"]
     environment:
-      FACTORY_URL: http://api:8000
+      API_SERVICE_URL: http://api:8000
       API_SERVICE_TOKEN: ${API_TOKEN:-local-development-api}
 
 volumes:

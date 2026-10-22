@@ -13,6 +13,9 @@ import (
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
+// EnvServiceURL selects the API endpoint used by outgoing clients.
+const EnvServiceURL = "API_SERVICE_URL"
+
 const (
 	UploadTimeout    = 2 * time.Minute
 	IngestTimeout    = 10 * time.Second

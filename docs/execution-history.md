@@ -34,7 +34,7 @@ API starts for public health/discovery but every protected operation returns 503
 History starts only when the API has both its pool and service token. There is no
 history-specific credential, enable flag or alternate database URL.
 
-Agent workers need `HISTORY_INGEST_URL` (the API base URL) and the matching
+Agent workers need `API_SERVICE_URL` (the API base URL) and the matching
 `API_SERVICE_TOKEN`, carrying the API's `API_TOKEN` value. They have no
 database credentials. Without these settings,
 event history is disabled and reports fail before model launch because no content

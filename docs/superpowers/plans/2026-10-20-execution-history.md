@@ -1,5 +1,8 @@
 # Execution History Implementation Plan
 
+> Historical implementation plan. Shared API connection/authentication settings
+> have since changed; use the current [README](../../../README.md) for configuration.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Durably capture Codex and scheduler evidence centrally and expose

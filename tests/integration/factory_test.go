@@ -33,7 +33,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	api := env("FACTORY_URL", "http://localhost:18000")
+	api := env("API_SERVICE_URL", "http://localhost:18000")
 	id := fmt.Sprintf("recovery-%d", time.Now().UnixNano())
 	job := factoryapi.Request{ID: id, Workflow: "software-change", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "working_branch": "factory/" + id, "task": fixtureTask}}
 	data, err := json.Marshal(job)

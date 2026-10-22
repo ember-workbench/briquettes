@@ -15,7 +15,7 @@ import (
 var apiHTTPClient = &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 
 func authorizeAPIRequest(_ context.Context, r *http.Request) error {
-	base, err := url.Parse(env("FACTORY_URL", "http://localhost:18000"))
+	base, err := url.Parse(env("API_SERVICE_URL", "http://localhost:18000"))
 	if err != nil {
 		return err
 	}

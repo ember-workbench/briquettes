@@ -19,7 +19,7 @@ const (
 
 func TestAPIStartsWithServiceDatabaseWithoutHistory(t *testing.T) {
 	requireIsolationStack(t)
-	base := env("FACTORY_URL", "http://localhost:18000")
+	base := env("API_SERVICE_URL", "http://localhost:18000")
 	waitHealthy := func() {
 		require.Eventually(t, func() bool {
 			response, err := apiGet(base + "/health")
