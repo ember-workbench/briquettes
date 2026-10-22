@@ -104,7 +104,7 @@ func TestWorkerPrivateReceipts(t *testing.T) {
 	t.Setenv("ARTIFACT_DIR", "")
 	t.Setenv("AGENT_BACKEND", "mock")
 	t.Setenv("HISTORY_INGEST_URL", "")
-	t.Setenv("HISTORY_INGEST_TOKEN", "")
+	t.Setenv("API_SERVICE_TOKEN", "")
 	c, err := loadConfig()
 	require.NoError(t, err)
 	inv := execution.Invocation{JobID: "job", StepID: "step", Visit: 1, WorkerID: "coder"}
@@ -123,7 +123,7 @@ func TestClaudeUsesPairedPublisherSettingsWithoutCapture(t *testing.T) {
 	t.Setenv("AGENT_BACKEND", "claude")
 	t.Setenv("ANTHROPIC_API_KEY", "test")
 	t.Setenv("HISTORY_INGEST_URL", "")
-	t.Setenv("HISTORY_INGEST_TOKEN", "token")
+	t.Setenv("API_SERVICE_TOKEN", "token")
 	_, err := loadConfig()
 	require.ErrorContains(t, err, "configured together")
 	t.Setenv("HISTORY_INGEST_URL", "http://api:8000")

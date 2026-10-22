@@ -30,7 +30,6 @@ const (
 	FormatNameLimit              = 128
 	FormatVersionLimit           = 32
 	ProviderReferenceLimit       = 256
-	EnvIngestToken               = "HISTORY_INGEST_TOKEN"
 	EnvIngestURL                 = "HISTORY_INGEST_URL"
 )
 

@@ -28,10 +28,11 @@ func (*acceptingJobs) Cancel(context.Context, string) error { return nil }
 func (*acceptingJobs) Health(context.Context) error         { return nil }
 
 func TestConfiguredClientTransportParity(t *testing.T) {
+	t.Setenv("API_SERVICE_TOKEN", "shared-secret")
 	expected := factoryapi.Request{ID: "job", Workflow: "triage", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "feature/base", "working_branch": "feature/task", "task": "investigate", "issue_url": "https://trollee.example/issues/123"}}
 	for _, a2a := range []bool{false, true} {
 		jobs := &acceptingJobs{}
-		server := httptest.NewServer(factoryapi.NewHandler(jobs, factoryapi.Config{}))
+		server := httptest.NewServer(factoryapi.NewHandler(jobs, factoryapi.Config{Token: "shared-secret"}))
 		defer server.Close()
 		client, err := newJobClient(server.URL, a2a)
 		require.NoError(t, err)
@@ -123,4 +124,44 @@ func TestRESTClientCancellation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("canceled request did not stop")
 	}
+}
+
+func TestSubmitClientSendsServiceTokenForBothTransports(t *testing.T) {
+	t.Setenv("API_SERVICE_TOKEN", "shared-secret")
+	for _, a2a := range []bool{false, true} {
+		jobs := &acceptingJobs{}
+		handler := factoryapi.NewHandler(jobs, factoryapi.Config{Token: "shared-secret"})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			require.Equal(t, "Bearer shared-secret", r.Header.Get("Authorization"))
+			handler.ServeHTTP(w, r)
+		}))
+		client, err := newJobClient(server.URL, a2a)
+		require.NoError(t, err)
+		_, err = client.submit(context.Background(), factoryapi.Request{ID: "job", Workflow: "triage", Inputs: map[string]string{}})
+		require.NoError(t, err)
+		_, err = client.status(context.Background(), "job")
+		require.NoError(t, err)
+		server.Close()
+	}
+}
+func TestSubmitClientDoesNotFollowRedirectsOrSendToOtherOrigins(t *testing.T) {
+	t.Setenv("API_SERVICE_TOKEN", "shared-secret")
+	foreignCalls := 0
+	foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		foreignCalls++
+		require.Empty(t, r.Header.Get("Authorization"))
+	}))
+	defer foreign.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, foreign.URL, http.StatusFound) }))
+	defer server.Close()
+	client, err := newJobClient(server.URL, false)
+	require.NoError(t, err)
+	response, err := client.http.Get(server.URL)
+	require.NoError(t, err)
+	response.Body.Close()
+	require.Equal(t, 302, response.StatusCode)
+	require.Zero(t, foreignCalls)
+	_, err = client.http.Get(foreign.URL)
+	require.Error(t, err)
+	require.Zero(t, foreignCalls)
 }

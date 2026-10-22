@@ -2,6 +2,7 @@ package harness
 
 import (
 	"fmt"
+	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"os"
 	"path/filepath"
 )
@@ -58,7 +59,7 @@ func (briquettes *Briquettes) sessionEnvironment(dir string) []string {
 	allowed = append(allowed, briquettes.config.PassEnv...)
 	env := []string{}
 	for _, key := range allowed {
-		if key == envSessionHome || key == envCodexHome || key == envClaudeConfigDirectory {
+		if key == apiauth.EnvToken || key == apiauth.EnvServiceToken || key == envSessionHome || key == envCodexHome || key == envClaudeConfigDirectory {
 			continue
 		}
 		if value, ok := os.LookupEnv(key); ok {

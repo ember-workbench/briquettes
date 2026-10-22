@@ -32,7 +32,7 @@ func TestCanceledArtifactStreamAbortsConnection(t *testing.T) {
 	contents := strings.Repeat("artifact bytes\n", 20000)
 	ref, err := store.Put(context.Background(), "job", "text/plain", strings.NewReader(contents))
 	require.NoError(t, err)
-	handler := NewHandler(&restJobs{}, Config{Artifacts: store})
+	handler := authenticatedTestHandler(&restJobs{}, Config{Artifacts: store})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()

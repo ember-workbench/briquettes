@@ -9,7 +9,8 @@ import (
 
 func TestCaptureConfigurationRequiresBothIngestionSettings(t *testing.T) {
 	t.Setenv("HISTORY_INGEST_URL", "")
-	t.Setenv("HISTORY_INGEST_TOKEN", "")
+	t.Setenv("API_SERVICE_TOKEN", "")
+	t.Setenv("API_TOKEN", "server-only-token")
 	t.Setenv("HISTORY_OUTBOX_DIR", "")
 	t.Setenv("HISTORY_OUTBOX_CAPACITY_BYTES", "")
 	config, err := LoadConfig("/workspaces")
@@ -18,7 +19,7 @@ func TestCaptureConfigurationRequiresBothIngestionSettings(t *testing.T) {
 	t.Setenv("HISTORY_INGEST_URL", "http://api:8000")
 	_, err = LoadConfig("/workspaces")
 	require.Error(t, err)
-	t.Setenv("HISTORY_INGEST_TOKEN", "secret")
+	t.Setenv("API_SERVICE_TOKEN", "secret")
 	config, err = LoadConfig("/workspaces")
 	require.NoError(t, err)
 	require.True(t, config.Enabled())

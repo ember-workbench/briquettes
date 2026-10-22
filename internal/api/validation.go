@@ -44,10 +44,19 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 	if err := spec.Validate(context.Background()); err != nil {
 		panic(fmt.Errorf("validate embedded REST contract: %w", err))
 	}
+	// Authentication belongs to the common HTTP boundary. kin-openapi buffers
+	// request bodies before its security callback, including unused GET bodies.
+	// Keep the validated contract intact on disk and clear security only on this
+	// private validation copy so schema validation never duplicates authentication.
+	spec.Security = nil
+	for _, path := range spec.Paths.Map() {
+		for _, operation := range path.Operations() {
+			operation.Security = nil
+		}
+	}
 	// The deployed origin is configuration, not a restriction in the contract.
 	spec.Servers = nil
 	validate := requestvalidator.OapiRequestValidatorWithOptions(spec, &requestvalidator.Options{
-		Options: openapi3filter.Options{AuthenticationFunc: historyAuthentication},
 		ErrorHandlerWithOpts: func(ctx context.Context, err error, w http.ResponseWriter, r *http.Request, _ requestvalidator.ErrorHandlerOpts) {
 			status := http.StatusBadRequest
 			var schemaErr *openapi3.SchemaError
@@ -57,9 +66,8 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 			writeError(ctx, w, status, fmt.Errorf("invalid request: %w", err))
 		},
 	})
-	// kin-openapi buffers request bodies during security validation even when
-	// ExcludeRequestBody is set. Authentication has already run; validate the
-	// upload path/headers against an independent operation without security.
+	// Upload path/header validation excludes its streaming body. The common
+	// HTTP boundary authenticates this independent validation copy as well.
 	uploadSpec, err := wire.GetSpec()
 	if err != nil {
 		panic(err)
@@ -68,7 +76,7 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 	noSecurity := openapi3.SecurityRequirements{}
 	uploadSpec.Paths.Value("/internal/jobs/{id}/artifacts").Post.Security = &noSecurity
 	uploadValidate := requestvalidator.OapiRequestValidatorWithOptions(uploadSpec, &requestvalidator.Options{
-		Options: openapi3filter.Options{AuthenticationFunc: historyAuthentication, ExcludeRequestBody: true},
+		Options: openapi3filter.Options{ExcludeRequestBody: true},
 		ErrorHandlerWithOpts: func(ctx context.Context, err error, w http.ResponseWriter, r *http.Request, _ requestvalidator.ErrorHandlerOpts) {
 			writeError(ctx, w, http.StatusBadRequest, err)
 		},
@@ -102,7 +110,7 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeError(r.Context(), w, http.StatusBadRequest, err)
 		},
-		Middlewares: []wire.MiddlewareFunc{routeValidate, artifactUploadBody, requestCompatibility, historyAuthorization(config)},
+		Middlewares: []wire.MiddlewareFunc{routeValidate, artifactUploadBody, requestCompatibility},
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		response, ok := w.(*statusWriter)

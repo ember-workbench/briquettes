@@ -29,7 +29,7 @@ func TestRequestLogsCarryGeneratedJobIDBeforeRepositoryIO(t *testing.T) {
 	slog.SetDefault(slog.New(logging.NewHandler(slog.NewJSONHandler(&output, nil))))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	jobs := &TemporalJobs{Loader: failingLogLoader{}}
-	handler := NewHandler(jobs, Config{})
+	handler := authenticatedTestHandler(jobs, Config{})
 	request := httptest.NewRequest(http.MethodPost, "/jobs", strings.NewReader(`{"workflow":"triage","inputs":{"repository":"https://github.com/example/project.git","base_branch":"main"}}`))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)

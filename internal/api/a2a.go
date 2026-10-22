@@ -14,6 +14,7 @@ import (
 
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2asrv"
+	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/logging"
 )
@@ -163,6 +164,8 @@ func a2aError(err error) error {
 
 func agentCard(publicURL string) *a2a.AgentCard {
 	return &a2a.AgentCard{
+		Security:           []a2a.SecurityRequirements{{a2a.SecuritySchemeName(apiauth.SecuritySchemeName): {}}},
+		SecuritySchemes:    a2a.NamedSecuritySchemes{a2a.SecuritySchemeName(apiauth.SecuritySchemeName): a2a.HTTPAuthSecurityScheme{Scheme: apiauth.Scheme}},
 		Name:               "software_factory",
 		Description:        "Run configured durable workflows using ordinary activities and agent operations.",
 		Version:            "1.0.0",

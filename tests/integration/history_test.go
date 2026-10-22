@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"net/http"
 	"os/exec"
 	"strings"
 	"testing"
@@ -26,7 +25,7 @@ func queueDuringAPIOutage(t *testing.T, jobID string) []string {
 	}, 60*time.Second, 250*time.Millisecond, "new session records must remain queued while API is stopped")
 	compose(t, "start", "api")
 	require.Eventually(t, func() bool {
-		response, err := http.Get(env("FACTORY_URL", "http://localhost:18000") + "/health")
+		response, err := apiGet(env("FACTORY_URL", "http://localhost:18000") + "/health")
 		if err != nil {
 			return false
 		}
@@ -38,7 +37,7 @@ func queueDuringAPIOutage(t *testing.T, jobID string) []string {
 
 func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, jobID string, queuedIDs []string) {
 	t.Helper()
-	client, err := wire.NewClientWithResponses(baseURL)
+	client, err := wire.NewClientWithResponses(baseURL, wire.WithRequestEditorFn(authorizeAPIRequest))
 	require.NoError(t, err)
 	var view *wire.JobHistory
 	require.Eventually(t, func() bool {

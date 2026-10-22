@@ -7,11 +7,6 @@ import (
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
-const (
-	AuthorizationHeader = "Authorization"
-	AuthorizationScheme = "Bearer"
-)
-
 func valueOf[T any](value *T) T {
 	if value != nil {
 		return *value

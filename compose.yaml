@@ -14,7 +14,7 @@ x-agent-env: &agent-env
   <<: *temporal-env
   WORKSPACE_ROOT: /workspaces
   HISTORY_INGEST_URL: http://api:8000
-  HISTORY_INGEST_TOKEN: ${HISTORY_INGEST_TOKEN:-local-development-history}
+  API_SERVICE_TOKEN: ${API_TOKEN:-local-development-api}
   CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
@@ -79,7 +79,7 @@ services:
       WORKER_DIR: /opt/factory/config/workers
       ARTIFACT_DIR: /artifacts
       DATABASE_URL: postgres://briquettes_api:${DATABASE_PASSWORD:-factory}@api-db:5432/briquettes_api?sslmode=disable
-      HISTORY_INGEST_TOKEN: ${HISTORY_INGEST_TOKEN:-local-development-history}
+      API_TOKEN: ${API_TOKEN:-local-development-api}
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
@@ -142,6 +142,7 @@ services:
     entrypoint: ["submit"]
     environment:
       FACTORY_URL: http://api:8000
+      API_SERVICE_TOKEN: ${API_TOKEN:-local-development-api}
 
 volumes:
   api-data:

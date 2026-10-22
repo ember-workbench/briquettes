@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"github.com/ember-workbench/briquettes/internal/history"
 )
 
@@ -24,9 +25,9 @@ type Config struct {
 func (c Config) Enabled() bool { return c.URL != "" && c.Token != "" }
 
 func LoadConfig(workspaceRoot string) (Config, error) {
-	c := Config{URL: os.Getenv(history.EnvIngestURL), Token: os.Getenv(history.EnvIngestToken), Directory: os.Getenv(EnvOutboxDirectory), Capacity: DefaultOutboxCapacity}
+	c := Config{URL: os.Getenv(history.EnvIngestURL), Token: os.Getenv(apiauth.EnvServiceToken), Directory: os.Getenv(EnvOutboxDirectory), Capacity: DefaultOutboxCapacity}
 	if (c.URL == "") != (c.Token == "") {
-		return Config{}, fmt.Errorf("%s and %s must be configured together", history.EnvIngestURL, history.EnvIngestToken)
+		return Config{}, fmt.Errorf("%s and %s must be configured together", history.EnvIngestURL, apiauth.EnvServiceToken)
 	}
 	if c.Directory == "" {
 		c.Directory = filepath.Join(workspaceRoot, DefaultOutboxDirectory)

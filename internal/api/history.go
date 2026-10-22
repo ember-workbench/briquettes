@@ -13,18 +13,15 @@ import (
 )
 
 const (
-	historyUnavailableMessage  = "execution history is not configured"
-	historyFailureMessage      = "execution history is unavailable"
-	historyIngestPath          = "/internal/history/records"
-	historyAuthorizationScheme = transport.AuthorizationScheme
-	historyAuthorizationHeader = transport.AuthorizationHeader
+	historyUnavailableMessage = "execution history is not configured"
+	historyFailureMessage     = "execution history is unavailable"
+	historyIngestPath         = "/internal/history/records"
 )
 
 // HistoryConfig supplies the application services at the HTTP composition seam.
 type HistoryConfig struct {
-	Ingestor    *history.Ingestor
-	Queries     *history.Queries
-	IngestToken string
+	Ingestor *history.Ingestor
+	Queries  *history.Queries
 }
 
 func (s *restServer) IngestHistoryRecords(ctx context.Context, request wire.IngestHistoryRecordsRequestObject) (wire.IngestHistoryRecordsResponseObject, error) {

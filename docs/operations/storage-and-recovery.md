@@ -20,7 +20,8 @@ Compose uses `api-db` and `api-data`, with application database/owner
 `briquettes_api`. Kubernetes can supply the CNPG-generated application URI
 from cluster `briquettes-api-cnpg` as `DATABASE_URL`. This selects a database,
 not a new SQL schema. Database credentials belong to the API and migration job;
-workers use the internal HTTP ingestion credential instead.
+workers use `API_SERVICE_TOKEN` with the same shared credential value for
+authenticated API requests instead.
 
 An outbox entry remains pending until an exact source-record receipt, including
 when upload responses are lost. Keep complete `.bundle` directories and their

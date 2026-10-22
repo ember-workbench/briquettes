@@ -37,10 +37,7 @@ func main() {
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	settings, err := loadSettings()
-	if err != nil {
-		return err
-	}
+	settings := loadSettings()
 	pool, err := openDatabase(ctx, settings.databaseURL)
 	if err != nil {
 		return err
@@ -66,19 +63,22 @@ func run() error {
 		return err
 	}
 	defer temporalClient.Close()
-	historyBackend, err := startHistory(ctx, pool, settings.history, store, temporalClient.WorkflowService(), temporalOptions.Namespace)
-	if err != nil {
-		return err
+	var historyBackend *historyRuntime
+	if pool != nil && settings.apiToken != "" {
+		historyBackend, err = startHistory(ctx, pool, store, temporalClient.WorkflowService(), temporalOptions.Namespace)
+		if err != nil {
+			return err
+		}
 	}
 	var historyTransport *api.HistoryConfig
 	if historyBackend != nil {
 		defer historyBackend.Close()
 		historyTransport = historyBackend.transport
 	}
-	return serveHTTP(ctx, &api.TemporalJobs{Client: temporalClient, Workers: workers, Loader: &repositoryworkflow.Loader{}, ExecutionTimeout: deadline}, store, historyTransport)
+	return serveHTTP(ctx, &api.TemporalJobs{Client: temporalClient, Workers: workers, Loader: &repositoryworkflow.Loader{}, ExecutionTimeout: deadline}, store, historyTransport, settings.apiToken)
 }
 
-func serveHTTP(ctx context.Context, jobs *api.TemporalJobs, store *artifact.Store, historyConfig *api.HistoryConfig) error {
+func serveHTTP(ctx context.Context, jobs *api.TemporalJobs, store *artifact.Store, historyConfig *api.HistoryConfig, token string) error {
 	publicURL := os.Getenv("PUBLIC_URL")
 	if publicURL == "" {
 		publicURL = "http://localhost:8000"
@@ -86,6 +86,7 @@ func serveHTTP(ctx context.Context, jobs *api.TemporalJobs, store *artifact.Stor
 	server := &http.Server{
 		Addr: ":8000",
 		Handler: api.NewHandler(jobs, api.Config{
+			Token:     token,
 			PublicURL: publicURL,
 			Artifacts: store,
 			History:   historyConfig,

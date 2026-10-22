@@ -14,6 +14,7 @@ import (
 	"time"
 
 	factoryapi "github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/capture"
 	"github.com/ember-workbench/briquettes/internal/factoryclient"
@@ -62,9 +63,9 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	base := env("FACTORY_URL", "http://localhost:18000")
-	publisher, err := factoryclient.New(base, "synthetic-ingestion")
+	publisher, err := factoryclient.New(base, os.Getenv(apiauth.EnvServiceToken))
 	require.NoError(t, err)
-	client, err := wire.NewClientWithResponses(base)
+	client, err := wire.NewClientWithResponses(base, wire.WithRequestEditorFn(authorizeAPIRequest))
 	require.NoError(t, err)
 	job := fmt.Sprintf("isolation-%d", time.Now().UnixNano())
 	box, err := capture.OpenOutbox(t.TempDir(), 128<<20)
@@ -130,7 +131,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	request := factoryapi.Request{ID: job, Workflow: "report-recovery", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "task": "investigate accepted-report recovery"}}
 	data, err := json.Marshal(request)
 	require.NoError(t, err)
-	response, err := http.Post(base+"/jobs", "application/json", bytes.NewReader(data))
+	response, err := apiPost(base+"/jobs", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
 	body, err := io.ReadAll(response.Body)
 	response.Body.Close()
@@ -155,7 +156,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	compose(t, "start", "api")
 	var status factoryapi.Status
 	require.Eventually(t, func() bool {
-		response, err := http.Get(base + "/jobs/" + job)
+		response, err := apiGet(base + "/jobs/" + job)
 		if err != nil {
 			return false
 		}
@@ -167,14 +168,14 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	require.Len(t, status.ExecutionResult.History, 1)
 	var ref artifact.Ref
 	require.NoError(t, json.Unmarshal(status.ExecutionResult.History[0].Result.Exports["report"], &ref))
-	response, err = http.Get(base + "/jobs/" + job + "/artifacts/" + ref.ID)
+	response, err = apiGet(base + "/jobs/" + job + "/artifacts/" + ref.ID)
 	require.NoError(t, err)
 	require.Equal(t, 200, response.StatusCode)
 	downloaded, err := io.ReadAll(response.Body)
 	response.Body.Close()
 	require.NoError(t, err)
 	require.Equal(t, "Mock investigation report from explicit task context.", string(downloaded))
-	client, err := wire.NewClientWithResponses(base)
+	client, err := wire.NewClientWithResponses(base, wire.WithRequestEditorFn(authorizeAPIRequest))
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
 		response, err := client.GetJobHistoryWithResponse(ctx, job)

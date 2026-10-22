@@ -55,7 +55,7 @@ func TestRESTResponseConformance(t *testing.T) {
 		t.Run(tc.method+" "+tc.path+" "+errorName(tc.failure), func(t *testing.T) {
 			request := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 			response := httptest.NewRecorder()
-			NewHandler(&restJobs{err: tc.failure}, Config{}).ServeHTTP(response, request)
+			authenticatedTestHandler(&restJobs{err: tc.failure}, Config{}).ServeHTTP(response, request)
 			assertRESTResponse(t, request, response)
 		})
 	}
@@ -81,7 +81,7 @@ func TestRESTStatusCollections(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodGet, "/jobs/job", nil)
 			response := httptest.NewRecorder()
-			NewHandler(&restJobs{status: tc.status}, Config{}).ServeHTTP(response, request)
+			authenticatedTestHandler(&restJobs{status: tc.status}, Config{}).ServeHTTP(response, request)
 			require.JSONEq(t, tc.want, response.Body.String())
 			assertRESTResponse(t, request, response)
 		})
@@ -101,7 +101,7 @@ func (j *deadlineJobs) Health(ctx context.Context) error {
 func TestRESTHealthDeadline(t *testing.T) {
 	jobs := &deadlineJobs{}
 	w := httptest.NewRecorder()
-	NewHandler(jobs, Config{}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
+	authenticatedTestHandler(jobs, Config{}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
 	require.Equal(t, 200, w.Code)
 	require.InDelta(t, 3.0, time.Until(jobs.deadline).Seconds(), 0.25)
 }

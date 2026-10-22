@@ -25,7 +25,7 @@ func TestGeneratedIngestionCommitsOriginalsBeforeAcknowledging(t *testing.T) {
 	repository := New(pool)
 	store, err := artifact.New(t.TempDir())
 	require.NoError(t, err)
-	server := httptest.NewServer(api.NewHandler(nil, api.Config{Artifacts: store, History: &api.HistoryConfig{Ingestor: history.NewIngestor(repository, store), Queries: history.NewQueries(repository), IngestToken: "synthetic-ingestion"}}))
+	server := httptest.NewServer(api.NewHandler(nil, api.Config{Token: "synthetic-ingestion", Artifacts: store, History: &api.HistoryConfig{Ingestor: history.NewIngestor(repository, store), Queries: history.NewQueries(repository)}}))
 	defer server.Close()
 	client, err := wire.NewClientWithResponses(server.URL, wire.WithRequestEditorFn(func(ctx context.Context, r *http.Request) error {
 		r.Header.Set("Authorization", "Bearer synthetic-ingestion")
@@ -92,7 +92,7 @@ func TestHistoryIngestionAuthorizationAndLimits(t *testing.T) {
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
 	repository := New(pool)
-	server := httptest.NewServer(api.NewHandler(nil, api.Config{History: &api.HistoryConfig{Ingestor: history.NewIngestor(repository, nil), Queries: history.NewQueries(repository), IngestToken: "synthetic-ingestion"}}))
+	server := httptest.NewServer(api.NewHandler(nil, api.Config{Token: "synthetic-ingestion", History: &api.HistoryConfig{Ingestor: history.NewIngestor(repository, nil), Queries: history.NewQueries(repository)}}))
 	defer server.Close()
 	for _, credential := range []string{"", "Bearer wrong"} {
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/internal/history/records", strings.NewReader("not json"))

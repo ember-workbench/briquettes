@@ -13,8 +13,6 @@ import (
 	"github.com/ember-workbench/briquettes/internal/schedulerhistory"
 )
 
-type historySettings struct{ ingestToken string }
-
 type historyRuntime struct {
 	transport  *api.HistoryConfig
 	repository *postgres.Repository
@@ -22,8 +20,8 @@ type historyRuntime struct {
 	done       chan struct{}
 }
 
-func startHistory(ctx context.Context, pool *pgxpool.Pool, settings historySettings, store *artifact.Store, provider schedulerhistory.Provider, namespace string) (*historyRuntime, error) {
-	if pool == nil || settings.ingestToken == "" {
+func startHistory(ctx context.Context, pool *pgxpool.Pool, store *artifact.Store, provider schedulerhistory.Provider, namespace string) (*historyRuntime, error) {
+	if pool == nil {
 		return nil, nil
 	}
 	repository := postgres.New(pool)
@@ -37,7 +35,7 @@ func startHistory(ctx context.Context, pool *pgxpool.Pool, settings historySetti
 		repository: repository,
 		cancel:     cancel,
 		done:       make(chan struct{}),
-		transport:  &api.HistoryConfig{Ingestor: history.NewIngestor(repository, store), Queries: history.NewQueries(repository), IngestToken: settings.ingestToken},
+		transport:  &api.HistoryConfig{Ingestor: history.NewIngestor(repository, store), Queries: history.NewQueries(repository)},
 	}
 	processor := history.NewProcessor(repository, store, map[string]history.Transformer{history.SourceWorker: history.WorkerTransformer{}, history.SourceCodex: history.CodexTransformer{}, history.SourceScheduler: schedulerhistory.NewTransformer(repository, store)})
 	var group sync.WaitGroup

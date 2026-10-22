@@ -32,9 +32,12 @@ func TestLiveHistoryHandoffReconnectMultipleWatchersAndHeartbeat(t *testing.T) {
 		require.NoError(t, repo.Publish(ctx, id, 0, 1, "processed", "", history.TransformResult{Events: []history.Event{{Type: "message.completed", Payload: json.RawMessage(`{"text":"` + id + `"}`)}}}))
 	}
 	publish("first")
-	server := httptest.NewServer(api.NewHandler(nil, api.Config{History: &api.HistoryConfig{Queries: history.NewQueries(repo)}}))
+	server := httptest.NewServer(api.NewHandler(nil, api.Config{Token: "synthetic-ingestion", History: &api.HistoryConfig{Queries: history.NewQueries(repo)}}))
 	defer server.Close()
-	client, err := wire.NewClientWithResponses(server.URL)
+	client, err := wire.NewClientWithResponses(server.URL, wire.WithRequestEditorFn(func(_ context.Context, r *http.Request) error {
+		r.Header.Set("Authorization", "Bearer synthetic-ingestion")
+		return nil
+	}))
 	require.NoError(t, err)
 	page, err := client.GetJobEventsWithResponse(ctx, "job", nil)
 	require.NoError(t, err)
@@ -84,7 +87,7 @@ func TestSlowHistoryReaderDisconnectsWithoutBlockingCapture(t *testing.T) {
 	require.NoError(t, repo.Publish(ctx, record.ID, 0, 1, "processed", "", history.TransformResult{Events: events}))
 	active := make(chan struct{}, 1)
 	closed := make(chan struct{}, 1)
-	server := httptest.NewUnstartedServer(api.NewHandler(nil, api.Config{History: &api.HistoryConfig{Queries: history.NewQueries(repo)}}))
+	server := httptest.NewUnstartedServer(api.NewHandler(nil, api.Config{Token: "synthetic-ingestion", History: &api.HistoryConfig{Queries: history.NewQueries(repo)}}))
 	require.NoError(t, server.Listener.Close())
 	serverConnection, connection := net.Pipe()
 	server.Listener = &pipeListener{connection: serverConnection, closed: make(chan struct{})}
@@ -105,7 +108,7 @@ func TestSlowHistoryReaderDisconnectsWithoutBlockingCapture(t *testing.T) {
 	server.Start()
 	defer server.Close()
 	defer connection.Close()
-	_, err := connection.Write([]byte("GET /jobs/job/events/stream HTTP/1.1\r\nHost: localhost\r\n\r\n"))
+	_, err := connection.Write([]byte("GET /jobs/job/events/stream HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer synthetic-ingestion\r\n\r\n"))
 	require.NoError(t, err)
 	response, err := http.ReadResponse(bufio.NewReader(connection), &http.Request{Method: http.MethodGet})
 	require.NoError(t, err)

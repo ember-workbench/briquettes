@@ -38,7 +38,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	job := factoryapi.Request{ID: id, Workflow: "software-change", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "working_branch": "factory/" + id, "task": fixtureTask}}
 	data, err := json.Marshal(job)
 	require.NoError(t, err)
-	response, err := http.Post(api+"/jobs", "application/json", bytes.NewReader(data))
+	response, err := apiPost(api+"/jobs", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
 	body, _ := io.ReadAll(response.Body)
 	response.Body.Close()
@@ -48,7 +48,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	originalWorkspace := ""
 	var queuedRecordIDs []string
 	for ctx.Err() == nil {
-		response, err = http.Get(api + "/jobs/" + id)
+		response, err = apiGet(api + "/jobs/" + id)
 		require.NoError(t, err)
 		err = json.NewDecoder(response.Body).Decode(&status)
 		response.Body.Close()
@@ -110,7 +110,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	verifyCapturedHistory(t, ctx, api, id, queuedRecordIDs)
 	// A2A submits the same coding workflow with a separate job and branch.
 	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":%q}]},"metadata":{"factory":{"workflow":"software-change","inputs":{"repository":"https://github.com/example/project.git","base_branch":"main","working_branch":%q,"task":%q}}}}}`, id+"-a2a", fixtureTask, "factory/"+id+"-a2a", fixtureTask)
-	response, err = http.Post(api+"/a2a", "application/json", bytes.NewBufferString(message))
+	response, err = apiPost(api+"/a2a", "application/json", bytes.NewBufferString(message))
 	require.NoError(t, err)
 	var rpc struct {
 		Result struct {

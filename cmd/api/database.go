@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"github.com/ember-workbench/briquettes/internal/database"
-	"github.com/ember-workbench/briquettes/internal/history"
 	"github.com/ember-workbench/briquettes/internal/migrations"
 )
 
@@ -16,16 +16,13 @@ const databaseStartupTimeout = 10 * time.Second
 
 type settings struct {
 	databaseURL string
-	history     historySettings
+	apiToken    string
 }
 
-func loadSettings() (settings, error) {
+func loadSettings() settings {
 	address := os.Getenv(database.EnvURL)
-	result := settings{databaseURL: address, history: historySettings{ingestToken: os.Getenv(history.EnvIngestToken)}}
-	if address == "" && result.history.ingestToken != "" {
-		return result, fmt.Errorf("%s is required when history ingestion is configured", database.EnvURL)
-	}
-	return result, nil
+	result := settings{databaseURL: address, apiToken: os.Getenv(apiauth.EnvToken)}
+	return result
 }
 
 // openDatabase belongs to the API composition root. Its caller owns closure,

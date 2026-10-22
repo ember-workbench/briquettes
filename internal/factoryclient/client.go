@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/history/transport"
+	"github.com/ember-workbench/briquettes/internal/apiauth"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
@@ -28,13 +28,16 @@ func (e *ResponseError) Error() string {
 func New(baseURL, token string) (*Client, error) {
 	u, err := url.Parse(baseURL)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, fmt.Errorf("history ingestion URL must be an absolute HTTP(S) base URL without credentials, query or fragment")
+		return nil, fmt.Errorf("API URL must be an absolute HTTP(S) base URL without credentials, query or fragment")
 	}
 	if strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n\t ") {
-		return nil, fmt.Errorf("history ingestion token must be nonempty without whitespace")
+		return nil, fmt.Errorf("API token must be nonempty without whitespace")
 	}
 	client, err := wire.NewClient(baseURL, wire.WithHTTPClient(&http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}), wire.WithRequestEditorFn(func(ctx context.Context, r *http.Request) error {
-		r.Header.Set(transport.AuthorizationHeader, transport.AuthorizationScheme+" "+token)
+		if !strings.EqualFold(r.URL.Scheme, u.Scheme) || !strings.EqualFold(r.URL.Host, u.Host) {
+			return fmt.Errorf("refusing API credential for another origin")
+		}
+		r.Header.Set(apiauth.AuthorizationHeader, apiauth.Scheme+" "+token)
 		return nil
 	}))
 	if err != nil {

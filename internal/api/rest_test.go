@@ -35,7 +35,7 @@ func TestGeneratedRESTAdapterRoundTrip(t *testing.T) {
 		Outcome: "reported", History: []execution.VisitResult{{Invocation: execution.Invocation{JobID: "job", StepID: "investigate", Visit: 1},
 			Result: execution.StepResult{Outcome: "reported", Exports: map[string]json.RawMessage{"report": json.RawMessage(`{"number":9007199254740993}`)}}}},
 	}}}
-	server := httptest.NewServer(newRESTHandler(jobs, Config{}))
+	server := httptest.NewServer(authenticatedTestHandler(jobs, Config{}))
 	defer server.Close()
 	client, err := wire.NewClientWithResponses(server.URL)
 	require.NoError(t, err)
@@ -78,7 +78,7 @@ func TestRESTSubmissionValidation(t *testing.T) {
 				r.Header.Set("Content-Type", tc.contentType)
 			}
 			w := httptest.NewRecorder()
-			NewHandler(jobs, Config{}).ServeHTTP(w, r)
+			authenticatedTestHandler(jobs, Config{}).ServeHTTP(w, r)
 			require.Equal(t, tc.want, w.Code, w.Body.String())
 			require.Equal(t, "application/json", w.Header().Get("Content-Type"))
 			if tc.want == 400 {
@@ -111,7 +111,7 @@ func TestRESTServiceAndErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			NewHandler(&restJobs{err: tc.err}, Config{}).ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
+			authenticatedTestHandler(&restJobs{err: tc.err}, Config{}).ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
 			require.Equal(t, tc.want, w.Code, w.Body.String())
 		})
 	}
@@ -123,7 +123,7 @@ func TestRESTArtifactContract(t *testing.T) {
 	const content = "\x00\xffbinary report\n"
 	ref, err := store.Put(context.Background(), "job", "application/octet-stream", strings.NewReader(content))
 	require.NoError(t, err)
-	srv := httptest.NewServer(NewHandler(&restJobs{}, Config{Artifacts: store}))
+	srv := httptest.NewServer(authenticatedTestHandler(&restJobs{}, Config{Artifacts: store}))
 	defer srv.Close()
 	client, err := wire.NewClient(srv.URL)
 	require.NoError(t, err)
@@ -138,7 +138,7 @@ func TestRESTArtifactContract(t *testing.T) {
 	require.Equal(t, content, string(data))
 	for _, path := range []string{"/jobs/other/artifacts/" + ref.ID, "/jobs/job/artifacts/invalid", "/jobs/invalid!/artifacts/" + ref.ID} {
 		w := httptest.NewRecorder()
-		NewHandler(&restJobs{}, Config{Artifacts: store}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		authenticatedTestHandler(&restJobs{}, Config{Artifacts: store}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		require.Equal(t, 404, w.Code)
 		require.Equal(t, "text/plain; charset=utf-8", w.Header().Get("Content-Type"))
 		require.Equal(t, "nosniff", w.Header().Get("X-Content-Type-Options"))

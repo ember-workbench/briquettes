@@ -156,3 +156,19 @@ func TestStructuredMockResponses(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceTokenNeverReachesHarnessEnvironment(t *testing.T) {
+	t.Setenv("API_TOKEN", "private-api-secret")
+	t.Setenv("API_SERVICE_TOKEN", "private-sender-secret")
+	briquettes, err := New(Config{Backend: "codex", APIKey: "model-key", KeyVariable: "CODEX_API_KEY", PassEnv: []string{"API_TOKEN", "API_SERVICE_TOKEN"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	environment := strings.Join(briquettes.sessionEnvironment(t.TempDir()), "\n")
+	if strings.Contains(environment, "private-api-secret") || strings.Contains(environment, "API_TOKEN=") || strings.Contains(environment, "API_SERVICE_TOKEN=") {
+		t.Fatal("service credential reached model process environment")
+	}
+	if !strings.Contains(environment, "CODEX_API_KEY=model-key") {
+		t.Fatal("model credential missing")
+	}
+}

@@ -7,12 +7,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2aclient"
 	factoryapi "github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"github.com/ember-workbench/briquettes/internal/operations"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
@@ -36,12 +38,12 @@ func newJobClient(baseURL string, useA2A bool) (*jobClient, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse factory URL: %w", err)
 	}
-	if (parsed.Scheme != httpScheme && parsed.Scheme != httpsScheme) || parsed.Host == "" {
+	if (parsed.Scheme != httpScheme && parsed.Scheme != httpsScheme) || parsed.Host == "" || parsed.User != nil {
 		return nil, fmt.Errorf("factory URL must be an absolute HTTP or HTTPS URL")
 	}
 	client := &jobClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
-		http:    &http.Client{Timeout: submissionHTTPTimeout},
+		http:    &http.Client{Timeout: submissionHTTPTimeout, Transport: credentialTransport{origin: parsed, token: os.Getenv(apiauth.EnvServiceToken)}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 	if useA2A {
 		client.a2a = a2aclient.NewJSONRPCTransport(client.baseURL+"/a2a", client.http)

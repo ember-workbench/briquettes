@@ -49,9 +49,9 @@ func TestHistoryContract(t *testing.T) {
 	ingest := spec.Paths.Find("/internal/history/records")
 	require.NotNil(t, ingest)
 	require.Equal(t, "IngestHistoryRecords", ingest.Post.OperationID)
-	require.NotNil(t, ingest.Post.Security)
-	require.Equal(t, "http", spec.Components.SecuritySchemes["HistoryIngestion"].Value.Type)
-	require.Equal(t, "bearer", spec.Components.SecuritySchemes["HistoryIngestion"].Value.Scheme)
+	require.Equal(t, openapi3.SecurityRequirements{{"APIBearer": []string{}}}, spec.Security)
+	require.Equal(t, "http", spec.Components.SecuritySchemes["APIBearer"].Value.Type)
+	require.Equal(t, "bearer", spec.Components.SecuritySchemes["APIBearer"].Value.Scheme)
 	stream := spec.Paths.Find("/jobs/{id}/events/stream")
 	require.NotNil(t, stream)
 	require.Contains(t, stream.Get.Responses.Status(200).Value.Content, "text/event-stream")
@@ -70,4 +70,21 @@ func TestJSONValuePreservesPrecision(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), "9007199254740993")
 	require.JSONEq(t, original, string(encoded))
+}
+
+func TestServiceAuthenticationContract(t *testing.T) {
+	spec, err := GetSpec()
+	require.NoError(t, err)
+	for path, item := range spec.Paths.Map() {
+		for method, operation := range item.Operations() {
+			if (path == "/" || path == "/health") && method == "GET" {
+				require.NotNil(t, operation.Security)
+				require.Empty(t, *operation.Security)
+				continue
+			}
+			require.Nil(t, operation.Security, operation.OperationID)
+			require.NotNil(t, operation.Responses.Status(401), operation.OperationID)
+			require.NotNil(t, operation.Responses.Status(503), operation.OperationID)
+		}
+	}
 }

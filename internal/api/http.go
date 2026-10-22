@@ -23,6 +23,7 @@ type Jobs interface {
 }
 
 type Config struct {
+	Token     string
 	PublicURL string
 	Artifacts *artifact.Store
 	History   *HistoryConfig
@@ -31,10 +32,19 @@ type Config struct {
 // NewHandler composes generated REST routing and the SDK-owned A2A protocol.
 func NewHandler(jobs Jobs, config Config) http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle(a2asrv.WellKnownAgentCardPath, a2asrv.NewStaticAgentCardHandler(agentCard(config.PublicURL)))
+	card := a2asrv.NewStaticAgentCardHandler(agentCard(config.PublicURL))
+	mux.Handle(a2asrv.WellKnownAgentCardPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			request := r.Clone(r.Context())
+			request.Method = http.MethodGet
+			card.ServeHTTP(w, request)
+			return
+		}
+		card.ServeHTTP(w, r)
+	}))
 	mux.Handle("POST /a2a", a2asrv.NewJSONRPCHandler(&a2aHandler{jobs: jobs}))
 	mux.Handle("/", newRESTHandler(jobs, config))
-	return requestLogging(mux)
+	return requestLogging(authorization(config)(mux))
 }
 
 func writeJSON(ctx context.Context, w http.ResponseWriter, status int, value any) {

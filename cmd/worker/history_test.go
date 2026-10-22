@@ -31,7 +31,7 @@ func TestWorkerHistoryLifecycleReleasesOutboxAfterStoppingSender(t *testing.T) {
 	t.Setenv("ARTIFACT_DIR", filepath.Join(root, "artifacts"))
 	t.Setenv("AGENT_BACKEND", "mock")
 	t.Setenv("HISTORY_INGEST_URL", "http://127.0.0.1:1")
-	t.Setenv("HISTORY_INGEST_TOKEN", "secret")
+	t.Setenv("API_SERVICE_TOKEN", "secret")
 	require.NoError(t, os.WriteFile(filepath.Join(root, "investigator.yaml"), []byte("queue: investigate\nrevision: '1'\nworkspace_owner: investigation-files\noperations: [agent.run]\n"), 0600))
 	config, err := loadConfig()
 	require.NoError(t, err)

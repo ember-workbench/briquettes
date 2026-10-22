@@ -15,7 +15,9 @@ COPY compose.yaml ./compose.yaml
 
 FROM go-tests AS verify
 ENV GO_TEST_TIMEOUT=120s
-CMD ["bash", "-ec", "go test ./... -timeout \"$GO_TEST_TIMEOUT\"; go test -race ./internal/... ./pkg/... ./cmd/... -timeout \"$GO_TEST_TIMEOUT\"; go vet ./..."]
+# PostgreSQL-owning packages share a Testcontainers reaper session. Serialize
+# package execution so one package cannot reap another package's live database.
+CMD ["bash", "-ec", "go test -p 1 -count=1 ./... -timeout \"$GO_TEST_TIMEOUT\"; go test -race -p 1 -count=1 ./internal/... ./pkg/... ./cmd/... -timeout \"$GO_TEST_TIMEOUT\"; go vet ./..."]
 
 FROM go-tests AS integration
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
