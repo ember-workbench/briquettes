@@ -8,6 +8,8 @@ import (
 
 	"github.com/a2aproject/a2a-go/a2asrv"
 	"github.com/ember-workbench/briquettes/internal/apiauth"
+	"github.com/ember-workbench/briquettes/internal/dashboard"
+	"github.com/ember-workbench/briquettes/internal/execution"
 )
 
 const (
@@ -40,5 +42,31 @@ func publicRequest(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
-	return r.URL.Path == "/" || r.URL.Path == "/health" || r.URL.Path == a2asrv.WellKnownAgentCardPath
+	// Reject encoded separators and noncanonical paths before ServeMux redirects.
+	if r.URL.RawPath != "" && r.URL.RawPath != r.URL.Path {
+		return false
+	}
+	if r.URL.Path == "/" || r.URL.Path == "/health" || r.URL.Path == a2asrv.WellKnownAgentCardPath || dashboard.PublicPath(r.URL.Path) {
+		return true
+	}
+	parts := strings.Split(r.URL.Path, "/")
+	if r.URL.Path == "/repositories" || r.URL.Path == jobsPath {
+		return true
+	}
+	if len(parts) < 3 || parts[1] != "jobs" || !execution.ValidID(parts[2]) {
+		return false
+	}
+	if len(parts) == 3 {
+		return true
+	}
+	if len(parts) == 4 {
+		return parts[3] == "history" || parts[3] == "events"
+	}
+	if len(parts) == 5 {
+		if parts[3] == "events" {
+			return parts[4] == "stream"
+		}
+		return (parts[3] == "source-records" || parts[3] == "artifacts") && execution.ValidID(parts[4])
+	}
+	return false
 }

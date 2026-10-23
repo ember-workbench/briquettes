@@ -12,7 +12,7 @@ import (
 )
 
 func TestProtectedRoutesRequireServiceCredential(t *testing.T) {
-	for _, route := range []struct{ method, path string }{{"GET", "/jobs/job"}, {"GET", "/jobs/job/history"}, {"GET", "/jobs/job/source-records/record"}, {"GET", "/jobs/job/artifacts/object"}, {"GET", "/jobs/job/events/stream"}, {"POST", "/a2a"}, {"POST", "/jobs"}, {"POST", "/internal/jobs/job/artifacts"}} {
+	for _, route := range []struct{ method, path string }{{"POST", "/jobs/job/cancel"}, {"POST", "/internal/history/records"}, {"POST", "/a2a"}, {"POST", "/jobs"}, {"POST", "/internal/jobs/job/artifacts"}} {
 		request := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
 		w := httptest.NewRecorder()
 		NewHandler(&restJobs{}, Config{Token: "secret"}).ServeHTTP(w, request)
@@ -21,10 +21,36 @@ func TestProtectedRoutesRequireServiceCredential(t *testing.T) {
 	}
 }
 func TestProtectedRoutesFailClosedWithoutServiceToken(t *testing.T) {
-	for _, path := range []string{"/jobs/job", "/jobs/job/history", "/a2a"} {
+	for _, path := range []string{"/jobs/job/cancel", "/internal/history/records", "/a2a"} {
 		w := httptest.NewRecorder()
 		NewHandler(&restJobs{}, Config{}).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		require.Equal(t, 503, w.Code, path)
+	}
+}
+
+func TestPublicViewingRoutes(t *testing.T) {
+	for _, token := range []string{"", "secret"} {
+		for _, method := range []string{"GET", "HEAD"} {
+			for _, tc := range []struct {
+				path   string
+				status int
+			}{{"/repositories", 503}, {"/jobs", 503}, {"/jobs/job", 200}, {"/jobs/job/history", 503}, {"/jobs/job/events", 503}, {"/jobs/job/events/stream", 503}, {"/jobs/job/source-records/record", 503}, {"/jobs/job/artifacts/object", 404}, {"/dashboard", 200}, {"/dashboard/", 200}, {"/dashboard/style.css", 200}} {
+				r := httptest.NewRequest(method, tc.path, nil)
+				w := httptest.NewRecorder()
+				NewHandler(&restJobs{}, Config{Token: token}).ServeHTTP(w, r)
+				require.Equal(t, tc.status, w.Code, method+" "+tc.path+" "+w.Body.String())
+				require.Empty(t, w.Header().Get("WWW-Authenticate"))
+				if method == "GET" && (strings.HasPrefix(tc.path, "/jobs") || tc.path == "/repositories") {
+					assertRESTResponse(t, r, w)
+				}
+			}
+		}
+	}
+	for _, path := range []string{"/jobs-like/job", "/jobs/job/events/other", "/jobs/job/cancel", "/internal/history/records", "/jobs/job%2Fevents", "/jobs//job", "/dashboard/unknown"} {
+		r := httptest.NewRequest("GET", path, nil)
+		w := httptest.NewRecorder()
+		NewHandler(&restJobs{}, Config{Token: "secret"}).ServeHTTP(w, r)
+		require.Equal(t, 401, w.Code, path)
 	}
 }
 

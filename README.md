@@ -118,9 +118,13 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 
 ## Submit over HTTP or A2A
 
-All REST operations and `/a2a` require `Authorization: Bearer <API_SERVICE_TOKEN>`, except
-GET/HEAD `/health`, `/`, and `/.well-known/agent-card.json`. Missing or invalid
-credentials return 401 with a Bearer challenge. The agent card advertises the
+Submission, cancellation, worker ingestion/uploads and `/a2a` require
+`Authorization: Bearer <API_SERVICE_TOKEN>`. Repository/job lists, job status,
+history, events/SSE, original source records and artifact downloads are public
+GET/HEAD reads, alongside `/health`, `/`, agent discovery and `/dashboard`.
+Anyone able to reach these routes can read prompts, output and artifacts.
+Missing or invalid credentials on protected operations return 401 with a Bearer
+challenge. The agent card advertises the
 same bearer scheme. Callers use `API_SERVICE_URL` as their API base URL; `submit --url` overrides
 that setting. The API uses `PUBLIC_URL` for advertised links and discovery.
 The optional `submit` CLI reads `API_SERVICE_TOKEN` for both REST and
@@ -210,7 +214,30 @@ For artifacts, use `DownloadArtifact`, check the status, stream `response.Body`
 to its destination with `io.Copy`, and close it on every path. Convenience
 `WithResponses` methods buffer bodies, so prefer raw operations for downloads or
 when applying response-size limits. This contract covers the existing job API;
-the execution-history endpoints use the same service credential.
+execution-history reads are public; ingestion still requires the service credential.
+
+## Dashboard
+
+Open <http://localhost:8000/dashboard> after starting the stack. Select a recorded
+repository and a run to replay its saved agent events and follow new ones over
+SSE. Desktop navigation and output scroll independently. Scrolling up pauses
+following; **Jump to latest** resumes it. The displayed window retains 2,000
+events and explicitly labels omitted earlier entries. **Replay from start**
+rebuilds that same bounded window.
+
+The workflow timeline shows observed steps/visits and activity attempts, including
+repeated visits. It does not draw future configured steps. Expand an execution to
+inspect activity state and timestamped pending snapshots. Live status and stored
+history refresh every five seconds while visible. Collection, processing and
+capture warnings remain visible when evidence is incomplete.
+
+Codex messages, command results, file changes and tool events appear when the
+provider publishes them; this is not a raw interactive terminal or guaranteed
+token-by-token text. Claude live event capture is deferred. The dashboard has no
+write controls or embedded credential. Keep `DATABASE_URL` and `API_TOKEN`
+configured on the service so history collection starts, and keep workers' service
+credentials configured for publication. Load more controls indicate partial
+repository/run lists; running jobs are ordered first within the loaded runs.
 
 ## Configuration and responsibility boundaries
 
@@ -400,9 +427,10 @@ its single configured `API_TOKEN` value into the appropriate container variable;
 workers do not receive database credentials.
 
 `API_TOKEN` authenticates the service independently of the database. Without a
-configured token the API starts for health/discovery, while protected operations
-fail closed with 503. With a token and no `DATABASE_URL`, stateless authenticated
-job and artifact operations remain available. A configured service database is
+configured token the API serves public viewing, health/discovery and the dashboard,
+while protected operations fail closed with 503 and history stays disabled.
+Without `DATABASE_URL`, stateless job and artifact operations remain available.
+A configured service database is
 always schema-checked; history starts only when both the pool and token exist.
 
 See [execution history](docs/execution-history.md) for feature-specific settings

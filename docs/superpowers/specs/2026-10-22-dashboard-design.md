@@ -27,6 +27,14 @@ the page must not imply that silence means the agent has stopped.
 
 ## Page and navigation
 
+Use the approved dark Night console design from
+`output/dashboard-prototype.html?variant=A` as the visual direction. On desktop,
+fit the application shell to the viewport, keep navigation and run details
+visible, and give the run list and output panel independent scrolling. On small
+screens, stack sections and allow page scrolling without horizontal overflow.
+Live output follows the bottom only while the reader is already at the bottom;
+scrolling upward pauses following until Jump to latest is used.
+
 Use a repository selector, a run list, and a selected-run detail area. The run
 list shows job ID, workflow name, state and start time where available. Show
 running jobs first, then most recently started jobs, with a stable job-ID tie

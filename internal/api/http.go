@@ -10,6 +10,7 @@ import (
 
 	"github.com/a2aproject/a2a-go/a2asrv"
 	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/dashboard"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
@@ -32,6 +33,9 @@ type Config struct {
 // NewHandler composes generated REST routing and the SDK-owned A2A protocol.
 func NewHandler(jobs Jobs, config Config) http.Handler {
 	mux := http.NewServeMux()
+	ui := dashboard.NewHandler()
+	mux.Handle(dashboard.Path, ui)
+	mux.Handle(dashboard.Path+"/", ui)
 	card := a2asrv.NewStaticAgentCardHandler(agentCard(config.PublicURL))
 	mux.Handle(a2asrv.WellKnownAgentCardPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {

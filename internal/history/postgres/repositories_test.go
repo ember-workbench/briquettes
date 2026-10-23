@@ -1,0 +1,83 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/history"
+	"github.com/ember-workbench/briquettes/internal/migrations"
+	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
+	"github.com/stretchr/testify/require"
+)
+
+// Discovery must not repeat repositories or omit jobs when multiple executions exist.
+func TestRepositoryDiscoveryAndJobTimes(t *testing.T) {
+	pool, dsn := testDatabase(t)
+	ctx := context.Background()
+	require.NoError(t, migrations.Run(ctx, dsn, 0))
+	for i, repo := range []string{"https://github.com/a/z.git", "", "https://github.com/a/b.git", "https://github.com/a/b.git"} {
+		_, err := pool.Exec(ctx, `INSERT INTO jobs(id,repository,state,recorded_cursor) VALUES(@id,@repository,@state,@cursor)`, pgx.StrictNamedArgs{"id": string(rune('a' + i)), "repository": repo, "state": "running", "cursor": i + 1})
+		require.NoError(t, err)
+	}
+	queries := history.NewQueries(New(pool))
+	page, err := queries.Repositories(ctx, history.RepositoryFilter{Limit: 1})
+	require.NoError(t, err)
+	require.Equal(t, []string{"https://github.com/a/b.git"}, page.Items)
+	require.Equal(t, "https://github.com/a/b.git", page.NextCursor)
+	last, err := queries.Repositories(ctx, history.RepositoryFilter{After: page.NextCursor, Limit: 1})
+	require.NoError(t, err)
+	require.Equal(t, []string{"https://github.com/a/z.git"}, last.Items)
+	require.Empty(t, last.NextCursor)
+	for _, filter := range []history.RepositoryFilter{{Limit: -1}, {Limit: 501}, {After: strings.Repeat("x", 4097)}} {
+		_, err := queries.Repositories(ctx, filter)
+		require.ErrorIs(t, err, history.ErrInvalid)
+	}
+	first := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
+	second := first.Add(time.Hour)
+	for _, e := range []history.Execution{{ID: "e1", JobID: "a", StartedAt: &first, ClosedAt: &second}, {ID: "e2", JobID: "a", StartedAt: &second}} {
+		body, err := json.Marshal(e)
+		require.NoError(t, err)
+		_, err = pool.Exec(ctx, `INSERT INTO executions(id,job_id,body) VALUES(@id,@job,@body)`, pgx.StrictNamedArgs{"id": e.ID, "job": e.JobID, "body": body})
+		require.NoError(t, err)
+	}
+	jobs, err := queries.Jobs(ctx, history.JobFilter{Limit: 100})
+	require.NoError(t, err)
+	require.Len(t, jobs.Items, 4)
+	require.Equal(t, "a", jobs.Items[0].ID)
+	require.True(t, first.Equal(*jobs.Items[0].StartedAt))
+	require.Nil(t, jobs.Items[0].ClosedAt)
+	require.Nil(t, jobs.Items[1].StartedAt)
+	detail, err := queries.History(ctx, "a")
+	require.NoError(t, err)
+	require.Equal(t, jobs.Items[0].StartedAt, detail.Job.StartedAt)
+	closed := second.Add(time.Hour)
+	body, err := json.Marshal(history.Execution{ID: "e2", JobID: "a", StartedAt: &second, ClosedAt: &closed})
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `UPDATE executions SET body=@body WHERE id=@id`, pgx.StrictNamedArgs{"id": "e2", "body": body})
+	require.NoError(t, err)
+	job, err := New(pool).Job(ctx, "a")
+	require.NoError(t, err)
+	require.True(t, closed.Equal(*job.ClosedAt))
+
+	// Exercise the generated wire contract without a browser/service credential.
+	server := httptest.NewServer(api.NewHandler(nil, api.Config{History: &api.HistoryConfig{Queries: queries}}))
+	defer server.Close()
+	client, err := wire.NewClientWithResponses(server.URL)
+	require.NoError(t, err)
+	repositoryResponse, err := client.ListRepositoriesWithResponse(ctx, nil)
+	require.NoError(t, err)
+	require.Equal(t, 200, repositoryResponse.StatusCode())
+	require.Equal(t, []string{"https://github.com/a/b.git", "https://github.com/a/z.git"}, repositoryResponse.JSON200.Items)
+	jobResponse, err := client.ListJobsWithResponse(ctx, nil)
+	require.NoError(t, err)
+	require.Equal(t, 200, jobResponse.StatusCode())
+	require.Len(t, jobResponse.JSON200.Items, 4)
+	require.True(t, first.Equal(*jobResponse.JSON200.Items[0].StartedAt))
+	require.True(t, closed.Equal(*jobResponse.JSON200.Items[0].ClosedAt))
+}

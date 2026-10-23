@@ -28,8 +28,8 @@ and never applies DDL. `migrate` applies service migrations explicitly;
 `history-reprocess` uses the same `DATABASE_URL` when queueing reinterpretation.
 
 API authentication is independent of PostgreSQL. `API_TOKEN` without a database
-permits authenticated stateless job and artifact operations. With no token, the
-API starts for public health/discovery but every protected operation returns 503.
+permits stateless job and artifact operations. With no token, the
+API serves public reads and the dashboard but every protected operation returns 503.
 `DATABASE_URL` alone opens and checks the service database with history disabled.
 History starts only when the API has both its pool and service token. There is no
 history-specific credential, enable flag or alternate database URL.
@@ -42,10 +42,13 @@ publisher is configured. Both settings must be supplied together for every agent
 backend. Claude uses HTTP report publication and process logging; it has no event
 capture adapter. Local Compose uses development credentials; deployment IaC
 supplies the database and shared service credential. Ingestion is
-`POST /internal/history/records` with bearer authentication. All job/history/source/artifact operations and A2A require the same API bearer
-credential. GET/HEAD service info, health and agent-card discovery are public.
-Missing or wrong credentials return 401; an unconfigured service token returns
-503 for protected routes.
+`POST /internal/history/records` with bearer authentication. Submission,
+cancellation, A2A, ingestion and uploads require the API bearer credential.
+Repository/job lists, job status/history/events/SSE, original source records and
+artifact downloads are public GET/HEAD reads. Service info, health, agent-card
+discovery and `/dashboard` are also public. Anyone who can reach the read routes
+can inspect prompts, agent output and artifacts. Missing or wrong credentials
+return 401 and an unconfigured service token returns 503 on protected routes.
 
 Set a requested model explicitly when desired:
 
@@ -65,6 +68,7 @@ stays unknown. Claude capture is deferred.
 
 The [OpenAPI contract](../api/openapi.yaml) and generated Go client cover:
 
+- `GET /repositories`: cursor-paged distinct repositories with recorded jobs.
 - `GET /jobs?repository=...&status=...`: recorded jobs.
 - `GET /jobs/{id}/history`: executions, visits, attempts, sessions, model
   provenance, usage and processing/collection completeness.
@@ -81,6 +85,16 @@ The [OpenAPI contract](../api/openapi.yaml) and generated Go client cover:
   Timeline payloads above 64 KiB contain `source_record_id`; follow this source
   detail route, then its inline body or artifact reference. A reference is not
   missing output.
+
+`/dashboard` provides a same-origin browser view of these reads. Its output
+panel replays and follows events, preserves the resume cursor, and pauses
+auto-scrolling when the reader scrolls upward. Desktop run navigation and agent
+output scroll independently. The event window is bounded to 2,000 records.
+The observed step timeline supports multiple and repeated visits; future steps
+are not inferred. Pending activities are timestamped snapshots, not a complete
+retry history. State/history refresh every five seconds while the page is visible.
+Codex text/tool results appear when published rather than as a raw terminal;
+Claude live event capture remains deferred.
 
 Publication cursors are independent of provider timestamps. Stable event IDs and
 transform generations identify replacements after reprocessing. Reprocessing

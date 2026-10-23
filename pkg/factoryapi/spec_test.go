@@ -39,7 +39,7 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 	}
 	slices.Sort(operations)
-	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetJobEvents", "GetJobHistory", "GetServiceInfo", "GetSourceRecord", "IngestHistoryRecords", "ListJobs", "StreamJobEvents", "SubmitJob", "UploadArtifact"}, operations)
+	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetJobEvents", "GetJobHistory", "GetServiceInfo", "GetSourceRecord", "IngestHistoryRecords", "ListJobs", "ListRepositories", "StreamJobEvents", "SubmitJob", "UploadArtifact"}, operations)
 	require.Equal(t, "3.1.0", embedded.OpenAPI)
 }
 
@@ -75,9 +75,9 @@ func TestJSONValuePreservesPrecision(t *testing.T) {
 func TestServiceAuthenticationContract(t *testing.T) {
 	spec, err := GetSpec()
 	require.NoError(t, err)
-	for path, item := range spec.Paths.Map() {
+	for _, item := range spec.Paths.Map() {
 		for method, operation := range item.Operations() {
-			if (path == "/" || path == "/health") && method == "GET" {
+			if method == "GET" {
 				require.NotNil(t, operation.Security)
 				require.Empty(t, *operation.Security)
 				continue
