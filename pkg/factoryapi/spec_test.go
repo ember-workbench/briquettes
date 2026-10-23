@@ -46,13 +46,13 @@ func TestOpenAPIContract(t *testing.T) {
 func TestHistoryContract(t *testing.T) {
 	spec, err := GetSpec()
 	require.NoError(t, err)
-	ingest := spec.Paths.Find("/internal/history/records")
+	ingest := spec.Paths.Find("/api/internal/history/records")
 	require.NotNil(t, ingest)
 	require.Equal(t, "IngestHistoryRecords", ingest.Post.OperationID)
 	require.Equal(t, openapi3.SecurityRequirements{{"APIBearer": []string{}}}, spec.Security)
 	require.Equal(t, "http", spec.Components.SecuritySchemes["APIBearer"].Value.Type)
 	require.Equal(t, "bearer", spec.Components.SecuritySchemes["APIBearer"].Value.Scheme)
-	stream := spec.Paths.Find("/jobs/{id}/events/stream")
+	stream := spec.Paths.Find("/api/jobs/{id}/events/stream")
 	require.NotNil(t, stream)
 	require.Contains(t, stream.Get.Responses.Status(200).Value.Content, "text/event-stream")
 	recordBody := spec.Components.Schemas["SourceBody"].Value

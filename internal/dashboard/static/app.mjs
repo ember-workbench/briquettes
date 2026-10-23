@@ -14,6 +14,9 @@ const state = createState(),
   root = document;
 const get = (id) => root.getElementById(id);
 const RECONNECT_DELAY_MS = 3000;
+const API_BASE_PATH = "/api";
+const JOBS_PATH = API_BASE_PATH + "/jobs";
+const REPOSITORIES_PATH = API_BASE_PATH + "/repositories";
 let selectionController = new AbortController(),
   discoveryController = new AbortController();
 let stream = null,
@@ -27,7 +30,7 @@ let sourceRequest = null,
   sourceRevision = 0;
 const actions = { selectJob: navigate, inspectSource };
 const paint = () => render(root, state, actions);
-const jobPath = () => "/jobs/" + encodeURIComponent(state.jobId);
+const jobPath = () => JOBS_PATH + "/" + encodeURIComponent(state.jobId);
 
 async function request(path, signal) {
   const response = await fetch(path, {
@@ -55,7 +58,10 @@ async function discover() {
     const cursor = state.repositoryCursor;
     const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
     if (cursor) params.set("cursor", cursor);
-    const page = await request("/repositories?" + params, controller.signal);
+    const page = await request(
+      REPOSITORIES_PATH + "?" + params,
+      controller.signal,
+    );
     if (controller !== discoveryController) return;
     state.repositories = [...new Set([...state.repositories, ...page.items])];
     state.repositoryCursor = page.next_cursor;
@@ -82,7 +88,7 @@ async function jobPage(start, revision, signal) {
     cursor: start,
   });
   if (state.repository) params.set("repository", state.repository);
-  const page = await request("/jobs?" + params, signal);
+  const page = await request(JOBS_PATH + "?" + params, signal);
   if (!isCurrent(state, revision)) return null;
   mergeJobs(state, page.items);
   return page;

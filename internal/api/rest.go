@@ -15,8 +15,8 @@ import (
 const (
 	healthTimeout           = 3 * time.Second
 	serviceName             = "software-factory"
-	submitDescription       = "POST /jobs"
-	a2aDescription          = "POST /a2a"
+	submitDescription       = http.MethodPost + " " + wire.JobsPath
+	a2aDescription          = http.MethodPost + " " + wire.A2APath
 	temporalUIURL           = "http://localhost:8233"
 	attachmentPrefix        = "attachment; filename="
 	artifactNotFoundMessage = "404 page not found"

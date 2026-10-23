@@ -131,7 +131,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	request := factoryapi.Request{ID: job, Workflow: "report-recovery", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "task": "investigate accepted-report recovery"}}
 	data, err := json.Marshal(request)
 	require.NoError(t, err)
-	response, err := apiPost(base+"/jobs", "application/json", bytes.NewReader(data))
+	response, err := apiPost(base+"/api/jobs", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
 	body, err := io.ReadAll(response.Body)
 	response.Body.Close()
@@ -156,7 +156,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	compose(t, "start", "api")
 	var status factoryapi.Status
 	require.Eventually(t, func() bool {
-		response, err := apiGet(base + "/jobs/" + job)
+		response, err := apiGet(base + "/api/jobs/" + job)
 		if err != nil {
 			return false
 		}
@@ -168,7 +168,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	require.Len(t, status.ExecutionResult.History, 1)
 	var ref artifact.Ref
 	require.NoError(t, json.Unmarshal(status.ExecutionResult.History[0].Result.Exports["report"], &ref))
-	response, err = apiGet(base + "/jobs/" + job + "/artifacts/" + ref.ID)
+	response, err = apiGet(base + "/api/jobs/" + job + "/artifacts/" + ref.ID)
 	require.NoError(t, err)
 	require.Equal(t, 200, response.StatusCode)
 	downloaded, err := io.ReadAll(response.Body)

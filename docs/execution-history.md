@@ -42,11 +42,11 @@ publisher is configured. Both settings must be supplied together for every agent
 backend. Claude uses HTTP report publication and process logging; it has no event
 capture adapter. Local Compose uses development credentials; deployment IaC
 supplies the database and shared service credential. Ingestion is
-`POST /internal/history/records` with bearer authentication. Submission,
+`POST /api/internal/history/records` with bearer authentication. Submission,
 cancellation, A2A, ingestion and uploads require the API bearer credential.
 Repository/job lists, job status/history/events/SSE, original source records and
 artifact downloads are public GET/HEAD reads. Service info, health, agent-card
-discovery, `/service-info` and the dashboard at `/` are also public. Anyone who can reach the read routes
+discovery, `/api/service-info` and the dashboard at `/` are also public. Anyone who can reach the read routes
 can inspect prompts, agent output and artifacts. Missing or wrong credentials
 return 401 and an unconfigured service token returns 503 on protected routes.
 
@@ -68,26 +68,26 @@ stays unknown. Claude capture is deferred.
 
 The [OpenAPI contract](../api/openapi.yaml) and generated Go client cover:
 
-- `GET /repositories`: cursor-paged distinct repositories with recorded jobs.
-- `GET /jobs?repository=...&status=...`: recorded jobs.
-- `GET /jobs/{id}/history`: executions, visits, attempts, sessions, model
+- `GET /api/repositories`: cursor-paged distinct repositories with recorded jobs.
+- `GET /api/jobs?repository=...&status=...`: recorded jobs.
+- `GET /api/jobs/{id}/history`: executions, visits, attempts, sessions, model
   provenance, usage and processing/collection completeness.
-- `GET /jobs/{id}/events`: cursor-paged timeline. `include_raw=true` includes
+- `GET /api/jobs/{id}/events`: cursor-paged timeline. `include_raw=true` includes
   historical terminal chunks; new sessions produce semantic records and lifecycle
   facts. Session, attempt, source and event-type filters are available.
-- `GET /jobs/{id}/events/stream`: SSE with `id`, `event: history` and JSON data.
+- `GET /api/jobs/{id}/events/stream`: SSE with `id`, `event: history` and JSON data.
   Resume strictly after `Last-Event-ID`, or `cursor` when the header is absent.
   Heartbeat comments arrive every 15 seconds. Blocked writes disconnect after
   10 seconds; viewers reconnect using the last received cursor.
-- `GET /jobs/{id}/source-records/{record}`: immutable original and processing
+- `GET /api/jobs/{id}/source-records/{record}`: immutable original and processing
   status. An inline body is exact original bytes encoded as base64. For an artifact
-  reference, request `GET /jobs/{id}/artifacts/{artifact.id}` to stream all bytes.
+  reference, request `GET /api/jobs/{id}/artifacts/{artifact.id}` to stream all bytes.
   Timeline payloads above 64 KiB contain `source_record_id`; follow this source
   detail route, then its inline body or artifact reference. A reference is not
   missing output.
 
 `/` provides a same-origin browser view of these reads; `/dashboard` remains a
-compatible page alias. JSON service discovery is at `/service-info`. Its output
+compatible page alias. JSON service discovery is at `/api/service-info`. Its output
 panel replays and follows events, preserves the resume cursor, and pauses
 auto-scrolling when the reader scrolls upward. Desktop run navigation and agent
 output scroll independently. The event window is bounded to 2,000 records.

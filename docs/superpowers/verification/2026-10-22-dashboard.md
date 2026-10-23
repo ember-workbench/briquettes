@@ -71,3 +71,33 @@ all 9 JavaScript tests, formatting and diff checks passed. Regeneration was
 reproducible with SHA-256
 `03a9b910f092d7df6feccbe7326325a523911e053f1f08e679f181419289a4ff`.
 The local sample preview now also mounts the dashboard at the root URL.
+
+## API namespace follow-up
+
+The user requested `/api/*` to separate API resources from web pages. Migrated all
+OpenAPI REST paths, SSE, worker publication/uploads, A2A transport/discovery URL,
+CLI status links, auth matching, upload-limit routing, local Compose probes and
+current documentation. Client base URLs remain origins; generated clients supply
+the prefix. Standard agent-card discovery stays at its standard path. `/health`
+is retained only for compatibility with deployed Kubernetes probes; all other
+old unprefixed API paths are removed. Writes remain authenticated.
+
+Updated route/client tests failed before implementation, then passed. Added checks
+for old web-path separation and GET/HEAD legacy health availability. Fresh
+read-only review found only stale OpenAPI examples; corrected those and
+regenerated the embedded contract.
+
+- `go test -p 1 ./...`: passed.
+- Race checks for API, capture, publication client, dashboard, generated client and
+  submit CLI: passed.
+- `go vet ./...` and all 9 JavaScript state/presentation tests: passed.
+- `scripts/ci-integration.sh`: passed with namespaced submission/A2A, event and
+  artifact publication, history/SSE, API database startup, process replacement and
+  report recovery. Mock workflow recovery passed in 129.21 seconds.
+- Repeated API generation is identical; final generated-file SHA-256:
+  `1b74560856f5d869b190f434c40b40ca8edf3c2af2202fc427359fbbc385dffb`.
+
+This is a route change for external callers. Update/regenerate clients and roll
+the API and worker images together. The compatibility health alias avoids
+breaking existing probes during that rollout. pull request describes the namespace and
+rollout requirement. Browser automation remains unavailable as noted above.

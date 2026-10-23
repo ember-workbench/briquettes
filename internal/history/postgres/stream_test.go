@@ -108,7 +108,7 @@ func TestSlowHistoryReaderDisconnectsWithoutBlockingCapture(t *testing.T) {
 	server.Start()
 	defer server.Close()
 	defer connection.Close()
-	_, err := connection.Write([]byte("GET /jobs/job/events/stream HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer synthetic-ingestion\r\n\r\n"))
+	_, err := connection.Write([]byte("GET /api/jobs/job/events/stream HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer synthetic-ingestion\r\n\r\n"))
 	require.NoError(t, err)
 	response, err := http.ReadResponse(bufio.NewReader(connection), &http.Request{Method: http.MethodGet})
 	require.NoError(t, err)

@@ -21,8 +21,8 @@ const (
 	requestBodyLimit    = 1 << 20
 	jsonMediaType       = "application/json"
 	contentTypeHeader   = "Content-Type"
-	jobsPath            = "/jobs"
-	serviceInfoPath     = "/service-info"
+	jobsPath            = wire.JobsPath
+	serviceInfoPath     = wire.ServiceInfoPath
 	schemaMaxItemsField = "maxItems"
 )
 
@@ -64,7 +64,7 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 	}
 	uploadSpec.Servers = nil
 	noSecurity := openapi3.SecurityRequirements{}
-	uploadSpec.Paths.Value("/internal/jobs/{id}/artifacts").Post.Security = &noSecurity
+	uploadSpec.Paths.Value(wire.ArtifactUploadPath).Post.Security = &noSecurity
 	uploadValidate := requestvalidator.OapiRequestValidatorWithOptions(uploadSpec, &requestvalidator.Options{
 		Options: openapi3filter.Options{ExcludeRequestBody: true},
 		ErrorHandlerWithOpts: func(ctx context.Context, err error, w http.ResponseWriter, r *http.Request, _ requestvalidator.ErrorHandlerOpts) {

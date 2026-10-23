@@ -12,7 +12,7 @@ import (
 )
 
 func TestProtectedRoutesRequireServiceCredential(t *testing.T) {
-	for _, route := range []struct{ method, path string }{{"POST", "/jobs/job/cancel"}, {"POST", "/internal/history/records"}, {"POST", "/a2a"}, {"POST", "/jobs"}, {"POST", "/internal/jobs/job/artifacts"}} {
+	for _, route := range []struct{ method, path string }{{"POST", "/api/jobs/job/cancel"}, {"POST", "/api/internal/history/records"}, {"POST", "/api/a2a"}, {"POST", "/api/jobs"}, {"POST", "/api/internal/jobs/job/artifacts"}} {
 		request := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
 		w := httptest.NewRecorder()
 		NewHandler(&restJobs{}, Config{Token: "secret"}).ServeHTTP(w, request)
@@ -21,7 +21,7 @@ func TestProtectedRoutesRequireServiceCredential(t *testing.T) {
 	}
 }
 func TestProtectedRoutesFailClosedWithoutServiceToken(t *testing.T) {
-	for _, path := range []string{"/jobs/job/cancel", "/internal/history/records", "/a2a"} {
+	for _, path := range []string{"/api/jobs/job/cancel", "/api/internal/history/records", "/api/a2a"} {
 		w := httptest.NewRecorder()
 		NewHandler(&restJobs{}, Config{}).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
 		require.Equal(t, 503, w.Code, path)
@@ -34,19 +34,19 @@ func TestPublicViewingRoutes(t *testing.T) {
 			for _, tc := range []struct {
 				path   string
 				status int
-			}{{"/repositories", 503}, {"/jobs", 503}, {"/jobs/job", 200}, {"/jobs/job/history", 503}, {"/jobs/job/events", 503}, {"/jobs/job/events/stream", 503}, {"/jobs/job/source-records/record", 503}, {"/jobs/job/artifacts/object", 404}, {"/dashboard", 200}, {"/dashboard/", 200}, {"/dashboard/style.css", 200}} {
+			}{{"/api/repositories", 503}, {"/api/jobs", 503}, {"/api/jobs/job", 200}, {"/api/jobs/job/history", 503}, {"/api/jobs/job/events", 503}, {"/api/jobs/job/events/stream", 503}, {"/api/jobs/job/source-records/record", 503}, {"/api/jobs/job/artifacts/object", 404}, {"/dashboard", 200}, {"/dashboard/", 200}, {"/dashboard/style.css", 200}} {
 				r := httptest.NewRequest(method, tc.path, nil)
 				w := httptest.NewRecorder()
 				NewHandler(&restJobs{}, Config{Token: token}).ServeHTTP(w, r)
 				require.Equal(t, tc.status, w.Code, method+" "+tc.path+" "+w.Body.String())
 				require.Empty(t, w.Header().Get("WWW-Authenticate"))
-				if method == "GET" && (strings.HasPrefix(tc.path, "/jobs") || tc.path == "/repositories") {
+				if method == "GET" && (strings.HasPrefix(tc.path, "/api/jobs") || tc.path == "/api/repositories") {
 					assertRESTResponse(t, r, w)
 				}
 			}
 		}
 	}
-	for _, path := range []string{"/jobs-like/job", "/jobs/job/events/other", "/jobs/job/cancel", "/internal/history/records", "/jobs/job%2Fevents", "/jobs//job", "/dashboard/unknown"} {
+	for _, path := range []string{"/jobs-like/job", "/api/jobs/job/events/other", "/api/jobs/job/cancel", "/api/internal/history/records", "/api/jobs/job%2Fevents", "/api/jobs//job", "/dashboard/unknown"} {
 		r := httptest.NewRequest("GET", path, nil)
 		w := httptest.NewRecorder()
 		NewHandler(&restJobs{}, Config{Token: "secret"}).ServeHTTP(w, r)
@@ -60,9 +60,9 @@ func TestServiceTokenAuthorizesStatelessJobsAndA2A(t *testing.T) {
 		method, path, body string
 		status             int
 	}{
-		{"GET", "/jobs/job", "", 200}, {"POST", "/jobs", `{"workflow":"triage","inputs":{}}`, 202},
-		{"POST", "/a2a", `{"jsonrpc":"2.0","id":1,"method":"tasks/get","params":{"id":"job"}}`, 200},
-		{"GET", "/jobs/job/history", "", 503}, {"GET", "/jobs/job/artifacts/object", "", 404},
+		{"GET", "/api/jobs/job", "", 200}, {"POST", "/api/jobs", `{"workflow":"triage","inputs":{}}`, 202},
+		{"POST", "/api/a2a", `{"jsonrpc":"2.0","id":1,"method":"tasks/get","params":{"id":"job"}}`, 200},
+		{"GET", "/api/jobs/job/history", "", 503}, {"GET", "/api/jobs/job/artifacts/object", "", 404},
 	} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(route.method, route.path, strings.NewReader(route.body))
@@ -75,14 +75,14 @@ func TestServiceTokenAuthorizesStatelessJobsAndA2A(t *testing.T) {
 func TestPublicDiscoveryAndHealthNeedNoCredential(t *testing.T) {
 	for _, token := range []string{"", "secret"} {
 		for _, method := range []string{"GET", "HEAD"} {
-			for _, path := range []string{"/", "/service-info", "/health", "/.well-known/agent-card.json"} {
+			for _, path := range []string{"/", "/api/service-info", "/api/health", "/.well-known/agent-card.json"} {
 				w := httptest.NewRecorder()
 				NewHandler(&restJobs{}, Config{Token: token}).ServeHTTP(w, httptest.NewRequest(method, path, nil))
 				require.Equal(t, 200, w.Code, path)
 			}
 		}
 	}
-	for _, path := range []string{"/", "/health", "/.well-known/agent-card.json", "/health/other", "/jobs/job"} {
+	for _, path := range []string{"/", "/api/health", "/.well-known/agent-card.json", "/api/health/other", "/api/jobs/job"} {
 		w := httptest.NewRecorder()
 		NewHandler(&restJobs{}, Config{Token: "secret"}).ServeHTTP(w, httptest.NewRequest("POST", path, nil))
 		require.Equal(t, 401, w.Code, path)
@@ -94,7 +94,7 @@ func TestPublicDiscoveryAndHealthNeedNoCredential(t *testing.T) {
 func TestInvalidServiceCredentialsRejectBeforeBodyRead(t *testing.T) {
 	for _, credential := range []string{"", "Bearer wrong", "Basic secret", "Bearer secret extra"} {
 		body := &authReadProbe{}
-		r := httptest.NewRequest("POST", "/internal/jobs/job/artifacts", body)
+		r := httptest.NewRequest("POST", "/api/internal/jobs/job/artifacts", body)
 		r.Header.Set("Authorization", credential)
 		w := httptest.NewRecorder()
 		NewHandler(&restJobs{}, Config{Token: "secret"}).ServeHTTP(w, r)
@@ -114,9 +114,9 @@ func TestAuthenticatedBodylessRoutesDoNotReadRequestBodies(t *testing.T) {
 		method, path string
 		status       int
 	}{
-		{"GET", "/jobs/job", 200},
-		{"HEAD", "/jobs/job", 200},
-		{"POST", "/jobs/job/cancel", 202},
+		{"GET", "/api/jobs/job", 200},
+		{"HEAD", "/api/jobs/job", 200},
+		{"POST", "/api/jobs/job/cancel", 202},
 	} {
 		t.Run(route.method+route.path, func(t *testing.T) {
 			body := &authReadProbe{}

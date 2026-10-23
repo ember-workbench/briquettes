@@ -10,7 +10,7 @@ import (
 func TestRootDashboardAndSeparateServiceInfo(t *testing.T) {
 	handler := NewHandler(&restJobs{}, Config{})
 	for _, method := range []string{"GET", "HEAD"} {
-		for _, tc := range []struct{ path, media string }{{"/", "text/html"}, {"/service-info", "application/json"}, {"/dashboard", "text/html"}} {
+		for _, tc := range []struct{ path, media string }{{"/", "text/html"}, {"/api/service-info", "application/json"}, {"/dashboard", "text/html"}} {
 			response := httptest.NewRecorder()
 			handler.ServeHTTP(response, httptest.NewRequest(method, tc.path, nil))
 			require.Equal(t, 200, response.Code, tc.path)

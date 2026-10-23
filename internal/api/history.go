@@ -15,7 +15,7 @@ import (
 const (
 	historyUnavailableMessage = "execution history is not configured"
 	historyFailureMessage     = "execution history is unavailable"
-	historyIngestPath         = "/internal/history/records"
+	historyIngestPath         = wire.HistoryIngestPath
 )
 
 // HistoryConfig supplies the application services at the HTTP composition seam.

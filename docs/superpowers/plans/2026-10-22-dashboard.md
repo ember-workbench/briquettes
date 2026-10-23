@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Serve the dashboard at `/` with `/dashboard` as an alias; JSON service information is at `/service-info`.
+- Serve the dashboard at `/` with `/dashboard` as an alias; JSON service information is at `/api/service-info`.
 - No frontend build, external CDN or new runtime service.
 - Repositories come only from recorded jobs; this version is read-only.
 - Repository cursors have a 4,096-byte maximum; reuse history default/maximum page sizes.
@@ -51,7 +51,7 @@
 
 **Interfaces:** Add `RepositoryFilter{After string; Limit int}` and `RepositoryPage{Items []string; NextCursor string}` in history. Add `Repositories(context.Context, RepositoryFilter) (RepositoryPage, error)` to QueryRepository, Queries and postgres.Repository. Generated operation is `ListRepositories`. Add optional `StartedAt` and `ClosedAt` time pointers to history.Job and equivalent optional wire properties.
 
-- [x] **Step 1: Define the wire contract and generate.** Add `GET /repositories` with cursor/limit parameters, a string-array page response and 400/503 responses. Pin limit defaults/maxima to 100/500 and cursor maximum to 4,096 bytes in validation. Add optional date-time job timestamps. Run `go generate ./api`; inspect generated interface and compile errors to identify every query stub needing the new method.
+- [x] **Step 1: Define the wire contract and generate.** Add `GET /api/repositories` with cursor/limit parameters, a string-array page response and 400/503 responses. Pin limit defaults/maxima to 100/500 and cursor maximum to 4,096 bytes in validation. Add optional date-time job timestamps. Run `go generate ./api`; inspect generated interface and compile errors to identify every query stub needing the new method.
 - [x] **Step 2: Write failing query and persistence tests.** Assert distinct nonempty repository URLs, lexical exclusive pagination without duplicates, empty items as `[]`, invalid limits, and a 4,097-byte cursor rejected. Seed multiple executions for a job: earliest nonnull start becomes started_at; closed_at is the latest execution's close time, absent while that execution remains open. Assert job identity and recorded-cursor ordering stay unchanged. Add API tests for the generated page/timestamp shape and missing history returning 503.
 - [x] **Step 3: Confirm failures.** Run `go test ./internal/history/... ./internal/api`; require failures attributable to the new contract or missing implementation. PostgreSQL tests require Docker or TEST_DATABASE_URL; do not silently skip them.
 - [x] **Step 4: Implement discovery and timestamp projection.** Validate through Queries, use history-owned `RepositoryCursorLimit = 4096`, and query distinct values with named parameters and deterministic lexical collation. Fetch limit+1 rows to determine the next page; emit an empty next_cursor when exhausted. Derive job timestamps from persisted execution bodies, with latest execution ordered by start time and execution ID as a tie breaker. Keep missing timestamps null and avoid provider calls or schema changes. Populate timestamp fields in job/list/history wire conversions without changing existing pagination semantics.
@@ -63,7 +63,7 @@
 
 **Interfaces:** Export `dashboard.NewHandler() http.Handler`; mount exact `GET /{$}`, exact `/dashboard` and an explicit `/dashboard/` asset allowlist from api.NewHandler. Serve `/dashboard` and `/dashboard/` as the same page. Asset paths are `/dashboard/style.css`, `/dashboard/state.mjs`, `/dashboard/render.mjs`, `/dashboard/app.mjs`.
 
-- [x] **Step 1: Write failing auth/asset tests.** Exercise unauthenticated job list/status/history/events/SSE/source/artifact reads and repository discovery, with configured and empty tokens. Prove routing reaches the expected handler rather than 401 (or the auth-layer configuration 503). Assert POST submission/cancel/A2A/internal ingestion/upload remain protected. Test encoded separators, extra path segments, unknown assets, POST dashboard paths, and `/jobs-like` prefixes. Assert `/` serves HTML, `/service-info` serves JSON, assets have correct MIME types, and unknown paths do not return the page.
+- [x] **Step 1: Write failing auth/asset tests.** Exercise unauthenticated job list/status/history/events/SSE/source/artifact reads and repository discovery, with configured and empty tokens. Prove routing reaches the expected handler rather than 401 (or the auth-layer configuration 503). Assert POST submission/cancel/A2A/internal ingestion/upload remain protected. Test encoded separators, extra path segments, unknown assets, POST dashboard paths, and `/jobs-like` prefixes. Assert `/` serves HTML, `/api/service-info` serves JSON, assets have correct MIME types, and unknown paths do not return the page.
 - [x] **Step 2: Confirm failures.** Run `go test ./internal/api ./internal/dashboard`; require failures from protected reads/missing dashboard.
 - [x] **Step 3: Implement public viewing and shell.** Apply explicit `security: []` to approved GET operations and remove their obsolete 401 response declarations; regenerate. Classify only approved route shapes and methods in middleware; retain existing health/discovery behavior. Embed only known assets and support GET/HEAD dashboard assets. Build accessible selectors, run list, detail header, timeline, connection state, output area, source inspector, Load more and Jump to latest controls. Link local ES modules; no credentials or remote scripts. Preserve the history startup token gate.
 - [x] **Step 4: Verify and commit.** Run `go test ./internal/api ./internal/dashboard` and `go test ./tests/integration -run Auth` against the configured integration stack when available. Recheck public read responses validate against OpenAPI. Commit as `feat(api): serve dashboard with public viewing routes`.
@@ -101,5 +101,13 @@ the actual styled page through the local sample-event server. Browser-only edge
 cases remain a manual verification limitation.
 
 Follow-up: user approved serving the dashboard at the origin root and moving
-JSON service information to `/service-info`. Updated OpenAPI/generated clients,
+JSON service information to `/api/service-info`. Updated OpenAPI/generated clients,
 public route classification, root/HEAD tests and current documentation.
+
+API namespace follow-up: update OpenAPI paths before regenerating; add shared
+handwritten route constants; migrate dashboard/CLI/worker publication, A2A card,
+status links, auth path matching and local Compose probes. Keep standard agent
+card discovery and a legacy `/health` probe alias. Add failing namespaced routing,
+web-path separation and client tests, then verify full Go/JS tests, race/vet,
+reproducible generation and the isolated Docker integration stack. Update pull request
+with the final namespace, client rollout implications and validation evidence.

@@ -10,7 +10,7 @@ features, not a job submission or interactive shell interface.
 Serve a single page at `/` from the existing Go API; retain `/dashboard` as a
 compatible alias and asset prefix. Use embedded HTML,
 CSS and JavaScript with no frontend build, external CDN or new runtime service.
-Move JSON service information to `/service-info`. Repositories come
+Move JSON service information to `/api/service-info`. Repositories come
 from recorded jobs; there is no registration or GitHub repository discovery.
 
 ## Existing capabilities
@@ -54,7 +54,7 @@ ignore outstanding requests when changing jobs, so output cannot mix runs.
 
 ## Discovery and API additions
 
-Add public `GET /repositories?cursor=...&limit=...` with a generated
+Add public `GET /api/repositories?cursor=...&limit=...` with a generated
 `ListRepositories` operation. Return `items` containing repository URL strings
 and `next_cursor`. Query distinct nonempty repository values from recorded jobs,
 ordered lexically, using an exclusive repository-string cursor. Use the existing
@@ -83,7 +83,7 @@ repositories own SQL and narrow query interfaces. Use named SQL parameters.
 ## Live output
 
 Open one native browser `EventSource` for the selected job using
-`/jobs/{id}/events/stream`. Start without a cursor to replay saved events and
+`/api/jobs/{id}/events/stream`. Start without a cursor to replay saved events and
 continue following. Listen for the named `history` event. Use SSE IDs for resume;
 retain a cursor when explicitly reopening the same job. Never convert cursors
 to JavaScript numbers, since they can exceed safe integer precision.
@@ -109,8 +109,8 @@ content is unavailable or unsupported.
 
 ## Workflow state
 
-Use `/jobs/{id}` for current Temporal-backed state and execution progress. Use
-`/jobs/{id}/history` for visits, attempts, sessions, pending activity snapshots and
+Use `/api/jobs/{id}` for current Temporal-backed state and execution progress. Use
+`/api/jobs/{id}/history` for visits, attempts, sessions, pending activity snapshots and
 collection completeness. Poll selected-run status/history and the run list every
 5 seconds while visible; refresh immediately on return to the page. Continue SSE
 while the selected job is open, including after workflow completion, because
@@ -126,10 +126,10 @@ keep recorded history visible and mark live status unavailable.
 
 ## Public viewing and protected writes
 
-Allow unauthenticated GET reads for `/repositories`, `/jobs`, `/jobs/{id}`,
-`/jobs/{id}/history`, `/jobs/{id}/events`, `/jobs/{id}/events/stream`,
-`/jobs/{id}/source-records/{record}`, and
-`/jobs/{id}/artifacts/{artifact_id}`, plus dashboard assets. Support HEAD only
+Allow unauthenticated GET reads for `/api/repositories`, `/api/jobs`, `/api/jobs/{id}`,
+`/api/jobs/{id}/history`, `/api/jobs/{id}/events`, `/api/jobs/{id}/events/stream`,
+`/api/jobs/{id}/source-records/{record}`, and
+`/api/jobs/{id}/artifacts/{artifact_id}`, plus dashboard assets. Support HEAD only
 where the corresponding existing handler supports it. Use explicit route/method
 classification; do not make all GET requests public by prefix.
 
@@ -161,3 +161,15 @@ Temporal, partial lists and final output arriving after workflow completion.
 Job submission/cancellation controls, repository registration, interactive stdin,
 raw terminal streaming, Claude capture, full workflow graphs, authentication UI,
 and a frontend framework are outside this first version.
+
+## API namespace follow-up
+
+All REST operations, SSE, artifact reads/uploads, worker ingestion and A2A live
+under `/api/*`, including `/api/service-info`, `/api/jobs`, `/api/repositories`
+and `/api/a2a`. Generated operation paths include the prefix; client/worker base
+URLs remain service origins. Root `/` remains the dashboard. Standard agent
+card discovery stays at `/.well-known/agent-card.json`. Keep only `/health` as an
+unprefixed compatibility alias for existing Kubernetes probes; new Compose probes
+use `/api/health`. No other old API aliases are registered. Update clients and
+workers with the API release. Internal ingestion/upload paths still require the
+service credential; their names do not establish a network boundary.

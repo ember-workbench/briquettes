@@ -39,8 +39,8 @@ API artifact-volume loss loses content even if database references remain.
 
 Validate backups by restoring into an isolated environment, applying any pending
 service migrations, downloading a report through
-`/jobs/{id}/artifacts/{artifact-id}`, and resolving an original through
-`/jobs/{id}/source-records/{record-id}`. Test invocation recovery against matching
+`/api/jobs/{id}/artifacts/{artifact-id}`, and resolving an original through
+`/api/jobs/{id}/source-records/{record-id}`. Test invocation recovery against matching
 receipt identities and inputs. Do not infer hardware power-loss guarantees from
 process restart tests.
 

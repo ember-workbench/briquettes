@@ -7,7 +7,7 @@ info:
     handlers. Submission resolves a repository-owned workflow; workflow inputs
     and business outcomes are not a fixed demo-specific schema.
 
-    A2A JSON-RPC at /a2a and the /.well-known/agent-card.json discovery resource
+    A2A JSON-RPC at /api/a2a and the /.well-known/agent-card.json discovery resource
     are provided by the A2A SDK and are outside this REST contract.
 servers:
   - url: /
@@ -18,7 +18,7 @@ tags:
   - name: Jobs
   - name: Artifacts
 paths:
-  /repositories:
+  /api/repositories:
     get:
       security: []
       operationId: ListRepositories
@@ -41,7 +41,7 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '503':
           $ref: '#/components/responses/HistoryUnavailable'
-  /service-info:
+  /api/service-info:
     get:
       security: []
       operationId: GetServiceInfo
@@ -54,7 +54,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceInfo'
-  /health:
+  /api/health:
     get:
       security: []
       operationId: GetHealth
@@ -76,7 +76,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Health'
               example: {ok: false}
-  /jobs:
+  /api/jobs:
     post:
       operationId: SubmitJob
       tags: [Jobs]
@@ -165,7 +165,7 @@ paths:
           "$ref": "#/components/responses/JobNotFound"
         "503":
           "$ref": "#/components/responses/HistoryUnavailable"
-  /jobs/{id}:
+  /api/jobs/{id}:
     parameters:
       - $ref: '#/components/parameters/JobID'
     get:
@@ -193,7 +193,7 @@ paths:
           $ref: '#/components/responses/JobNotFound'
         '500':
           $ref: '#/components/responses/OperationalError'
-  /jobs/{id}/cancel:
+  /api/jobs/{id}/cancel:
     parameters:
       - $ref: '#/components/parameters/JobID'
     post:
@@ -218,7 +218,7 @@ paths:
           $ref: '#/components/responses/JobNotFound'
         '500':
           $ref: '#/components/responses/OperationalError'
-  /jobs/{id}/artifacts/{file}:
+  /api/jobs/{id}/artifacts/{file}:
     parameters:
       - $ref: '#/components/parameters/JobID'
       - name: file
@@ -262,7 +262,7 @@ paths:
               example: "404 page not found\n"
         '500':
           $ref: '#/components/responses/OperationalError'
-  /internal/jobs/{id}/artifacts:
+  /api/internal/jobs/{id}/artifacts:
     parameters:
       - $ref: '#/components/parameters/JobID'
     post:
@@ -309,7 +309,7 @@ paths:
           $ref: '#/components/responses/OperationalError'
         '503':
           $ref: '#/components/responses/HistoryUnavailable'
-  "/internal/history/records":
+  "/api/internal/history/records":
     "post":
       "operationId": "IngestHistoryRecords"
       "tags":
@@ -338,7 +338,7 @@ paths:
           "$ref": "#/components/responses/HistoryTooLarge"
         "503":
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/jobs/{id}/history":
+  "/api/jobs/{id}/history":
     "get":
       security: []
       "operationId": "GetJobHistory"
@@ -359,7 +359,7 @@ paths:
           "$ref": "#/components/responses/JobNotFound"
         "503":
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/jobs/{id}/events":
+  "/api/jobs/{id}/events":
     "get":
       security: []
       "operationId": "GetJobEvents"
@@ -420,7 +420,7 @@ paths:
           "$ref": "#/components/responses/JobNotFound"
         "503":
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/jobs/{id}/source-records/{record}":
+  "/api/jobs/{id}/source-records/{record}":
     "get":
       security: []
       "operationId": "GetSourceRecord"
@@ -446,7 +446,7 @@ paths:
           "$ref": "#/components/responses/JobNotFound"
         "503":
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/jobs/{id}/events/stream":
+  "/api/jobs/{id}/events/stream":
     "get":
       security: []
       "operationId": "StreamJobEvents"
@@ -585,10 +585,10 @@ components:
           example: software-factory
         submit:
           type: string
-          example: POST /jobs
+          example: POST /api/jobs
         a2a:
           type: string
-          example: POST /a2a
+          example: POST /api/a2a
         temporal_ui:
           type: string
           example: http://localhost:8233
@@ -636,7 +636,7 @@ components:
           type: string
         status_url:
           type: string
-          example: /jobs/change-142
+          example: /api/jobs/change-142
     Cancellation:
       type: object
       additionalProperties: false

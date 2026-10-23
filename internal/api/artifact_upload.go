@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	artifactUploadPattern     = "POST /internal/jobs/{id}/artifacts"
+	artifactUploadPattern     = http.MethodPost + " " + wire.ArtifactUploadPath
 	artifactUploadReadTimeout = 2 * time.Minute
 )
 

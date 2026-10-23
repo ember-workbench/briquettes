@@ -13,6 +13,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/operations"
 	"github.com/ember-workbench/briquettes/internal/orchestrator"
 	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
+	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
@@ -40,7 +41,7 @@ func (jobs *TemporalJobs) Submit(ctx context.Context, job Request) (Submission, 
 	if err != nil && !errors.As(err, &duplicate) {
 		return Submission{}, err
 	}
-	return Submission{JobID: execution.JobID, StatusURL: "/jobs/" + execution.JobID}, nil
+	return Submission{JobID: execution.JobID, StatusURL: wire.JobsPath + "/" + execution.JobID}, nil
 }
 
 func (jobs *TemporalJobs) prepareSubmission(ctx context.Context, job Request) (definition.Execution, error) {

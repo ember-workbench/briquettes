@@ -118,10 +118,10 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 
 ## Submit over HTTP or A2A
 
-Submission, cancellation, worker ingestion/uploads and `/a2a` require
+Submission, cancellation, worker ingestion/uploads and `/api/a2a` require
 `Authorization: Bearer <API_SERVICE_TOKEN>`. Repository/job lists, job status,
 history, events/SSE, original source records and artifact downloads are public
-GET/HEAD reads, alongside `/health`, `/service-info`, agent discovery and the dashboard at `/`.
+GET/HEAD reads, alongside `/api/health`, `/api/service-info`, agent discovery and the dashboard at `/`.
 Anyone able to reach these routes can read prompts, output and artifacts.
 Missing or invalid credentials on protected operations return 401 with a Bearer
 challenge. The agent card advertises the
@@ -138,7 +138,7 @@ host shell. Export the same configured token before using host clients:
 
 ```sh
 export API_SERVICE_TOKEN=local-development-api # replace if configured differently
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/api/jobs -H 'Content-Type: application/json' -d '{
   "job_id": "change-1",
   "workflow": "software-change",
   "inputs": {
@@ -149,15 +149,15 @@ curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/jo
     "issue_url": "https://trollee.example/issues/123"
   }
 }'
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/jobs/change-1
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/jobs/change-1/cancel
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/api/jobs/change-1
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/api/jobs/change-1/cancel
 ```
 
 Submission returns 202 after Temporal accepts it. Status exposes
 `execution_progress` while running and `execution_result` after completion.
 A completed workflow can end in `changes_requested`; exhausted operational retries
 fail the execution. Each history entry contains its typed exported results.
-Artifacts download through `/jobs/<job_id>/artifacts/<artifact_id>`.
+Artifacts download through `/api/jobs/<job_id>/artifacts/<artifact_id>`.
 
 Reusing a job ID addresses the first accepted execution, even if the new body
 differs. Temporal's history retention bounds this deduplication window.
@@ -216,9 +216,17 @@ to its destination with `io.Copy`, and close it on every path. Convenience
 when applying response-size limits. This contract covers the existing job API;
 execution-history reads are public; ingestion still requires the service credential.
 
+The REST API and A2A transport use `/api/*`; configure clients and workers with
+an origin/base URL such as `http://localhost:8000`, without appending `/api`.
+Generated clients add the route prefix. Regenerate/update external clients and
+roll the API and worker images together when adopting this route change.
+`/.well-known/agent-card.json` stays at its standard discovery path and advertises
+`/api/a2a`. `/health` remains a compatibility alias for deployed health probes;
+new probes should use `/api/health`. Other former unprefixed API paths are removed.
+
 ## Dashboard
 
-Open <http://localhost:8000/> after starting the stack. `/service-info` returns
+Open <http://localhost:8000/> after starting the stack. `/api/service-info` returns
 the JSON service endpoints; `/dashboard` remains a compatible page alias. Select a recorded
 repository and a run to replay its saved agent events and follow new ones over
 SSE. Desktop navigation and output scroll independently. Scrolling up pauses

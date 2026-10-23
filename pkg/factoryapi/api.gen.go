@@ -826,22 +826,22 @@ type ClientInterface interface {
 	//
 	// Uses the existing three-second health deadline.
 	//
-	// Corresponds with GET /health (the `GetHealth` operationId).
+	// Corresponds with GET /api/health (the `GetHealth` operationId).
 	GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// IngestHistoryRecordsWithBody performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
+	// IngestHistoryRecordsWithBody performs a POST /api/internal/history/records (the `IngestHistoryRecords` operationId) request,
 	// with any type of body and a specified content type.
 	//
 	// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	IngestHistoryRecordsWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// IngestHistoryRecords performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
+	// IngestHistoryRecords performs a POST /api/internal/history/records (the `IngestHistoryRecords` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
 	// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	IngestHistoryRecords(ctx context.Context, body IngestHistoryRecordsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// UploadArtifactWithBody performs a POST /internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
+	// UploadArtifactWithBody performs a POST /api/internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
 	// with any type of body and a specified content type.
 	//
 	// Stream at most 64 MiB into API-owned durable storage before acknowledgement.
@@ -850,7 +850,7 @@ type ClientInterface interface {
 	// Repeating identical bytes and media type returns the identical reference.
 	UploadArtifactWithBody(ctx context.Context, id JobID, params *UploadArtifactParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListJobs performs a GET /jobs (the `ListJobs` operationId) request.
+	// ListJobs performs a GET /api/jobs (the `ListJobs` operationId) request.
 	ListJobs(ctx context.Context, params *ListJobsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SubmitJobWithBody Submit a repository workflow
@@ -868,7 +868,7 @@ type ClientInterface interface {
 	//
 	// Takes any type of body and a specified content type.
 	//
-	// Corresponds with POST /jobs (the `SubmitJob` operationId).
+	// Corresponds with POST /api/jobs (the `SubmitJob` operationId).
 	SubmitJobWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SubmitJob Submit a repository workflow
@@ -886,7 +886,7 @@ type ClientInterface interface {
 	//
 	// Takes a body of the `application/json` content type.
 	//
-	// Corresponds with POST /jobs (the `SubmitJob` operationId).
+	// Corresponds with POST /api/jobs (the `SubmitJob` operationId).
 	SubmitJob(ctx context.Context, body SubmitJobJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetJob Read execution status and results
@@ -896,7 +896,7 @@ type ClientInterface interface {
 	// error information. Detailed agent transcripts are not part of this
 	// existing endpoint.
 	//
-	// Corresponds with GET /jobs/{id} (the `GetJob` operationId).
+	// Corresponds with GET /api/jobs/{id} (the `GetJob` operationId).
 	GetJob(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DownloadArtifact Stream a job artifact
@@ -905,36 +905,36 @@ type ClientInterface interface {
 	// artifact's recorded media type and attachment filename. Clients should
 	// stream the response rather than buffer an unbounded body.
 	//
-	// Corresponds with GET /jobs/{id}/artifacts/{file} (the `DownloadArtifact` operationId).
+	// Corresponds with GET /api/jobs/{id}/artifacts/{file} (the `DownloadArtifact` operationId).
 	DownloadArtifact(ctx context.Context, id JobID, file string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CancelJob Request cooperative cancellation
 	//
 	// Acceptance does not mean that cancellation has completed.
 	//
-	// Corresponds with POST /jobs/{id}/cancel (the `CancelJob` operationId).
+	// Corresponds with POST /api/jobs/{id}/cancel (the `CancelJob` operationId).
 	CancelJob(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetJobEvents performs a GET /jobs/{id}/events (the `GetJobEvents` operationId) request.
+	// GetJobEvents performs a GET /api/jobs/{id}/events (the `GetJobEvents` operationId) request.
 	GetJobEvents(ctx context.Context, id JobID, params *GetJobEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// StreamJobEvents performs a GET /jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
+	// StreamJobEvents performs a GET /api/jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
 	//
 	// SSE frames use id: <persisted cursor>, event: history, and data: <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
 	StreamJobEvents(ctx context.Context, id JobID, params *StreamJobEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetJobHistory performs a GET /jobs/{id}/history (the `GetJobHistory` operationId) request.
+	// GetJobHistory performs a GET /api/jobs/{id}/history (the `GetJobHistory` operationId) request.
 	GetJobHistory(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetSourceRecord performs a GET /jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
+	// GetSourceRecord performs a GET /api/jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
 	GetSourceRecord(ctx context.Context, id JobID, record string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListRepositories performs a GET /repositories (the `ListRepositories` operationId) request.
+	// ListRepositories performs a GET /api/repositories (the `ListRepositories` operationId) request.
 	ListRepositories(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetServiceInfo Describe the service endpoints
 	//
-	// Corresponds with GET /service-info (the `GetServiceInfo` operationId).
+	// Corresponds with GET /api/service-info (the `GetServiceInfo` operationId).
 	GetServiceInfo(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
@@ -942,7 +942,7 @@ type ClientInterface interface {
 //
 // Uses the existing three-second health deadline.
 //
-// Corresponds with GET /health (the `GetHealth` operationId).
+// Corresponds with GET /api/health (the `GetHealth` operationId).
 func (c *Client) GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetHealthRequest(c.Server)
 	if err != nil {
@@ -955,7 +955,7 @@ func (c *Client) GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (
 	return c.Client.Do(req)
 }
 
-// IngestHistoryRecordsWithBody performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
+// IngestHistoryRecordsWithBody performs a POST /api/internal/history/records (the `IngestHistoryRecords` operationId) request,
 // with any type of body and a specified content type.
 //
 // Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
@@ -971,7 +971,7 @@ func (c *Client) IngestHistoryRecordsWithBody(ctx context.Context, contentType s
 	return c.Client.Do(req)
 }
 
-// IngestHistoryRecords performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
+// IngestHistoryRecords performs a POST /api/internal/history/records (the `IngestHistoryRecords` operationId) request.
 // Takes a body of the `application/json` content type.
 //
 // Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
@@ -987,7 +987,7 @@ func (c *Client) IngestHistoryRecords(ctx context.Context, body IngestHistoryRec
 	return c.Client.Do(req)
 }
 
-// UploadArtifactWithBody performs a POST /internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
+// UploadArtifactWithBody performs a POST /api/internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
 // with any type of body and a specified content type.
 //
 // Stream at most 64 MiB into API-owned durable storage before acknowledgement.
@@ -1006,7 +1006,7 @@ func (c *Client) UploadArtifactWithBody(ctx context.Context, id JobID, params *U
 	return c.Client.Do(req)
 }
 
-// ListJobs performs a GET /jobs (the `ListJobs` operationId) request.
+// ListJobs performs a GET /api/jobs (the `ListJobs` operationId) request.
 func (c *Client) ListJobs(ctx context.Context, params *ListJobsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListJobsRequest(c.Server, params)
 	if err != nil {
@@ -1034,7 +1034,7 @@ func (c *Client) ListJobs(ctx context.Context, params *ListJobsParams, reqEditor
 //
 // Takes any type of body and a specified content type.
 //
-// Corresponds with POST /jobs (the `SubmitJob` operationId).
+// Corresponds with POST /api/jobs (the `SubmitJob` operationId).
 func (c *Client) SubmitJobWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSubmitJobRequestWithBody(c.Server, contentType, body)
 	if err != nil {
@@ -1062,7 +1062,7 @@ func (c *Client) SubmitJobWithBody(ctx context.Context, contentType string, body
 //
 // Takes a body of the `application/json` content type.
 //
-// Corresponds with POST /jobs (the `SubmitJob` operationId).
+// Corresponds with POST /api/jobs (the `SubmitJob` operationId).
 func (c *Client) SubmitJob(ctx context.Context, body SubmitJobJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSubmitJobRequest(c.Server, body)
 	if err != nil {
@@ -1082,7 +1082,7 @@ func (c *Client) SubmitJob(ctx context.Context, body SubmitJobJSONRequestBody, r
 // error information. Detailed agent transcripts are not part of this
 // existing endpoint.
 //
-// Corresponds with GET /jobs/{id} (the `GetJob` operationId).
+// Corresponds with GET /api/jobs/{id} (the `GetJob` operationId).
 func (c *Client) GetJob(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetJobRequest(c.Server, id)
 	if err != nil {
@@ -1101,7 +1101,7 @@ func (c *Client) GetJob(ctx context.Context, id JobID, reqEditors ...RequestEdit
 // artifact's recorded media type and attachment filename. Clients should
 // stream the response rather than buffer an unbounded body.
 //
-// Corresponds with GET /jobs/{id}/artifacts/{file} (the `DownloadArtifact` operationId).
+// Corresponds with GET /api/jobs/{id}/artifacts/{file} (the `DownloadArtifact` operationId).
 func (c *Client) DownloadArtifact(ctx context.Context, id JobID, file string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewDownloadArtifactRequest(c.Server, id, file)
 	if err != nil {
@@ -1118,7 +1118,7 @@ func (c *Client) DownloadArtifact(ctx context.Context, id JobID, file string, re
 //
 // Acceptance does not mean that cancellation has completed.
 //
-// Corresponds with POST /jobs/{id}/cancel (the `CancelJob` operationId).
+// Corresponds with POST /api/jobs/{id}/cancel (the `CancelJob` operationId).
 func (c *Client) CancelJob(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCancelJobRequest(c.Server, id)
 	if err != nil {
@@ -1131,7 +1131,7 @@ func (c *Client) CancelJob(ctx context.Context, id JobID, reqEditors ...RequestE
 	return c.Client.Do(req)
 }
 
-// GetJobEvents performs a GET /jobs/{id}/events (the `GetJobEvents` operationId) request.
+// GetJobEvents performs a GET /api/jobs/{id}/events (the `GetJobEvents` operationId) request.
 func (c *Client) GetJobEvents(ctx context.Context, id JobID, params *GetJobEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetJobEventsRequest(c.Server, id, params)
 	if err != nil {
@@ -1144,7 +1144,7 @@ func (c *Client) GetJobEvents(ctx context.Context, id JobID, params *GetJobEvent
 	return c.Client.Do(req)
 }
 
-// StreamJobEvents performs a GET /jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
+// StreamJobEvents performs a GET /api/jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
 //
 // SSE frames use id: <persisted cursor>, event: history, and data: <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
 func (c *Client) StreamJobEvents(ctx context.Context, id JobID, params *StreamJobEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1159,7 +1159,7 @@ func (c *Client) StreamJobEvents(ctx context.Context, id JobID, params *StreamJo
 	return c.Client.Do(req)
 }
 
-// GetJobHistory performs a GET /jobs/{id}/history (the `GetJobHistory` operationId) request.
+// GetJobHistory performs a GET /api/jobs/{id}/history (the `GetJobHistory` operationId) request.
 func (c *Client) GetJobHistory(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetJobHistoryRequest(c.Server, id)
 	if err != nil {
@@ -1172,7 +1172,7 @@ func (c *Client) GetJobHistory(ctx context.Context, id JobID, reqEditors ...Requ
 	return c.Client.Do(req)
 }
 
-// GetSourceRecord performs a GET /jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
+// GetSourceRecord performs a GET /api/jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
 func (c *Client) GetSourceRecord(ctx context.Context, id JobID, record string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetSourceRecordRequest(c.Server, id, record)
 	if err != nil {
@@ -1185,7 +1185,7 @@ func (c *Client) GetSourceRecord(ctx context.Context, id JobID, record string, r
 	return c.Client.Do(req)
 }
 
-// ListRepositories performs a GET /repositories (the `ListRepositories` operationId) request.
+// ListRepositories performs a GET /api/repositories (the `ListRepositories` operationId) request.
 func (c *Client) ListRepositories(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListRepositoriesRequest(c.Server, params)
 	if err != nil {
@@ -1200,7 +1200,7 @@ func (c *Client) ListRepositories(ctx context.Context, params *ListRepositoriesP
 
 // GetServiceInfo Describe the service endpoints
 //
-// Corresponds with GET /service-info (the `GetServiceInfo` operationId).
+// Corresponds with GET /api/service-info (the `GetServiceInfo` operationId).
 func (c *Client) GetServiceInfo(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetServiceInfoRequest(c.Server)
 	if err != nil {
@@ -1222,7 +1222,7 @@ func NewGetHealthRequest(server string) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/health")
+	operationPath := fmt.Sprintf("/api/health")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1260,7 +1260,7 @@ func NewIngestHistoryRecordsRequestWithBody(server string, contentType string, b
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/internal/history/records")
+	operationPath := fmt.Sprintf("/api/internal/history/records")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1296,7 +1296,7 @@ func NewUploadArtifactRequestWithBody(server string, id JobID, params *UploadArt
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/internal/jobs/%s/artifacts", pathParam0)
+	operationPath := fmt.Sprintf("/api/internal/jobs/%s/artifacts", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1338,7 +1338,7 @@ func NewListJobsRequest(server string, params *ListJobsParams) (*http.Request, e
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/jobs")
+	operationPath := fmt.Sprintf("/api/jobs")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1439,7 +1439,7 @@ func NewSubmitJobRequestWithBody(server string, contentType string, body io.Read
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/jobs")
+	operationPath := fmt.Sprintf("/api/jobs")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1475,7 +1475,7 @@ func NewGetJobRequest(server string, id JobID) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/jobs/%s", pathParam0)
+	operationPath := fmt.Sprintf("/api/jobs/%s", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1516,7 +1516,7 @@ func NewDownloadArtifactRequest(server string, id JobID, file string) (*http.Req
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/jobs/%s/artifacts/%s", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/api/jobs/%s/artifacts/%s", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1550,7 +1550,7 @@ func NewCancelJobRequest(server string, id JobID) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/jobs/%s/cancel", pathParam0)
+	operationPath := fmt.Sprintf("/api/jobs/%s/cancel", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1584,7 +1584,7 @@ func NewGetJobEventsRequest(server string, id JobID, params *GetJobEventsParams)
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/jobs/%s/events", pathParam0)
+	operationPath := fmt.Sprintf("/api/jobs/%s/events", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1717,7 +1717,7 @@ func NewStreamJobEventsRequest(server string, id JobID, params *StreamJobEventsP
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/jobs/%s/events/stream", pathParam0)
+	operationPath := fmt.Sprintf("/api/jobs/%s/events/stream", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1853,7 +1853,7 @@ func NewGetJobHistoryRequest(server string, id JobID) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/jobs/%s/history", pathParam0)
+	operationPath := fmt.Sprintf("/api/jobs/%s/history", pathParam0)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1894,7 +1894,7 @@ func NewGetSourceRecordRequest(server string, id JobID, record string) (*http.Re
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/jobs/%s/source-records/%s", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/api/jobs/%s/source-records/%s", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1921,7 +1921,7 @@ func NewListRepositoriesRequest(server string, params *ListRepositoriesParams) (
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/repositories")
+	operationPath := fmt.Sprintf("/api/repositories")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1987,7 +1987,7 @@ func NewGetServiceInfoRequest(server string) (*http.Request, error) {
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/service-info")
+	operationPath := fmt.Sprintf("/api/service-info")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -2055,10 +2055,10 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with GET /health (the `GetHealth` operationId).
+	// Corresponds with GET /api/health (the `GetHealth` operationId).
 	GetHealthWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHealthResponse, error)
 
-	// IngestHistoryRecordsWithBodyWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
+	// IngestHistoryRecordsWithBodyWithResponse performs a POST /api/internal/history/records (the `IngestHistoryRecords` operationId) request,
 	// with any type of body and a specified content type.
 	//
 	// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
@@ -2066,13 +2066,13 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	IngestHistoryRecordsWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*IngestHistoryRecordsResponse, error)
 
-	// IngestHistoryRecordsWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
+	// IngestHistoryRecordsWithResponse performs a POST /api/internal/history/records (the `IngestHistoryRecords` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	IngestHistoryRecordsWithResponse(ctx context.Context, body IngestHistoryRecordsJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestHistoryRecordsResponse, error)
 
-	// UploadArtifactWithBodyWithResponse performs a POST /internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
+	// UploadArtifactWithBodyWithResponse performs a POST /api/internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
 	// with any type of body and a specified content type.
 	//
 	// Stream at most 64 MiB into API-owned durable storage before acknowledgement.
@@ -2083,7 +2083,7 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	UploadArtifactWithBodyWithResponse(ctx context.Context, id JobID, params *UploadArtifactParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UploadArtifactResponse, error)
 
-	// ListJobsWithResponse performs a GET /jobs (the `ListJobs` operationId) request.
+	// ListJobsWithResponse performs a GET /api/jobs (the `ListJobs` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListJobsWithResponse(ctx context.Context, params *ListJobsParams, reqEditors ...RequestEditorFn) (*ListJobsResponse, error)
@@ -2103,7 +2103,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with POST /jobs (the `SubmitJob` operationId).
+	// Corresponds with POST /api/jobs (the `SubmitJob` operationId).
 	SubmitJobWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubmitJobResponse, error)
 
 	// SubmitJobWithResponse Submit a repository workflow
@@ -2121,7 +2121,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with POST /jobs (the `SubmitJob` operationId).
+	// Corresponds with POST /api/jobs (the `SubmitJob` operationId).
 	SubmitJobWithResponse(ctx context.Context, body SubmitJobJSONRequestBody, reqEditors ...RequestEditorFn) (*SubmitJobResponse, error)
 
 	// GetJobWithResponse Read execution status and results
@@ -2133,7 +2133,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with GET /jobs/{id} (the `GetJob` operationId).
+	// Corresponds with GET /api/jobs/{id} (the `GetJob` operationId).
 	GetJobWithResponse(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*GetJobResponse, error)
 
 	// DownloadArtifactWithResponse Stream a job artifact
@@ -2144,7 +2144,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with GET /jobs/{id}/artifacts/{file} (the `DownloadArtifact` operationId).
+	// Corresponds with GET /api/jobs/{id}/artifacts/{file} (the `DownloadArtifact` operationId).
 	DownloadArtifactWithResponse(ctx context.Context, id JobID, file string, reqEditors ...RequestEditorFn) (*DownloadArtifactResponse, error)
 
 	// CancelJobWithResponse Request cooperative cancellation
@@ -2153,32 +2153,32 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with POST /jobs/{id}/cancel (the `CancelJob` operationId).
+	// Corresponds with POST /api/jobs/{id}/cancel (the `CancelJob` operationId).
 	CancelJobWithResponse(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*CancelJobResponse, error)
 
-	// GetJobEventsWithResponse performs a GET /jobs/{id}/events (the `GetJobEvents` operationId) request.
+	// GetJobEventsWithResponse performs a GET /api/jobs/{id}/events (the `GetJobEvents` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetJobEventsWithResponse(ctx context.Context, id JobID, params *GetJobEventsParams, reqEditors ...RequestEditorFn) (*GetJobEventsResponse, error)
 
-	// StreamJobEventsWithResponse performs a GET /jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
+	// StreamJobEventsWithResponse performs a GET /api/jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
 	//
 	// SSE frames use id: <persisted cursor>, event: history, and data: <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	StreamJobEventsWithResponse(ctx context.Context, id JobID, params *StreamJobEventsParams, reqEditors ...RequestEditorFn) (*StreamJobEventsResponse, error)
 
-	// GetJobHistoryWithResponse performs a GET /jobs/{id}/history (the `GetJobHistory` operationId) request.
+	// GetJobHistoryWithResponse performs a GET /api/jobs/{id}/history (the `GetJobHistory` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetJobHistoryWithResponse(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*GetJobHistoryResponse, error)
 
-	// GetSourceRecordWithResponse performs a GET /jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
+	// GetSourceRecordWithResponse performs a GET /api/jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetSourceRecordWithResponse(ctx context.Context, id JobID, record string, reqEditors ...RequestEditorFn) (*GetSourceRecordResponse, error)
 
-	// ListRepositoriesWithResponse performs a GET /repositories (the `ListRepositories` operationId) request.
+	// ListRepositoriesWithResponse performs a GET /api/repositories (the `ListRepositories` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListRepositoriesWithResponse(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*ListRepositoriesResponse, error)
@@ -2187,7 +2187,7 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
-	// Corresponds with GET /service-info (the `GetServiceInfo` operationId).
+	// Corresponds with GET /api/service-info (the `GetServiceInfo` operationId).
 	GetServiceInfoWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetServiceInfoResponse, error)
 }
 
@@ -3100,7 +3100,7 @@ func (r GetServiceInfoResponse) ContentType() string {
 //
 // Returns a wrapper object for the known response body format(s).
 //
-// Corresponds with GET /health (the `GetHealth` operationId).
+// Corresponds with GET /api/health (the `GetHealth` operationId).
 func (c *ClientWithResponses) GetHealthWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHealthResponse, error) {
 	rsp, err := c.GetHealth(ctx, reqEditors...)
 	if err != nil {
@@ -3109,7 +3109,7 @@ func (c *ClientWithResponses) GetHealthWithResponse(ctx context.Context, reqEdit
 	return ParseGetHealthResponse(rsp)
 }
 
-// IngestHistoryRecordsWithBodyWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request,
+// IngestHistoryRecordsWithBodyWithResponse performs a POST /api/internal/history/records (the `IngestHistoryRecords` operationId) request,
 // with any type of body and a specified content type.
 //
 // Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
@@ -3123,7 +3123,7 @@ func (c *ClientWithResponses) IngestHistoryRecordsWithBodyWithResponse(ctx conte
 	return ParseIngestHistoryRecordsResponse(rsp)
 }
 
-// IngestHistoryRecordsWithResponse performs a POST /internal/history/records (the `IngestHistoryRecords` operationId) request.
+// IngestHistoryRecordsWithResponse performs a POST /api/internal/history/records (the `IngestHistoryRecords` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
 // Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
@@ -3135,7 +3135,7 @@ func (c *ClientWithResponses) IngestHistoryRecordsWithResponse(ctx context.Conte
 	return ParseIngestHistoryRecordsResponse(rsp)
 }
 
-// UploadArtifactWithBodyWithResponse performs a POST /internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
+// UploadArtifactWithBodyWithResponse performs a POST /api/internal/jobs/{id}/artifacts (the `UploadArtifact` operationId) request,
 // with any type of body and a specified content type.
 //
 // Stream at most 64 MiB into API-owned durable storage before acknowledgement.
@@ -3152,7 +3152,7 @@ func (c *ClientWithResponses) UploadArtifactWithBodyWithResponse(ctx context.Con
 	return ParseUploadArtifactResponse(rsp)
 }
 
-// ListJobsWithResponse performs a GET /jobs (the `ListJobs` operationId) request.
+// ListJobsWithResponse performs a GET /api/jobs (the `ListJobs` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ListJobsWithResponse(ctx context.Context, params *ListJobsParams, reqEditors ...RequestEditorFn) (*ListJobsResponse, error) {
@@ -3178,7 +3178,7 @@ func (c *ClientWithResponses) ListJobsWithResponse(ctx context.Context, params *
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
-// Corresponds with POST /jobs (the `SubmitJob` operationId).
+// Corresponds with POST /api/jobs (the `SubmitJob` operationId).
 func (c *ClientWithResponses) SubmitJobWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubmitJobResponse, error) {
 	rsp, err := c.SubmitJobWithBody(ctx, contentType, body, reqEditors...)
 	if err != nil {
@@ -3202,7 +3202,7 @@ func (c *ClientWithResponses) SubmitJobWithBodyWithResponse(ctx context.Context,
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Corresponds with POST /jobs (the `SubmitJob` operationId).
+// Corresponds with POST /api/jobs (the `SubmitJob` operationId).
 func (c *ClientWithResponses) SubmitJobWithResponse(ctx context.Context, body SubmitJobJSONRequestBody, reqEditors ...RequestEditorFn) (*SubmitJobResponse, error) {
 	rsp, err := c.SubmitJob(ctx, body, reqEditors...)
 	if err != nil {
@@ -3220,7 +3220,7 @@ func (c *ClientWithResponses) SubmitJobWithResponse(ctx context.Context, body Su
 //
 // Returns a wrapper object for the known response body format(s).
 //
-// Corresponds with GET /jobs/{id} (the `GetJob` operationId).
+// Corresponds with GET /api/jobs/{id} (the `GetJob` operationId).
 func (c *ClientWithResponses) GetJobWithResponse(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*GetJobResponse, error) {
 	rsp, err := c.GetJob(ctx, id, reqEditors...)
 	if err != nil {
@@ -3237,7 +3237,7 @@ func (c *ClientWithResponses) GetJobWithResponse(ctx context.Context, id JobID, 
 //
 // Returns a wrapper object for the known response body format(s).
 //
-// Corresponds with GET /jobs/{id}/artifacts/{file} (the `DownloadArtifact` operationId).
+// Corresponds with GET /api/jobs/{id}/artifacts/{file} (the `DownloadArtifact` operationId).
 func (c *ClientWithResponses) DownloadArtifactWithResponse(ctx context.Context, id JobID, file string, reqEditors ...RequestEditorFn) (*DownloadArtifactResponse, error) {
 	rsp, err := c.DownloadArtifact(ctx, id, file, reqEditors...)
 	if err != nil {
@@ -3252,7 +3252,7 @@ func (c *ClientWithResponses) DownloadArtifactWithResponse(ctx context.Context, 
 //
 // Returns a wrapper object for the known response body format(s).
 //
-// Corresponds with POST /jobs/{id}/cancel (the `CancelJob` operationId).
+// Corresponds with POST /api/jobs/{id}/cancel (the `CancelJob` operationId).
 func (c *ClientWithResponses) CancelJobWithResponse(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*CancelJobResponse, error) {
 	rsp, err := c.CancelJob(ctx, id, reqEditors...)
 	if err != nil {
@@ -3261,7 +3261,7 @@ func (c *ClientWithResponses) CancelJobWithResponse(ctx context.Context, id JobI
 	return ParseCancelJobResponse(rsp)
 }
 
-// GetJobEventsWithResponse performs a GET /jobs/{id}/events (the `GetJobEvents` operationId) request.
+// GetJobEventsWithResponse performs a GET /api/jobs/{id}/events (the `GetJobEvents` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetJobEventsWithResponse(ctx context.Context, id JobID, params *GetJobEventsParams, reqEditors ...RequestEditorFn) (*GetJobEventsResponse, error) {
@@ -3272,7 +3272,7 @@ func (c *ClientWithResponses) GetJobEventsWithResponse(ctx context.Context, id J
 	return ParseGetJobEventsResponse(rsp)
 }
 
-// StreamJobEventsWithResponse performs a GET /jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
+// StreamJobEventsWithResponse performs a GET /api/jobs/{id}/events/stream (the `StreamJobEvents` operationId) request.
 //
 // SSE frames use id: <persisted cursor>, event: history, and data: <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
 //
@@ -3285,7 +3285,7 @@ func (c *ClientWithResponses) StreamJobEventsWithResponse(ctx context.Context, i
 	return ParseStreamJobEventsResponse(rsp)
 }
 
-// GetJobHistoryWithResponse performs a GET /jobs/{id}/history (the `GetJobHistory` operationId) request.
+// GetJobHistoryWithResponse performs a GET /api/jobs/{id}/history (the `GetJobHistory` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetJobHistoryWithResponse(ctx context.Context, id JobID, reqEditors ...RequestEditorFn) (*GetJobHistoryResponse, error) {
@@ -3296,7 +3296,7 @@ func (c *ClientWithResponses) GetJobHistoryWithResponse(ctx context.Context, id 
 	return ParseGetJobHistoryResponse(rsp)
 }
 
-// GetSourceRecordWithResponse performs a GET /jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
+// GetSourceRecordWithResponse performs a GET /api/jobs/{id}/source-records/{record} (the `GetSourceRecord` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) GetSourceRecordWithResponse(ctx context.Context, id JobID, record string, reqEditors ...RequestEditorFn) (*GetSourceRecordResponse, error) {
@@ -3307,7 +3307,7 @@ func (c *ClientWithResponses) GetSourceRecordWithResponse(ctx context.Context, i
 	return ParseGetSourceRecordResponse(rsp)
 }
 
-// ListRepositoriesWithResponse performs a GET /repositories (the `ListRepositories` operationId) request.
+// ListRepositoriesWithResponse performs a GET /api/repositories (the `ListRepositories` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) ListRepositoriesWithResponse(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*ListRepositoriesResponse, error) {
@@ -3322,7 +3322,7 @@ func (c *ClientWithResponses) ListRepositoriesWithResponse(ctx context.Context, 
 //
 // Returns a wrapper object for the known response body format(s).
 //
-// Corresponds with GET /service-info (the `GetServiceInfo` operationId).
+// Corresponds with GET /api/service-info (the `GetServiceInfo` operationId).
 func (c *ClientWithResponses) GetServiceInfoWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetServiceInfoResponse, error) {
 	rsp, err := c.GetServiceInfo(ctx, reqEditors...)
 	if err != nil {
@@ -4057,46 +4057,46 @@ func ParseGetServiceInfoResponse(rsp *http.Response) (*GetServiceInfoResponse, e
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetHealth Check the Temporal connection
-	// (GET /health)
+	// (GET /api/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
 
-	// (POST /internal/history/records)
+	// (POST /api/internal/history/records)
 	IngestHistoryRecords(w http.ResponseWriter, r *http.Request)
 
-	// (POST /internal/jobs/{id}/artifacts)
+	// (POST /api/internal/jobs/{id}/artifacts)
 	UploadArtifact(w http.ResponseWriter, r *http.Request, id JobID, params UploadArtifactParams)
 
-	// (GET /jobs)
+	// (GET /api/jobs)
 	ListJobs(w http.ResponseWriter, r *http.Request, params ListJobsParams)
 	// SubmitJob Submit a repository workflow
-	// (POST /jobs)
+	// (POST /api/jobs)
 	SubmitJob(w http.ResponseWriter, r *http.Request)
 	// GetJob Read execution status and results
-	// (GET /jobs/{id})
+	// (GET /api/jobs/{id})
 	GetJob(w http.ResponseWriter, r *http.Request, id JobID)
 	// DownloadArtifact Stream a job artifact
-	// (GET /jobs/{id}/artifacts/{file})
+	// (GET /api/jobs/{id}/artifacts/{file})
 	DownloadArtifact(w http.ResponseWriter, r *http.Request, id JobID, file string)
 	// CancelJob Request cooperative cancellation
-	// (POST /jobs/{id}/cancel)
+	// (POST /api/jobs/{id}/cancel)
 	CancelJob(w http.ResponseWriter, r *http.Request, id JobID)
 
-	// (GET /jobs/{id}/events)
+	// (GET /api/jobs/{id}/events)
 	GetJobEvents(w http.ResponseWriter, r *http.Request, id JobID, params GetJobEventsParams)
 
-	// (GET /jobs/{id}/events/stream)
+	// (GET /api/jobs/{id}/events/stream)
 	StreamJobEvents(w http.ResponseWriter, r *http.Request, id JobID, params StreamJobEventsParams)
 
-	// (GET /jobs/{id}/history)
+	// (GET /api/jobs/{id}/history)
 	GetJobHistory(w http.ResponseWriter, r *http.Request, id JobID)
 
-	// (GET /jobs/{id}/source-records/{record})
+	// (GET /api/jobs/{id}/source-records/{record})
 	GetSourceRecord(w http.ResponseWriter, r *http.Request, id JobID, record string)
 
-	// (GET /repositories)
+	// (GET /api/repositories)
 	ListRepositories(w http.ResponseWriter, r *http.Request, params ListRepositoriesParams)
 	// GetServiceInfo Describe the service endpoints
-	// (GET /service-info)
+	// (GET /api/service-info)
 	GetServiceInfo(w http.ResponseWriter, r *http.Request)
 }
 
@@ -4853,20 +4853,20 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/repositories", wrapper.ListRepositories)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/service-info", wrapper.GetServiceInfo)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs", wrapper.ListJobs)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/jobs", wrapper.SubmitJob)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}", wrapper.GetJob)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/jobs/{id}/cancel", wrapper.CancelJob)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/artifacts/{file}", wrapper.DownloadArtifact)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/internal/jobs/{id}/artifacts", wrapper.UploadArtifact)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/internal/history/records", wrapper.IngestHistoryRecords)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/history", wrapper.GetJobHistory)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/events", wrapper.GetJobEvents)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/source-records/{record}", wrapper.GetSourceRecord)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}/events/stream", wrapper.StreamJobEvents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/repositories", wrapper.ListRepositories)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/service-info", wrapper.GetServiceInfo)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/health", wrapper.GetHealth)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jobs", wrapper.ListJobs)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/jobs", wrapper.SubmitJob)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jobs/{id}", wrapper.GetJob)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/jobs/{id}/cancel", wrapper.CancelJob)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jobs/{id}/artifacts/{file}", wrapper.DownloadArtifact)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/internal/jobs/{id}/artifacts", wrapper.UploadArtifact)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/internal/history/records", wrapper.IngestHistoryRecords)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jobs/{id}/history", wrapper.GetJobHistory)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jobs/{id}/events", wrapper.GetJobEvents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jobs/{id}/source-records/{record}", wrapper.GetSourceRecord)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jobs/{id}/events/stream", wrapper.StreamJobEvents)
 
 	return m
 }
@@ -5893,46 +5893,46 @@ func (response GetServiceInfo200JSONResponse) VisitGetServiceInfoResponse(w http
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetHealth Check the Temporal connection
-	// (GET /health)
+	// (GET /api/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
 
-	// (POST /internal/history/records)
+	// (POST /api/internal/history/records)
 	IngestHistoryRecords(ctx context.Context, request IngestHistoryRecordsRequestObject) (IngestHistoryRecordsResponseObject, error)
 
-	// (POST /internal/jobs/{id}/artifacts)
+	// (POST /api/internal/jobs/{id}/artifacts)
 	UploadArtifact(ctx context.Context, request UploadArtifactRequestObject) (UploadArtifactResponseObject, error)
 
-	// (GET /jobs)
+	// (GET /api/jobs)
 	ListJobs(ctx context.Context, request ListJobsRequestObject) (ListJobsResponseObject, error)
 	// SubmitJob Submit a repository workflow
-	// (POST /jobs)
+	// (POST /api/jobs)
 	SubmitJob(ctx context.Context, request SubmitJobRequestObject) (SubmitJobResponseObject, error)
 	// GetJob Read execution status and results
-	// (GET /jobs/{id})
+	// (GET /api/jobs/{id})
 	GetJob(ctx context.Context, request GetJobRequestObject) (GetJobResponseObject, error)
 	// DownloadArtifact Stream a job artifact
-	// (GET /jobs/{id}/artifacts/{file})
+	// (GET /api/jobs/{id}/artifacts/{file})
 	DownloadArtifact(ctx context.Context, request DownloadArtifactRequestObject) (DownloadArtifactResponseObject, error)
 	// CancelJob Request cooperative cancellation
-	// (POST /jobs/{id}/cancel)
+	// (POST /api/jobs/{id}/cancel)
 	CancelJob(ctx context.Context, request CancelJobRequestObject) (CancelJobResponseObject, error)
 
-	// (GET /jobs/{id}/events)
+	// (GET /api/jobs/{id}/events)
 	GetJobEvents(ctx context.Context, request GetJobEventsRequestObject) (GetJobEventsResponseObject, error)
 
-	// (GET /jobs/{id}/events/stream)
+	// (GET /api/jobs/{id}/events/stream)
 	StreamJobEvents(ctx context.Context, request StreamJobEventsRequestObject) (StreamJobEventsResponseObject, error)
 
-	// (GET /jobs/{id}/history)
+	// (GET /api/jobs/{id}/history)
 	GetJobHistory(ctx context.Context, request GetJobHistoryRequestObject) (GetJobHistoryResponseObject, error)
 
-	// (GET /jobs/{id}/source-records/{record})
+	// (GET /api/jobs/{id}/source-records/{record})
 	GetSourceRecord(ctx context.Context, request GetSourceRecordRequestObject) (GetSourceRecordResponseObject, error)
 
-	// (GET /repositories)
+	// (GET /api/repositories)
 	ListRepositories(ctx context.Context, request ListRepositoriesRequestObject) (ListRepositoriesResponseObject, error)
 	// GetServiceInfo Describe the service endpoints
-	// (GET /service-info)
+	// (GET /api/service-info)
 	GetServiceInfo(ctx context.Context, request GetServiceInfoRequestObject) (GetServiceInfoResponseObject, error)
 }
 
@@ -6358,100 +6358,101 @@ func (sh *strictHandler) GetServiceInfo(w http.ResponseWriter, r *http.Request) 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
-	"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",
+	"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",
+	"883/DgA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
