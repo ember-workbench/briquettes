@@ -8,13 +8,18 @@ import (
 	"time"
 )
 
-const Path = "/dashboard"
+const (
+	RootPath    = "/"
+	RootPattern = http.MethodGet + " /{$}"
+	Path        = "/dashboard"
+)
 
 //go:embed static/*
 var assets embed.FS
 
 var assetNames = map[string]string{
-	Path: "index.html", Path + "/": "index.html", Path + "/style.css": "style.css",
+	RootPath: "index.html",
+	Path:     "index.html", Path + "/": "index.html", Path + "/style.css": "style.css",
 	Path + "/app.mjs": "app.mjs", Path + "/state.mjs": "state.mjs", Path + "/render.mjs": "render.mjs",
 }
 

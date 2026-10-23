@@ -75,7 +75,7 @@ func TestServiceTokenAuthorizesStatelessJobsAndA2A(t *testing.T) {
 func TestPublicDiscoveryAndHealthNeedNoCredential(t *testing.T) {
 	for _, token := range []string{"", "secret"} {
 		for _, method := range []string{"GET", "HEAD"} {
-			for _, path := range []string{"/", "/health", "/.well-known/agent-card.json"} {
+			for _, path := range []string{"/", "/service-info", "/health", "/.well-known/agent-card.json"} {
 				w := httptest.NewRecorder()
 				NewHandler(&restJobs{}, Config{Token: token}).ServeHTTP(w, httptest.NewRequest(method, path, nil))
 				require.Equal(t, 200, w.Code, path)

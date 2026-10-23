@@ -7,9 +7,10 @@ its running and past jobs, and open a run to watch agent output as events arrive
 The initial dashboard is read-only. It is a foundation for later management
 features, not a job submission or interactive shell interface.
 
-Serve a single page at `/dashboard` from the existing Go API. Use embedded HTML,
+Serve a single page at `/` from the existing Go API; retain `/dashboard` as a
+compatible alias and asset prefix. Use embedded HTML,
 CSS and JavaScript with no frontend build, external CDN or new runtime service.
-Keep `/` as the existing JSON service-information endpoint. Repositories come
+Move JSON service information to `/service-info`. Repositories come
 from recorded jobs; there is no registration or GitHub repository discovery.
 
 ## Existing capabilities

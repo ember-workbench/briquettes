@@ -37,7 +37,7 @@ func TestRESTResponseConformance(t *testing.T) {
 		method, path, body string
 		failure            error
 	}{
-		{"GET", "/", "", nil},
+		{"GET", "/service-info", "", nil},
 		{"GET", "/health", "", nil},
 		{"GET", "/health", "", ErrJobNotFound},
 		{"POST", "/jobs", `{"workflow":"triage","inputs":{}}`, nil},

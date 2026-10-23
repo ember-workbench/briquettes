@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Serve `/dashboard`; preserve JSON service information at `/`.
+- Serve the dashboard at `/` with `/dashboard` as an alias; JSON service information is at `/service-info`.
 - No frontend build, external CDN or new runtime service.
 - Repositories come only from recorded jobs; this version is read-only.
 - Repository cursors have a 4,096-byte maximum; reuse history default/maximum page sizes.
@@ -61,9 +61,9 @@
 
 **Files:** Modify `api/openapi.yaml`, generated `pkg/factoryapi/api.gen.go`, `internal/api/auth.go`, `auth_test.go`, `http.go`, `tests/integration/auth_test.go`. Create `internal/dashboard/dashboard.go`, `dashboard_test.go`, and `static/index.html`, `style.css`.
 
-**Interfaces:** Export `dashboard.NewHandler() http.Handler`; mount exact `/dashboard` and an explicit `/dashboard/` asset allowlist from api.NewHandler. Serve `/dashboard` and `/dashboard/` as the same page. Asset paths are `/dashboard/style.css`, `/dashboard/state.mjs`, `/dashboard/render.mjs`, `/dashboard/app.mjs`.
+**Interfaces:** Export `dashboard.NewHandler() http.Handler`; mount exact `GET /{$}`, exact `/dashboard` and an explicit `/dashboard/` asset allowlist from api.NewHandler. Serve `/dashboard` and `/dashboard/` as the same page. Asset paths are `/dashboard/style.css`, `/dashboard/state.mjs`, `/dashboard/render.mjs`, `/dashboard/app.mjs`.
 
-- [x] **Step 1: Write failing auth/asset tests.** Exercise unauthenticated job list/status/history/events/SSE/source/artifact reads and repository discovery, with configured and empty tokens. Prove routing reaches the expected handler rather than 401 (or the auth-layer configuration 503). Assert POST submission/cancel/A2A/internal ingestion/upload remain protected. Test encoded separators, extra path segments, unknown assets, POST dashboard paths, and `/jobs-like` prefixes. Assert `/` stays JSON, dashboard is HTML, assets have correct MIME types, and unknown paths do not return the page.
+- [x] **Step 1: Write failing auth/asset tests.** Exercise unauthenticated job list/status/history/events/SSE/source/artifact reads and repository discovery, with configured and empty tokens. Prove routing reaches the expected handler rather than 401 (or the auth-layer configuration 503). Assert POST submission/cancel/A2A/internal ingestion/upload remain protected. Test encoded separators, extra path segments, unknown assets, POST dashboard paths, and `/jobs-like` prefixes. Assert `/` serves HTML, `/service-info` serves JSON, assets have correct MIME types, and unknown paths do not return the page.
 - [x] **Step 2: Confirm failures.** Run `go test ./internal/api ./internal/dashboard`; require failures from protected reads/missing dashboard.
 - [x] **Step 3: Implement public viewing and shell.** Apply explicit `security: []` to approved GET operations and remove their obsolete 401 response declarations; regenerate. Classify only approved route shapes and methods in middleware; retain existing health/discovery behavior. Embed only known assets and support GET/HEAD dashboard assets. Build accessible selectors, run list, detail header, timeline, connection state, output area, source inspector, Load more and Jump to latest controls. Link local ES modules; no credentials or remote scripts. Preserve the history startup token gate.
 - [x] **Step 4: Verify and commit.** Run `go test ./internal/api ./internal/dashboard` and `go test ./tests/integration -run Auth` against the configured integration stack when available. Recheck public read responses validate against OpenAPI. Commit as `feat(api): serve dashboard with public viewing routes`.
@@ -99,3 +99,7 @@ the Go-only verification container. See the verification note for commands and
 results. Automated browser access was unavailable; the user reviewed and approved
 the actual styled page through the local sample-event server. Browser-only edge
 cases remain a manual verification limitation.
+
+Follow-up: user approved serving the dashboard at the origin root and moving
+JSON service information to `/service-info`. Updated OpenAPI/generated clients,
+public route classification, root/HEAD tests and current documentation.

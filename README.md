@@ -121,7 +121,7 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 Submission, cancellation, worker ingestion/uploads and `/a2a` require
 `Authorization: Bearer <API_SERVICE_TOKEN>`. Repository/job lists, job status,
 history, events/SSE, original source records and artifact downloads are public
-GET/HEAD reads, alongside `/health`, `/`, agent discovery and `/dashboard`.
+GET/HEAD reads, alongside `/health`, `/service-info`, agent discovery and the dashboard at `/`.
 Anyone able to reach these routes can read prompts, output and artifacts.
 Missing or invalid credentials on protected operations return 401 with a Bearer
 challenge. The agent card advertises the
@@ -218,7 +218,8 @@ execution-history reads are public; ingestion still requires the service credent
 
 ## Dashboard
 
-Open <http://localhost:8000/dashboard> after starting the stack. Select a recorded
+Open <http://localhost:8000/> after starting the stack. `/service-info` returns
+the JSON service endpoints; `/dashboard` remains a compatible page alias. Select a recorded
 repository and a run to replay its saved agent events and follow new ones over
 SSE. Desktop navigation and output scroll independently. Scrolling up pauses
 following; **Jump to latest** resumes it. The displayed window retains 2,000

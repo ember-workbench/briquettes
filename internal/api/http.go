@@ -34,6 +34,7 @@ type Config struct {
 func NewHandler(jobs Jobs, config Config) http.Handler {
 	mux := http.NewServeMux()
 	ui := dashboard.NewHandler()
+	mux.Handle(dashboard.RootPattern, ui)
 	mux.Handle(dashboard.Path, ui)
 	mux.Handle(dashboard.Path+"/", ui)
 	card := a2asrv.NewStaticAgentCardHandler(agentCard(config.PublicURL))

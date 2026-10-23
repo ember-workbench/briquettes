@@ -46,7 +46,7 @@ func publicRequest(r *http.Request) bool {
 	if r.URL.RawPath != "" && r.URL.RawPath != r.URL.Path {
 		return false
 	}
-	if r.URL.Path == "/" || r.URL.Path == "/health" || r.URL.Path == a2asrv.WellKnownAgentCardPath || dashboard.PublicPath(r.URL.Path) {
+	if r.URL.Path == serviceInfoPath || r.URL.Path == "/health" || r.URL.Path == a2asrv.WellKnownAgentCardPath || dashboard.PublicPath(r.URL.Path) {
 		return true
 	}
 	parts := strings.Split(r.URL.Path, "/")

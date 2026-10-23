@@ -822,11 +822,6 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
-	// GetServiceInfo Describe the service endpoints
-	//
-	// Corresponds with GET / (the `GetServiceInfo` operationId).
-	GetServiceInfo(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// GetHealth Check the Temporal connection
 	//
 	// Uses the existing three-second health deadline.
@@ -936,21 +931,11 @@ type ClientInterface interface {
 
 	// ListRepositories performs a GET /repositories (the `ListRepositories` operationId) request.
 	ListRepositories(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-}
 
-// GetServiceInfo Describe the service endpoints
-//
-// Corresponds with GET / (the `GetServiceInfo` operationId).
-func (c *Client) GetServiceInfo(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetServiceInfoRequest(c.Server)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
+	// GetServiceInfo Describe the service endpoints
+	//
+	// Corresponds with GET /service-info (the `GetServiceInfo` operationId).
+	GetServiceInfo(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GetHealth Check the Temporal connection
@@ -1213,31 +1198,19 @@ func (c *Client) ListRepositories(ctx context.Context, params *ListRepositoriesP
 	return c.Client.Do(req)
 }
 
-// NewGetServiceInfoRequest constructs an http.Request for the GetServiceInfo method
-func NewGetServiceInfoRequest(server string) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
+// GetServiceInfo Describe the service endpoints
+//
+// Corresponds with GET /service-info (the `GetServiceInfo` operationId).
+func (c *Client) GetServiceInfo(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetServiceInfoRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
-
-	operationPath := fmt.Sprintf("/")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
 		return nil, err
 	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
+	return c.Client.Do(req)
 }
 
 // NewGetHealthRequest constructs an http.Request for the GetHealth method
@@ -2005,6 +1978,33 @@ func NewListRepositoriesRequest(server string, params *ListRepositoriesParams) (
 	return req, nil
 }
 
+// NewGetServiceInfoRequest constructs an http.Request for the GetServiceInfo method
+func NewGetServiceInfoRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/service-info")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -2048,13 +2048,6 @@ func WithBaseURL(baseURL string) ClientOption {
 
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
-
-	// GetServiceInfoWithResponse Describe the service endpoints
-	//
-	// Returns a wrapper object for the known response body format(s).
-	//
-	// Corresponds with GET / (the `GetServiceInfo` operationId).
-	GetServiceInfoWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetServiceInfoResponse, error)
 
 	// GetHealthWithResponse Check the Temporal connection
 	//
@@ -2189,47 +2182,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ListRepositoriesWithResponse(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*ListRepositoriesResponse, error)
-}
 
-type GetServiceInfoResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *ServiceInfo
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetServiceInfoResponse) GetJSON200() *ServiceInfo {
-	return r.JSON200
-}
-
-// GetBody returns the raw response body bytes
-func (r GetServiceInfoResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GetServiceInfoResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetServiceInfoResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetServiceInfoResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
+	// GetServiceInfoWithResponse Describe the service endpoints
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /service-info (the `GetServiceInfo` operationId).
+	GetServiceInfoWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetServiceInfoResponse, error)
 }
 
 type GetHealthResponse struct {
@@ -3094,17 +3053,45 @@ func (r ListRepositoriesResponse) ContentType() string {
 	return ""
 }
 
-// GetServiceInfoWithResponse Describe the service endpoints
-//
-// Returns a wrapper object for the known response body format(s).
-//
-// Corresponds with GET / (the `GetServiceInfo` operationId).
-func (c *ClientWithResponses) GetServiceInfoWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetServiceInfoResponse, error) {
-	rsp, err := c.GetServiceInfo(ctx, reqEditors...)
-	if err != nil {
-		return nil, err
+type GetServiceInfoResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ServiceInfo
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetServiceInfoResponse) GetJSON200() *ServiceInfo {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GetServiceInfoResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetServiceInfoResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
 	}
-	return ParseGetServiceInfoResponse(rsp)
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetServiceInfoResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetServiceInfoResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 // GetHealthWithResponse Check the Temporal connection
@@ -3331,30 +3318,17 @@ func (c *ClientWithResponses) ListRepositoriesWithResponse(ctx context.Context, 
 	return ParseListRepositoriesResponse(rsp)
 }
 
-// ParseGetServiceInfoResponse parses an HTTP response from a GetServiceInfoWithResponse call
-func ParseGetServiceInfoResponse(rsp *http.Response) (*GetServiceInfoResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
+// GetServiceInfoWithResponse Describe the service endpoints
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /service-info (the `GetServiceInfo` operationId).
+func (c *ClientWithResponses) GetServiceInfoWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetServiceInfoResponse, error) {
+	rsp, err := c.GetServiceInfo(ctx, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-
-	response := &GetServiceInfoResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ServiceInfo
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	}
-
-	return response, nil
+	return ParseGetServiceInfoResponse(rsp)
 }
 
 // ParseGetHealthResponse parses an HTTP response from a GetHealthWithResponse call
@@ -4054,11 +4028,34 @@ func ParseListRepositoriesResponse(rsp *http.Response) (*ListRepositoriesRespons
 	return response, nil
 }
 
+// ParseGetServiceInfoResponse parses an HTTP response from a GetServiceInfoWithResponse call
+func ParseGetServiceInfoResponse(rsp *http.Response) (*GetServiceInfoResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetServiceInfoResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ServiceInfo
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
-	// GetServiceInfo Describe the service endpoints
-	// (GET /)
-	GetServiceInfo(w http.ResponseWriter, r *http.Request)
 	// GetHealth Check the Temporal connection
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
@@ -4098,6 +4095,9 @@ type ServerInterface interface {
 
 	// (GET /repositories)
 	ListRepositories(w http.ResponseWriter, r *http.Request, params ListRepositoriesParams)
+	// GetServiceInfo Describe the service endpoints
+	// (GET /service-info)
+	GetServiceInfo(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -4108,20 +4108,6 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
-
-// GetServiceInfo operation middleware
-func (siw *ServerInterfaceWrapper) GetServiceInfo(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetServiceInfo(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
 
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
@@ -4733,6 +4719,20 @@ func (siw *ServerInterfaceWrapper) ListRepositories(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetServiceInfo operation middleware
+func (siw *ServerInterfaceWrapper) GetServiceInfo(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetServiceInfo(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -4854,7 +4854,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/repositories", wrapper.ListRepositories)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/{$}", wrapper.GetServiceInfo)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/service-info", wrapper.GetServiceInfo)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/health", wrapper.GetHealth)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs", wrapper.ListJobs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/jobs", wrapper.SubmitJob)
@@ -4893,27 +4893,6 @@ type JobNotFoundJSONResponse Error
 type OperationalErrorJSONResponse Error
 
 type ServiceUnavailableJSONResponse Error
-
-type GetServiceInfoRequestObject struct {
-}
-
-type GetServiceInfoResponseObject interface {
-	VisitGetServiceInfoResponse(w http.ResponseWriter) error
-}
-
-type GetServiceInfo200JSONResponse ServiceInfo
-
-func (response GetServiceInfo200JSONResponse) VisitGetServiceInfoResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
 
 type GetHealthRequestObject struct {
 }
@@ -5890,11 +5869,29 @@ func (response ListRepositories503JSONResponse) VisitListRepositoriesResponse(w 
 	return err
 }
 
+type GetServiceInfoRequestObject struct {
+}
+
+type GetServiceInfoResponseObject interface {
+	VisitGetServiceInfoResponse(w http.ResponseWriter) error
+}
+
+type GetServiceInfo200JSONResponse ServiceInfo
+
+func (response GetServiceInfo200JSONResponse) VisitGetServiceInfoResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
-	// GetServiceInfo Describe the service endpoints
-	// (GET /)
-	GetServiceInfo(ctx context.Context, request GetServiceInfoRequestObject) (GetServiceInfoResponseObject, error)
 	// GetHealth Check the Temporal connection
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -5934,6 +5931,9 @@ type StrictServerInterface interface {
 
 	// (GET /repositories)
 	ListRepositories(ctx context.Context, request ListRepositoriesRequestObject) (ListRepositoriesResponseObject, error)
+	// GetServiceInfo Describe the service endpoints
+	// (GET /service-info)
+	GetServiceInfo(ctx context.Context, request GetServiceInfoRequestObject) (GetServiceInfoResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -5973,30 +5973,6 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
-}
-
-// GetServiceInfo operation middleware
-func (sh *strictHandler) GetServiceInfo(w http.ResponseWriter, r *http.Request) {
-	var request GetServiceInfoRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetServiceInfo(ctx, request.(GetServiceInfoRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetServiceInfo")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetServiceInfoResponseObject); ok {
-		if err := validResponse.VisitGetServiceInfoResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
 }
 
 // GetHealth operation middleware
@@ -6353,105 +6329,129 @@ func (sh *strictHandler) ListRepositories(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// GetServiceInfo operation middleware
+func (sh *strictHandler) GetServiceInfo(w http.ResponseWriter, r *http.Request) {
+	var request GetServiceInfoRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetServiceInfo(ctx, request.(GetServiceInfoRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetServiceInfo")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetServiceInfoResponseObject); ok {
+		if err := validResponse.VisitGetServiceInfoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

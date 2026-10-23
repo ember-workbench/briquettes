@@ -22,19 +22,9 @@ const (
 	jsonMediaType       = "application/json"
 	contentTypeHeader   = "Content-Type"
 	jobsPath            = "/jobs"
-	exactRootPattern    = http.MethodGet + " /{$}"
+	serviceInfoPath     = "/service-info"
 	schemaMaxItemsField = "maxItems"
 )
-
-// exactRootMux adapts generated prefix-style root registration to an exact root.
-type exactRootMux struct{ *http.ServeMux }
-
-func (m exactRootMux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
-	if pattern == http.MethodGet+" /" {
-		pattern = exactRootPattern
-	}
-	m.ServeMux.HandleFunc(pattern, handler)
-}
 
 func newRESTHandler(jobs Jobs, config Config) http.Handler {
 	spec, err := wire.GetSpec()
@@ -106,7 +96,7 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 		},
 	})
 	handler := wire.HandlerWithOptions(strict, wire.StdHTTPServerOptions{
-		BaseRouter: exactRootMux{http.NewServeMux()},
+		BaseRouter: http.NewServeMux(),
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeError(r.Context(), w, http.StatusBadRequest, err)
 		},

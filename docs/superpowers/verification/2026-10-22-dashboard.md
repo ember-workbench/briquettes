@@ -55,3 +55,19 @@ were reviewed in code and partly covered by state tests, but not independently
 verified in an automated browser. No automated screenshot or browser success is
 claimed. Claude event capture, raw terminal stdin/stdout streaming and future-step
 graph visualization remain outside scope.
+
+## Root URL follow-up
+
+The user approved moving the dashboard to `/` and JSON service information to
+`/service-info`. `/dashboard` remains an alias and asset prefix. Tests first
+failed against the old routes, then passed after updating OpenAPI, generated
+client/server routes, public route classification and the exact root UI mount.
+GET and HEAD serve the dashboard directly without redirecting; service JSON
+responses validate against the new OpenAPI path. Existing job/read/write tests
+still pass, guarding against root-page routing swallowing API routes.
+
+`go test -p 1 ./...`, race checks for API/dashboard/generated client packages,
+all 9 JavaScript tests, formatting and diff checks passed. Regeneration was
+reproducible with SHA-256
+`03a9b910f092d7df6feccbe7326325a523911e053f1f08e679f181419289a4ff`.
+The local sample preview now also mounts the dashboard at the root URL.

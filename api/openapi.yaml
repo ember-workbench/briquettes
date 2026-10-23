@@ -41,7 +41,7 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '503':
           $ref: '#/components/responses/HistoryUnavailable'
-  /:
+  /service-info:
     get:
       security: []
       operationId: GetServiceInfo

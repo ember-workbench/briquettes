@@ -46,7 +46,7 @@ supplies the database and shared service credential. Ingestion is
 cancellation, A2A, ingestion and uploads require the API bearer credential.
 Repository/job lists, job status/history/events/SSE, original source records and
 artifact downloads are public GET/HEAD reads. Service info, health, agent-card
-discovery and `/dashboard` are also public. Anyone who can reach the read routes
+discovery, `/service-info` and the dashboard at `/` are also public. Anyone who can reach the read routes
 can inspect prompts, agent output and artifacts. Missing or wrong credentials
 return 401 and an unconfigured service token returns 503 on protected routes.
 
@@ -86,7 +86,8 @@ The [OpenAPI contract](../api/openapi.yaml) and generated Go client cover:
   detail route, then its inline body or artifact reference. A reference is not
   missing output.
 
-`/dashboard` provides a same-origin browser view of these reads. Its output
+`/` provides a same-origin browser view of these reads; `/dashboard` remains a
+compatible page alias. JSON service discovery is at `/service-info`. Its output
 panel replays and follows events, preserves the resume cursor, and pauses
 auto-scrolling when the reader scrolls upward. Desktop run navigation and agent
 output scroll independently. The event window is bounded to 2,000 records.
