@@ -160,6 +160,8 @@ type JobFilter struct {
 	Limit              int
 }
 type Job struct {
+	StartedAt        *time.Time      `json:"started_at,omitempty"`
+	ClosedAt         *time.Time      `json:"closed_at,omitempty"`
 	ID               string          `json:"id"`
 	Repository       string          `json:"repository,omitempty"`
 	Workflow         string          `json:"workflow,omitempty"`

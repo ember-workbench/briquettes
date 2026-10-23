@@ -10,6 +10,7 @@ import (
 
 	"github.com/a2aproject/a2a-go/a2asrv"
 	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/dashboard"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
@@ -29,9 +30,22 @@ type Config struct {
 	History   *HistoryConfig
 }
 
+// Retained for deployed Kubernetes probes during the application rollout.
+const legacyHealthPath = "/health"
+
 // NewHandler composes generated REST routing and the SDK-owned A2A protocol.
 func NewHandler(jobs Jobs, config Config) http.Handler {
 	mux := http.NewServeMux()
+	ui := dashboard.NewHandler()
+	mux.Handle(dashboard.RootPattern, ui)
+	mux.Handle(dashboard.Path, ui)
+	mux.Handle(dashboard.Path+"/", ui)
+	probeREST := newRESTHandler(jobs, config)
+	mux.HandleFunc(http.MethodGet+" "+legacyHealthPath, func(w http.ResponseWriter, r *http.Request) {
+		request := r.Clone(r.Context())
+		request.URL.Path = wire.HealthPath
+		probeREST.ServeHTTP(w, request)
+	})
 	card := a2asrv.NewStaticAgentCardHandler(agentCard(config.PublicURL))
 	mux.Handle(a2asrv.WellKnownAgentCardPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {
@@ -42,8 +56,8 @@ func NewHandler(jobs Jobs, config Config) http.Handler {
 		}
 		card.ServeHTTP(w, r)
 	}))
-	mux.Handle("POST /a2a", a2asrv.NewJSONRPCHandler(&a2aHandler{jobs: jobs}))
-	mux.Handle("/", newRESTHandler(jobs, config))
+	mux.Handle(http.MethodPost+" "+wire.A2APath, a2asrv.NewJSONRPCHandler(&a2aHandler{jobs: jobs}))
+	mux.Handle("/", probeREST)
 	return requestLogging(authorization(config)(mux))
 }
 

@@ -24,7 +24,7 @@ type restJobs struct {
 
 func (j *restJobs) Submit(_ context.Context, input Request) (Submission, error) {
 	j.input = input
-	return Submission{JobID: "job", StatusURL: "/jobs/job"}, j.err
+	return Submission{JobID: "job", StatusURL: "/api/jobs/job"}, j.err
 }
 func (j *restJobs) Status(context.Context, string) (Status, error) { return j.status, j.err }
 func (j *restJobs) Cancel(context.Context, string) error           { return j.err }
@@ -43,7 +43,7 @@ func TestGeneratedRESTAdapterRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 202, submission.StatusCode())
 	require.Equal(t, "job", submission.JSON202.JobId)
-	require.Equal(t, "/jobs/job", submission.JSON202.StatusUrl)
+	require.Equal(t, "/api/jobs/job", submission.JSON202.StatusUrl)
 	require.Equal(t, map[string]string{"task": ""}, jobs.input.Inputs)
 	status, err := client.GetJobWithResponse(context.Background(), "job")
 	require.NoError(t, err)
@@ -73,7 +73,7 @@ func TestRESTSubmissionValidation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			jobs := &restJobs{}
-			r := httptest.NewRequest(http.MethodPost, "/jobs", strings.NewReader(tc.body))
+			r := httptest.NewRequest(http.MethodPost, "/api/jobs", strings.NewReader(tc.body))
 			if tc.contentType != "" {
 				r.Header.Set("Content-Type", tc.contentType)
 			}
@@ -100,14 +100,14 @@ func TestRESTServiceAndErrors(t *testing.T) {
 		{"root", "GET", "/", nil, 200},
 		{"unknown get", "GET", "/missing", nil, 404},
 		{"unknown post", "POST", "/missing", nil, 404},
-		{"method", "POST", "/health", nil, 405},
-		{"head", "HEAD", "/health", nil, 200},
-		{"healthy", "GET", "/health", nil, 200},
-		{"unhealthy", "GET", "/health", errors.New("offline"), 503},
-		{"invalid job", "GET", "/jobs/invalid", ErrInvalidJob, 400},
-		{"missing job", "GET", "/jobs/missing", ErrJobNotFound, 404},
-		{"failed status", "GET", "/jobs/job", errors.New("offline"), 500},
-		{"failed cancel", "POST", "/jobs/job/cancel", errors.New("offline"), 500},
+		{"method", "POST", "/api/health", nil, 405},
+		{"head", "HEAD", "/api/health", nil, 200},
+		{"healthy", "GET", "/api/health", nil, 200},
+		{"unhealthy", "GET", "/api/health", errors.New("offline"), 503},
+		{"invalid job", "GET", "/api/jobs/invalid", ErrInvalidJob, 400},
+		{"missing job", "GET", "/api/jobs/missing", ErrJobNotFound, 404},
+		{"failed status", "GET", "/api/jobs/job", errors.New("offline"), 500},
+		{"failed cancel", "POST", "/api/jobs/job/cancel", errors.New("offline"), 500},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
@@ -136,7 +136,7 @@ func TestRESTArtifactContract(t *testing.T) {
 	data, err := io.ReadAll(response.Body)
 	require.NoError(t, err)
 	require.Equal(t, content, string(data))
-	for _, path := range []string{"/jobs/other/artifacts/" + ref.ID, "/jobs/job/artifacts/invalid", "/jobs/invalid!/artifacts/" + ref.ID} {
+	for _, path := range []string{"/api/jobs/other/artifacts/" + ref.ID, "/api/jobs/job/artifacts/invalid", "/api/jobs/invalid!/artifacts/" + ref.ID} {
 		w := httptest.NewRecorder()
 		authenticatedTestHandler(&restJobs{}, Config{Artifacts: store}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		require.Equal(t, 404, w.Code)

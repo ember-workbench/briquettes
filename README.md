@@ -118,9 +118,13 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 
 ## Submit over HTTP or A2A
 
-All REST operations and `/a2a` require `Authorization: Bearer <API_SERVICE_TOKEN>`, except
-GET/HEAD `/health`, `/`, and `/.well-known/agent-card.json`. Missing or invalid
-credentials return 401 with a Bearer challenge. The agent card advertises the
+Submission, cancellation, worker ingestion/uploads and `/api/a2a` require
+`Authorization: Bearer <API_SERVICE_TOKEN>`. Repository/job lists, job status,
+history, events/SSE, original source records and artifact downloads are public
+GET/HEAD reads, alongside `/api/health`, `/api/service-info`, agent discovery and the dashboard at `/`.
+Anyone able to reach these routes can read prompts, output and artifacts.
+Missing or invalid credentials on protected operations return 401 with a Bearer
+challenge. The agent card advertises the
 same bearer scheme. Callers use `API_SERVICE_URL` as their API base URL; `submit --url` overrides
 that setting. The API uses `PUBLIC_URL` for advertised links and discovery.
 The optional `submit` CLI reads `API_SERVICE_TOKEN` for both REST and
@@ -134,7 +138,7 @@ host shell. Export the same configured token before using host clients:
 
 ```sh
 export API_SERVICE_TOKEN=local-development-api # replace if configured differently
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/jobs -H 'Content-Type: application/json' -d '{
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/api/jobs -H 'Content-Type: application/json' -d '{
   "job_id": "change-1",
   "workflow": "software-change",
   "inputs": {
@@ -145,15 +149,15 @@ curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/jo
     "issue_url": "https://trollee.example/issues/123"
   }
 }'
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/jobs/change-1
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/jobs/change-1/cancel
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/api/jobs/change-1
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/api/jobs/change-1/cancel
 ```
 
 Submission returns 202 after Temporal accepts it. Status exposes
 `execution_progress` while running and `execution_result` after completion.
 A completed workflow can end in `changes_requested`; exhausted operational retries
 fail the execution. Each history entry contains its typed exported results.
-Artifacts download through `/jobs/<job_id>/artifacts/<artifact_id>`.
+Artifacts download through `/api/jobs/<job_id>/artifacts/<artifact_id>`.
 
 Reusing a job ID addresses the first accepted execution, even if the new body
 differs. Temporal's history retention bounds this deduplication window.
@@ -210,7 +214,39 @@ For artifacts, use `DownloadArtifact`, check the status, stream `response.Body`
 to its destination with `io.Copy`, and close it on every path. Convenience
 `WithResponses` methods buffer bodies, so prefer raw operations for downloads or
 when applying response-size limits. This contract covers the existing job API;
-the execution-history endpoints use the same service credential.
+execution-history reads are public; ingestion still requires the service credential.
+
+The REST API and A2A transport use `/api/*`; configure clients and workers with
+an origin/base URL such as `http://localhost:8000`, without appending `/api`.
+Generated clients add the route prefix. Regenerate/update external clients and
+roll the API and worker images together when adopting this route change.
+`/.well-known/agent-card.json` stays at its standard discovery path and advertises
+`/api/a2a`. `/health` remains a compatibility alias for deployed health probes;
+new probes should use `/api/health`. Other former unprefixed API paths are removed.
+
+## Dashboard
+
+Open <http://localhost:8000/> after starting the stack. `/api/service-info` returns
+the JSON service endpoints; `/dashboard` remains a compatible page alias. Select a recorded
+repository and a run to replay its saved agent events and follow new ones over
+SSE. Desktop navigation and output scroll independently. Scrolling up pauses
+following; **Jump to latest** resumes it. The displayed window retains 2,000
+events and explicitly labels omitted earlier entries. **Replay from start**
+rebuilds that same bounded window.
+
+The workflow timeline shows observed steps/visits and activity attempts, including
+repeated visits. It does not draw future configured steps. Expand an execution to
+inspect activity state and timestamped pending snapshots. Live status and stored
+history refresh every five seconds while visible. Collection, processing and
+capture warnings remain visible when evidence is incomplete.
+
+Codex messages, command results, file changes and tool events appear when the
+provider publishes them; this is not a raw interactive terminal or guaranteed
+token-by-token text. Claude live event capture is deferred. The dashboard has no
+write controls or embedded credential. Keep `DATABASE_URL` and `API_TOKEN`
+configured on the service so history collection starts, and keep workers' service
+credentials configured for publication. Load more controls indicate partial
+repository/run lists; running jobs are ordered first within the loaded runs.
 
 ## Configuration and responsibility boundaries
 
@@ -400,9 +436,10 @@ its single configured `API_TOKEN` value into the appropriate container variable;
 workers do not receive database credentials.
 
 `API_TOKEN` authenticates the service independently of the database. Without a
-configured token the API starts for health/discovery, while protected operations
-fail closed with 503. With a token and no `DATABASE_URL`, stateless authenticated
-job and artifact operations remain available. A configured service database is
+configured token the API serves public viewing, health/discovery and the dashboard,
+while protected operations fail closed with 503 and history stays disabled.
+Without `DATABASE_URL`, stateless job and artifact operations remain available.
+A configured service database is
 always schema-checked; history starts only when both the pool and token exist.
 
 See [execution history](docs/execution-history.md) for feature-specific settings

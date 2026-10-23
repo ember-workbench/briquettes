@@ -37,6 +37,8 @@ func optionalJSON(value json.RawMessage) *wire.JSONValue {
 
 func toWireJob(input history.Job) wire.RecordedJob {
 	return wire.RecordedJob{
+		StartedAt:        input.StartedAt,
+		ClosedAt:         input.ClosedAt,
 		Id:               input.ID,
 		Repository:       optionalString(input.Repository),
 		Workflow:         optionalString(input.Workflow),

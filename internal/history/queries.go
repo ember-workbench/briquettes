@@ -9,6 +9,7 @@ import (
 )
 
 type QueryRepository interface {
+	Repositories(context.Context, RepositoryFilter) (RepositoryPage, error)
 	Job(ctx context.Context, id string) (Job, error)
 	Jobs(ctx context.Context, filter JobFilter) (JobPage, error)
 	History(ctx context.Context, id string) (JobHistory, error)

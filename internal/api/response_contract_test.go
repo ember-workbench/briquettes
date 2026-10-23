@@ -37,20 +37,20 @@ func TestRESTResponseConformance(t *testing.T) {
 		method, path, body string
 		failure            error
 	}{
-		{"GET", "/", "", nil},
-		{"GET", "/health", "", nil},
-		{"GET", "/health", "", ErrJobNotFound},
-		{"POST", "/jobs", `{"workflow":"triage","inputs":{}}`, nil},
-		{"POST", "/jobs", `{"workflow":"triage","inputs":{}}`, ErrInvalidJob},
-		{"POST", "/jobs", `{"workflow":"triage","inputs":{}}`, context.DeadlineExceeded},
-		{"GET", "/jobs/job", "", nil},
-		{"GET", "/jobs/job", "", ErrInvalidJob},
-		{"GET", "/jobs/job", "", ErrJobNotFound},
-		{"GET", "/jobs/job", "", context.DeadlineExceeded},
-		{"POST", "/jobs/job/cancel", "", nil},
-		{"POST", "/jobs/job/cancel", "", ErrInvalidJob},
-		{"POST", "/jobs/job/cancel", "", ErrJobNotFound},
-		{"POST", "/jobs/job/cancel", "", context.DeadlineExceeded},
+		{"GET", "/api/service-info", "", nil},
+		{"GET", "/api/health", "", nil},
+		{"GET", "/api/health", "", ErrJobNotFound},
+		{"POST", "/api/jobs", `{"workflow":"triage","inputs":{}}`, nil},
+		{"POST", "/api/jobs", `{"workflow":"triage","inputs":{}}`, ErrInvalidJob},
+		{"POST", "/api/jobs", `{"workflow":"triage","inputs":{}}`, context.DeadlineExceeded},
+		{"GET", "/api/jobs/job", "", nil},
+		{"GET", "/api/jobs/job", "", ErrInvalidJob},
+		{"GET", "/api/jobs/job", "", ErrJobNotFound},
+		{"GET", "/api/jobs/job", "", context.DeadlineExceeded},
+		{"POST", "/api/jobs/job/cancel", "", nil},
+		{"POST", "/api/jobs/job/cancel", "", ErrInvalidJob},
+		{"POST", "/api/jobs/job/cancel", "", ErrJobNotFound},
+		{"POST", "/api/jobs/job/cancel", "", context.DeadlineExceeded},
 	} {
 		t.Run(tc.method+" "+tc.path+" "+errorName(tc.failure), func(t *testing.T) {
 			request := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
@@ -79,7 +79,7 @@ func TestRESTStatusCollections(t *testing.T) {
 		{"running", Status{ID: "job", State: "running", ExecutionProgress: &execution.Progress{Stage: "queued"}}, `{"job_id":"job","state":"running","execution_progress":{"workflow":"","digest":"","step":"","worker":"","visit":0,"stage":"queued"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request := httptest.NewRequest(http.MethodGet, "/jobs/job", nil)
+			request := httptest.NewRequest(http.MethodGet, "/api/jobs/job", nil)
 			response := httptest.NewRecorder()
 			authenticatedTestHandler(&restJobs{status: tc.status}, Config{}).ServeHTTP(response, request)
 			require.JSONEq(t, tc.want, response.Body.String())
@@ -101,7 +101,7 @@ func (j *deadlineJobs) Health(ctx context.Context) error {
 func TestRESTHealthDeadline(t *testing.T) {
 	jobs := &deadlineJobs{}
 	w := httptest.NewRecorder()
-	authenticatedTestHandler(jobs, Config{}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/health", nil))
+	authenticatedTestHandler(jobs, Config{}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/health", nil))
 	require.Equal(t, 200, w.Code)
 	require.InDelta(t, 3.0, time.Until(jobs.deadline).Seconds(), 0.25)
 }

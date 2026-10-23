@@ -23,7 +23,7 @@ func TestSenderRetainsOutagesAndPartialAcknowledgements(t *testing.T) {
 	}
 	status := 503
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/internal/history/records", r.URL.Path)
+		require.Equal(t, "/api/internal/history/records", r.URL.Path)
 		require.Equal(t, "Bearer test-secret", r.Header.Get("Authorization"))
 		w.WriteHeader(status)
 		if status == 200 {

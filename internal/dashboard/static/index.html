@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Briquettes</title>
+    <link rel="stylesheet" href="/dashboard/style.css" />
+    <script type="module" src="/dashboard/app.mjs"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="moon" aria-hidden="true"></span>briquettes<span
+          class="crumb"
+          ><span class="slash">/</span>Workspace</span
+        >
+      </div>
+      <span class="sample">READ-ONLY</span>
+    </header>
+    <div class="layout">
+      <aside>
+        <label for="repository" class="eyebrow repo-label">Repository</label
+        ><select id="repository" class="repo">
+          <option value="">Loading repositories…</option></select
+        ><button id="more-repositories" class="quiet" hidden>
+          Load more repositories
+        </button>
+        <p id="discovery-message" class="notice" role="status"></p>
+        <div class="section-label">
+          <h2 class="eyebrow">Workflow runs</h2>
+          <span id="run-count" class="count"></span>
+        </div>
+        <nav id="runs" aria-label="Workflow runs"></nav>
+        <div class="sidebar-foot">
+          <p id="list-message" role="status"></p>
+          <button id="more-jobs" class="quiet" hidden>Load more runs</button>
+        </div>
+      </aside>
+      <main>
+        <section class="intro">
+          <div class="eyebrow" id="workflow">Select a run</div>
+          <div class="page-top">
+            <h1 id="title">Your workflow activity, live.</h1>
+            <span id="status" class="badge" hidden></span>
+          </div>
+          <div id="metadata" class="metadata"></div>
+          <p id="status-message" class="notice" role="status"></p>
+        </section>
+        <section
+          id="workflow-panel"
+          class="workflow"
+          aria-label="Observed workflow state"
+          hidden
+        >
+          <div class="workflow-header">
+            <h2 class="eyebrow">Workflow activity</h2>
+            <span class="caption" id="observed"></span>
+          </div>
+          <div id="pipeline" class="pipeline"></div>
+          <div id="activity" class="activity"></div>
+          <div id="history-warnings" class="notice"></div>
+        </section>
+        <section class="output" aria-label="Agent output">
+          <div class="output-bar">
+            <h2 class="output-title">
+              <span class="prompt-symbol">&gt;_</span> Agent output
+            </h2>
+            <span id="connection" class="live">No run selected</span>
+          </div>
+          <div
+            id="output-scroll"
+            class="output-scroll"
+            tabindex="0"
+            aria-label="Scrollable agent output"
+          >
+            <p id="output-message" class="empty">
+              Choose a repository and run to view saved and live agent output.
+            </p>
+            <div id="entries" class="entries"></div>
+          </div>
+          <div class="output-footer">
+            <span id="follow-state"
+              >Saved events replay before live output.</span
+            >
+            <div class="output-actions">
+              <button id="replay" class="quiet" disabled>
+                Replay from start</button
+              ><button id="jump" class="quiet" hidden>↓ Jump to latest</button>
+            </div>
+          </div>
+        </section>
+        <div class="details-bottom">
+          <span id="collection">Recorded output and Temporal state</span
+          ><span>All times local · Read-only</span>
+        </div>
+      </main>
+    </div>
+    <dialog id="source-dialog">
+      <div class="dialog-head">
+        <h2>Source record</h2>
+        <button id="close-source" class="quiet">Close</button>
+      </div>
+      <p id="source-message" role="status"></p>
+      <dl id="source-meta" class="source-meta"></dl>
+      <div id="source-content" class="source-content"></div>
+      <a id="source-download" hidden>Download original bytes</a>
+    </dialog>
+  </body>
+</html>

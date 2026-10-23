@@ -131,7 +131,7 @@ func TestTransportInputParity(t *testing.T) {
 	jobs, capture := configuredJobs(t)
 	job := configuredJob("http-job", "software-change", configuredInputs())
 	body, _ := json.Marshal(job)
-	request := httptest.NewRequest(http.MethodPost, "/jobs", bytes.NewReader(body))
+	request := httptest.NewRequest(http.MethodPost, "/api/jobs", bytes.NewReader(body))
 	response := httptest.NewRecorder()
 	authenticatedTestHandler(jobs, Config{}).ServeHTTP(response, request)
 	if response.Code != http.StatusAccepted {
@@ -217,12 +217,12 @@ func TestDurableArtifactDownload(t *testing.T) {
 	}
 	handler := authenticatedTestHandler(jobs, Config{Artifacts: store})
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/jobs/job/artifacts/"+ref.ID, nil))
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/jobs/job/artifacts/"+ref.ID, nil))
 	if response.Code != 200 || response.Body.String() != "durable report" {
 		t.Fatal(response.Code, response.Body.String())
 	}
 	response = httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/jobs/other/artifacts/"+ref.ID, nil))
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/jobs/other/artifacts/"+ref.ID, nil))
 	if response.Code != 404 {
 		t.Fatal("cross-job download", response.Code)
 	}
@@ -265,7 +265,7 @@ func TestHTTPRejectsRemovedPoCFields(t *testing.T) {
 		inputs, _ := json.Marshal(configuredInputs())
 		body := fmt.Sprintf(`{"job_id":"job","inputs":%s,%s}`, inputs, field)
 		response := httptest.NewRecorder()
-		authenticatedTestHandler(jobs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/jobs", strings.NewReader(body)))
+		authenticatedTestHandler(jobs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/jobs", strings.NewReader(body)))
 		if response.Code != http.StatusBadRequest {
 			t.Errorf("removed PoC field accepted: %s, %d", field, response.Code)
 		}
@@ -311,7 +311,7 @@ func TestSoftwareWorkflowRequiresBranchInput(t *testing.T) {
 		inputs["working_branch"] = branch
 		data, _ := json.Marshal(Request{ID: "branch-test", Workflow: "software-change", Inputs: inputs})
 		response := httptest.NewRecorder()
-		authenticatedTestHandler(jobs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/jobs", bytes.NewReader(data)))
+		authenticatedTestHandler(jobs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/jobs", bytes.NewReader(data)))
 		if branch == "feature/task" {
 			require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
 		} else {

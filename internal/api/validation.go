@@ -21,20 +21,10 @@ const (
 	requestBodyLimit    = 1 << 20
 	jsonMediaType       = "application/json"
 	contentTypeHeader   = "Content-Type"
-	jobsPath            = "/jobs"
-	exactRootPattern    = http.MethodGet + " /{$}"
+	jobsPath            = wire.JobsPath
+	serviceInfoPath     = wire.ServiceInfoPath
 	schemaMaxItemsField = "maxItems"
 )
-
-// exactRootMux adapts generated prefix-style root registration to an exact root.
-type exactRootMux struct{ *http.ServeMux }
-
-func (m exactRootMux) HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request)) {
-	if pattern == http.MethodGet+" /" {
-		pattern = exactRootPattern
-	}
-	m.ServeMux.HandleFunc(pattern, handler)
-}
 
 func newRESTHandler(jobs Jobs, config Config) http.Handler {
 	spec, err := wire.GetSpec()
@@ -74,7 +64,7 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 	}
 	uploadSpec.Servers = nil
 	noSecurity := openapi3.SecurityRequirements{}
-	uploadSpec.Paths.Value("/internal/jobs/{id}/artifacts").Post.Security = &noSecurity
+	uploadSpec.Paths.Value(wire.ArtifactUploadPath).Post.Security = &noSecurity
 	uploadValidate := requestvalidator.OapiRequestValidatorWithOptions(uploadSpec, &requestvalidator.Options{
 		Options: openapi3filter.Options{ExcludeRequestBody: true},
 		ErrorHandlerWithOpts: func(ctx context.Context, err error, w http.ResponseWriter, r *http.Request, _ requestvalidator.ErrorHandlerOpts) {
@@ -106,7 +96,7 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 		},
 	})
 	handler := wire.HandlerWithOptions(strict, wire.StdHTTPServerOptions{
-		BaseRouter: exactRootMux{http.NewServeMux()},
+		BaseRouter: http.NewServeMux(),
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeError(r.Context(), w, http.StatusBadRequest, err)
 		},

@@ -39,7 +39,7 @@ func TestCanceledArtifactStreamAbortsConnection(t *testing.T) {
 		handler.ServeHTTP(cancelAfterWrite{ResponseWriter: w, cancel: cancel}, r.WithContext(ctx))
 	}))
 	defer server.Close()
-	response, err := server.Client().Get(server.URL + "/jobs/job/artifacts/" + ref.ID)
+	response, err := server.Client().Get(server.URL + "/api/jobs/job/artifacts/" + ref.ID)
 	require.NoError(t, err)
 	defer response.Body.Close()
 	require.Equal(t, 200, response.StatusCode)

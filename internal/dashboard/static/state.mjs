@@ -1,0 +1,114 @@
+export const EVENT_WINDOW_LIMIT = 2000;
+export const REFRESH_INTERVAL_MS = 5000;
+export const PAGE_SIZE = 100;
+const BOTTOM_TOLERANCE_PX = 4;
+
+export function createState() {
+  return {
+    repository: "",
+    jobId: "",
+    revision: 0,
+    events: new Map(),
+    cursor: "",
+    omitted: 0,
+    jobs: new Map(),
+    eventsVersion: 0,
+    history: null,
+    status: null,
+    statusError: "",
+    historyError: "",
+    connection: "No run selected",
+    eventError: "",
+    follow: true,
+    repositories: [],
+    repositoryCursor: "",
+    discoveryMessage: "Loading repositories…",
+    listMessage: "",
+    hasMoreJobs: false,
+  };
+}
+export function selectJob(state, repository, jobId) {
+  if (state.repository !== repository) state.jobs.clear();
+  Object.assign(state, {
+    repository,
+    jobId,
+    revision: state.revision + 1,
+    events: new Map(),
+    cursor: "",
+    omitted: 0,
+    eventsVersion: state.eventsVersion + 1,
+    history: null,
+    status: null,
+    statusError: "",
+    historyError: "",
+    connection: jobId ? "Connecting…" : "No run selected",
+    eventError: "",
+    follow: true,
+  });
+  return state.revision;
+}
+export const isCurrent = (state, revision) => state.revision === revision;
+export const isAtBottom = ({ scrollHeight, clientHeight, scrollTop }) =>
+  scrollHeight - clientHeight - scrollTop <= BOTTOM_TOLERANCE_PX;
+const validCursor = (value) => typeof value === "string" && /^\d+$/.test(value);
+export function applyEvent(state, event) {
+  if (!event || !event.id || !validCursor(event.cursor)) return false;
+  if (!state.cursor || BigInt(event.cursor) > BigInt(state.cursor))
+    state.cursor = event.cursor;
+  const previous = state.events.get(event.id);
+  if (
+    previous &&
+    (previous.generation > event.generation ||
+      (previous.generation === event.generation &&
+        BigInt(previous.cursor) >= BigInt(event.cursor)))
+  )
+    return false;
+  // A newer generation is a replacement and moves to its new publication position.
+  state.events.delete(event.id);
+  state.events.set(event.id, event);
+  while (state.events.size > EVENT_WINDOW_LIMIT) {
+    state.events.delete(state.events.keys().next().value);
+    state.omitted++;
+  }
+  state.eventsVersion++;
+  return true;
+}
+export function displayEvents(state) {
+  const grouped = new Map();
+  for (const event of state.events.values()) {
+    const item = event.payload?.item;
+    const key =
+      item?.id && event.session_id
+        ? JSON.stringify([event.execution_id, event.session_id, item.id])
+        : event.id;
+    const previous = grouped.get(key);
+    // Reprocessing republishes a source record at a new cursor. The original
+    // capture sequence still determines which provider item phase is newest.
+    if (
+      !previous ||
+      !item?.id ||
+      !event.session_id ||
+      (event.source_sequence ?? 0) >= (previous.source_sequence ?? 0)
+    ) {
+      grouped.set(key, event);
+    }
+  }
+  return [...grouped.values()].sort((a, b) =>
+    BigInt(a.cursor) < BigInt(b.cursor)
+      ? -1
+      : BigInt(a.cursor) > BigInt(b.cursor)
+        ? 1
+        : 0,
+  );
+}
+export function mergeJobs(state, jobs) {
+  for (const job of jobs) state.jobs.set(job.id, job);
+}
+export function sortedJobs(state) {
+  return [...state.jobs.values()].sort(
+    (a, b) =>
+      Number(b.state === "running") - Number(a.state === "running") ||
+      (Date.parse(b.started_at) || 0) - (Date.parse(a.started_at) || 0) ||
+      a.id.localeCompare(b.id),
+  );
+}

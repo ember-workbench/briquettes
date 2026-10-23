@@ -7,7 +7,7 @@ info:
     handlers. Submission resolves a repository-owned workflow; workflow inputs
     and business outcomes are not a fixed demo-specific schema.
 
-    A2A JSON-RPC at /a2a and the /.well-known/agent-card.json discovery resource
+    A2A JSON-RPC at /api/a2a and the /.well-known/agent-card.json discovery resource
     are provided by the A2A SDK and are outside this REST contract.
 servers:
   - url: /
@@ -18,7 +18,30 @@ tags:
   - name: Jobs
   - name: Artifacts
 paths:
-  /:
+  /api/repositories:
+    get:
+      security: []
+      operationId: ListRepositories
+      tags: [History]
+      parameters:
+        - name: cursor
+          in: query
+          schema: {type: string, maxLength: 4096}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+      responses:
+        '200':
+          description: Distinct recorded repositories in lexical order; an empty cursor marks the final page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RepositoryPage'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '503':
+          $ref: '#/components/responses/HistoryUnavailable'
+  /api/service-info:
     get:
       security: []
       operationId: GetServiceInfo
@@ -31,7 +54,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceInfo'
-  /health:
+  /api/health:
     get:
       security: []
       operationId: GetHealth
@@ -53,7 +76,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Health'
               example: {ok: false}
-  /jobs:
+  /api/jobs:
     post:
       operationId: SubmitJob
       tags: [Jobs]
@@ -100,6 +123,7 @@ paths:
         '500':
           $ref: '#/components/responses/OperationalError'
     "get":
+      security: []
       "operationId": "ListJobs"
       "tags":
         - "History"
@@ -129,8 +153,6 @@ paths:
           "schema":
             "type": "string"
       "responses":
-        '401':
-          $ref: '#/components/responses/APIUnauthorized'
         "200":
           "description": "JobPage"
           "content":
@@ -143,10 +165,11 @@ paths:
           "$ref": "#/components/responses/JobNotFound"
         "503":
           "$ref": "#/components/responses/HistoryUnavailable"
-  /jobs/{id}:
+  /api/jobs/{id}:
     parameters:
       - $ref: '#/components/parameters/JobID'
     get:
+      security: []
       operationId: GetJob
       tags: [Jobs]
       summary: Read execution status and results
@@ -156,8 +179,6 @@ paths:
         error information. Detailed agent transcripts are not part of this
         existing endpoint.
       responses:
-        '401':
-          $ref: '#/components/responses/APIUnauthorized'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '200':
@@ -172,7 +193,7 @@ paths:
           $ref: '#/components/responses/JobNotFound'
         '500':
           $ref: '#/components/responses/OperationalError'
-  /jobs/{id}/cancel:
+  /api/jobs/{id}/cancel:
     parameters:
       - $ref: '#/components/parameters/JobID'
     post:
@@ -197,7 +218,7 @@ paths:
           $ref: '#/components/responses/JobNotFound'
         '500':
           $ref: '#/components/responses/OperationalError'
-  /jobs/{id}/artifacts/{file}:
+  /api/jobs/{id}/artifacts/{file}:
     parameters:
       - $ref: '#/components/parameters/JobID'
       - name: file
@@ -209,6 +230,7 @@ paths:
         schema:
           type: string
     get:
+      security: []
       operationId: DownloadArtifact
       tags: [Artifacts]
       summary: Stream a job artifact
@@ -217,8 +239,6 @@ paths:
         artifact's recorded media type and attachment filename. Clients should
         stream the response rather than buffer an unbounded body.
       responses:
-        '401':
-          $ref: '#/components/responses/APIUnauthorized'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
         '200':
@@ -242,7 +262,7 @@ paths:
               example: "404 page not found\n"
         '500':
           $ref: '#/components/responses/OperationalError'
-  /internal/jobs/{id}/artifacts:
+  /api/internal/jobs/{id}/artifacts:
     parameters:
       - $ref: '#/components/parameters/JobID'
     post:
@@ -289,7 +309,7 @@ paths:
           $ref: '#/components/responses/OperationalError'
         '503':
           $ref: '#/components/responses/HistoryUnavailable'
-  "/internal/history/records":
+  "/api/internal/history/records":
     "post":
       "operationId": "IngestHistoryRecords"
       "tags":
@@ -318,16 +338,15 @@ paths:
           "$ref": "#/components/responses/HistoryTooLarge"
         "503":
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/jobs/{id}/history":
+  "/api/jobs/{id}/history":
     "get":
+      security: []
       "operationId": "GetJobHistory"
       "tags":
         - "History"
       "parameters":
         - "$ref": "#/components/parameters/JobID"
       "responses":
-        '401':
-          $ref: '#/components/responses/APIUnauthorized'
         "200":
           "description": "JobHistory"
           "content":
@@ -340,8 +359,9 @@ paths:
           "$ref": "#/components/responses/JobNotFound"
         "503":
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/jobs/{id}/events":
+  "/api/jobs/{id}/events":
     "get":
+      security: []
       "operationId": "GetJobEvents"
       "tags":
         - "History"
@@ -388,8 +408,6 @@ paths:
             "type": "boolean"
             "default": false
       "responses":
-        '401':
-          $ref: '#/components/responses/APIUnauthorized'
         "200":
           "description": "EventPage"
           "content":
@@ -402,8 +420,9 @@ paths:
           "$ref": "#/components/responses/JobNotFound"
         "503":
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/jobs/{id}/source-records/{record}":
+  "/api/jobs/{id}/source-records/{record}":
     "get":
+      security: []
       "operationId": "GetSourceRecord"
       "tags":
         - "History"
@@ -415,8 +434,6 @@ paths:
           "schema":
             "type": "string"
       "responses":
-        '401':
-          $ref: '#/components/responses/APIUnauthorized'
         "200":
           "description": "SourceRecordDetail"
           "content":
@@ -429,8 +446,9 @@ paths:
           "$ref": "#/components/responses/JobNotFound"
         "503":
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/jobs/{id}/events/stream":
+  "/api/jobs/{id}/events/stream":
     "get":
+      security: []
       "operationId": "StreamJobEvents"
       "tags":
         - "History"
@@ -476,8 +494,6 @@ paths:
             "type": "boolean"
             "default": false
       "responses":
-        '401':
-          $ref: '#/components/responses/APIUnauthorized'
         "200":
           "description": "Resumable committed event stream; each data frame is HistoryEvent."
           "content":
@@ -569,10 +585,10 @@ components:
           example: software-factory
         submit:
           type: string
-          example: POST /jobs
+          example: POST /api/jobs
         a2a:
           type: string
-          example: POST /a2a
+          example: POST /api/a2a
         temporal_ui:
           type: string
           example: http://localhost:8233
@@ -620,7 +636,7 @@ components:
           type: string
         status_url:
           type: string
-          example: /jobs/change-142
+          example: /api/jobs/change-142
     Cancellation:
       type: object
       additionalProperties: false
@@ -994,6 +1010,15 @@ components:
       "required":
         - "items"
         - "next_cursor"
+    RepositoryPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: {type: string}
+        next_cursor: {type: string}
     "RecordedJob":
       "type": "object"
       "additionalProperties": false
@@ -1008,6 +1033,12 @@ components:
           "type": "string"
         "recorded_cursor":
           "type": "string"
+        started_at:
+          type: string
+          format: date-time
+        closed_at:
+          type: string
+          format: date-time
         "accepted_snapshot":
           "$ref": "#/components/schemas/JSONValue"
       "required":

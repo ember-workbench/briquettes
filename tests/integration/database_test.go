@@ -22,7 +22,7 @@ func TestAPIStartsWithServiceDatabaseWithoutHistory(t *testing.T) {
 	base := env("API_SERVICE_URL", "http://localhost:18000")
 	waitHealthy := func() {
 		require.Eventually(t, func() bool {
-			response, err := apiGet(base + "/health")
+			response, err := apiGet(base + "/api/health")
 			if err != nil {
 				return false
 			}
@@ -42,7 +42,7 @@ func TestAPIStartsWithServiceDatabaseWithoutHistory(t *testing.T) {
 	require.NotEqual(t, original, strings.TrimSpace(compose(t, "ps", "-q", "api")))
 	waitHealthy()
 	compose(t, "exec", "-T", "api", "sh", "-c", `test -n "$DATABASE_URL" && test -z "$API_TOKEN"`)
-	response, err := apiGet(base + "/jobs/database-only-probe/history")
+	response, err := apiGet(base + "/api/jobs/database-only-probe/history")
 	require.NoError(t, err)
 	defer response.Body.Close()
 	require.Equal(t, http.StatusServiceUnavailable, response.StatusCode, "history stays disabled while the API service database remains configured")

@@ -17,6 +17,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
 // a2aHandler adapts the SDK's typed requests to our application service. It uses
@@ -170,7 +171,7 @@ func agentCard(publicURL string) *a2a.AgentCard {
 		Description:        "Run configured durable workflows using ordinary activities and agent operations.",
 		Version:            "1.0.0",
 		ProtocolVersion:    "0.3.0",
-		URL:                strings.TrimRight(publicURL, "/") + "/a2a",
+		URL:                strings.TrimRight(publicURL, "/") + wire.A2APath,
 		PreferredTransport: a2a.TransportProtocolJSONRPC,
 		DefaultInputModes:  []string{"text/plain"},
 		DefaultOutputModes: []string{"text/plain"},

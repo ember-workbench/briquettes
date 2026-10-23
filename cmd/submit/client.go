@@ -46,7 +46,7 @@ func newJobClient(baseURL string, useA2A bool) (*jobClient, error) {
 		http:    &http.Client{Timeout: submissionHTTPTimeout, Transport: credentialTransport{origin: parsed, token: os.Getenv(apiauth.EnvServiceToken)}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 	if useA2A {
-		client.a2a = a2aclient.NewJSONRPCTransport(client.baseURL+"/a2a", client.http)
+		client.a2a = a2aclient.NewJSONRPCTransport(client.baseURL+wire.A2APath, client.http)
 	} else {
 		client.rest, err = wire.NewClient(client.baseURL, wire.WithHTTPClient(client.http))
 		if err != nil {
@@ -94,7 +94,7 @@ func (client *jobClient) submit(ctx context.Context, job factoryapi.Request) (fa
 	if !ok {
 		return factoryapi.Submission{}, fmt.Errorf("expected an A2A task, got %T", result)
 	}
-	return factoryapi.Submission{JobID: string(task.ID), StatusURL: "/jobs/" + string(task.ID)}, nil
+	return factoryapi.Submission{JobID: string(task.ID), StatusURL: wire.JobsPath + "/" + string(task.ID)}, nil
 }
 
 func (client *jobClient) status(ctx context.Context, id string) (factoryapi.Status, error) {

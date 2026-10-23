@@ -69,16 +69,16 @@ func (r *Repository) Events(ctx context.Context, filter history.Filter) (history
 func (r *Repository) Job(ctx context.Context, id string) (history.Job, error) {
 	var job history.Job
 	var cursor int64
-	err := r.pool.QueryRow(ctx, `SELECT id,repository,workflow,state,recorded_cursor,accepted_snapshot FROM jobs WHERE id=@id`, pgx.StrictNamedArgs{"id": id}).Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot)
+	err := r.pool.QueryRow(ctx, recordedJobSelect+` WHERE j.id=@id`, pgx.StrictNamedArgs{"id": id}).Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot, &job.StartedAt, &job.ClosedAt)
 	job.RecordedCursor = strconv.FormatInt(cursor, 10)
 	return job, translate(err)
 }
 
 func (r *Repository) Jobs(ctx context.Context, filter history.JobFilter) (history.JobPage, error) {
 	page := history.JobPage{Items: []history.Job{}, NextCursor: strconv.FormatInt(filter.After, 10)}
-	rows, err := r.pool.Query(ctx, `SELECT id,repository,workflow,state,recorded_cursor,accepted_snapshot FROM jobs
-  WHERE recorded_cursor>@after AND (@repository='' OR repository=@repository) AND (@status='' OR state=@status)
-  ORDER BY recorded_cursor LIMIT @limit`, pgx.StrictNamedArgs{
+	rows, err := r.pool.Query(ctx, recordedJobSelect+`
+  WHERE j.recorded_cursor>@after AND (@repository='' OR j.repository=@repository) AND (@status='' OR j.state=@status)
+  ORDER BY j.recorded_cursor LIMIT @limit`, pgx.StrictNamedArgs{
 		"after":      filter.After,
 		"repository": filter.Repository,
 		"status":     filter.Status,
@@ -91,7 +91,7 @@ func (r *Repository) Jobs(ctx context.Context, filter history.JobFilter) (histor
 	for rows.Next() {
 		var job history.Job
 		var cursor int64
-		if err := rows.Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot); err != nil {
+		if err := rows.Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot, &job.StartedAt, &job.ClosedAt); err != nil {
 			return page, err
 		}
 		job.RecordedCursor = strconv.FormatInt(cursor, 10)
@@ -115,7 +115,7 @@ func (r *Repository) History(ctx context.Context, id string) (history.JobHistory
 	defer tx.Rollback(ctx)
 	var job history.Job
 	var cursor int64
-	err = tx.QueryRow(ctx, `SELECT id,repository,workflow,state,recorded_cursor,accepted_snapshot FROM jobs WHERE id=@id`, pgx.StrictNamedArgs{"id": id}).Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot)
+	err = tx.QueryRow(ctx, recordedJobSelect+` WHERE j.id=@id`, pgx.StrictNamedArgs{"id": id}).Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot, &job.StartedAt, &job.ClosedAt)
 	if err != nil {
 		return result, translate(err)
 	}

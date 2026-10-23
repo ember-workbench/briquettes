@@ -19,7 +19,7 @@ type acceptingJobs struct{ received factoryapi.Request }
 
 func (j *acceptingJobs) Submit(_ context.Context, input factoryapi.Request) (factoryapi.Submission, error) {
 	j.received = input
-	return factoryapi.Submission{JobID: input.ID, StatusURL: "/jobs/" + input.ID}, nil
+	return factoryapi.Submission{JobID: input.ID, StatusURL: "/api/jobs/" + input.ID}, nil
 }
 func (*acceptingJobs) Status(_ context.Context, id string) (factoryapi.Status, error) {
 	return factoryapi.Status{ID: id, State: "completed", ExecutionResult: &execution.Result{Outcome: "reported"}}, nil
@@ -59,7 +59,7 @@ func TestRESTClientConfiguration(t *testing.T) {
 		require.Error(t, err, base)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/factory/jobs/job", r.URL.Path)
+		require.Equal(t, "/factory/api/jobs/job", r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"job_id":"job","state":"completed","execution_result":{"outcome":"done","history":null}}`))
 	}))

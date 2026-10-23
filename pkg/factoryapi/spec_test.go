@@ -39,20 +39,20 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 	}
 	slices.Sort(operations)
-	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetJobEvents", "GetJobHistory", "GetServiceInfo", "GetSourceRecord", "IngestHistoryRecords", "ListJobs", "StreamJobEvents", "SubmitJob", "UploadArtifact"}, operations)
+	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetJobEvents", "GetJobHistory", "GetServiceInfo", "GetSourceRecord", "IngestHistoryRecords", "ListJobs", "ListRepositories", "StreamJobEvents", "SubmitJob", "UploadArtifact"}, operations)
 	require.Equal(t, "3.1.0", embedded.OpenAPI)
 }
 
 func TestHistoryContract(t *testing.T) {
 	spec, err := GetSpec()
 	require.NoError(t, err)
-	ingest := spec.Paths.Find("/internal/history/records")
+	ingest := spec.Paths.Find("/api/internal/history/records")
 	require.NotNil(t, ingest)
 	require.Equal(t, "IngestHistoryRecords", ingest.Post.OperationID)
 	require.Equal(t, openapi3.SecurityRequirements{{"APIBearer": []string{}}}, spec.Security)
 	require.Equal(t, "http", spec.Components.SecuritySchemes["APIBearer"].Value.Type)
 	require.Equal(t, "bearer", spec.Components.SecuritySchemes["APIBearer"].Value.Scheme)
-	stream := spec.Paths.Find("/jobs/{id}/events/stream")
+	stream := spec.Paths.Find("/api/jobs/{id}/events/stream")
 	require.NotNil(t, stream)
 	require.Contains(t, stream.Get.Responses.Status(200).Value.Content, "text/event-stream")
 	recordBody := spec.Components.Schemas["SourceBody"].Value
@@ -75,9 +75,9 @@ func TestJSONValuePreservesPrecision(t *testing.T) {
 func TestServiceAuthenticationContract(t *testing.T) {
 	spec, err := GetSpec()
 	require.NoError(t, err)
-	for path, item := range spec.Paths.Map() {
+	for _, item := range spec.Paths.Map() {
 		for method, operation := range item.Operations() {
-			if (path == "/" || path == "/health") && method == "GET" {
+			if method == "GET" {
 				require.NotNil(t, operation.Security)
 				require.Empty(t, *operation.Security)
 				continue
