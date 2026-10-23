@@ -11,8 +11,14 @@ import {
   isAtBottom,
 } from "./static/state.mjs";
 import { eventPresentation, visitPresentation } from "./static/render.mjs";
+import {
+  inspectedValue,
+  sourcePresentation,
+  visibleOutput,
+} from "./static/output.mjs";
 
 const event = (id, cursor, extra = {}) => ({
+  source: "codex",
   id,
   cursor,
   generation: 1,
@@ -192,13 +198,198 @@ test("Codex output exposes message text, command output and file changes", () =>
     }),
   );
   assert.equal(files.text, "update  main.go");
-  assert.match(
+  assert.equal(
     eventPresentation(
       event("d", "4", {
         type: "future.event",
         payload: { unrecognized: true },
       }),
-    ).text,
-    /unrecognized/,
+    ),
+    null,
   );
+});
+
+test("agent output hides lifecycle/context/provider envelopes by default", () => {
+  const s = createState();
+  for (const [i, type] of [
+    "session.started",
+    "session.context",
+    "execution.started",
+    "activity.completed",
+    "usage.reported",
+    "timer.fired",
+    "thread.started",
+    "turn.completed",
+    "session.finished",
+    "future.event",
+  ].entries()) {
+    applyEvent(
+      s,
+      event("meta-" + i, String(i + 1), {
+        type,
+        payload: { input: { metadata: "not agent output" } },
+      }),
+    );
+  }
+  applyEvent(s, event("message", "11"));
+  const visible = visibleOutput(s);
+  assert.equal(visible.length, 1);
+  assert.equal(visible[0].view.text, "hello");
+});
+
+test("worker saved responses never enter the agent feed", () => {
+  const response = {
+    summary: "Fixed the recovery path.",
+    report: "Recovery tests pass.",
+    commit_message: "fix: recover accepted answer",
+  };
+  const encoded = btoa(JSON.stringify(response));
+  const finalEvent = event("response", "2", {
+    source: "worker",
+    type: "response.received",
+    payload: { inline: encoded, size: encoded.length },
+  });
+  assert.equal(eventPresentation(finalEvent), null);
+  const s = createState();
+  applyEvent(
+    s,
+    event("final", "1", {
+      payload: { item: { id: "final", text: JSON.stringify(response) } },
+    }),
+  );
+  applyEvent(s, finalEvent);
+  assert.equal(visibleOutput(s).length, 1);
+});
+
+test("inspection decodes known transport wrappers without guessing at arbitrary strings", () => {
+  const body = { summary: "Finished ✓" };
+  const encoded = Buffer.from(JSON.stringify(body)).toString("base64");
+  const decoded = inspectedValue({
+    body: { inline: encoded, size: 20 },
+    provider: { metadata: { encoding: btoa("json/plain") }, data: encoded },
+    sha: "YWJjZA==",
+  });
+  assert.deepEqual(decoded.body.inline, body);
+  assert.deepEqual(decoded.provider.data, body);
+  assert.equal(decoded.provider.metadata.encoding, "json/plain");
+  assert.equal(decoded.sha, "YWJjZA==");
+});
+
+test("source inspection formats JSON and uses the decoded Temporal event instead of protobuf bytes", () => {
+  const jsonRecord = {
+    record: {
+      format: "response.received",
+      format_version: "1",
+      body: { inline: btoa('{"summary":"Readable result"}'), size: 29 },
+    },
+    processing: { status: "processed" },
+  };
+  const jsonView = sourcePresentation(jsonRecord, {});
+  assert.equal(jsonView.kind, "structured");
+  assert.deepEqual(jsonView.value, { summary: "Readable result" });
+  const binaryRecord = {
+    record: {
+      format: "temporal.history",
+      format_version: "1",
+      body: { inline: "CAESAwD/", size: 6 },
+    },
+    processing: { status: "processed" },
+  };
+  const provider = {
+    eventType: "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED",
+    result: {
+      payloads: [
+        {
+          metadata: { encoding: btoa("json/plain") },
+          data: btoa('{"outcome":"approved"}'),
+        },
+      ],
+    },
+  };
+  const view = sourcePresentation(binaryRecord, { payload: { provider } });
+  assert.equal(view.kind, "structured");
+  assert.equal(view.value.result.payloads[0].data.outcome, "approved");
+  assert.match(view.notice, /protobuf/);
+  assert.equal(sourcePresentation(binaryRecord, {}).kind, "binary");
+});
+
+test("binary or invalid text originals produce an explanation rather than replacement characters", () => {
+  const view = sourcePresentation(
+    { record: { format: "unknown", body: { inline: "/wAB", size: 3 } } },
+    {},
+  );
+  assert.equal(view.kind, "binary");
+  assert.doesNotMatch(JSON.stringify(view), /�/);
+  assert.equal(
+    eventPresentation(
+      event("broken", "1", {
+        source: "worker",
+        type: "output.chunk",
+        payload: { encoding: "base64", data: "/wAB" },
+      }),
+    ),
+    null,
+  );
+});
+
+test("agent feed excludes every scheduler and worker source even if its type resembles agent text", () => {
+  const s = createState();
+  applyEvent(s, event("agent", "1"));
+  applyEvent(s, event("worker", "2", { source: "worker" }));
+  applyEvent(s, event("scheduler", "3", { source: "scheduler" }));
+  assert.deepEqual(
+    visibleOutput(s).map((row) => row.event.id),
+    ["agent"],
+  );
+});
+
+test("captured input prompt is shown without the schema and worker context envelope", () => {
+  const prompt = event("prompt", "1", {
+    source: "worker",
+    type: "session.context",
+    payload: {
+      prompt: "Implement the requested change.",
+      schema: { internal: "schema" },
+      context: { internal: "worker context" },
+    },
+  });
+  assert.deepEqual(eventPresentation(prompt), {
+    label: "Prompt",
+    text: "Implement the requested change.",
+    kind: "prompt",
+  });
+  assert.equal(eventPresentation({ ...prompt, payload: { schema: {} } }), null);
+  const s = createState();
+  applyEvent(s, prompt);
+  applyEvent(s, event("agent", "2"));
+  assert.deepEqual(
+    visibleOutput(s).map((row) => row.view.label),
+    ["Prompt", "Agent"],
+  );
+});
+
+test("oversized captured agent output and prompts remain inspectable in the feed", () => {
+  const s = createState();
+  applyEvent(
+    s,
+    event("prompt", "1", {
+      source: "worker",
+      type: "session.context",
+      source_record_id: "prompt-record",
+      payload: { source_record_id: "prompt-record" },
+    }),
+  );
+  applyEvent(
+    s,
+    event("message", "2", {
+      source_record_id: "message-record",
+      payload: { source_record_id: "message-record" },
+    }),
+  );
+  const output = visibleOutput(s);
+  assert.equal(output.length, 2);
+  assert.equal(output[0].view.label, "Prompt");
+  assert.match(output[0].view.text, /Inspect original/);
+  assert.equal(output[1].event.source_record_id, "message-record");
+  assert.match(output[1].view.text, /Inspect original/);
 });

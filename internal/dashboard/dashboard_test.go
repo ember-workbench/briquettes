@@ -7,7 +7,7 @@ import (
 )
 
 func TestDashboardServesOnlyKnownAssets(t *testing.T) {
-	for _, tc := range []struct{ path, media string }{{"/", "text/html"}, {"/dashboard", "text/html"}, {"/dashboard/", "text/html"}, {"/dashboard/style.css", "text/css"}, {"/dashboard/app.mjs", "javascript"}} {
+	for _, tc := range []struct{ path, media string }{{"/", "text/html"}, {"/dashboard", "text/html"}, {"/dashboard/", "text/html"}, {"/dashboard/style.css", "text/css"}, {"/dashboard/app.mjs", "javascript"}, {"/dashboard/output.mjs", "javascript"}} {
 		w := httptest.NewRecorder()
 		NewHandler().ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
 		require.Equal(t, 200, w.Code)

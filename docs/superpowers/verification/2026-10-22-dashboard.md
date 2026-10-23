@@ -101,3 +101,29 @@ This is a route change for external callers. Update/regenerate clients and roll
 the API and worker images together. The compatibility health alias avoids
 breaking existing probes during that rollout. pull request describes the namespace and
 rollout requirement. Browser automation remains unavailable as noted above.
+
+## Agent feed and source inspection follow-up
+
+The feed now shows native Codex messages, reasoning, commands, tools, file changes,
+searches, plans and agent errors, plus the captured input prompt. Scheduler events,
+worker lifecycle records, context/schema envelopes and saved worker responses are
+excluded. Provider item updates still coalesce into one entry. The user approved
+the real-data preview and chose to keep one shared feed across agent sessions for
+now.
+
+Source inspection renders expandable fields and readable multiline text. Known
+base64 byte wrappers are decoded without guessing at arbitrary strings. Binary
+Temporal originals use the already decoded provider event for display and retain
+an original-byte download; invalid UTF-8 is not rendered as replacement characters.
+Oversized prompt/message references retain an Inspect original entry.
+
+- All 17 JavaScript state/presentation tests pass, including source filtering,
+  prompt extraction, byte decoding and binary-original handling.
+- Replaying 93 real recorded homelab events produces 19 visible entries: two
+  prompts, three agent messages, thirteen completed commands and one file change.
+  No scheduler events or worker saved responses enter the feed.
+- `go test ./internal/dashboard` passes, including the newly embedded output
+  module. No REST contracts or backend behavior changed in this follow-up.
+- The user previewed the actual UI at `http://localhost:8765/` through a local
+  read-only proxy to the public API. Browser automation remains unavailable;
+  responsive layout and scrolling have no additional automated browser evidence.

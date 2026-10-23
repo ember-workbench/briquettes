@@ -8,7 +8,8 @@ import {
   REFRESH_INTERVAL_MS,
   PAGE_SIZE,
 } from "./state.mjs";
-import { render, decodeInline } from "./render.mjs";
+import { render, renderStructured } from "./render.mjs";
+import { inlineBytes, sourcePresentation } from "./output.mjs";
 
 const state = createState(),
   root = document;
@@ -28,6 +29,14 @@ let pageStarts = ["0"],
   repositoryComplete = false;
 let sourceRequest = null,
   sourceRevision = 0;
+let sourceObjectURL = null;
+function clearSourceDownload() {
+  if (sourceObjectURL) {
+    URL.revokeObjectURL(sourceObjectURL);
+    sourceObjectURL = null;
+  }
+  get("source-download").hidden = true;
+}
 const actions = { selectJob: navigate, inspectSource };
 const paint = () => render(root, state, actions);
 const jobPath = () => JOBS_PATH + "/" + encodeURIComponent(state.jobId);
@@ -259,25 +268,64 @@ function navigate(repository, jobId, updateURL = true) {
   void refresh();
 }
 
-async function inspectSource(recordId) {
+async function inspectSource(event) {
   sourceRequest?.abort();
   sourceRequest = new AbortController();
   const requestId = ++sourceRevision,
     revision = state.revision;
-  const path = jobPath() + "/source-records/" + encodeURIComponent(recordId);
+  const path =
+    jobPath() + "/source-records/" + encodeURIComponent(event.source_record_id);
   get("source-message").textContent = "Loading original…";
-  get("source-body").textContent = "";
-  get("source-download").hidden = true;
+  get("source-content").replaceChildren();
+  get("source-meta").replaceChildren();
+  clearSourceDownload();
   get("source-dialog").showModal();
   try {
     const detail = await request(path, sourceRequest.signal);
     if (requestId !== sourceRevision || !isCurrent(state, revision)) return;
-    get("source-message").textContent =
-      `${detail.processing.status}${detail.processing.diagnostic ? " · " + detail.processing.diagnostic : ""}`;
-    if (detail.record.body.inline != null)
-      get("source-body").textContent = decodeInline(detail.record.body.inline);
-    else if (detail.record.body.artifact) {
-      const link = get("source-download");
+    const view = sourcePresentation(detail, event);
+    get("source-message").textContent = [
+      detail.processing.status,
+      detail.processing.diagnostic,
+      view.notice,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    for (const [label, value] of [
+      ["Format", detail.record.format],
+      ["Source", detail.record.source],
+      ["Record", detail.record.id],
+      ["Captured", detail.record.captured_at],
+    ]) {
+      const key = document.createElement("dt"),
+        text = document.createElement("dd");
+      key.textContent = label;
+      text.textContent = value ?? "Unknown";
+      get("source-meta").append(key, text);
+    }
+    if (view.kind === "structured")
+      get("source-content").append(renderStructured(document, view.value));
+    else if (view.kind === "text") {
+      const text = document.createElement("pre");
+      text.className = "source-text";
+      text.textContent = view.value;
+      get("source-content").append(text);
+    }
+    const link = get("source-download");
+    if (detail.record.body.inline != null) {
+      sourceObjectURL = URL.createObjectURL(
+        new Blob([inlineBytes(detail.record.body.inline)], {
+          type: "application/octet-stream",
+        }),
+      );
+      link.href = sourceObjectURL;
+      link.setAttribute(
+        "download",
+        event.source_record_id +
+          (detail.record.format === "temporal.history" ? ".pb" : ".bin"),
+      );
+      link.hidden = false;
+    } else if (detail.record.body.artifact) {
       link.href =
         jobPath() +
         "/artifacts/" +
@@ -325,6 +373,7 @@ get("close-source").onclick = () => get("source-dialog").close();
 get("source-dialog").addEventListener("close", () => {
   sourceRequest?.abort();
   sourceRevision++;
+  clearSourceDownload();
 });
 window.addEventListener("popstate", () => {
   const params = new URL(location.href).searchParams;
@@ -349,6 +398,7 @@ window.addEventListener("pagehide", () => {
   selectionController.abort();
   discoveryController.abort();
   sourceRequest?.abort();
+  clearSourceDownload();
   stream?.close();
   clearTimeout(reconnectTimer);
 });

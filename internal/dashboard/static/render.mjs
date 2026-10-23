@@ -1,6 +1,57 @@
-import { displayEvents, sortedJobs } from "./state.mjs";
+import { sortedJobs } from "./state.mjs";
+import { inspectedValue, visibleOutput } from "./output.mjs";
+export { eventPresentation, decodeInline } from "./output.mjs";
 
-const json = (value) => JSON.stringify(value, null, 2) ?? "";
+const INSPECTION_ENTRY_LIMIT = 200;
+const INSPECTION_NODE_LIMIT = 1000;
+const INSPECTION_DEPTH_LIMIT = 12;
+export function renderStructured(doc, value) {
+  let count = 0;
+  function build(value, depth = 0) {
+    const node = doc.createElement("div");
+    node.className = "inspect-value";
+    if (value === null || typeof value !== "object") {
+      node.classList.add(
+        typeof value === "string" ? "inspect-text" : "inspect-literal",
+      );
+      node.textContent = value === null ? "null" : String(value);
+      return node;
+    }
+    if (depth >= INSPECTION_DEPTH_LIMIT || count++ >= INSPECTION_NODE_LIMIT) {
+      node.textContent = "Additional content available in original download.";
+      return node;
+    }
+    const entries = Object.entries(value),
+      details = doc.createElement("details"),
+      summary = doc.createElement("summary");
+    details.className = "inspect-node";
+    details.open = depth < 2;
+    summary.textContent = `${Array.isArray(value) ? "List" : "Object"} · ${entries.length} ${Array.isArray(value) ? "items" : "fields"}`;
+    details.append(summary);
+    for (const [key, item] of entries.slice(0, INSPECTION_ENTRY_LIMIT)) {
+      if (count++ >= INSPECTION_NODE_LIMIT) break;
+      const row = doc.createElement("div");
+      row.className = "inspect-row";
+      const label = doc.createElement("span");
+      label.className = "inspect-key";
+      label.textContent = key;
+      row.append(label, build(item, depth + 1));
+      details.append(row);
+    }
+    if (
+      entries.length > INSPECTION_ENTRY_LIMIT ||
+      count >= INSPECTION_NODE_LIMIT
+    ) {
+      const note = doc.createElement("p");
+      note.className = "caption";
+      note.textContent =
+        "Preview truncated. Download original for complete content.";
+      details.append(note);
+    }
+    return details;
+  }
+  return build(value);
+}
 export function visitPresentation(progress, visit) {
   const matches =
     progress?.step === visit.step_id && progress?.visit === visit.visit;
@@ -17,68 +68,6 @@ export function visitPresentation(progress, visit) {
           : "○",
   };
 }
-export function decodeInline(value) {
-  const binary = atob(value);
-  return new TextDecoder().decode(
-    Uint8Array.from(binary, (c) => c.charCodeAt(0)),
-  );
-}
-export function eventPresentation(event) {
-  const payload = event.payload ?? {},
-    item = payload.item ?? {};
-  const phase = event.type?.split(".").at(-1) ?? "";
-  if (
-    event.type?.startsWith("message.") ||
-    event.type?.startsWith("reasoning.")
-  )
-    return {
-      label: event.type.startsWith("reasoning.") ? "Reasoning" : "Agent",
-      text: item.text ?? json(payload),
-      kind: "message",
-    };
-  if (event.type?.startsWith("command."))
-    return {
-      label: `Command · ${phase}`,
-      text:
-        "$ " +
-        (item.command ?? "") +
-        "\n" +
-        (item.aggregated_output ?? "") +
-        (item.exit_code != null ? "\nExit code: " + item.exit_code : ""),
-      kind: "command",
-    };
-  if (event.type?.startsWith("files."))
-    return {
-      label: `Files · ${phase}`,
-      text:
-        (item.changes ?? [])
-          .map((c) => `${c.kind ?? "changed"}  ${c.path ?? ""}`)
-          .join("\n") || json(payload),
-      kind: "files",
-    };
-  if (event.type === "output.chunk") {
-    try {
-      return {
-        label: `Terminal · ${payload.stream ?? "output"}`,
-        text: decodeInline(payload.data),
-        kind: "command",
-      };
-    } catch {
-      return {
-        label: "Terminal · undecodable output",
-        text: json(payload),
-        kind: "error",
-      };
-    }
-  }
-  const error = /failed|error|degraded/.test(event.type ?? "");
-  return {
-    label: event.type ?? "Unknown event",
-    text: json(payload),
-    kind: error ? "error" : "command",
-  };
-}
-
 export function render(root, state, actions) {
   const doc = root.ownerDocument ?? root;
   const get = (id) => root.querySelector("#" + id);
@@ -294,13 +283,14 @@ export function render(root, state, actions) {
     : state.follow
       ? "Following latest output"
       : "Auto-scroll paused";
+  const output = visibleOutput(state);
   get("output-message").textContent =
     state.eventError ||
     (!state.jobId
       ? "Choose a repository and run to view saved and live agent output."
-      : state.events.size
+      : output.length
         ? ""
-        : "Waiting for recorded events. Provider output appears when published.");
+        : "No agent output yet. Captured prompts and agent messages appear here when published.");
   const entries = get("entries"),
     version = state.revision + ":" + state.eventsVersion;
   if (entries.dataset.version !== version) {
@@ -313,11 +303,10 @@ export function render(root, state, actions) {
         (d) => d.dataset.event,
       ),
     );
-    for (const event of displayEvents(state)) {
+    for (const { event, view } of output) {
       const group = [
         event.step_id && `${event.step_id} · visit ${event.visit ?? "?"}`,
-        event.session_id && `session ${event.session_id}`,
-        event.execution_id && `execution ${event.execution_id}`,
+        event.worker_id,
       ]
         .filter(Boolean)
         .join(" / ");
@@ -325,8 +314,7 @@ export function render(root, state, actions) {
         fragment.append(node("div", "group-label", group));
         lastGroup = group;
       }
-      const view = eventPresentation(event),
-        article = node("article", "entry"),
+      const article = node("article", "entry"),
         stamp = node(
           "time",
           "timestamp",
@@ -340,22 +328,31 @@ export function render(root, state, actions) {
       body.append(
         node("div", "entry-label " + view.kind, view.label),
         node(
-          view.kind === "message" ? "p" : "pre",
-          view.kind === "message" ? "message" : "command-block",
+          view.kind === "message" || view.kind === "prompt" ? "p" : "pre",
+          view.kind === "prompt"
+            ? "prompt-message"
+            : view.kind === "message"
+              ? "message"
+              : "command-block",
           view.text,
         ),
       );
       const details = node("details", "");
       details.dataset.event = event.id;
       details.open = openEvents.has(event.id);
-      details.append(
-        node("summary", "", "Event details"),
-        node("pre", "", json(event)),
-      );
+      details.append(node("summary", "", "Event details"));
+      let built = false;
+      const buildDetails = () => {
+        if (!details.open || built) return;
+        built = true;
+        details.append(renderStructured(doc, inspectedValue(event)));
+      };
+      details.addEventListener("toggle", buildDetails);
+      buildDetails();
       if (event.source_record_id) {
         const inspect = node("button", "quiet", "Inspect original");
         inspect.type = "button";
-        inspect.onclick = () => actions.inspectSource(event.source_record_id);
+        inspect.onclick = () => actions.inspectSource(event);
         details.append(inspect);
       }
       body.append(details);
