@@ -9,22 +9,17 @@
   </head>
   <body>
     <header class="top">
-      <div class="brand">
-        <span class="moon" aria-hidden="true"></span>briquettes<span
-          class="crumb"
-          ><span class="slash">/</span>Workspace</span
-        >
+      <div class="top-context">
+        <div class="brand"><span class="moon" aria-hidden="true"></span>briquettes</div>
+        <div class="repository-switch"><span class="slash" aria-hidden="true">/</span><select id="repository" class="repo" aria-label="Repository"><option value="">Loading repositories…</option></select></div>
       </div>
-      <span class="sample">READ-ONLY</span>
+      <span id="crumb" class="crumb"></span>
     </header>
     <div class="layout">
       <aside>
-        <label for="repository" class="eyebrow repo-label">Repository</label
-        ><select id="repository" class="repo">
-          <option value="">Loading repositories…</option></select
-        ><button id="more-repositories" class="quiet" hidden>
-          Load more repositories
-        </button>
+        <a id="runs-link" class="view-link" href="/" aria-current="page">Runs</a>
+        <button id="new-run" class="primary new-run" type="button" disabled>＋ New run</button>
+        <button id="more-repositories" hidden>Retry loading repositories</button>
         <p id="discovery-message" class="notice" role="status"></p>
         <div class="section-label">
           <h2 class="eyebrow">Workflow runs</h2>
@@ -37,7 +32,12 @@
         </div>
       </aside>
       <main>
-        <section class="intro">
+        <section id="empty-state" class="empty-state" aria-live="polite">
+          <h1 id="empty-title">Loading repositories…</h1>
+          <p id="empty-message">Reading the configured repository catalog.</p>
+          <button id="empty-new-run" class="primary" type="button" hidden>＋ New run</button>
+        </section>
+        <section id="intro" class="intro" hidden>
           <div class="eyebrow" id="workflow">Select a run</div>
           <div class="page-top">
             <h1 id="title">Your workflow activity, live.</h1>
@@ -60,7 +60,7 @@
           <div id="activity" class="activity"></div>
           <div id="history-warnings" class="notice"></div>
         </section>
-        <section class="output" aria-label="Agent output">
+        <section id="output-panel" class="output" aria-label="Agent output" hidden>
           <div class="output-bar">
             <h2 class="output-title">
               <span class="prompt-symbol">&gt;_</span> Agent output
@@ -89,12 +89,24 @@
             </div>
           </div>
         </section>
-        <div class="details-bottom">
+        <div id="details-bottom" class="details-bottom" hidden>
           <span id="collection">Recorded output and Temporal state</span
-          ><span>All times local · Read-only</span>
+          ><span>All times local</span>
         </div>
       </main>
     </div>
+    <dialog id="run-dialog" class="run-dialog" aria-labelledby="run-dialog-title">
+      <form id="run-form">
+        <div class="dialog-top"><div class="dialog-head"><h2 id="run-dialog-title">New workflow run</h2><button id="close-run" class="quiet" type="button" aria-label="Close new run">✕</button></div><p id="run-repository" class="dialog-context"></p></div>
+        <div class="dialog-body">
+          <label class="field">Workflow<select id="workflow-select" required></select></label>
+          <p id="template-context" class="caption"></p>
+          <div id="run-inputs" class="run-inputs"></div>
+          <p id="run-error" class="notice error" role="alert"></p>
+        </div>
+        <div class="dialog-footer"><span id="run-base-branch" class="caption"></span><div class="dialog-actions"><button id="cancel-run" class="secondary" type="button">Cancel</button><button id="submit-run" class="primary" type="submit" disabled>Start run →</button></div></div>
+      </form>
+    </dialog>
     <dialog id="source-dialog">
       <div class="dialog-head">
         <h2>Source record</h2>

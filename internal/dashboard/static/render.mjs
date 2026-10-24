@@ -1,5 +1,6 @@
 import { sortedJobs } from "./state.mjs";
 import { inspectedValue, visibleOutput } from "./output.mjs";
+import { repositoryPath } from "./routes.mjs";
 export { eventPresentation, decodeInline } from "./output.mjs";
 
 const INSPECTION_ENTRY_LIMIT = 200;
@@ -84,33 +85,29 @@ export function render(root, state, actions) {
       : "Time unknown";
   };
   const repo = get("repository");
-  const options =
-    state.repositories.includes(state.repository) || !state.repository
-      ? state.repositories
-      : [state.repository, ...state.repositories];
-  const optionKey = JSON.stringify(options);
-  if (repo.dataset.options !== optionKey) {
+  const options=state.repositories;
+  const optionKey=JSON.stringify(options);
+  if(repo.dataset.options!==optionKey) {
     repo.replaceChildren();
-    if (!options.length)
-      repo.append(
-        node(
-          "option",
-          "",
-          state.discoveryMessage || "No recorded repositories",
-        ),
-      );
-    for (const name of options) {
-      const option = node(
-        "option",
-        "",
-        name.replace(/^https:\/\/github.com\//, "").replace(/\.git$/, ""),
-      );
-      option.value = name;
-      repo.append(option);
+    if(!options.length)repo.append(node("option","",state.catalogLoaded?"No configured repositories":"Loading repositories…"));
+    for(const entry of options) {
+      const option=node("option","",entry.id);option.value=entry.id;repo.append(option);
     }
-    repo.dataset.options = optionKey;
+    repo.dataset.options=optionKey;
   }
-  repo.value = state.repository;
+  repo.value=state.repository;
+  const repository=options.find(r=>r.id===state.repository);
+  get("new-run").disabled=!repository || !repository.workflows.length;
+  get("empty-new-run").disabled=get("new-run").disabled;
+  get("runs-link").href=repository?repositoryPath(repository.id):"/";
+  get("crumb").textContent=repository?.id??"";
+  get("intro").hidden=!state.jobId;
+  get("output-panel").hidden=!state.jobId;
+  get("details-bottom").hidden=!state.jobId;
+  get("empty-state").hidden=!!state.jobId;
+  get("empty-title").textContent=state.listLoading?"Loading runs…":!repository?"Select a repository":state.listMessage && state.listMessage!=="No runs yet."?"Run history unavailable":"Ready for your first run.";
+  get("empty-message").textContent=state.listLoading?"Finding the latest run for this repository.":!repository?state.discoveryMessage:state.listMessage && state.listMessage!=="No runs yet."?state.listMessage:"Choose a workflow and start a task. Its progress and output will appear here.";
+  get("empty-new-run").hidden=!repository || state.listLoading;
   get("more-repositories").hidden = !state.repositoryCursor;
   get("discovery-message").textContent = state.discoveryMessage;
   get("more-jobs").hidden = !state.hasMoreJobs;
@@ -131,7 +128,7 @@ export function render(root, state, actions) {
       top.append(dot);
       button.append(
         top,
-        node("span", "run-title", job.workflow ?? "Workflow unknown"),
+        node("span", "run-title", job.accepted_snapshot?.inputs?.task ?? job.workflow ?? "Workflow unknown"),
         node("span", "run-time", `${job.state} · ${time(job.started_at)}`),
       );
       button.onclick = () => actions.selectJob(state.repository, job.id);

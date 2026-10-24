@@ -21,6 +21,8 @@ export function createState() {
     eventError: "",
     follow: true,
     repositories: [],
+    catalogLoaded: false,
+    listLoading: false,
     repositoryCursor: "",
     discoveryMessage: "Loading repositories…",
     listMessage: "",

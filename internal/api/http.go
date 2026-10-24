@@ -42,6 +42,8 @@ func NewHandler(jobs Jobs, config Config) http.Handler {
 	mux.Handle(dashboard.RootPattern, ui)
 	mux.Handle(dashboard.Path, ui)
 	mux.Handle(dashboard.Path+"/", ui)
+	mux.Handle(http.MethodGet+" "+dashboard.RepositoriesPath, ui)
+	mux.Handle(http.MethodGet+" "+dashboard.RepositoriesRootPath,ui)
 	probeREST := newRESTHandler(jobs, config)
 	mux.HandleFunc(http.MethodGet+" "+legacyHealthPath, func(w http.ResponseWriter, r *http.Request) {
 		request := r.Clone(r.Context())

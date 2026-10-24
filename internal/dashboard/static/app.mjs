@@ -11,6 +11,8 @@ import {
 } from "./state.mjs";
 import { render, renderStructured } from "./render.mjs";
 import { inlineBytes, sourcePresentation } from "./output.mjs";
+import { repositoryPath, runPath, parseRoute, loadRunPages, newestJob } from "./routes.mjs";
+import { validateInputs, SubmissionAttempt } from "./submission.mjs";
 
 const state = createState(),
   root = document;
@@ -25,9 +27,7 @@ let stream = null,
   reconnectTimer = null,
   refreshing = false,
   discovering = false;
-let pageStarts = ["0"],
-  tailCursor = "0",
-  repositoryComplete = false;
+
 let sourceRequest = null,
   sourceRevision = 0;
 let sourceObjectURL = null;
@@ -63,70 +63,39 @@ async function request(path, signal) {
 async function discover() {
   if (discovering) return;
   discovering = true;
-  const controller = discoveryController;
   try {
-    const cursor = state.repositoryCursor;
-    const params = new URLSearchParams({ limit: String(PAGE_SIZE) });
-    if (cursor) params.set("cursor", cursor);
-    const page = await request(
-      REPOSITORIES_PATH + "?" + params,
-      controller.signal,
-    );
-    if (controller !== discoveryController) return;
-    state.repositories = [...new Set([...state.repositories, ...page.items])];
-    state.repositoryCursor = page.next_cursor;
-    repositoryComplete = !page.next_cursor;
-    state.discoveryMessage = state.repositories.length
-      ? ""
-      : "No repositories have recorded jobs yet.";
-    if (!state.repository && state.repositories.length && !state.jobId) {
-      navigate(state.repositories[0], "");
-      return;
-    }
-  } catch (error) {
-    if (error.name !== "AbortError")
-      state.discoveryMessage = "Repository history " + error.message;
-  } finally {
-    discovering = false;
-    paint();
-  }
+    let cursor="";const entries=new Map(), seen=new Set();
+    do {
+      if(seen.has(cursor))throw new Error("Repository pagination did not advance");
+      seen.add(cursor);
+      const params=new URLSearchParams({limit:String(PAGE_SIZE)});
+      if(cursor)params.set("cursor",cursor);
+      const page=await request(REPOSITORIES_PATH+"?"+params,discoveryController.signal);
+      for(const item of page.items)entries.set(item.id,item);
+      cursor=page.next_cursor;
+    } while(cursor);
+    state.repositories=[...entries.values()];
+    state.catalogLoaded=true;
+    state.discoveryMessage=state.repositories.length?"":"No repositories are configured.";
+    const route=parseRoute(location.pathname);
+    const repository=route?.repositoryID || state.repositories[0]?.id || "";
+    if(repository && !state.repositories.some(r=>r.id===repository)) {
+      state.discoveryMessage="Repository is not configured.";
+      state.repository=repository;
+    } else if(repository) navigate(repository,route?.jobID||"","replace");
+  } catch(error) {
+    if(error.name!=="AbortError")state.discoveryMessage="Repository configuration "+error.message;
+  } finally {discovering=false;paint();}
 }
 
-async function jobPage(start, revision, signal) {
-  const params = new URLSearchParams({
-    limit: String(PAGE_SIZE),
-    cursor: start,
-  });
-  if (state.repository) params.set("repository", state.repository);
-  const page = await request(JOBS_PATH + "?" + params, signal);
-  if (!isCurrent(state, revision)) return null;
-  mergeJobs(state, page.items);
+async function jobPage(start,revision,signal) {
+  const repository=state.repositories.find(r=>r.id===state.repository);
+  if(!repository)return {items:[],next_cursor:""};
+  const params=new URLSearchParams({limit:String(PAGE_SIZE),cursor:start,repository:repository.url});
+  const page=await request(JOBS_PATH+"?"+params,signal);
+  if(!isCurrent(state,revision))throw new DOMException("Selection changed","AbortError");
+  mergeJobs(state,page.items);
   return page;
-}
-async function loadMore() {
-  if (refreshing || !state.repository) return;
-  refreshing = true;
-  const revision = state.revision,
-    signal = selectionController.signal,
-    start = tailCursor;
-  try {
-    const page = await jobPage(start, revision, signal);
-    if (!page) return;
-    if (!pageStarts.includes(start)) pageStarts.push(start);
-    tailCursor = page.next_cursor;
-    state.hasMoreJobs = page.items.length === PAGE_SIZE;
-    state.listMessage = state.hasMoreJobs
-      ? "Partial list · load more to see all recorded runs."
-      : state.jobs.size
-        ? "All recorded runs loaded."
-        : "No recorded runs for this repository.";
-  } catch (error) {
-    if (isCurrent(state, revision) && error.name !== "AbortError")
-      state.listMessage = error.message;
-  } finally {
-    if (isCurrent(state, revision)) refreshing = false;
-    paint();
-  }
 }
 
 async function refresh() {
@@ -140,23 +109,15 @@ async function refresh() {
     work.push(
       (async () => {
         try {
-          for (const start of [...pageStarts]) {
-            const page = await jobPage(start, revision, signal);
-            if (!page) return;
-            if (start === pageStarts.at(-1)) {
-              tailCursor = page.next_cursor;
-              state.hasMoreJobs = page.items.length === PAGE_SIZE;
-            }
-          }
-          // An exhausted final page can acquire new jobs; re-read it on every refresh.
-          state.listMessage = state.hasMoreJobs
-            ? "Partial list · load more to see all recorded runs."
-            : state.jobs.size
-              ? "All recorded runs loaded."
-              : "No recorded runs for this repository.";
+          state.listLoading=true;paint();
+          await loadRunPages(start=>jobPage(start,revision,signal));
+          if(!isCurrent(state,revision))return;
+          state.listLoading=false;
+          state.listMessage=state.jobs.size?"":"No runs yet.";
         } catch (error) {
           if (isCurrent(state, revision) && error.name !== "AbortError")
             state.listMessage = error.message;
+          if(isCurrent(state,revision))state.listLoading=false;
         }
       })(),
     );
@@ -195,6 +156,10 @@ async function refresh() {
   await Promise.allSettled(work);
   if (isCurrent(state, revision)) {
     refreshing = false;
+    if(!state.jobId && !state.listMessage && state.jobs.size) {
+      const latest=newestJob(state.jobs.values());
+      if(latest){navigate(state.repository,latest.id,"replace");return;}
+    }
     paint();
   }
 }
@@ -238,7 +203,7 @@ function connect(revision) {
   };
 }
 
-function navigate(repository, jobId, updateURL = true) {
+function navigate(repository, jobId, updateURL = "push") {
   const changedRepository = repository !== state.repository;
   selectionController.abort();
   selectionController = new AbortController();
@@ -251,18 +216,12 @@ function navigate(repository, jobId, updateURL = true) {
   const revision = selectJob(state, repository, jobId);
   refreshing = false;
   if (changedRepository) {
-    pageStarts = ["0"];
-    tailCursor = "0";
-    state.hasMoreJobs = false;
-    state.listMessage = "Loading recorded runs…";
+    state.listMessage="";
+    state.listLoading=true;
   }
-  if (updateURL) {
-    const url = new URL(location.href);
-    if (repository) url.searchParams.set("repository", repository);
-    else url.searchParams.delete("repository");
-    if (jobId) url.searchParams.set("job", jobId);
-    else url.searchParams.delete("job");
-    history.pushState(null, "", url);
+  if(updateURL!==false && repository) {
+    const path=jobId?runPath(repository,jobId):repositoryPath(repository);
+    if(location.pathname!==path)history[updateURL==="replace"?"replaceState":"pushState"](null,"",path);
   }
   paint();
   if (jobId) connect(revision);
@@ -344,9 +303,85 @@ async function inspectSource(event) {
   }
 }
 
+let runSession=null, runCatalogController=null;
+const INPUT_LABELS={task:"Task",working_branch:"Working branch",issue_url:"Issue URL"};
+const INPUT_ORDER=["task","working_branch","issue_url"];
+function renderRunFields() {
+  const workflow=runSession?.workflows.find(w=>w.id===get("workflow-select").value);
+  get("run-inputs").replaceChildren();
+  get("submit-run").disabled=!workflow;
+  get("template-context").textContent=workflow?"Template: "+workflow.template:"";
+  if(!workflow)return;
+  const keys=Object.keys(workflow.inputs).sort((a,b)=>{
+    const rank=key=>INPUT_ORDER.includes(key)?INPUT_ORDER.indexOf(key):INPUT_ORDER.length;
+    return rank(a)-rank(b)||a.localeCompare(b);
+  });
+  for(const key of keys) {
+    const field=workflow.inputs[key],label=document.createElement("label"),input=document.createElement(key==="task"?"textarea":"input");
+    label.className="field";label.append(document.createTextNode((INPUT_LABELS[key]??key.replaceAll("_"," "))+(field.required?"":" · Optional")));
+    input.name=key;input.dataset.workflowInput=key;input.required=field.required;
+    input.value=field.default??"";
+    if(input.tagName==="INPUT")input.type=field.type==="url"||field.type==="repository_url"?"url":"text";
+    if(key==="task")input.placeholder="Describe the change you want the agents to make…";
+    if(key==="working_branch")input.placeholder="feat/your-change";
+    label.append(input);get("run-inputs").append(label);
+  }
+}
+async function openRunDialog() {
+  const repository=state.repositories.find(r=>r.id===state.repository);
+  if(!repository)return;
+  runCatalogController?.abort();runCatalogController=new AbortController();
+  const session={repository,workflows:[],attempt:new SubmissionAttempt()};runSession=session;
+  get("run-repository").textContent=repository.id;
+  get("run-base-branch").textContent="Base branch: "+repository.base_branch;
+  get("workflow-select").replaceChildren(new Option("Loading workflows…",""));
+  get("run-inputs").replaceChildren();get("run-error").textContent="";get("template-context").textContent="";
+  get("submit-run").disabled=true;get("submit-run").textContent="Start run →";
+  get("run-dialog").showModal();
+  try {
+    const page=await request(REPOSITORIES_PATH+"/"+encodeURIComponent(repository.id)+"/workflows",runCatalogController.signal);
+    if(runSession!==session || !get("run-dialog").open)return;
+    session.workflows=page.items;
+    get("workflow-select").replaceChildren(...page.items.map(w=>new Option(w.id,w.id)));
+    if(!page.items.length)get("run-error").textContent="No workflows are enabled for this repository.";
+    renderRunFields();
+  } catch(error) {if(error.name!=="AbortError" && runSession===session)get("run-error").textContent=error.message;}
+}
+for(const id of ["new-run","empty-new-run"])get(id).onclick=()=>void openRunDialog();
+for(const id of ["close-run","cancel-run"])get(id).onclick=()=>{if(!runSession?.attempt.pending)get("run-dialog").close();};
+get("run-dialog").addEventListener("cancel",event=>{if(runSession?.attempt.pending)event.preventDefault();});
+get("run-dialog").addEventListener("close",()=>runCatalogController?.abort());
+get("workflow-select").onchange=renderRunFields;
+get("run-form").onsubmit=async event=>{
+  event.preventDefault();const session=runSession;
+  if(!session || session.attempt.pending)return;
+  const workflow=session.workflows.find(w=>w.id===get("workflow-select").value);
+  if(!workflow)return;
+  const values={};
+  for(const input of get("run-inputs").querySelectorAll("[data-workflow-input]")) {
+    if(input.value!==""||workflow.inputs[input.name].required)values[input.name]=input.value;
+  }
+  const invalid=validateInputs(workflow.inputs,values);
+  get("run-error").textContent=invalid??"";if(invalid)return;
+  get("submit-run").disabled=true;get("submit-run").textContent="Starting…";
+  for(const id of ["close-run","cancel-run","workflow-select"])get(id).disabled=true;
+  try {
+    const accepted=await session.attempt.submit({repositoryID:session.repository.id,workflowID:workflow.id,values});
+    if(!accepted)return;
+    get("run-dialog").close();
+    if(state.repository===session.repository.id) {
+      mergeJobs(state,[{id:accepted.job_id,repository:session.repository.url,workflow:workflow.id,state:"running",started_at:new Date().toISOString()}]);
+      navigate(session.repository.id,accepted.job_id);
+    } else {state.discoveryMessage="Run "+accepted.job_id+" started for "+session.repository.id+".";paint();}
+  } catch(error) {if(runSession===session)get("run-error").textContent=error.message;}
+  finally {
+    if(runSession===session){get("submit-run").disabled=false;get("submit-run").textContent="Start run →";for(const id of ["close-run","cancel-run","workflow-select"])get(id).disabled=false;}
+  }
+};
+
 get("repository").onchange = (event) => navigate(event.target.value, "");
 get("more-repositories").onclick = () => void discover();
-get("more-jobs").onclick = () => void loadMore();
+
 get("jump-top").onclick = () => {
   jumpToTop(state, get("output-scroll"));
   paint();
@@ -380,8 +415,8 @@ get("source-dialog").addEventListener("close", () => {
   clearSourceDownload();
 });
 window.addEventListener("popstate", () => {
-  const params = new URL(location.href).searchParams;
-  navigate(params.get("repository") ?? "", params.get("job") ?? "", false);
+  const route=parseRoute(location.pathname);
+  if(route)navigate(route.repositoryID,route.jobID,false);
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
@@ -392,10 +427,7 @@ document.addEventListener("visibilitychange", () => {
 setInterval(() => {
   if (!document.hidden) {
     void refresh();
-    if (repositoryComplete && !state.repositoryCursor) {
-      repositoryComplete = false;
-      void discover();
-    }
+
   }
 }, REFRESH_INTERVAL_MS);
 window.addEventListener("pagehide", () => {
@@ -414,6 +446,4 @@ window.addEventListener("pageshow", (event) => {
     if (state.jobId) connect(state.revision);
   }
 });
-const params = new URL(location.href).searchParams;
-navigate(params.get("repository") ?? "", params.get("job") ?? "", false);
 void discover();

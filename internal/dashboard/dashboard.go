@@ -5,13 +5,18 @@ import (
 	"bytes"
 	"embed"
 	"net/http"
+	"strings"
 	"time"
+
+	"github.com/ember-workbench/briquettes/internal/execution"
 )
 
 const (
-	RootPath    = "/"
-	RootPattern = http.MethodGet + " /{$}"
-	Path        = "/dashboard"
+	RootPath         = "/"
+	RootPattern      = http.MethodGet + " /{$}"
+	Path             = "/dashboard"
+	RepositoriesRootPath = "/repositories"
+	RepositoriesPath = RepositoriesRootPath + "/"
 )
 
 //go:embed static/*
@@ -21,10 +26,28 @@ var assetNames = map[string]string{
 	RootPath: "index.html",
 	Path:     "index.html", Path + "/": "index.html", Path + "/style.css": "style.css",
 	Path + "/app.mjs": "app.mjs", Path + "/state.mjs": "state.mjs", Path + "/render.mjs": "render.mjs",
-	Path + "/output.mjs": "output.mjs",
+	Path + "/output.mjs":     "output.mjs",
+	Path + "/routes.mjs":     "routes.mjs",
+	Path + "/submission.mjs": "submission.mjs",
 }
 
-func PublicPath(path string) bool { _, ok := assetNames[path]; return ok }
+func PublicPath(path string) bool {
+	if _, ok := assetNames[path]; ok {
+		return true
+	}
+	return repositoryView(path)
+}
+
+func repositoryView(path string) bool {
+	if !strings.HasPrefix(path, RepositoriesPath) {
+		return false
+	}
+	parts := strings.Split(strings.TrimPrefix(path, RepositoriesPath), "/")
+	if !execution.ValidID(parts[0]) {
+		return false
+	}
+	return len(parts) == 1 || (len(parts) == 2 && parts[1] == "runs") || (len(parts) == 3 && parts[1] == "runs" && execution.ValidID(parts[2]))
+}
 
 func NewHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +57,10 @@ func NewHandler() http.Handler {
 			return
 		}
 		name, ok := assetNames[r.URL.Path]
+		if !ok && repositoryView(r.URL.Path) {
+			name = "index.html"
+			ok = true
+		}
 		if !ok {
 			http.NotFound(w, r)
 			return
