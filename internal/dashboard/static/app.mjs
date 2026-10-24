@@ -2,6 +2,7 @@ import {
   createState,
   selectJob,
   applyEvent,
+  displayEventKey,
   mergeJobs,
   isCurrent,
   jumpToTop,
@@ -10,7 +11,9 @@ import {
 } from "./state.mjs";
 import { createOutputFollower } from "./follow.mjs";
 import { render, renderStructured } from "./render.mjs";
-import { inlineBytes, sourcePresentation } from "./output.mjs";
+import { capturePosition, restorePosition, createReadingPositions } from "./viewport.mjs";
+import { installPullRefresh } from "./refresh.mjs";
+import { inlineBytes, sourcePresentation, visibleOutput } from "./output.mjs";
 import { repositoryPath, runPath, parseRoute, loadRunPages, newestJob } from "./routes.mjs";
 import { validateInputs, SubmissionAttempt } from "./submission.mjs";
 
@@ -18,6 +21,7 @@ const state = createState(),
   root = document;
 const get = (id) => root.getElementById(id);
 const RECONNECT_DELAY_MS = 3000;
+const OUTPUT_PAGE_SIZE = 500;
 const API_BASE_PATH = "/api";
 const JOBS_PATH = API_BASE_PATH + "/jobs";
 const REPOSITORIES_PATH = API_BASE_PATH + "/repositories";
@@ -25,7 +29,7 @@ let selectionController = new AbortController(),
   discoveryController = new AbortController();
 let stream = null,
   reconnectTimer = null,
-  refreshing = false,
+  refreshing = null,
   discovering = false;
 
 let sourceRequest = null,
@@ -40,16 +44,30 @@ function clearSourceDownload() {
 }
 const actions = { selectJob: navigate, inspectSource };
 const follower = createOutputFollower(state, get("output-scroll"));
-let positionedOutput = false;
+let positionedOutput = false, loadingOutput = false, readingPosition = null;
+let pendingOutput = null;
+let storage;
+try { storage = window.sessionStorage; } catch {}
+const positions = createReadingPositions(storage);
+let seenOutput = new Set();
+function rememberPosition() {
+  if (loadingOutput) return;
+  if (!state.follow) readingPosition = capturePosition(get("output-scroll"), get("entries"));
+  positions.set(state.repository, state.jobId, { follow: state.follow, position: readingPosition, newMessages: state.newMessages });
+}
 let paintFrame = null;
 const paint = () => {
   if (paintFrame !== null) return;
   paintFrame = requestAnimationFrame(() => {
     paintFrame = null;
-    if (render(root, state, actions)) {
-      follower.update({ immediate: !positionedOutput });
-      positionedOutput = true;
-    }
+    const keys = visibleOutput(state).map(({ event }) => displayEventKey(event));
+    if (!state.follow) state.newMessages += keys.filter(key => !seenOutput.has(key)).length;
+    else state.newMessages = 0;
+    seenOutput = new Set(keys);
+    const changed = render(root, state, actions);
+    if (!state.follow) restorePosition(get("output-scroll"), get("entries"), readingPosition);
+    else if (changed) follower.update({ immediate: !positionedOutput });
+    if (changed) positionedOutput = true;
   });
 };
 const jobPath = () => JOBS_PATH + "/" + encodeURIComponent(state.jobId);
@@ -110,9 +128,14 @@ async function jobPage(start,revision,signal) {
   return page;
 }
 
-async function refresh() {
-  if (refreshing) return;
-  refreshing = true;
+function refresh() {
+  if (refreshing) return refreshing;
+  const pending = refreshData();
+  refreshing = pending;
+  pending.finally(() => { if (refreshing === pending) refreshing = null; });
+  return pending;
+}
+async function refreshData() {
   const revision = state.revision,
     signal = selectionController.signal,
     path = state.jobId ? jobPath() : null;
@@ -134,6 +157,7 @@ async function refresh() {
       })(),
     );
   if (path) {
+    work.push(loadOutput(revision, !stream));
     work.push(
       (async () => {
         try {
@@ -167,7 +191,6 @@ async function refresh() {
   }
   await Promise.allSettled(work);
   if (isCurrent(state, revision)) {
-    refreshing = false;
     if(!state.jobId && !state.listMessage && state.jobs.size) {
       const latest=newestJob(state.jobs.values());
       if(latest){navigate(state.repository,latest.id,"replace");return;}
@@ -176,8 +199,57 @@ async function refresh() {
   }
 }
 
+function loadOutput(revision, initial = true) {
+  if (pendingOutput?.revision === revision) return pendingOutput.promise;
+  const promise = loadOutputData(revision, initial).finally(() => {
+    if (pendingOutput?.promise === promise) pendingOutput = null;
+  });
+  pendingOutput = { revision, promise };
+  return promise;
+}
+
+async function loadOutputData(revision, initial) {
+  if (initial) loadingOutput = true;
+  const signal = selectionController.signal, path = jobPath();
+  // Stage initial pages in a bounded event window; only publish once replay is complete.
+  // Subsequent refreshes merge by ID/cursor without disrupting the healthy stream.
+  const snapshot = initial ? createState() : state;
+  let completed = false;
+  try {
+    let cursor = initial ? "" : state.cursor;
+    for (;;) {
+      const params = new URLSearchParams({ include_raw: "true", limit: String(OUTPUT_PAGE_SIZE) });
+      if (cursor) params.set("cursor", cursor);
+      const page = await request(path + "/events?" + params, signal);
+      if (!isCurrent(state, revision)) return;
+      for (const event of page.items) if (event.job_id === state.jobId) applyEvent(snapshot, event);
+      if (page.items.length < OUTPUT_PAGE_SIZE) break;
+      if (!page.next_cursor || page.next_cursor === cursor) throw new Error("Output pagination did not advance");
+      cursor = page.next_cursor;
+    }
+    completed = true;
+    state.eventError = "";
+    if (initial) {
+      state.events = snapshot.events;
+      state.cursor = snapshot.cursor;
+      state.omitted = snapshot.omitted;
+      state.eventsVersion++;
+      seenOutput = new Set(visibleOutput(state).map(({ event }) => displayEventKey(event)));
+    }
+  } catch (error) {
+    if (!isCurrent(state, revision) || error.name === "AbortError") return;
+    state.eventError = "Saved output " + error.message;
+  } finally {
+    if (isCurrent(state, revision) && !signal.aborted) {
+      if (initial) loadingOutput = false;
+      paint();
+      if (initial && completed) connect(revision);
+    }
+  }
+}
+
 function connect(revision) {
-  if (!isCurrent(state, revision) || !state.jobId) return;
+  if (!isCurrent(state, revision) || !state.jobId || selectionController.signal.aborted) return;
   clearTimeout(reconnectTimer);
   stream?.close();
   const params = new URLSearchParams({ include_raw: "true" });
@@ -216,6 +288,9 @@ function connect(revision) {
 }
 
 function navigate(repository, jobId, updateURL = "push") {
+  if (repository === state.repository && jobId === state.jobId) return;
+  rememberPosition();
+  const saved = positions.get(repository, jobId);
   const changedRepository = repository !== state.repository;
   selectionController.abort();
   selectionController = new AbortController();
@@ -228,7 +303,12 @@ function navigate(repository, jobId, updateURL = "push") {
   follower.reset();
   positionedOutput = false;
   const revision = selectJob(state, repository, jobId);
-  refreshing = false;
+  refreshing = null;
+  state.follow = saved?.follow ?? true;
+  state.newMessages = saved?.newMessages ?? 0;
+  readingPosition = saved?.position ?? null;
+  seenOutput = new Set();
+  loadingOutput = !!jobId;
   if (changedRepository) {
     state.listMessage="";
     state.listLoading=true;
@@ -238,7 +318,7 @@ function navigate(repository, jobId, updateURL = "push") {
     if(location.pathname!==path)history[updateURL==="replace"?"replaceState":"pushState"](null,"",path);
   }
   paint();
-  if (jobId) connect(revision);
+  if (jobId) void loadOutput(revision);
   void refresh();
 }
 
@@ -408,17 +488,23 @@ get("more-repositories").onclick = () => void discover();
 get("jump-top").onclick = () => {
   follower.pause();
   jumpToTop(state, get("output-scroll"));
+  rememberPosition();
   paint();
 };
 get("jump").onclick = () => {
   state.follow = true;
+  state.newMessages = 0;
   follower.update({ immediate: true });
   paint();
 };
 get("output-scroll").addEventListener(
   "scroll",
   () => {
+    if (loadingOutput) return;
     follower.onScroll();
+    if (state.follow) state.newMessages = 0;
+    rememberPosition();
+    get("jump").textContent = `${state.newMessages ? state.newMessages + " new messages · " : ""}↓ Jump to latest`;
     get("jump").hidden = state.follow;
     get("follow-state").textContent = state.omitted
       ? `${state.omitted} earlier events omitted · retained window only`
@@ -435,8 +521,21 @@ get("output-scroll").addEventListener("wheel", (event) => {
 get("output-scroll").addEventListener("keydown", (event) => {
   if (["ArrowUp", "PageUp", "Home"].includes(event.key)) follower.pause();
 });
+let touchY = null;
+get("output-scroll").addEventListener("touchstart", event => {
+  touchY = event.touches.length === 1 ? event.touches[0].clientY : null;
+}, { passive: true });
+get("output-scroll").addEventListener("touchmove", event => {
+  if (touchY === null || event.touches.length !== 1) return;
+  const next = event.touches[0].clientY;
+  if (next > touchY && get("output-scroll").scrollTop > 0) follower.pause();
+  touchY = next;
+}, { passive: true });
 const outputResize = new ResizeObserver(() => {
-  if (positionedOutput) follower.update();
+  if (positionedOutput && !loadingOutput) {
+    if (state.follow) follower.update({ immediate: !stream });
+    else restorePosition(get("output-scroll"), get("entries"), readingPosition);
+  }
 });
 outputResize.observe(get("entries"));
 outputResize.observe(get("output-scroll"));
@@ -463,6 +562,7 @@ setInterval(() => {
   }
 }, REFRESH_INTERVAL_MS);
 window.addEventListener("pagehide", () => {
+  rememberPosition();
   follower.reset();
   if (paintFrame !== null) cancelAnimationFrame(paintFrame);
   paintFrame = null;
@@ -477,8 +577,33 @@ window.addEventListener("pageshow", (event) => {
   if (event.persisted) {
     selectionController = new AbortController();
     discoveryController = new AbortController();
+    if (loadingOutput && state.jobId) void loadOutput(state.revision);
+    else if (state.jobId) connect(state.revision);
     void refresh();
-    if (state.jobId) connect(state.revision);
   }
+});
+installPullRefresh(get("dashboard-view"), {
+  blocked: () => get("run-dialog").open || get("source-dialog").open,
+  atTop: target => {
+    // A nested terminal/list owns its gesture even when the mobile page itself
+    // has scrolled down. Otherwise use the outer page's scrolling boundary.
+    const scrollers = [get("output-scroll"), get("runs"), get("main-view")];
+    for (let node = target; node; node = node.parentElement) {
+      if (scrollers.includes(node) && node.scrollHeight > node.clientHeight) return node.scrollTop <= 0;
+    }
+    return (document.scrollingElement?.scrollTop ?? 0) <= 0;
+  },
+  refresh: async () => {
+    rememberPosition();
+    if (!state.repositories.length) await discover();
+    await refresh();
+    const error = [state.listMessage !== "No runs yet." ? state.listMessage : "", state.statusError, state.historyError, state.eventError, state.discoveryMessage].filter(Boolean).join(" · ");
+    if (error) throw new Error(error);
+  },
+  feedback: (message, busy = false) => {
+    get("refresh-feedback").hidden = !message;
+    get("refresh-feedback").className = "refresh-feedback" + (busy ? " refreshing" : "");
+    get("refresh-message").textContent = message;
+  },
 });
 void discover();

@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {Element} from './dom-test-helper.mjs';
 import {createState,selectJob,applyEvent} from './static/state.mjs';
 import {render} from './static/render.mjs';
+import {capturePosition,restorePosition,createReadingPositions} from './static/viewport.mjs';
 
 const html=readFileSync(new URL('./static/index.html',import.meta.url),'utf8');
 function fixture(){
@@ -33,6 +34,54 @@ test('provider phase replacements preserve other entries and replace changed out
  assert.equal(rows[0],two);assert.notEqual(rows[1],one);
  assert.equal(rows[1].children[1].children[1].textContent,'$ git status\nupdated');
  assert.equal(rows[1].children[1].children.find(n=>n.tagName==='DETAILS').open,true);
+});
+test('paused command anchors survive phase replacement during live output, refresh, and return navigation',async t=>{
+ for(const mode of ['live','refresh','return'])await t.test(mode,()=>{
+  const {state,paint,entries}=fixture();
+  const scroll={scrollTop:250,getBoundingClientRect:()=>({top:100})};
+  let precedingHeight=200;
+  const layout=()=>{
+   const rows=entries.children.filter(n=>n.tagName==='ARTICLE');
+   rows.forEach((row,index)=>{
+    row.getBoundingClientRect=()=>({
+     top:100+(index===0?0:precedingHeight)-scroll.scrollTop,
+     bottom:100+(index===0?precedingHeight:precedingHeight+300)-scroll.scrollTop,
+    });
+   });
+   return rows;
+  };
+  const earlier=event('earlier',1);
+  const started=event('command-started',2);
+  started.type='command.started';started.payload.item.id='command';
+  applyEvent(state,earlier);applyEvent(state,started);state.follow=false;paint();
+  const rows=layout();
+  rows[1].children[1].children.find(n=>n.tagName==='DETAILS').open=true;
+  const position=capturePosition(scroll,entries);
+  assert.deepEqual(position,{top:250,id:'["execution-1","session-1","command"]',offset:-50});
+  const positions=createReadingPositions();
+  positions.set('example','job-1',{follow:state.follow,position});
+  if(mode==='return'){
+   selectJob(state,'example','job-2');paint();
+   selectJob(state,'example','job-1');
+   state.follow=positions.get('example','job-1').follow;
+   applyEvent(state,earlier);applyEvent(state,started);
+  }else if(mode==='refresh'){
+   // Snapshot replay can deliver the original phase again before its replacement.
+   applyEvent(state,earlier);applyEvent(state,started);
+  }
+  const completed=event('command-completed',3);
+  completed.payload.item.id='command';
+  applyEvent(state,completed);precedingHeight=600;paint();
+  const updated=layout();
+  restorePosition(scroll,entries,positions.get('example','job-1').position);
+  assert.equal(updated.length,2,'provider phases remain one displayed command');
+  assert.equal(scroll.scrollTop,650,'preserve the command offset instead of the old absolute scrollTop');
+  assert.equal(updated[1].getBoundingClientRect().top,50);
+  assert.equal(state.follow,false);
+  restorePosition(scroll,entries,position);
+  assert.equal(scroll.scrollTop,650,'repeated layout restoration does not drift');
+  if(mode!=='return')assert.equal(updated[1].children[1].children.find(n=>n.tagName==='DETAILS').open,true);
+ });
 });
 test('eviction reconciles groups and selection clears old nodes',()=>{
  const {state,paint,entries}=fixture();applyEvent(state,event('old',1,'old'));paint();

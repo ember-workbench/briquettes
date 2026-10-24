@@ -20,6 +20,7 @@ export function createState() {
     connection: "No run selected",
     eventError: "",
     follow: true,
+    newMessages: 0,
     repositories: [],
     catalogLoaded: false,
     listLoading: false,
@@ -30,6 +31,7 @@ export function createState() {
   };
 }
 export function selectJob(state, repository, jobId) {
+  if (state.repository === repository && state.jobId === jobId) return state.revision;
   if (state.repository !== repository) state.jobs.clear();
   Object.assign(state, {
     repository,
@@ -46,6 +48,7 @@ export function selectJob(state, repository, jobId) {
     connection: jobId ? "Connecting…" : "No run selected",
     eventError: "",
     follow: true,
+    newMessages: 0,
   });
   return state.revision;
 }
@@ -79,14 +82,17 @@ export function applyEvent(state, event) {
   state.eventsVersion++;
   return true;
 }
+export function displayEventKey(event) {
+  const item = event.payload?.item;
+  return item?.id && event.session_id
+    ? JSON.stringify([event.execution_id, event.session_id, item.id])
+    : event.id;
+}
 export function displayEvents(state) {
   const grouped = new Map();
   for (const event of state.events.values()) {
     const item = event.payload?.item;
-    const key =
-      item?.id && event.session_id
-        ? JSON.stringify([event.execution_id, event.session_id, item.id])
-        : event.id;
+    const key = displayEventKey(event);
     const previous = grouped.get(key);
     // Reprocessing republishes a source record at a new cursor. The original
     // capture sequence still determines which provider item phase is newest.

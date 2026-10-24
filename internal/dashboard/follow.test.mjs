@@ -58,3 +58,8 @@ test('retargeting before a new animation starts does not reuse an old timestamp'
  tick(10000);assert.equal(scroll.scrollTop,300,'new animation starts from the current position');
  tick(10300);assert.equal(scroll.scrollTop,700);
 });
+test('manually reaching latest cancels an older pending animation',()=>{
+ const {state,scroll,follower,tick,frames}=fixture();scroll.scrollHeight=800;follower.update();tick(0);tick(100);
+ scroll.scrollTop=500;follower.onScroll();assert.equal(state.follow,true);assert.equal(frames.size,0);
+ tick(150);assert.equal(scroll.scrollTop,500,'pending animation cannot pull the reader upward again');
+});

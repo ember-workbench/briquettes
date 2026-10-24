@@ -1,4 +1,4 @@
-import { sortedJobs } from "./state.mjs";
+import { sortedJobs, displayEventKey } from "./state.mjs";
 import { inspectedValue, visibleOutput } from "./output.mjs";
 import { repositoryPath } from "./routes.mjs";
 export { eventPresentation, decodeInline } from "./output.mjs";
@@ -277,6 +277,7 @@ export function render(root, state, actions) {
   get("connection").textContent = state.connection;
   get("jump-top").disabled = !state.jobId;
   get("jump").hidden = state.follow || !state.jobId;
+  get("jump").textContent = `${state.newMessages ? state.newMessages + " new messages · " : ""}↓ Jump to latest`;
   get("follow-state").textContent = state.omitted
     ? `${state.omitted} earlier events omitted · retained window only`
     : state.follow
@@ -309,6 +310,7 @@ export function render(root, state, actions) {
       ),
     );
     for (const { event, view } of output) {
+      const outputId = displayEventKey(event);
       const group = [
         event.step_id && `${event.step_id} · visit ${event.visit ?? "?"}`,
         event.worker_id,
@@ -316,14 +318,14 @@ export function render(root, state, actions) {
         .filter(Boolean)
         .join(" / ");
       if (group && group !== lastGroup) {
-        const key = "group:" + event.id;
+        const key = "group:" + outputId;
         const previous = cached.nodes.get(key);
         const label = previous?.text === group ? previous.node : node("div", "group-label", group);
         desired.push(label);
         nextNodes.set(key, { node: label, text: group });
         lastGroup = group;
       }
-      const key = "event:" + event.id;
+      const key = "event:" + outputId;
       const previous = cached.nodes.get(key);
       if (previous?.event === event) {
         desired.push(previous.node);
@@ -340,6 +342,7 @@ export function render(root, state, actions) {
               ).toLocaleTimeString()
             : "—",
         );
+      article.dataset.outputId = outputId;
       const body = node("div", "");
       body.append(
         node("div", "entry-label " + view.kind, view.label),
@@ -354,8 +357,8 @@ export function render(root, state, actions) {
         ),
       );
       const details = node("details", "");
-      details.dataset.event = event.id;
-      details.open = openEvents.has(event.id);
+      details.dataset.event = outputId;
+      details.open = openEvents.has(outputId);
       details.append(node("summary", "", "Event details"));
       let built = false;
       const buildDetails = () => {

@@ -17,6 +17,8 @@ export class Element {
   getAttribute(key){return this.attributes[key];}
   addEventListener(name,callback){this.listeners[name]=callback;}
   querySelectorAll(selector){const matches=[];for(const child of this.children){if(typeof child!=="object")continue;if(selector==="details[open]"&&child.tagName==="DETAILS"&&child.open)matches.push(child);if(selector==="[data-workflow-input]"&&child.dataset?.workflowInput)matches.push(child);matches.push(...(child.querySelectorAll?.(selector)??[]));}return matches;}
+  get parentElement(){return this.parentNode??null;}
+  getBoundingClientRect(){const top=this.parentNode?.dataset?.geometry ? this.parentNode.children.indexOf(this)*100-(this.parentNode.parentNode?.scrollTop??0) : 0;return {top,bottom:top+100};}
   showModal(){this.open=true;}
   close(){this.open=false;this.listeners.close?.();}
 }
