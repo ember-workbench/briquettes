@@ -20,6 +20,7 @@ export function createState() {
     connection: "No run selected",
     eventError: "",
     follow: true,
+    newMessages: 0,
     repositories: [],
     catalogLoaded: false,
     listLoading: false,
@@ -30,6 +31,7 @@ export function createState() {
   };
 }
 export function selectJob(state, repository, jobId) {
+  if (state.repository === repository && state.jobId === jobId) return state.revision;
   if (state.repository !== repository) state.jobs.clear();
   Object.assign(state, {
     repository,
@@ -46,6 +48,7 @@ export function selectJob(state, repository, jobId) {
     connection: jobId ? "Connecting…" : "No run selected",
     eventError: "",
     follow: true,
+    newMessages: 0,
   });
   return state.revision;
 }

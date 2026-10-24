@@ -64,6 +64,7 @@ export function createOutputFollower(state, scroll, {
   }
   function onScroll() {
     if (isAtBottom(scroll)) {
+      stop();
       state.follow = true;
       return;
     }

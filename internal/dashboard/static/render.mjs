@@ -277,6 +277,7 @@ export function render(root, state, actions) {
   get("connection").textContent = state.connection;
   get("jump-top").disabled = !state.jobId;
   get("jump").hidden = state.follow || !state.jobId;
+  get("jump").textContent = `${state.newMessages ? state.newMessages + " new messages · " : ""}↓ Jump to latest`;
   get("follow-state").textContent = state.omitted
     ? `${state.omitted} earlier events omitted · retained window only`
     : state.follow
@@ -340,6 +341,7 @@ export function render(root, state, actions) {
               ).toLocaleTimeString()
             : "—",
         );
+      article.dataset.outputId = event.id;
       const body = node("div", "");
       body.append(
         node("div", "entry-label " + view.kind, view.label),

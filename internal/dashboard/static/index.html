@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="/dashboard/style.css" />
     <script type="module" src="/dashboard/app.mjs"></script>
   </head>
-  <body>
+  <body id="dashboard-view">
     <header class="top">
       <div class="top-context">
         <div class="brand"><span class="moon" aria-hidden="true"></span>briquettes</div>
@@ -31,7 +31,8 @@
           <button id="more-jobs" class="quiet" hidden>Load more runs</button>
         </div>
       </aside>
-      <main>
+      <main id="main-view">
+        <div id="refresh-feedback" class="refresh-feedback" role="status" hidden><span class="moon" aria-hidden="true"></span><span id="refresh-message"></span></div>
         <section id="empty-state" class="empty-state" aria-live="polite">
           <h1 id="empty-title">Loading repositories…</h1>
           <p id="empty-message">Reading the configured repository catalog.</p>
