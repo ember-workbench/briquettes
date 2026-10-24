@@ -26,6 +26,7 @@ var assetNames = map[string]string{
 	RootPath: "index.html",
 	Path:     "index.html", Path + "/": "index.html", Path + "/style.css": "style.css",
 	Path + "/app.mjs": "app.mjs", Path + "/state.mjs": "state.mjs", Path + "/render.mjs": "render.mjs",
+	Path + "/follow.mjs":     "follow.mjs",
 	Path + "/output.mjs":     "output.mjs",
 	Path + "/routes.mjs":     "routes.mjs",
 	Path + "/submission.mjs": "submission.mjs",

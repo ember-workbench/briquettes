@@ -4,11 +4,11 @@ import {
   applyEvent,
   mergeJobs,
   isCurrent,
-  isAtBottom,
   jumpToTop,
   REFRESH_INTERVAL_MS,
   PAGE_SIZE,
 } from "./state.mjs";
+import { createOutputFollower } from "./follow.mjs";
 import { render, renderStructured } from "./render.mjs";
 import { inlineBytes, sourcePresentation } from "./output.mjs";
 import { repositoryPath, runPath, parseRoute, loadRunPages, newestJob } from "./routes.mjs";
@@ -39,7 +39,19 @@ function clearSourceDownload() {
   get("source-download").hidden = true;
 }
 const actions = { selectJob: navigate, inspectSource };
-const paint = () => render(root, state, actions);
+const follower = createOutputFollower(state, get("output-scroll"));
+let positionedOutput = false;
+let paintFrame = null;
+const paint = () => {
+  if (paintFrame !== null) return;
+  paintFrame = requestAnimationFrame(() => {
+    paintFrame = null;
+    if (render(root, state, actions)) {
+      follower.update({ immediate: !positionedOutput });
+      positionedOutput = true;
+    }
+  });
+};
 const jobPath = () => JOBS_PATH + "/" + encodeURIComponent(state.jobId);
 
 async function request(path, signal) {
@@ -213,6 +225,8 @@ function navigate(repository, jobId, updateURL = "push") {
   sourceRequest?.abort();
   sourceRevision++;
   get("source-dialog").close();
+  follower.reset();
+  positionedOutput = false;
   const revision = selectJob(state, repository, jobId);
   refreshing = false;
   if (changedRepository) {
@@ -392,18 +406,19 @@ get("repository").onchange = (event) => navigate(event.target.value, "");
 get("more-repositories").onclick = () => void discover();
 
 get("jump-top").onclick = () => {
+  follower.pause();
   jumpToTop(state, get("output-scroll"));
   paint();
 };
 get("jump").onclick = () => {
   state.follow = true;
-  get("output-scroll").scrollTop = get("output-scroll").scrollHeight;
+  follower.update({ immediate: true });
   paint();
 };
 get("output-scroll").addEventListener(
   "scroll",
   () => {
-    state.follow = isAtBottom(get("output-scroll"));
+    follower.onScroll();
     get("jump").hidden = state.follow;
     get("follow-state").textContent = state.omitted
       ? `${state.omitted} earlier events omitted · retained window only`
@@ -413,10 +428,18 @@ get("output-scroll").addEventListener(
   },
   { passive: true },
 );
-new ResizeObserver(() => {
-  if (state.follow)
-    get("output-scroll").scrollTop = get("output-scroll").scrollHeight;
-}).observe(get("output-scroll"));
+// Upward input interrupts before the browser emits the resulting scroll event.
+get("output-scroll").addEventListener("wheel", (event) => {
+  if (event.deltaY < 0) follower.pause();
+}, { passive: true });
+get("output-scroll").addEventListener("keydown", (event) => {
+  if (["ArrowUp", "PageUp", "Home"].includes(event.key)) follower.pause();
+});
+const outputResize = new ResizeObserver(() => {
+  if (positionedOutput) follower.update();
+});
+outputResize.observe(get("entries"));
+outputResize.observe(get("output-scroll"));
 get("close-source").onclick = () => get("source-dialog").close();
 get("source-dialog").addEventListener("close", () => {
   sourceRequest?.abort();
@@ -440,6 +463,9 @@ setInterval(() => {
   }
 }, REFRESH_INTERVAL_MS);
 window.addEventListener("pagehide", () => {
+  follower.reset();
+  if (paintFrame !== null) cancelAnimationFrame(paintFrame);
+  paintFrame = null;
   selectionController.abort();
   discoveryController.abort();
   sourceRequest?.abort();

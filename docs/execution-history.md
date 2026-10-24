@@ -89,8 +89,12 @@ The [OpenAPI contract](../api/openapi.yaml) and generated Go client cover:
 `/` provides a same-origin browser view of these reads; `/dashboard` remains a
 compatible page alias. JSON service discovery is at `/api/service-info`. Its output
 panel replays and follows events, preserves the resume cursor, and pauses
-auto-scrolling when the reader scrolls upward. Desktop run navigation and agent
-output scroll independently. The event window is bounded to 2,000 records.
+auto-scrolling when the reader scrolls upward. Opening a run positions at the
+latest output; subsequent updates follow with a short eased scroll. Jump to top
+pauses following and cancels movement; Jump to latest or manually reaching the
+bottom resumes following. Reduced-motion preferences use immediate positioning.
+Output updates are batched per animation frame and preserve unchanged entries
+and expanded details. Desktop run navigation and agent output scroll independently. The event window is bounded to 2,000 records.
 The observed step timeline supports multiple and repeated visits; future steps
 are not inferred. Pending activities are timestamped snapshots, not a complete
 retry history. State/history refresh every five seconds while the page is visible.
