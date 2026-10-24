@@ -82,14 +82,17 @@ export function applyEvent(state, event) {
   state.eventsVersion++;
   return true;
 }
+export function displayEventKey(event) {
+  const item = event.payload?.item;
+  return item?.id && event.session_id
+    ? JSON.stringify([event.execution_id, event.session_id, item.id])
+    : event.id;
+}
 export function displayEvents(state) {
   const grouped = new Map();
   for (const event of state.events.values()) {
     const item = event.payload?.item;
-    const key =
-      item?.id && event.session_id
-        ? JSON.stringify([event.execution_id, event.session_id, item.id])
-        : event.id;
+    const key = displayEventKey(event);
     const previous = grouped.get(key);
     // Reprocessing republishes a source record at a new cursor. The original
     // capture sequence still determines which provider item phase is newest.

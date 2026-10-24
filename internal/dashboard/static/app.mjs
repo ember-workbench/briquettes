@@ -2,6 +2,7 @@ import {
   createState,
   selectJob,
   applyEvent,
+  displayEventKey,
   mergeJobs,
   isCurrent,
   jumpToTop,
@@ -48,8 +49,6 @@ let pendingOutput = null;
 let storage;
 try { storage = window.sessionStorage; } catch {}
 const positions = createReadingPositions(storage);
-const outputKey = ({ event }) => event.payload?.item?.id && event.session_id
-  ? JSON.stringify([event.execution_id, event.session_id, event.payload.item.id]) : event.id;
 let seenOutput = new Set();
 function rememberPosition() {
   if (loadingOutput) return;
@@ -61,7 +60,7 @@ const paint = () => {
   if (paintFrame !== null) return;
   paintFrame = requestAnimationFrame(() => {
     paintFrame = null;
-    const keys = visibleOutput(state).map(outputKey);
+    const keys = visibleOutput(state).map(({ event }) => displayEventKey(event));
     if (!state.follow) state.newMessages += keys.filter(key => !seenOutput.has(key)).length;
     else state.newMessages = 0;
     seenOutput = new Set(keys);
@@ -235,7 +234,7 @@ async function loadOutputData(revision, initial) {
       state.cursor = snapshot.cursor;
       state.omitted = snapshot.omitted;
       state.eventsVersion++;
-      seenOutput = new Set(visibleOutput(state).map(outputKey));
+      seenOutput = new Set(visibleOutput(state).map(({ event }) => displayEventKey(event)));
     }
   } catch (error) {
     if (!isCurrent(state, revision) || error.name === "AbortError") return;
