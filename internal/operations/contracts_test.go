@@ -27,7 +27,7 @@ func TestActivityAndOperationResultsAreDistinct(t *testing.T) {
 		require.Equal(t, "string", descriptor.Outputs["summary"])
 	}
 	step := definition.Step{Operation: "agent.run", With: map[string]operations.Binding{"result_contract": literal("implementation")}}
-	raw := json.RawMessage(`{"outcome":"completed","summary":"done","commit_message":"fix: task"}`)
+	raw := json.RawMessage(`{"outcome":"completed","summary":"done","commit_title":"fix: task"}`)
 	_, err := operations.DecodeActivityResult(describe(t, step), raw)
 	require.NoError(t, err)
 	_, err = operations.DecodeResult(describe(t, step), raw)
@@ -60,13 +60,13 @@ func TestImplementationOperationContract(t *testing.T) {
 			required[name] = field.Kind
 		}
 	}
-	if want := map[string]string{"result_contract": "string", "task": "string", "repository": "string", "base_branch": "string", "working_branch": "string"}; !reflect.DeepEqual(want, required) {
+	if want := map[string]string{"result_contract": "string", "task_title": "string", "repository": "string", "base_branch": "string", "working_branch": "string"}; !reflect.DeepEqual(want, required) {
 		t.Fatalf("required fields: %v", required)
 	}
-	if want := map[string]string{"instructions": "string", "instruction_files": "instruction_files", "issue_url": "string", "candidate": "candidate", "feedback": "string"}; !reflect.DeepEqual(want, optional) {
+	if want := map[string]string{"task_description": "string", "instructions": "string", "instruction_files": "instruction_files", "issue_url": "string", "candidate": "candidate", "feedback": "string"}; !reflect.DeepEqual(want, optional) {
 		t.Fatalf("optional fields: %v", optional)
 	}
-	if want := map[string]string{"summary": "string", "commit_message": "string", "candidate": "candidate", "working_branch": "string"}; !reflect.DeepEqual(want, contract.Outputs) {
+	if want := map[string]string{"summary": "string", "commit_title": "string", "candidate": "candidate", "working_branch": "string"}; !reflect.DeepEqual(want, contract.Outputs) {
 		t.Fatalf("outputs: %v", contract.Outputs)
 	}
 	if !reflect.DeepEqual([]string{"completed"}, contract.Outcomes) {

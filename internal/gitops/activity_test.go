@@ -297,7 +297,7 @@ func TestRejectInvalidCommitMessages(t *testing.T) {
 	a, _ := fixture(t)
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
-	for _, message := range []string{" ", "bad\x00text", string([]byte{0xff}), strings.Repeat("x", 8193)} {
+	for _, message := range []string{" ", "bad\x00text", string([]byte{0xff}), strings.Repeat("x", 34817)} {
 		if _, err := a.Commit(context.Background(), CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: message}); err == nil {
 			t.Fatal("invalid message accepted")
 		}
@@ -459,5 +459,40 @@ func TestCommitOperationalDiffFailureRemainsRetryable(t *testing.T) {
 	var application *temporal.ApplicationError
 	if errors.As(err, &application) && application.NonRetryable() {
 		t.Fatal("operational Git failure marked nonretryable", err)
+	}
+}
+
+func TestCommitUnchangedTreeCreatesOneChild(t *testing.T) {
+	for _, recovery := range []string{"reply-lost", "before-branch-update"} {
+		t.Run(recovery, func(t *testing.T) {
+			a, remote := fixture(t)
+			prepared := checkoutCodingRepository(t, a)
+			ctx := context.Background()
+			input := CommitInput{Invocation: invocation("commit"), Workspace: prepared.Workspace, CommitMessage: "chore: record review\n\nSummary:\nReviewed 第二行 $(literal) `text`."}
+			first, err := a.Commit(ctx, input)
+			require.NoError(t, err)
+			require.NotEqual(t, prepared.Candidate.Commit, first.Candidate.Commit)
+			lease, err := a.Workspaces.Acquire(ctx, prepared.Workspace)
+			require.NoError(t, err)
+			repo := lease.Path()
+			require.Equal(t, prepared.Candidate.Commit, testGit(t, repo, "rev-parse", "HEAD^"))
+			require.Equal(t, testGit(t, repo, "rev-parse", "HEAD^{tree}"), testGit(t, repo, "rev-parse", "HEAD^^{tree}"))
+			require.Equal(t, input.CommitMessage, testGit(t, repo, "show", "-s", "--format=%B", "HEAD"))
+			if recovery == "before-branch-update" {
+				testGit(t, repo, "update-ref", "refs/heads/"+prepared.Candidate.WorkingBranch, prepared.Candidate.Commit)
+				a.Client.AuthorName = "Changed identity"
+			}
+			require.NoError(t, lease.Close())
+			second, err := a.Commit(ctx, input)
+			require.NoError(t, err)
+			require.Equal(t, first, second)
+			require.Equal(t, "1", testGit(t, repo, "rev-list", "--count", prepared.Candidate.Commit+"..HEAD"))
+			push := PushInput{Invocation: invocation("push"), Workspace: prepared.Workspace, Candidate: first.Candidate}
+			_, err = a.Push(ctx, push)
+			require.NoError(t, err)
+			_, err = a.Push(ctx, push)
+			require.NoError(t, err)
+			require.Equal(t, first.Candidate.Commit, testGit(t, remote, "rev-parse", "refs/heads/factory/job"))
+		})
 	}
 }

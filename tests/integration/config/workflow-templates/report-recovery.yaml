@@ -4,7 +4,7 @@ outcomes: [completed, failed]
 inputs:
   repository: {type: repository_url, required: true}
   base_branch: {type: git_branch, required: true}
-  task: {type: string, required: true}
+  task_title: {type: string, required: true}
 defaults:
   timeout: 1m
   schedule_timeout: 3m
@@ -18,6 +18,6 @@ steps:
     with:
       result_contract: {value: report}
       instructions: {value: Investigate the supplied task and return a report.}
-      task: {from: inputs.task}
+      task_title: {from: inputs.task_title}
     routes:
       completed: end:completed

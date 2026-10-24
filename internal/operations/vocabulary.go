@@ -15,12 +15,13 @@ const (
 	FieldBaseBranch = "base_branch"
 	// FieldWorkflow names the selected workflow field.
 	FieldWorkflow = "workflow"
-	// FieldTask names the task parameter accepted by agent operations.
-	FieldTask = "task"
+	// FieldTaskTitle names the required task title accepted by agent operations.
+	FieldTaskTitle       = "task_title"
+	FieldTaskDescription = "task_description"
 	// FieldWorkingBranch names the publication branch bound by code-producing steps.
 	FieldWorkingBranch = "working_branch"
-	// FieldCommitMessage names the proposed message consumed by mechanical commit.
-	FieldCommitMessage        = "commit_message"
+	// FieldCommitTitle names the proposed subject included in the mechanical commit.
+	FieldCommitTitle          = "commit_title"
 	FieldCandidate            = "candidate"
 	FieldChecks               = "checks"
 	FieldFeedback             = "feedback"

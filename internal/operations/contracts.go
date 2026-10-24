@@ -57,7 +57,8 @@ func Describe(operation string, bindings map[string]Binding) (Contract, error) {
 		if err := json.Unmarshal(bindings[FieldResultContract].Value, &kind); err != nil {
 			return c, fmt.Errorf("agent result_contract must be a literal")
 		}
-		c.Inputs = fields(FieldResultContract, ValueKindString, FieldTask, ValueKindString)
+		c.Inputs = fields(FieldResultContract, ValueKindString, FieldTaskTitle, ValueKindString)
+		c.Inputs[FieldTaskDescription] = Field{ValueKindString, true}
 		c.Inputs[FieldInstructions] = Field{ValueKindString, true}
 		c.Inputs[FieldIssueURL] = Field{ValueKindString, true}
 		c.Inputs[FieldInstructionFiles] = Field{ValueKindInstructionFiles, true}
@@ -70,14 +71,14 @@ func Describe(operation string, bindings map[string]Binding) (Contract, error) {
 			c.Execution = ExecutionCodeVisit
 			c.Activity = agent.ImplementActivity
 			c.Inputs[FieldFeedback] = Field{ValueKindString, true}
-			c.ActivityOutputs = outputs(FieldSummary, ValueKindString, FieldCommitMessage, ValueKindString)
+			c.ActivityOutputs = outputs(FieldSummary, ValueKindString, FieldCommitTitle, ValueKindString)
 			c.Outputs = publishedOutputs(c.ActivityOutputs)
 		case harness.ResultReview:
 			c.Execution = ExecutionCodeVisit
 			c.Activity = agent.AgentReviewActivity
 			c.Inputs[FieldCandidate] = Field{ValueKindCandidate, false}
 			c.Inputs[FieldChecks] = Field{ValueKindChecks, true}
-			c.ActivityOutputs = outputs(FieldSummary, ValueKindString, FieldFeedback, ValueKindString, FieldCommitMessage, ValueKindString)
+			c.ActivityOutputs = outputs(FieldSummary, ValueKindString, FieldFeedback, ValueKindString, FieldCommitTitle, ValueKindString)
 			c.Outputs = publishedOutputs(c.ActivityOutputs)
 			c.Outcomes = []string{agent.OutcomeApproved, agent.OutcomeChangesRequested}
 		case harness.ResultReport:

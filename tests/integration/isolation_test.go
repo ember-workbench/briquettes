@@ -128,7 +128,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	job := fmt.Sprintf("report-%d", time.Now().UnixNano())
 	compose(t, "stop", "coder")
 	t.Cleanup(func() { compose(t, "start", "api", "coder") })
-	request := factoryapi.Request{RepositoryID: "project", ID: job, Workflow: "report-recovery", Inputs: map[string]string{"task": "investigate accepted-report recovery"}}
+	request := factoryapi.Request{RepositoryID: "project", ID: job, Workflow: "report-recovery", Inputs: map[string]string{"task_title": "investigate accepted-report recovery"}}
 	data, err := json.Marshal(request)
 	require.NoError(t, err)
 	response, err := apiPost(base+"/api/jobs", "application/json", bytes.NewReader(data))

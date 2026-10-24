@@ -29,7 +29,7 @@ func (*acceptingJobs) Health(context.Context) error         { return nil }
 
 func TestConfiguredClientTransportParity(t *testing.T) {
 	t.Setenv("API_SERVICE_TOKEN", "shared-secret")
-	expected := factoryapi.Request{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{"working_branch": "feature/task", "task": "investigate", "issue_url": "https://trollee.example/issues/123"}}
+	expected := factoryapi.Request{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{"working_branch": "feature/task", "task_title": "investigate", "issue_url": "https://trollee.example/issues/123"}}
 	for _, a2a := range []bool{false, true} {
 		jobs := &acceptingJobs{}
 		server := httptest.NewServer(factoryapi.NewHandler(jobs, factoryapi.Config{Token: "shared-secret"}))

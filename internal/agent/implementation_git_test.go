@@ -73,7 +73,7 @@ func TestImplementationLeavesChangesForSeparateCommit(t *testing.T) {
 	if got := gitCommand(t, lease.Path(), "rev-list", "--count", "HEAD"); got != "1" {
 		t.Fatal("unexpected commit", got)
 	}
-	if result.CommitMessage != "fix: task" {
+	if result.CommitTitle != "fix: task" {
 		t.Fatal(result)
 	}
 }

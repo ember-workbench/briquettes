@@ -39,12 +39,12 @@ func TestGeneratedRESTAdapterRoundTrip(t *testing.T) {
 	defer server.Close()
 	client, err := wire.NewClientWithResponses(server.URL)
 	require.NoError(t, err)
-	submission, err := client.SubmitJobWithResponse(context.Background(), wire.JobRequest{Repository: "project", Workflow: "triage", Inputs: map[string]*string{"task": nil}})
+	submission, err := client.SubmitJobWithResponse(context.Background(), wire.JobRequest{Repository: "project", Workflow: "triage", Inputs: map[string]*string{"task_title": nil}})
 	require.NoError(t, err)
 	require.Equal(t, 202, submission.StatusCode())
 	require.Equal(t, "job", submission.JSON202.JobId)
 	require.Equal(t, "/api/jobs/job", submission.JSON202.StatusUrl)
-	require.Equal(t, map[string]string{"task": ""}, jobs.input.Inputs)
+	require.Equal(t, map[string]string{"task_title": ""}, jobs.input.Inputs)
 	status, err := client.GetJobWithResponse(context.Background(), "job")
 	require.NoError(t, err)
 	require.Equal(t, 200, status.StatusCode())
@@ -57,7 +57,7 @@ func TestGeneratedRESTAdapterRoundTrip(t *testing.T) {
 }
 
 func TestRESTSubmissionValidation(t *testing.T) {
-	const valid = `{"repository":"project","workflow":"triage","inputs":{"task":"inspect"}}`
+	const valid = `{"repository":"project","workflow":"triage","inputs":{"task_title":"inspect"}}`
 	for _, tc := range []struct {
 		name, body, contentType string
 		want                    int
@@ -65,7 +65,7 @@ func TestRESTSubmissionValidation(t *testing.T) {
 		{"json", valid, "application/json", 202},
 		{"missing content type", valid, "", 202},
 		{"text content type", valid, "text/plain", 202},
-		{"unknown field", `{"repository":"project","workflow":"triage","inputs":{},"task":"legacy"}`, "application/json", 400},
+		{"unknown field", `{"repository":"project","workflow":"triage","inputs":{},"task_title":"legacy"}`, "application/json", 400},
 		{"malformed", `{`, "application/json", 400},
 		{"trailing value", valid + ` {}`, "application/json", 400},
 		{"at limit", strings.Repeat(" ", 1048576-len(valid)) + valid, "application/json", 202},

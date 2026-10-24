@@ -39,23 +39,23 @@ func (a *Activities) Review(ctx context.Context, input AgentReviewInput) (AgentR
 	}
 
 	var answer struct {
-		Summary       string `json:"summary"`
-		Approved      *bool  `json:"approved"`
-		Feedback      string `json:"feedback"`
-		CommitMessage string `json:"commit_message"`
+		Summary     string `json:"summary"`
+		Approved    *bool  `json:"approved"`
+		Feedback    string `json:"feedback"`
+		CommitTitle string `json:"commit_title"`
 	}
 	err = a.invoke(ctx, lease, input.Invocation, input.AgentContext, func(response string) error {
 		if err := decodeResponse(response, &answer); err != nil {
 			return err
 		}
-		if answer.Approved == nil || strings.TrimSpace(answer.Summary) == "" || (!*answer.Approved && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > ReviewFeedbackLimit || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
+		if answer.Approved == nil || strings.TrimSpace(answer.Summary) == "" || (!*answer.Approved && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > ReviewFeedbackLimit || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
 			return fmt.Errorf("invalid review decision, summary or feedback")
 		}
 		outcome := OutcomeChangesRequested
 		if *answer.Approved {
 			outcome = OutcomeApproved
 		}
-		result = AgentReviewResult{Outcome: outcome, Summary: answer.Summary, Feedback: answer.Feedback, CommitMessage: answer.CommitMessage}
+		result = AgentReviewResult{Outcome: outcome, Summary: answer.Summary, Feedback: answer.Feedback, CommitTitle: answer.CommitTitle}
 		return a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result)
 	})
 	return result, err

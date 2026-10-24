@@ -14,7 +14,7 @@ import (
 func literal(v any) operations.Binding { b, _ := json.Marshal(v); return operations.Binding{Value: b} }
 func TestCodeInputsDeclareGitSource(t *testing.T) {
 	workers := map[string]WorkerDescriptor{"coder": {WorkspaceOwner: "coder", Operations: []string{"agent.run"}}}
-	step := Step{ID: "implement", Operation: "agent.run", Worker: "coder", With: map[string]operations.Binding{"result_contract": literal("implementation"), "task": literal("work"), "repository": literal("https://github.com/a/b.git"), "base_branch": literal("main"), "working_branch": literal("feature")}, Routes: map[string]string{"completed": "end:done"}}
+	step := Step{ID: "implement", Operation: "agent.run", Worker: "coder", With: map[string]operations.Binding{"result_contract": literal("implementation"), "task_title": literal("work"), "repository": literal("https://github.com/a/b.git"), "base_branch": literal("main"), "working_branch": literal("feature")}, Routes: map[string]string{"completed": "end:done"}}
 	require.NoError(t, validateOperationStep(step, workers))
 	step.With["candidate"] = literal(gitops.CandidateRef{Commit: "exact"})
 	require.NoError(t, validateOperationStep(step, workers))
@@ -27,7 +27,7 @@ func TestCodeInputsDeclareGitSource(t *testing.T) {
 		require.Error(t, validateOperationStep(step, workers))
 		step.With[field] = saved
 	}
-	step.With = map[string]operations.Binding{"result_contract": literal("review"), "task": literal("review"), "candidate": literal(gitops.CandidateRef{Commit: "exact"})}
+	step.With = map[string]operations.Binding{"result_contract": literal("review"), "task_title": literal("review"), "candidate": literal(gitops.CandidateRef{Commit: "exact"})}
 	step.Routes = map[string]string{"approved": "end:done", "changes_requested": "end:done"}
 	require.NoError(t, validateOperationStep(step, workers))
 	delete(step.With, "candidate")
@@ -39,7 +39,7 @@ func TestAgentInstructionsAreOptional(t *testing.T) {
 		for _, fileGuidance := range []bool{false, true} {
 			t.Run(kind+fmt.Sprint(fileGuidance), func(t *testing.T) {
 				step := Step{Worker: "worker", Operation: "agent.run", With: map[string]operations.Binding{
-					"result_contract": literal(kind), "task": literal("task"),
+					"result_contract": literal(kind), "task_title": literal("task_title"),
 				}, Routes: map[string]string{"completed": "end:done"}}
 				if kind != "report" {
 					if kind == "implementation" {

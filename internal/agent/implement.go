@@ -38,8 +38,8 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 		return result, err
 	}
 	var answer struct {
-		Summary       string `json:"summary"`
-		CommitMessage string `json:"commit_message"`
+		Summary     string `json:"summary"`
+		CommitTitle string `json:"commit_title"`
 	}
 	found, err := accepted.LoadReceipt(ctx, input.Invocation, digest, &answer)
 	if err != nil {
@@ -50,8 +50,8 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 			if err := decodeResponse(response, &answer); err != nil {
 				return err
 			}
-			if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitMessage(answer.CommitMessage) != nil {
-				return fmt.Errorf("agent must return a summary and valid commit_message")
+			if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
+				return fmt.Errorf("agent must return a summary and valid commit_title")
 			}
 			return accepted.SaveReceipt(ctx, input.Invocation, digest, answer)
 		})
@@ -59,6 +59,6 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 			return result, err
 		}
 	}
-	result = ImplementationResult{Outcome: OutcomeCompleted, Summary: answer.Summary, CommitMessage: answer.CommitMessage}
+	result = ImplementationResult{Outcome: OutcomeCompleted, Summary: answer.Summary, CommitTitle: answer.CommitTitle}
 	return result, a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result)
 }

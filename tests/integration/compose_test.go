@@ -50,7 +50,7 @@ func TestReportRecoveryFixtureContract(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, parsed.Steps, 1)
 	require.Equal(t, "report", parsed.Steps[0].ID)
-	_, err = catalog.ResolveSubmission("report-fixture", "project", "report-recovery", map[string]string{"task": "investigate accepted-report recovery"})
+	_, err = catalog.ResolveSubmission("report-fixture", "project", "report-recovery", map[string]string{"task_title": "investigate accepted-report recovery"})
 	require.NoError(t, err)
 }
 

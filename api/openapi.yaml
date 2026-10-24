@@ -129,7 +129,7 @@ paths:
               workflow: software-change
               inputs:
                 working_branch: feature/task
-                task: Fix the requested behavior
+                task_title: Fix the requested behavior
       responses:
         '202':
           description: Accepted, or an existing execution with the same ID

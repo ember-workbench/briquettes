@@ -73,7 +73,7 @@ func (client *jobClient) submit(ctx context.Context, job factoryapi.Request) (fa
 		return factoryapi.Submission{JobID: submission.JobId, StatusURL: submission.StatusUrl}, nil
 	}
 
-	text := job.Inputs[operations.FieldTask]
+	text := job.Inputs[operations.FieldTaskTitle]
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: text})
 	if job.ID != "" {
 		message.ID = job.ID

@@ -304,8 +304,8 @@ async function inspectSource(event) {
 }
 
 let runSession=null, runCatalogController=null;
-const INPUT_LABELS={task:"Task",working_branch:"Working branch",issue_url:"Issue URL"};
-const INPUT_ORDER=["task","working_branch","issue_url"];
+const INPUT_LABELS={task_title:"Task title",task_description:"Task description",working_branch:"Working branch",issue_url:"Issue URL"};
+const INPUT_ORDER=["task_title","task_description","working_branch","issue_url"];
 function renderRunFields() {
   const workflow=runSession?.workflows.find(w=>w.id===get("workflow-select").value);
   get("run-inputs").replaceChildren();
@@ -317,12 +317,12 @@ function renderRunFields() {
     return rank(a)-rank(b)||a.localeCompare(b);
   });
   for(const key of keys) {
-    const field=workflow.inputs[key],label=document.createElement("label"),input=document.createElement(key==="task"?"textarea":"input");
+    const field=workflow.inputs[key],label=document.createElement("label"),input=document.createElement(key==="task_description"?"textarea":"input");
     label.className="field";label.append(document.createTextNode((INPUT_LABELS[key]??key.replaceAll("_"," "))+(field.required?"":" · Optional")));
     input.name=key;input.dataset.workflowInput=key;input.required=field.required;
     input.value=field.default??"";
     if(input.tagName==="INPUT")input.type=field.type==="url"||field.type==="repository_url"?"url":"text";
-    if(key==="task")input.placeholder="Describe the change you want the agents to make…";
+    if(key==="task_description")input.placeholder="Describe the change you want the agents to make…";
     if(key==="working_branch")input.placeholder="feat/your-change";
     label.append(input);get("run-inputs").append(label);
   }

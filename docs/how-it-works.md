@@ -62,7 +62,7 @@ A typical request looks like this:
   "workflow": "maintenance",
   "inputs": {
     "working_branch": "feature/readme-change",
-    "task": "Add a concise README describing the program and run command"
+    "task_title": "Add a concise README describing the program and run command"
   }
 }
 ```
@@ -71,7 +71,7 @@ The request selects configured repository and repository-local workflow IDs.
 The API resolves its template, applies per-step instruction replacements, and
 supplies repository URL/base branch from configuration. Input declarations enforce
 required fields, types, defaults, and unknown-key rejection. Software-change asks
-the caller for task and working branch; callers cannot override repository context.
+the caller for a task title and working branch. Task description is optional; callers cannot override repository context.
 
 The API freezes a detached definition, effective instructions, normalized inputs,
 selected identities, configuration digest, and worker metadata in Temporal. The
@@ -220,22 +220,24 @@ Source: [step execution](../internal/orchestrator/dispatch.go).
 
 Implementation and review each hold a private workspace lease while validating
 checkout and running a fresh agent. Both return a durable accepted answer and a
-proposed commit message; review also returns a decision and feedback. The agent
+proposed commit title; review also returns a decision and feedback. The agent
 activity leaves its edits uncommitted.
 
-The orchestrator then runs two separate mechanical activities on the same worker:
+The orchestrator builds the message from the commit title, a `Summary:` body,
+and an optional `Review feedback:` section, then runs two separate mechanical
+activities on the same worker:
 
 1. Commit prepares a Git object, pins it with a private ref, and saves its intent
    before advancing the working branch. Recovery recognizes the parent or that
    exact prepared commit and rejects unexpected edits. With no file changes, it
-   records the existing HEAD instead of making an empty commit.
+   still creates an empty child commit containing the agent's explanation.
 2. Push publishes that exact SHA and reconciles the remote branch on retry.
 
 Each activity retries independently using the step's effective attempts and
 timeouts. The fixed completion sequence is not part of workflow YAML. Internal
 receipt identities are separate from the agent's identity, and routing occurs
 only after successful publication. The step exports the published candidate,
-working branch and proposed commit message together with the accepted answer.
+working branch and proposed commit title together with the accepted answer.
 Report-only agents have no Git completion sequence.
 
 `operations` validates the agent activity's answer against its own result
@@ -308,7 +310,7 @@ sequenceDiagram
     New->>Disk: Acquire lease and inspect retained files
     Note over New: Start fresh session B
     New->>Disk: Save accepted answer and retained edits
-    New-->>T: Return answer and proposed commit message
+    New-->>T: Return answer and proposed commit title
     T->>New: Run separate commit activity
     New->>Disk: Recover/prepare commit and verify clean
     New-->>T: Return exact candidate

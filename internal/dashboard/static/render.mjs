@@ -128,7 +128,7 @@ export function render(root, state, actions) {
       top.append(dot);
       button.append(
         top,
-        node("span", "run-title", job.accepted_snapshot?.inputs?.task ?? job.workflow ?? "Workflow unknown"),
+        node("span", "run-title", job.accepted_snapshot?.inputs?.task_title ?? job.accepted_snapshot?.inputs?.task ?? job.workflow ?? "Workflow unknown"),
         node("span", "run-time", `${job.state} · ${time(job.started_at)}`),
       );
       button.onclick = () => actions.selectJob(state.repository, job.id);
