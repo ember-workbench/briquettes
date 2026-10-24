@@ -28,7 +28,7 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   const fetch=async(path,options={})=>{
     const url=new URL(path,"http://localhost");let body;
     if(url.pathname==="/api/repositories")body={items:[{id:"homelab",url:"https://github.com/example/homelab.git",base_branch:"main",workflows:["maintenance"]},{id:"empty",url:"https://github.com/example/empty.git",base_branch:"main",workflows:["maintenance"]}],next_cursor:""};
-    else if(url.pathname.endsWith("/workflows"))body={items:[{id:"maintenance",template:"software-change",inputs:{task_title:{type:"string",required:true},task_description:{type:"string",required:false},working_branch:{type:"git_branch",required:true}}}]};
+    else if(url.pathname.endsWith("/workflows"))body={items:[{id:"maintenance",template:"software-change",description:"Choose for <script>changes</script>\n第二行",inputs:{task_title:{type:"string",required:true},task_description:{type:"string",required:false},working_branch:{type:"git_branch",required:true},custom_context:{type:"string",required:false,default:"example",description:"<img src=x onerror=alert(1)>\nProvide useful context. 第二行"}}}]};
     else if(url.pathname==="/api/jobs"&&options.method==="POST"){submitted=JSON.parse(options.body);body={job_id:submitted.job_id,status_url:"/api/jobs/"+submitted.job_id};}
     else if(url.pathname==="/api/jobs"){
       const cursor=url.searchParams.get("cursor");pages.push(cursor);
@@ -52,6 +52,14 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   const fields=nodes.get("run-inputs").querySelectorAll("[data-workflow-input]");fields.find(f=>f.name==="task_title").value="Fix it";fields.find(f=>f.name==="working_branch").value="fix/task";
   assert.equal(fields[0].name,"task_title");assert.equal(fields[0].tagName,"INPUT");
   assert.equal(fields[1].name,"task_description");assert.equal(fields[1].tagName,"TEXTAREA");assert.equal(fields[1].required,false);
+  assert.equal(nodes.get("workflow-description").textContent,"Choose for <script>changes</script>\n第二行");
+  assert.equal(nodes.get("workflow-description").hidden,false);
+  const custom=fields.find(f=>f.name==="custom_context");
+  assert.equal(custom.value,"example");
+  const help=nodes.get("run-inputs").children.flatMap(label=>label.children).find(child=>child.id===custom.getAttribute("aria-describedby"));
+  assert.equal(help.tagName,"SMALL");assert.equal(help.textContent,"<img src=x onerror=alert(1)>\nProvide useful context. 第二行");
+  assert.equal(help.children.length,0);assert.equal(help.hidden,false);
+  assert.equal(fields.find(f=>f.name==="task_title").getAttribute("aria-describedby"),undefined);
   fields[1].value="First line\n第二行";
   await nodes.get("run-form").onsubmit({preventDefault(){}});await settle();
   assert.equal(submitted.inputs.task_description,"First line\n第二行");assert.equal(submitted.repository,"empty");assert.equal(submitted.workflow,"maintenance");assert.equal(submitted.inputs.task_title,"Fix it");assert.equal(nodes.get("run-dialog").open,false);assert(location.pathname.startsWith("/repositories/empty/runs/"));

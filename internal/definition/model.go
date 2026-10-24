@@ -7,6 +7,7 @@ import "github.com/ember-workbench/briquettes/internal/operations"
 type Definition struct {
 	SchemaVersion int                         `json:"schema_version"`
 	Name          string                      `json:"name"`
+	Description   string                      `json:"description,omitempty"`
 	Start         string                      `json:"start"`
 	Outcomes      []string                    `json:"outcomes"`
 	Inputs        map[string]InputDeclaration `json:"inputs,omitempty"`
@@ -17,6 +18,7 @@ type Definition struct {
 // InputDeclaration limits accepted job inputs and their defaults. DefaultFrom is
 // part of the serialized schema, but computed defaults are currently rejected.
 type InputDeclaration struct {
+	Description string  `json:"description,omitempty"`
 	Type        string  `json:"type"`
 	Required    bool    `json:"required,omitempty"`
 	Default     *string `json:"default,omitempty"`

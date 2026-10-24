@@ -311,6 +311,8 @@ function renderRunFields() {
   get("run-inputs").replaceChildren();
   get("submit-run").disabled=!workflow;
   get("template-context").textContent=workflow?"Template: "+workflow.template:"";
+  get("workflow-description").textContent=workflow?.description??"";
+  get("workflow-description").hidden=!workflow?.description;
   if(!workflow)return;
   const keys=Object.keys(workflow.inputs).sort((a,b)=>{
     const rank=key=>INPUT_ORDER.includes(key)?INPUT_ORDER.indexOf(key):INPUT_ORDER.length;
@@ -324,7 +326,13 @@ function renderRunFields() {
     if(input.tagName==="INPUT")input.type=field.type==="url"||field.type==="repository_url"?"url":"text";
     if(key==="task_description")input.placeholder="Describe the change you want the agents to make…";
     if(key==="working_branch")input.placeholder="feat/your-change";
-    label.append(input);get("run-inputs").append(label);
+    label.append(input);
+    if(field.description) {
+      const help=document.createElement("small");
+      help.id="run-input-help-"+keys.indexOf(key);help.className="description-help";help.textContent=field.description;
+      input.setAttribute("aria-describedby",help.id);label.append(help);
+    }
+    get("run-inputs").append(label);
   }
 }
 async function openRunDialog() {
@@ -336,6 +344,7 @@ async function openRunDialog() {
   get("run-base-branch").textContent="Base branch: "+repository.base_branch;
   get("workflow-select").replaceChildren(new Option("Loading workflows…",""));
   get("run-inputs").replaceChildren();get("run-error").textContent="";get("template-context").textContent="";
+  get("workflow-description").textContent="";get("workflow-description").hidden=true;
   get("submit-run").disabled=true;get("submit-run").textContent="Start run →";
   get("run-dialog").showModal();
   try {

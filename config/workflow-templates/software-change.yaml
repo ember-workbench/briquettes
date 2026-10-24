@@ -1,23 +1,30 @@
 schema_version: 1
+description: Implement a software change, open a pull request, and run CI and review. Choose this workflow for a concrete repository task with a reviewable result.
 start: implement
 outcomes: [approved, changes_requested]
 
 inputs:
   repository:
+    description: Repository to change, supplied by the selected repository configuration.
     type: repository_url
     required: true
   base_branch:
+    description: Branch to start from, supplied by the selected repository configuration.
     type: git_branch
     required: true
   working_branch:
+    description: Branch for the proposed changes, for example feat/add-search or fix/login-timeout.
     type: git_branch
     required: true
   task_title:
+    description: A short action-oriented title describing the change, used as the pull request title.
     type: string
     required: true
   task_description:
+    description: Describe the desired behavior, acceptance criteria, constraints, and relevant context. Include how the result should be verified.
     type: string
   issue_url:
+    description: Optional HTTP or HTTPS link to the issue containing additional context for this change.
     type: url
 
 defaults:

@@ -1,5 +1,6 @@
 schema_version: 1
 name: software-change
+description: Implement and review a repository change.
 start: implement
 outcomes: [approved, changes_requested]
 
@@ -14,6 +15,7 @@ inputs:
     type: git_branch
     required: true
   task_title:
+    description: Summarize the desired change.
     type: string
     required: true
   task_description:

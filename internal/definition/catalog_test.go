@@ -4,11 +4,53 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/ember-workbench/briquettes/internal/operations"
 )
+
+func TestCatalogDescriptions(t *testing.T) {
+	for _, tc := range []struct {
+		name, workflowHelp, inputHelp string
+		valid                         bool
+	}{
+		{"omitted", "", "", true},
+		{"multiline Unicode and markup", "Choose this workflow.\n第二行 <script>", "Supply context.\n<tag>", true},
+		{"workflow boundary", strings.Repeat("界", 4096), "", true},
+		{"input boundary", "", strings.Repeat("界", 4096), true},
+		{"workflow too long", strings.Repeat("a", 4097), "", false},
+		{"input too long", "", strings.Repeat("a", 4097), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := workflowFixture(t)
+			// Replace fixture metadata so the omitted case also exercises old templates.
+			text = strings.ReplaceAll(text, "description: Implement and review a repository change.\n", "")
+			text = strings.ReplaceAll(text, "    description: Summarize the desired change.\n", "")
+			if tc.workflowHelp != "" {
+				text += "\ndescription: " + strconv.Quote(tc.workflowHelp) + "\n"
+			}
+			if tc.inputHelp != "" {
+				text = strings.Replace(text, "  task_title:\n", "  task_title:\n    description: "+strconv.Quote(tc.inputHelp)+"\n", 1)
+			}
+			c, err := loadTestCatalog(t, catalogFixture(t), text)
+			if !tc.valid {
+				if err == nil || !strings.Contains(err.Error(), "description exceeds 4096 characters") {
+					t.Fatalf("expected description bound error, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, _ := c.Template("software-change")
+			if d.Description != tc.workflowHelp || d.Inputs["task_title"].Description != tc.inputHelp {
+				t.Fatal("descriptions lost during catalog loading or copying")
+			}
+		})
+	}
+}
 
 func workflowFixture(t *testing.T) string {
 	t.Helper()

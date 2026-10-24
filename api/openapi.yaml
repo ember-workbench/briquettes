@@ -1064,6 +1064,10 @@ components:
       properties:
         id: {type: string}
         template: {type: string}
+        description:
+          type: string
+          maxLength: 4096
+          description: Plain-text workflow purpose and selection guidance; informational metadata, not instructions or permissions.
         inputs:
           type: object
           additionalProperties: {$ref: '#/components/schemas/WorkflowInput'}
@@ -1075,6 +1079,10 @@ components:
         type: {type: string}
         required: {type: boolean}
         default: {type: string}
+        description:
+          type: string
+          maxLength: 4096
+          description: Plain-text help for supplying this input; informational metadata, not instructions or permissions.
     "RecordedJob":
       "type": "object"
       "additionalProperties": false

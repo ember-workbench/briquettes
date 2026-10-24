@@ -258,6 +258,30 @@ branch; task description and issue URL are optional. Both task fields enter code
 and reviewer prompts. The task title supplies the PR title; the implementation
 summary supplies its body. The dashboard uses the task title as the run label.
 
+Templates may add an optional top-level `description` explaining their purpose
+and when to choose them, and a `description` on any input declaration:
+
+```yaml
+description: Implement a repository change and submit it for review.
+inputs:
+  task_title:
+    type: string
+    required: true
+    description: Summarize the desired change in a short action-oriented title.
+```
+
+Each description is plain text, limited to 4,096 Unicode characters; YAML block
+strings can preserve multiple lines. Existing templates may omit descriptions.
+`GET /api/repositories/{repository_id}/workflows` exposes workflow and input
+descriptions alongside input types, required flags, and defaults for dashboard
+and machine discovery clients, including future MCP consumers. The dashboard
+shows complete help beneath each described input and links it to the field for
+assistive technology. Text is displayed literally, without HTML or Markdown
+execution. Descriptions are informational metadata: they do not grant
+permissions, supply executable instructions, or change input validation,
+defaults, routing, or execution authorization. Use agent-step `instructions` for
+execution guidance, and avoid putting secrets in public discovery metadata.
+
 The API loads `FACTORY_CONFIG` (default `config/factory.yaml`) and
 `WORKFLOW_TEMPLATE_DIR` (default `config/workflow-templates`) at startup. Workers
 read only `FACTORY_CONFIG` and select their capabilities with `WORKER_ID`.

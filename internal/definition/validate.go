@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/ember-workbench/briquettes/internal/workspace"
@@ -13,11 +14,21 @@ import (
 const (
 	maxDefinitionNameLength = 80
 	maxWorkflowSteps        = 100
+	// MaxDescriptionLength bounds informational descriptions in Unicode code points.
+	MaxDescriptionLength = 4096
 )
 
 var namePattern = regexp.MustCompile(fmt.Sprintf(`^[A-Za-z0-9_-]{1,%d}$`, maxDefinitionNameLength))
 
 func validate(d Definition) error {
+	if utf8.RuneCountInString(d.Description) > MaxDescriptionLength {
+		return fmt.Errorf("workflow description exceeds %d characters", MaxDescriptionLength)
+	}
+	for key, input := range d.Inputs {
+		if utf8.RuneCountInString(input.Description) > MaxDescriptionLength {
+			return fmt.Errorf("input %s description exceeds %d characters", key, MaxDescriptionLength)
+		}
+	}
 	if d.SchemaVersion != WorkflowSchemaVersion || !namePattern.MatchString(d.Name) {
 		return fmt.Errorf("invalid workflow schema version or name")
 	}

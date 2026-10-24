@@ -702,6 +702,7 @@ dialog.run-dialog { width:min(610px,calc(100vw - 32px)); padding:0; max-height:9
 .run-inputs { display:grid; gap:20px; }
 .field { display:flex; flex-direction:column; gap:7px; font-size:12px; }
 .field small { font-size:11px; color:var(--muted); }
+.description-help { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted); font-size:12px; line-height:1.6; }
 .field input,.field textarea,.field select { font:13px/1.6 var(--sans); color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:10px 12px; width:100%; min-width:0; }
 .field textarea { min-height:118px; resize:vertical; }
 .field input::placeholder,.field textarea::placeholder { color:var(--dim); }
