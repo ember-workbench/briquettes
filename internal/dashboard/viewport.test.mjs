@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { capturePosition, restorePosition, createReadingPositions } from "./static/viewport.mjs";
+import { capturePosition, restorePosition, createReadingPositions, bindDialogViewport } from "./static/viewport.mjs";
+
+test("modal bounds follow the visible viewport when a keyboard opens and Safari pans", () => {
+  const listeners = new Map(), values = new Map();
+  const viewport = { height: 844, offsetTop: 0, addEventListener: (name, callback) => listeners.set(name, callback) };
+  bindDialogViewport(viewport, { setProperty: (name, value) => values.set(name, value) });
+  assert.equal(values.get("--dialog-viewport-height"), "844px");
+  viewport.height = 350; listeners.get("resize")();
+  viewport.offsetTop = 120; listeners.get("scroll")();
+  assert.equal(values.get("--dialog-viewport-height"), "350px");
+  assert.equal(values.get("--dialog-viewport-top"), "120px");
+  bindDialogViewport(undefined, {});
+});
 
 test("restoration anchors the visible message after entries above it change height", () => {
   const scroll = { scrollTop: 250, getBoundingClientRect: () => ({ top: 100 }) };

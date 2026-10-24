@@ -769,3 +769,26 @@ main, .output-scroll { overscroll-behavior-y: contain; }
 }
 
 html { overscroll-behavior-y: none; }
+
+/* Cover the standalone viewport while keeping controls clear of device insets. */
+.dashboard-content {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+.refresh-feedback { top: env(safe-area-inset-top, 0px); }
+dialog, dialog.run-dialog {
+  position: fixed;
+  top: calc(var(--dialog-viewport-top, 0px) + env(safe-area-inset-top, 0px));
+  left: env(safe-area-inset-left, 0px);
+  right: env(safe-area-inset-right, 0px);
+  bottom: auto;
+  margin: 12px auto;
+  max-width: calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  max-height: calc(var(--dialog-viewport-height, 100dvh) - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+/* Avoid focus zoom on iOS, which otherwise hides dialog actions. */
+@media (pointer: coarse) {
+  .field input, .field textarea, .field select, .repo { font-size: 16px; }
+}

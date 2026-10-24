@@ -508,3 +508,6 @@ The workflow checks CI before review. Every successful review now pushes a new
 commit, including approval without edits. Earlier checks describe the reviewed
 input SHA, and do not certify the final review commit. Post-review CI remains a
 separate workflow decision.
+
+Dashboard Home Screen installation, icon regeneration, and the physical iPhone/iPad
+verification checklist are documented in [internal/dashboard/README.md](internal/dashboard/README.md).

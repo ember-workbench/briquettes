@@ -11,7 +11,7 @@ import {
 } from "./state.mjs";
 import { createOutputFollower } from "./follow.mjs";
 import { render, renderStructured } from "./render.mjs";
-import { capturePosition, restorePosition, createReadingPositions } from "./viewport.mjs";
+import { capturePosition, restorePosition, createReadingPositions, bindDialogViewport } from "./viewport.mjs";
 import { installPullRefresh } from "./refresh.mjs";
 import { inlineBytes, sourcePresentation, visibleOutput } from "./output.mjs";
 import { repositoryPath, runPath, parseRoute, loadRunPages, newestJob } from "./routes.mjs";
@@ -20,6 +20,7 @@ import { validateInputs, SubmissionAttempt } from "./submission.mjs";
 const state = createState(),
   root = document;
 const get = (id) => root.getElementById(id);
+bindDialogViewport(window.visualViewport, root.documentElement.style);
 const RECONNECT_DELAY_MS = 3000;
 const OUTPUT_PAGE_SIZE = 500;
 const API_BASE_PATH = "/api";
