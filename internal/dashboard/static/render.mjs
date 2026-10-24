@@ -3,6 +3,8 @@ import { inspectedValue, visibleOutput } from "./output.mjs";
 import { repositoryPath } from "./routes.mjs";
 export { eventPresentation, decodeInline } from "./output.mjs";
 
+const outputViews = new WeakMap();
+
 const INSPECTION_ENTRY_LIMIT = 200;
 const INSPECTION_NODE_LIMIT = 1000;
 const INSPECTION_DEPTH_LIMIT = 12;
@@ -280,7 +282,16 @@ export function render(root, state, actions) {
     : state.follow
       ? "Following latest output"
       : "Auto-scroll paused";
-  const output = visibleOutput(state);
+  const entries = get("entries");
+  let cached = outputViews.get(entries);
+  if (!cached || cached.revision !== state.revision) {
+    entries.replaceChildren();
+    cached = { revision: state.revision, version: -1, output: [], nodes: new Map() };
+    outputViews.set(entries, cached);
+  }
+  const changed = cached.version !== state.eventsVersion;
+  if (changed) cached.output = visibleOutput(state);
+  const output = cached.output;
   get("output-message").textContent =
     state.eventError ||
     (!state.jobId
@@ -288,12 +299,9 @@ export function render(root, state, actions) {
       : output.length
         ? ""
         : "No agent output yet. Captured prompts and agent messages appear here when published.");
-  const entries = get("entries"),
-    version = state.revision + ":" + state.eventsVersion;
-  if (entries.dataset.version !== version) {
-    const scroll = get("output-scroll"),
-      top = scroll.scrollTop,
-      fragment = doc.createDocumentFragment();
+  if (changed) {
+    const desired = [],
+      nextNodes = new Map();
     let lastGroup = "";
     const openEvents = new Set(
       [...entries.querySelectorAll("details[open]")].map(
@@ -308,8 +316,19 @@ export function render(root, state, actions) {
         .filter(Boolean)
         .join(" / ");
       if (group && group !== lastGroup) {
-        fragment.append(node("div", "group-label", group));
+        const key = "group:" + event.id;
+        const previous = cached.nodes.get(key);
+        const label = previous?.text === group ? previous.node : node("div", "group-label", group);
+        desired.push(label);
+        nextNodes.set(key, { node: label, text: group });
         lastGroup = group;
+      }
+      const key = "event:" + event.id;
+      const previous = cached.nodes.get(key);
+      if (previous?.event === event) {
+        desired.push(previous.node);
+        nextNodes.set(key, previous);
+        continue;
       }
       const article = node("article", "entry"),
         stamp = node(
@@ -354,11 +373,20 @@ export function render(root, state, actions) {
       }
       body.append(details);
       article.append(stamp, body);
-      fragment.append(article);
+      desired.push(article);
+      nextNodes.set(key, { node: article, event });
     }
-    entries.replaceChildren(fragment);
-    entries.dataset.version = version;
-    if (state.follow) scroll.scrollTop = scroll.scrollHeight;
-    else scroll.scrollTop = top;
+    const retained = new Set(desired);
+    for (const child of [...entries.childNodes]) {
+      if (!retained.has(child)) child.remove();
+    }
+    let position = entries.firstChild;
+    for (const child of desired) {
+      if (child !== position) entries.insertBefore(child, position);
+      position = child.nextSibling;
+    }
+    cached.nodes = nextNodes;
+    cached.version = state.eventsVersion;
   }
+  return changed && output.length > 0;
 }

@@ -2,23 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-// Minimal browser boundary for exercising the real application without a DOM dependency.
-class Element {
-  constructor(tag="div") { this.tagName=tag.toUpperCase();this.children=[];this.dataset={};this.attributes={};this.listeners={};this.value="";this.hidden=false;this.open=false;this.scrollTop=0;this.scrollHeight=1000;this.clientHeight=300;this.textContent=""; }
-  append(...nodes) {for(const node of nodes)if(node?.tagName==="FRAGMENT")this.children.push(...node.children);else this.children.push(node);}
-  replaceChildren(...nodes) {this.children=[];this.append(...nodes);if(this.tagName==="SELECT")this.value=this.children[0]?.value??"";}
-  get childNodes(){return this.children;}
-  setAttribute(key,value){this.attributes[key]=value;}
-  getAttribute(key){return this.attributes[key];}
-  addEventListener(name,callback){this.listeners[name]=callback;}
-  querySelectorAll(selector){const matches=[];for(const child of this.children){if(typeof child!=="object")continue;if(selector==="details[open]"&&child.tagName==="DETAILS"&&child.open)matches.push(child);if(selector==="[data-workflow-input]"&&child.dataset?.workflowInput)matches.push(child);matches.push(...(child.querySelectorAll?.(selector)??[]));}return matches;}
-  showModal(){this.open=true;}
-  close(){this.open=false;this.listeners.close?.();}
-}
-const settle=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
+import { Element } from "./dom-test-helper.mjs";
 
 test("dashboard selects the newest paged run, handles empty repositories, and submits the selected named workflow", async t=>{
   const html=await readFile(new URL("./static/index.html",import.meta.url),"utf8");
+  const frames=new Map(),streams=[],observers=[];let nextFrame=0;
+  const flushFrames=(time=performance.now())=>{const pending=[...frames.values()];frames.clear();for(const fn of pending)fn(time);};
+  const settle=async()=>{for(let i=0;i<12;i++){await new Promise(resolve=>setImmediate(resolve));flushFrames();}};
   const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match=>[match[1],new Element()]));
   nodes.get("repository").tagName="SELECT";nodes.get("workflow-select").tagName="SELECT";
   const document={hidden:false,getElementById:id=>{assert(nodes.has(id),`missing DOM element ${id}`);return nodes.get(id);},querySelector:selector=>nodes.get(selector.slice(1)),createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element("fragment"),createTextNode:text=>({textContent:text}),addEventListener(){}};
@@ -38,13 +28,39 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
     else body={job_id:url.pathname.split("/").at(-1),state:"completed"};
     return new Response(JSON.stringify(body),{status:200,headers:{"Content-Type":"application/json"}});
   };
-  const replacements={document,location,history,fetch,window:{addEventListener:(name,fn)=>listeners[name]=fn},Option:class extends Element{constructor(text,value){super("option");this.textContent=text;this.value=value;}},EventSource:class{static CLOSED=2;addEventListener(){}close(){}},ResizeObserver:class{observe(){}},setInterval:()=>0};
+  const replacements={matchMedia:()=>({matches:false}),document,location,history,fetch,window:{addEventListener:(name,fn)=>listeners[name]=fn},Option:class extends Element{constructor(text,value){super("option");this.textContent=text;this.value=value;}},EventSource:class{static CLOSED=2;constructor(){this.listeners={};streams.push(this);}addEventListener(name,fn){this.listeners[name]=fn;}close(){}},requestAnimationFrame:fn=>{frames.set(++nextFrame,fn);return nextFrame;},cancelAnimationFrame:id=>frames.delete(id),ResizeObserver:class{constructor(fn){this.fn=fn;this.targets=[];observers.push(this);}observe(target){this.targets.push(target);}},setInterval:()=>0};
   const previous=new Map(Object.keys(replacements).map(key=>[key,globalThis[key]]));
   Object.assign(globalThis,replacements);
-  t.after(()=>{for(const [key,value]of previous){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}listeners.pagehide?.();});
+  t.after(()=>{listeners.pagehide?.();for(const [key,value]of previous){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}});
   await import("./static/app.mjs");await settle();
   assert.equal(location.pathname,"/repositories/homelab/runs/new");assert(pages.includes("1"));assert.equal(nodes.get("title").textContent,"new");
   assert.deepEqual(nodes.get("runs").children.map(run=>run.children.find(child=>child.className==="run-title").textContent),["New title","Old task"]);
+  const feed=streams.at(-1);
+  for(let i=1;i<=100;i++)feed.listeners.history({data:JSON.stringify({id:"event-"+i,cursor:String(i),generation:1,job_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+i,text:"Message "+i}}})});
+  assert.equal(nodes.get("entries").children.filter(n=>n.tagName==="ARTICLE").length,0,"burst waits for the next paint frame");
+  assert.equal(frames.size,1,"one frame handles the entire burst");
+  flushFrames();
+  assert.equal(nodes.get("entries").children.filter(n=>n.tagName==="ARTICLE").length,100);
+  const scroll=nodes.get("output-scroll");
+  assert.equal(scroll.scrollTop,700,"first replay positions directly at latest");
+  scroll.scrollHeight=1200;
+  const emit=(id)=>feed.listeners.history({data:JSON.stringify({id:"event-"+id,cursor:String(id),generation:1,job_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+id,text:"Message "+id}}})});
+  emit(101);flushFrames(0);flushFrames(0);flushFrames(100);
+  assert(scroll.scrollTop>700 && scroll.scrollTop<900,"new output scrolls gradually");
+  scroll.listeners.scroll();assert.equal(nodes.get("follow-state").textContent,"Following latest output");
+  nodes.get("jump-top").onclick();assert.equal(scroll.scrollTop,0);
+  emit(102);flushFrames(200);assert.equal(scroll.scrollTop,0,"new output does not interrupt reading at the top");
+  assert.equal(nodes.get("jump").hidden,false);
+  nodes.get("jump").onclick();assert.equal(scroll.scrollTop,900);
+  flushFrames(300);assert.equal(nodes.get("jump").hidden,true);
+  scroll.scrollHeight=1400;emit(103);flushFrames(300);flushFrames(300);flushFrames(400);
+  assert(scroll.scrollTop>900 && scroll.scrollTop<1100,"Jump to latest resumes gentle following");
+  flushFrames(700);
+  const observer=observers.find(o=>o.targets.includes(scroll));
+  assert(observer,"follow observes the scroll viewport as well as its contents");
+  assert(observer.targets.includes(nodes.get("entries")));
+  scroll.clientHeight=200;observer.fn();flushFrames(700);flushFrames(1000);
+  assert.equal(scroll.scrollTop,1200,"viewport shrinking keeps the latest output in view");
   nodes.get("repository").onchange({target:{value:"empty"}});await settle();
   assert.equal(location.pathname,"/repositories/empty/runs");assert.equal(nodes.get("empty-state").hidden,false);assert.equal(nodes.get("empty-new-run").hidden,false);
   await nodes.get("empty-new-run").onclick();await settle();
