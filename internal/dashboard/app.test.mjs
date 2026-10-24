@@ -14,7 +14,7 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   const document={hidden:false,getElementById:id=>{assert(nodes.has(id),`missing DOM element ${id}`);return nodes.get(id);},querySelector:selector=>nodes.get(selector.slice(1)),createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element("fragment"),createTextNode:text=>({textContent:text}),addEventListener(){}};
   const listeners={},location={href:"http://localhost/",pathname:"/"};
   const history={pushState(_state,_title,path){location.pathname=path;location.href="http://localhost"+path;},replaceState(...args){this.pushState(...args);}};
-  let submitted;const pages=[], savedEvents=[];let requests=0;
+  let submitted, outputDelay;const pages=[], savedEvents=[], outputRequests=[];let requests=0;
   const fetch=async(path,options={})=>{
     requests++;
     const url=new URL(path,"http://localhost");let body;
@@ -26,6 +26,8 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
       const items=url.searchParams.get("repository").includes("/empty.git")?[]:cursor==="0"?[{id:"old",accepted_snapshot:{inputs:{task:"Old task"}},workflow:"maintenance",state:"completed",started_at:"2026-10-20T00:00:00Z"}]:cursor==="1"?[{id:"new",accepted_snapshot:{inputs:{task_title:"New title",task_description:"Long description"}},workflow:"maintenance",state:"completed",started_at:"2026-10-23T00:00:00Z"}]:[];
       body={items,next_cursor:cursor==="0"?"1":"2"};
     } else if(url.pathname.endsWith("/events")){
+      outputRequests.push(url.pathname);
+      if(outputDelay?.path===url.pathname)await outputDelay.promise;
       const records=url.pathname.includes("/new/")?savedEvents:url.pathname.includes("/old/")?Array.from({length:625},(_,i)=>({id:"old-"+i,cursor:String(i+1),generation:1,job_id:"old",source:"codex",type:"message.completed",payload:{item:{text:"Old message "+i}}})):[];
       const items=records.filter(e=>BigInt(e.cursor)>BigInt(url.searchParams.get("cursor")||0)).slice(0,Number(url.searchParams.get("limit")));
       if(url.pathname.includes("/old/")) {
@@ -117,5 +119,43 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   fields[1].value="First line\n第二行";
   await nodes.get("run-form").onsubmit({preventDefault(){}});await settle();
   assert.equal(submitted.inputs.task_description,"First line\n第二行");assert.equal(submitted.repository,"empty");assert.equal(submitted.workflow,"maintenance");assert.equal(submitted.inputs.task_title,"Fix it");assert.equal(nodes.get("run-dialog").open,false);assert(location.pathname.startsWith("/repositories/empty/runs/"));
-  location.pathname="/repositories/homelab/runs/old";listeners.popstate();await settle();assert.equal(nodes.get("title").textContent,"old");
+  // A gesture joins the selection's pending output request, including its failure.
+  const delayOutput = jobId => {
+    let resolve, reject;
+    const promise = new Promise((done, fail) => { resolve=done;reject=fail; });
+    outputDelay={path:`/api/jobs/${jobId}/events`,promise};
+    return {resolve,reject};
+  };
+  const pull = () => {
+    main.listeners.touchstart(touch(0));main.listeners.touchmove(touch(100));
+    return main.listeners.touchend();
+  };
+  let delayed=delayOutput("old");
+  let beforeOutput=outputRequests.length;
+  location.pathname="/repositories/homelab/runs/old";listeners.popstate();await settle();
+  let completed=false;
+  const pendingPull=pull().then(()=>{completed=true;});await settle();
+  assert.equal(completed,false,"pull waits for saved output already loading during navigation");
+  assert.equal(nodes.get("refresh-message").textContent,"Refreshing…");
+  assert.match(nodes.get("refresh-feedback").className,/refreshing/);
+  await pull();await settle();
+  assert.equal(outputRequests.length,beforeOutput+1,"repeated pulls do not duplicate pending output requests");
+  delayed.resolve();await pendingPull;await settle();
+  assert.equal(nodes.get("title").textContent,"old");
+  assert.equal(nodes.get("entries").children.filter(n=>n.tagName==="ARTICLE").length,625);
+  assert.equal(nodes.get("refresh-feedback").hidden,true,"loading clears after output completes");
+
+  delayed=delayOutput("new");beforeOutput=outputRequests.length;
+  location.pathname="/repositories/homelab/runs/new";listeners.popstate();await settle();
+  const failingPull=pull();await settle();
+  assert.equal(nodes.get("refresh-message").textContent,"Refreshing…");
+  assert.equal(outputRequests.length,beforeOutput+1);
+  delayed.reject(new Error("Output unavailable"));await failingPull;await settle();
+  assert.match(nodes.get("refresh-message").textContent,/Refresh failed.*retry.*Saved output Output unavailable/);
+  assert.doesNotMatch(nodes.get("refresh-feedback").className,/refreshing/);
+  outputDelay=null;
+  await pull();await settle();
+  assert.equal(nodes.get("refresh-feedback").hidden,true,"failed output can be retried by pulling again");
+  assert.equal(outputRequests.length,beforeOutput+2);
+  assert.equal(nodes.get("entries").children.filter(n=>n.tagName==="ARTICLE").length,104);
 });

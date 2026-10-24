@@ -44,6 +44,7 @@ function clearSourceDownload() {
 const actions = { selectJob: navigate, inspectSource };
 const follower = createOutputFollower(state, get("output-scroll"));
 let positionedOutput = false, loadingOutput = false, readingPosition = null;
+let pendingOutput = null;
 let storage;
 try { storage = window.sessionStorage; } catch {}
 const positions = createReadingPositions(storage);
@@ -157,7 +158,7 @@ async function refreshData() {
       })(),
     );
   if (path) {
-    if (!loadingOutput) work.push(loadOutput(revision, !stream));
+    work.push(loadOutput(revision, !stream));
     work.push(
       (async () => {
         try {
@@ -199,7 +200,16 @@ async function refreshData() {
   }
 }
 
-async function loadOutput(revision, initial = true) {
+function loadOutput(revision, initial = true) {
+  if (pendingOutput?.revision === revision) return pendingOutput.promise;
+  const promise = loadOutputData(revision, initial).finally(() => {
+    if (pendingOutput?.promise === promise) pendingOutput = null;
+  });
+  pendingOutput = { revision, promise };
+  return promise;
+}
+
+async function loadOutputData(revision, initial) {
   if (initial) loadingOutput = true;
   const signal = selectionController.signal, path = jobPath();
   // Stage initial pages in a bounded event window; only publish once replay is complete.
