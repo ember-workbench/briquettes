@@ -58,6 +58,22 @@ func configuredExecution(t *testing.T) definition.Execution {
 	}}
 }
 
+func TestProgressIdentifiesSelectedRepositoryWorkflow(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	scenario := &configuredScenario{}
+	scenario.register(env)
+	snapshot := configuredExecution(t)
+	snapshot.Request.Workflow = "maintenance"
+	env.ExecuteWorkflow(Workflow, snapshot)
+	require.NoError(t, env.GetWorkflowError())
+	value, err := env.QueryWorkflow(StatusQuery)
+	require.NoError(t, err)
+	var progress execution.Progress
+	require.NoError(t, value.Get(&progress))
+	require.Equal(t, "maintenance", progress.Workflow)
+}
+
 func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 	env.RegisterActivityWithOptions(func(_ context.Context, i gitops.CheckoutInput) (gitops.CheckoutResult, error) {
 		s.calls = append(s.calls, "checkout-"+i.WorkerID)

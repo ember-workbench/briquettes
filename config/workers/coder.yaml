@@ -1,4 +1,0 @@
-queue: factory-v1-coder
-revision: "1"
-workspace_owner: coder
-operations: [agent.run]

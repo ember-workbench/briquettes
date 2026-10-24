@@ -49,7 +49,7 @@ func loadConfig() (configuration, error) {
 	if id == "" {
 		return c, fmt.Errorf("%s is required", envWorkerID)
 	}
-	workers, err := definition.LoadWorkers(setting(definition.EnvWorkerDirectory, definition.DefaultWorkerDir))
+	workers, err := definition.LoadFactoryWorkers(setting(definition.EnvFactoryConfig, definition.DefaultFactoryConfig))
 	if err != nil {
 		return c, err
 	}

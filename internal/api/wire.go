@@ -6,7 +6,7 @@ import (
 )
 
 func fromWireRequest(input wire.JobRequest) Request {
-	result := Request{Workflow: input.Workflow}
+	result := Request{RepositoryID: input.Repository, Workflow: input.Workflow}
 	if input.JobId != nil {
 		result.ID = *input.JobId
 	}

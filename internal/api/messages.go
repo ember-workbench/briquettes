@@ -18,9 +18,10 @@ var (
 
 // Request locates a repository workflow and supplies only its declared inputs.
 type Request struct {
-	ID       string            `json:"job_id,omitempty"`
-	Workflow string            `json:"workflow,omitempty"`
-	Inputs   map[string]string `json:"inputs,omitempty"`
+	RepositoryID string            `json:"repository"`
+	ID           string            `json:"job_id,omitempty"`
+	Workflow     string            `json:"workflow,omitempty"`
+	Inputs       map[string]string `json:"inputs,omitempty"`
 }
 
 // Status exposes persisted execution state, progress, and any final result.

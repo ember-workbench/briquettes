@@ -40,6 +40,9 @@ func authorization(config Config) func(http.Handler) http.Handler {
 }
 
 func publicRequest(r *http.Request) bool {
+	if r.Method == http.MethodPost && r.URL.Path == jobsPath && (r.URL.RawPath == "" || r.URL.RawPath == r.URL.Path) {
+		return true
+	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
@@ -55,6 +58,9 @@ func publicRequest(r *http.Request) bool {
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, wire.BasePath), "/")
 	if r.URL.Path == wire.RepositoriesPath || r.URL.Path == jobsPath {
+		return true
+	}
+	if len(parts) == 4 && parts[1] == "repositories" && execution.ValidID(parts[2]) && parts[3] == "workflows" {
 		return true
 	}
 	if len(parts) < 3 || parts[1] != "jobs" || !execution.ValidID(parts[2]) {

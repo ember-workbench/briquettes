@@ -1,0 +1,46 @@
+schema_version: 1
+
+repositories:
+  homelab:
+    url: https://github.com/example-org/project-18.git
+    base_branch: main
+    workflows:
+      maintenance:
+        template: software-change
+        instructions:
+          implement: |
+            Make a focused maintenance change using the repository's conventions.
+          review: |
+            Check operational compatibility and the relevant validation.
+      new-feature:
+        template: software-change
+        instructions:
+          implement: |
+            Implement the requested feature and add appropriate test coverage.
+          review: |
+            Check the requested behavior and regression coverage.
+
+  briquettes-demo:
+    url: https://github.com/example-org/project-20.git
+    base_branch: main
+    workflows:
+      software-change:
+        template: software-change
+
+workers:
+  coder:
+    queue: factory-v1-coder
+    revision: "1"
+    workspace_owner: coder
+    operations: [agent.run]
+
+  reviewer:
+    queue: factory-v1-reviewer
+    revision: "1"
+    workspace_owner: reviewer
+    operations: [agent.run]
+
+  github:
+    queue: factory-v1-github
+    revision: "1"
+    operations: [github.pr.create, github.ci.inspect]

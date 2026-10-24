@@ -7,7 +7,7 @@ import (
 )
 
 func toWireRequest(input factoryapi.Request) wire.JobRequest {
-	result := wire.JobRequest{Workflow: input.Workflow}
+	result := wire.JobRequest{Repository: input.RepositoryID, Workflow: input.Workflow}
 	if input.ID != "" {
 		result.JobId = &input.ID
 	}

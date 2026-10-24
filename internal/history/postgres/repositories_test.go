@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ember-workbench/briquettes/internal/api"
+	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/history"
 	"github.com/ember-workbench/briquettes/internal/migrations"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
@@ -66,14 +67,20 @@ func TestRepositoryDiscoveryAndJobTimes(t *testing.T) {
 	require.True(t, closed.Equal(*job.ClosedAt))
 
 	// Exercise the generated wire contract without a browser/service credential.
-	server := httptest.NewServer(api.NewHandler(nil, api.Config{History: &api.HistoryConfig{Queries: queries}}))
+	catalog, err := definition.LoadCatalog("../../../tests/integration/config/factory.yaml", "../../../tests/integration/config/workflow-templates")
+	require.NoError(t, err)
+	server := httptest.NewServer(api.NewHandler(nil, api.Config{Catalog: catalog, History: &api.HistoryConfig{Queries: queries}}))
 	defer server.Close()
 	client, err := wire.NewClientWithResponses(server.URL)
 	require.NoError(t, err)
 	repositoryResponse, err := client.ListRepositoriesWithResponse(ctx, nil)
 	require.NoError(t, err)
 	require.Equal(t, 200, repositoryResponse.StatusCode())
-	require.Equal(t, []string{"https://github.com/a/b.git", "https://github.com/a/z.git"}, repositoryResponse.JSON200.Items)
+	var repositoryIDs []string
+	for _, repository := range repositoryResponse.JSON200.Items {
+		repositoryIDs = append(repositoryIDs, repository.Id)
+	}
+	require.Equal(t, []string{"project", "unused"}, repositoryIDs, "catalog selection comes from config even with unrelated history rows")
 	jobResponse, err := client.ListJobsWithResponse(ctx, nil)
 	require.NoError(t, err)
 	require.Equal(t, 200, jobResponse.StatusCode())

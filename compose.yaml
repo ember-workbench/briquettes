@@ -76,7 +76,8 @@ services:
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/
-      WORKER_DIR: /opt/factory/config/workers
+      FACTORY_CONFIG: /opt/factory/config/factory.yaml
+      WORKFLOW_TEMPLATE_DIR: /opt/factory/config/workflow-templates
       ARTIFACT_DIR: /artifacts
       DATABASE_URL: postgres://briquettes_api:${DATABASE_PASSWORD:-factory}@api-db:5432/briquettes_api?sslmode=disable
       API_TOKEN: ${API_TOKEN:-local-development-api}
@@ -84,6 +85,8 @@ services:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - artifacts:/artifacts
+      - ./config/factory.yaml:/opt/factory/config/factory.yaml:ro
+      - ./config/workflow-templates:/opt/factory/config/workflow-templates:ro
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
       interval: 5s
@@ -102,7 +105,7 @@ services:
       AGENT_BACKEND: ${CODER_BACKEND:-codex}
       AGENT_MODEL: ${CODER_MODEL:-}
       WORKER_ID: coder
-      WORKER_DIR: /opt/factory/config/workers
+      FACTORY_CONFIG: /opt/factory/config/factory.yaml
       GIT_AUTHOR_NAME: ${FACTORY_GIT_NAME:-Factory}
       GIT_AUTHOR_EMAIL: ${FACTORY_GIT_EMAIL:-factory@example.invalid}
       GIT_CONFIG_COUNT: "1"
@@ -110,6 +113,7 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
       - coder-workspaces:/workspaces
+      - ./config/factory.yaml:/opt/factory/config/factory.yaml:ro
 
   reviewer:
     <<: *service
@@ -119,12 +123,13 @@ services:
       AGENT_BACKEND: ${REVIEWER_BACKEND:-codex}
       AGENT_MODEL: ${REVIEWER_MODEL:-}
       WORKER_ID: reviewer
-      WORKER_DIR: /opt/factory/config/workers
+      FACTORY_CONFIG: /opt/factory/config/factory.yaml
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
       - reviewer-workspaces:/workspaces
+      - ./config/factory.yaml:/opt/factory/config/factory.yaml:ro
 
   github:
     <<: *service
@@ -132,8 +137,10 @@ services:
     environment:
       <<: *temporal-env
       WORKER_ID: github
-      WORKER_DIR: /opt/factory/config/workers
+      FACTORY_CONFIG: /opt/factory/config/factory.yaml
       GH_TOKEN: ${GH_TOKEN:-}
+    volumes:
+      - ./config/factory.yaml:/opt/factory/config/factory.yaml:ro
 
   client:
     image: local/software-factory

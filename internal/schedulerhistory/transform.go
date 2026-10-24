@@ -91,7 +91,7 @@ func (t *Transformer) Transform(ctx context.Context, record history.Record, body
 		projection.Job = &history.Job{
 			ID:               record.JobID,
 			Repository:       snapshot.Inputs[operations.FieldRepository],
-			Workflow:         snapshot.Definition.Name,
+			Workflow:         snapshot.Request.Workflow,
 			State:            state,
 			AcceptedSnapshot: encoded,
 		}

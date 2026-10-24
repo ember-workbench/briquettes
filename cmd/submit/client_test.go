@@ -29,7 +29,7 @@ func (*acceptingJobs) Health(context.Context) error         { return nil }
 
 func TestConfiguredClientTransportParity(t *testing.T) {
 	t.Setenv("API_SERVICE_TOKEN", "shared-secret")
-	expected := factoryapi.Request{ID: "job", Workflow: "triage", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "feature/base", "working_branch": "feature/task", "task": "investigate", "issue_url": "https://trollee.example/issues/123"}}
+	expected := factoryapi.Request{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{"working_branch": "feature/task", "task": "investigate", "issue_url": "https://trollee.example/issues/123"}}
 	for _, a2a := range []bool{false, true} {
 		jobs := &acceptingJobs{}
 		server := httptest.NewServer(factoryapi.NewHandler(jobs, factoryapi.Config{Token: "shared-secret"}))
@@ -137,7 +137,7 @@ func TestSubmitClientSendsServiceTokenForBothTransports(t *testing.T) {
 		}))
 		client, err := newJobClient(server.URL, a2a)
 		require.NoError(t, err)
-		_, err = client.submit(context.Background(), factoryapi.Request{ID: "job", Workflow: "triage", Inputs: map[string]string{}})
+		_, err = client.submit(context.Background(), factoryapi.Request{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{}})
 		require.NoError(t, err)
 		_, err = client.status(context.Background(), "job")
 		require.NoError(t, err)
