@@ -52,7 +52,7 @@ func testReportRecovery(t *testing.T, offline, loseReply bool) {
 	reader.Close()
 	require.NoError(t, err)
 	require.Equal(t, "exact markdown\n9007199254740993", string(data))
-	report.Task = "changed"
+	report.TaskTitle = "changed"
 	_, err = a.Report(context.Background(), report)
 	require.Error(t, err)
 	require.Len(t, fake.requests, 1)

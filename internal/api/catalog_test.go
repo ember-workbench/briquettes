@@ -36,7 +36,7 @@ func TestConfiguredSubmissionNeedsNoCredential(t *testing.T) {
 	for _, token := range []string{"", "secret"} {
 		jobs, capture := configuredJobs(t)
 		w := httptest.NewRecorder()
-		NewHandler(jobs, Config{Token: token, Catalog: jobs.Catalog}).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/jobs", strings.NewReader(`{"repository":"project","workflow":"software-change","inputs":{"task":"fix","working_branch":"fix/task"}}`)))
+		NewHandler(jobs, Config{Token: token, Catalog: jobs.Catalog}).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/jobs", strings.NewReader(`{"repository":"project","workflow":"software-change","inputs":{"task_title":"fix","working_branch":"fix/task"}}`)))
 		require.Equal(t, 202, w.Code, w.Body.String())
 		require.Len(t, capture.executions, 1)
 	}

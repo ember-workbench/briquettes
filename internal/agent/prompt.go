@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/ember-workbench/briquettes/internal/harness"
 )
 
@@ -15,7 +16,10 @@ func BuildPrompt(input AgentContext, runtime InvocationContext) string {
 	var b strings.Builder
 	fmt.Fprint(&b, "Execution protocol:\nReturn the requested structured response. The worker owns commits, pushes, and pull requests; do not perform those operations yourself.\n")
 	if runtime.ResultContract == harness.ResultReview {
-		fmt.Fprint(&b, "Review the supplied exact candidate. You may edit files to address findings. Return a proposed commit_message, including when no edits are needed.\n")
+		fmt.Fprint(&b, "Review the supplied exact candidate. You may edit files to address findings. Return a proposed commit_title, including when no edits are needed.\n")
+	}
+	if runtime.ResultContract != harness.ResultReport {
+		fmt.Fprintf(&b, "Return a single-line Conventional Commit commit_title (at most %d UTF-8 bytes) and a summary explaining the work and validation. The worker includes the summary and any returned review feedback in the commit body, including when there are no file changes.\n", gitops.CommitTitleLimit)
 	}
 	fmt.Fprintln(&b)
 	for _, file := range runtime.InstructionFiles {
@@ -24,7 +28,10 @@ func BuildPrompt(input AgentContext, runtime InvocationContext) string {
 	if strings.TrimSpace(input.Instructions) != "" {
 		fmt.Fprintf(&b, "Step instructions:\n%s\n\n", input.Instructions)
 	}
-	fmt.Fprintf(&b, "Task data:\n%s\n", input.Task)
+	fmt.Fprintf(&b, "Task title:\n%s\n", input.TaskTitle)
+	if strings.TrimSpace(input.TaskDescription) != "" {
+		fmt.Fprintf(&b, "\nTask description:\n%s\n", input.TaskDescription)
+	}
 	if input.IssueURL != "" {
 		fmt.Fprintf(&b, "\nTrollee issue reference:\n%s\n", input.IssueURL)
 	}

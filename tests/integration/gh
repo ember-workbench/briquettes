@@ -21,7 +21,7 @@ if (args[0]==='api') {
   const fields={};for(let n=0;n<args.length;n++)if(args[n]==='-f'){const field=args[++n],split=field.indexOf('=');fields[field.slice(0,split)]=field.slice(split+1);}
   const file=prPath(fields.head);if(fs.existsSync(file))throw new Error('HTTP 422: PR already exists');
   const number=1+Buffer.from(fields.head).reduce((sum,c)=>(sum*31+c)%1000000,0);
-  const data={number,head:fields.head,base:fields.base};fs.writeFileSync(file,JSON.stringify(data));emit(pull(data));
+  const data={number,head:fields.head,base:fields.base,title:fields.title,body:fields.body};fs.writeFileSync(file,JSON.stringify(data));emit(pull(data));
  } else if (endpoint.includes('/commits/')) {
   const sha=endpoint.split('/commits/')[1].split('/')[0],run=id(sha),result=conclusion(sha);
   if (endpoint.includes('/check-runs?')) {

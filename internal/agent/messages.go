@@ -13,7 +13,8 @@ import (
 type AgentContext struct {
 	Instructions     string                `json:"instructions,omitempty"`
 	InstructionFiles []string              `json:"instruction_files,omitempty"`
-	Task             string                `json:"task"`
+	TaskTitle        string                `json:"task_title"`
+	TaskDescription  string                `json:"task_description,omitempty"`
 	IssueURL         string                `json:"issue_url,omitempty"`
 	Feedback         string                `json:"feedback,omitempty"`
 	Repository       string                `json:"repository,omitempty"`
@@ -54,15 +55,15 @@ type InstructionFile struct {
 }
 
 type ImplementationResult struct {
-	Outcome       string `json:"outcome"`
-	Summary       string `json:"summary"`
-	CommitMessage string `json:"commit_message"`
+	Outcome     string `json:"outcome"`
+	Summary     string `json:"summary"`
+	CommitTitle string `json:"commit_title"`
 }
 type AgentReviewResult struct {
-	Outcome       string `json:"outcome"`
-	Summary       string `json:"summary"`
-	Feedback      string `json:"feedback"`
-	CommitMessage string `json:"commit_message"`
+	Outcome     string `json:"outcome"`
+	Summary     string `json:"summary"`
+	Feedback    string `json:"feedback"`
+	CommitTitle string `json:"commit_title"`
 }
 type ReportResult struct {
 	Outcome string       `json:"outcome"`

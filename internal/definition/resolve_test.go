@@ -54,7 +54,7 @@ func (c *fixtureCatalog) Resolve(id, name string, inputs map[string]string) (Exe
 }
 
 func jobInputs() map[string]string {
-	return map[string]string{"task": "fix", "repository": "https://github.com/example/project.git", "base_branch": "main", "working_branch": "feature/task"}
+	return map[string]string{"task_title": "fix", "repository": "https://github.com/example/project.git", "base_branch": "main", "working_branch": "feature/task"}
 }
 
 func TestResolveExplicitBranch(t *testing.T) {
@@ -68,9 +68,9 @@ func TestResolveExplicitBranch(t *testing.T) {
 	}
 	oldDigest := e.Digest
 	d := c.workflows["software-change"]
-	d.Steps[0].With["task"] = operations.Binding{Value: json.RawMessage(`"changed"`)}
+	d.Steps[0].With["task_title"] = operations.Binding{Value: json.RawMessage(`"changed"`)}
 	c.workflows[d.Name] = d
-	if string(e.Definition.Steps[0].With["task"].Value) != "" || e.Digest != oldDigest {
+	if string(e.Definition.Steps[0].With["task_title"].Value) != "" || e.Digest != oldDigest {
 		t.Fatal("snapshot mutated")
 	}
 }
@@ -114,11 +114,11 @@ func TestResolveRejectsInvalidContract(t *testing.T) {
 			case "unknown":
 				in["typo"] = "value"
 			case "missing":
-				delete(in, "task")
+				delete(in, "task_title")
 			case "capability":
 				delete(c.workers, "github")
 			case "binding":
-				d.Steps[0].With["task"] = operations.Binding{From: "steps.review.feedback"}
+				d.Steps[0].With["task_title"] = operations.Binding{From: "steps.review.feedback"}
 			case "route":
 				for n := range d.Steps {
 					if d.Steps[n].ID == "checks" {
@@ -140,7 +140,7 @@ func TestResolveRejectsInvalidContract(t *testing.T) {
 
 func TestResolveRejectsOversizeInput(t *testing.T) {
 	in := jobInputs()
-	in["task"] = strings.Repeat("x", 16*1024+1)
+	in["task_title"] = strings.Repeat("x", 16*1024+1)
 	if _, err := testCatalog(t).Resolve("job", "software-change", in); err == nil {
 		t.Fatal("accepted oversized input")
 	}
@@ -155,7 +155,7 @@ func TestWorkflowOwnsBranchRequirements(t *testing.T) {
 			t.Fatal("missing input accepted", key)
 		}
 	}
-	_, err := c.Resolve("job", "report-fixture", map[string]string{"task": "investigate"})
+	_, err := c.Resolve("job", "report-fixture", map[string]string{"task_title": "investigate"})
 	if err != nil {
 		t.Fatal(err)
 	}

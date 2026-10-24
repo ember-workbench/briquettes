@@ -57,11 +57,21 @@ func executeCodeVisit(ctx workflow.Context, step definition.Step, operation oper
 	if err != nil {
 		return output, err
 	}
-	var message string
-	if err := json.Unmarshal(output.Exports[operations.FieldCommitMessage], &message); err != nil {
-		return output, err
+	var title, summary, feedback string
+	for _, field := range []struct {
+		key         string
+		destination *string
+	}{
+		{operations.FieldCommitTitle, &title}, {operations.FieldSummary, &summary}, {operations.FieldFeedback, &feedback},
+	} {
+		if raw, ok := output.Exports[field.key]; ok {
+			if err := json.Unmarshal(raw, field.destination); err != nil {
+				return output, err
+			}
+		}
 	}
-	if err := gitops.ValidateCommitMessage(message); err != nil {
+	message, err := gitops.FormatCommitMessage(title, summary, feedback)
+	if err != nil {
 		return output, temporal.NewNonRetryableApplicationError(err.Error(), gitops.ValidationErrorType, nil)
 	}
 	var committed gitops.CommitResult

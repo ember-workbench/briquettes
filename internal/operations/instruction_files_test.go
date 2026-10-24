@@ -14,7 +14,7 @@ func TestAgentInstructionFilesBinding(t *testing.T) {
 	for _, kind := range []string{"implementation", "review", "report"} {
 		t.Run(kind, func(t *testing.T) {
 			step := definition.Step{Worker: "worker", Operation: "agent.run", With: map[string]operations.Binding{
-				"result_contract": literal(kind), "instructions": literal("step guidance"), "task": literal("task"),
+				"result_contract": literal(kind), "instructions": literal("step guidance"), "task_title": literal("task_title"),
 				"instruction_files": literal([]string{"team-guide.txt", "docs/role-guidance.md"}),
 			}}
 			_, input, err := operations.BuildInput(step.Operation, step.With, execution.Invocation{}, operations.BindingState{Workflow: "software-change"})
@@ -33,7 +33,7 @@ func TestAgentInstructionFilesBinding(t *testing.T) {
 func TestInstructionFilesRejectInvalidBindings(t *testing.T) {
 	for _, files := range []any{"WORKFLOW.md", []int{1}, []string{""}, []string{"../outside.md"}, []string{"/tmp/outside.md"}, []string{"docs/../outside.md"}, []string{"docs\\guide.md"}, []string{"."}} {
 		step := definition.Step{Operation: "agent.run", With: map[string]operations.Binding{
-			"result_contract": literal("report"), "instructions": literal("instructions"), "task": literal("task"), "instruction_files": literal(files),
+			"result_contract": literal("report"), "instructions": literal("instructions"), "task_title": literal("task_title"), "instruction_files": literal(files),
 		}}
 		_, _, err := operations.BuildInput(step.Operation, step.With, execution.Invocation{}, operations.BindingState{})
 		require.Error(t, err, "invalid instruction_files: %v", files)

@@ -28,11 +28,11 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   const fetch=async(path,options={})=>{
     const url=new URL(path,"http://localhost");let body;
     if(url.pathname==="/api/repositories")body={items:[{id:"homelab",url:"https://github.com/example/homelab.git",base_branch:"main",workflows:["maintenance"]},{id:"empty",url:"https://github.com/example/empty.git",base_branch:"main",workflows:["maintenance"]}],next_cursor:""};
-    else if(url.pathname.endsWith("/workflows"))body={items:[{id:"maintenance",template:"software-change",inputs:{task:{type:"string",required:true},working_branch:{type:"git_branch",required:true}}}]};
+    else if(url.pathname.endsWith("/workflows"))body={items:[{id:"maintenance",template:"software-change",inputs:{task_title:{type:"string",required:true},task_description:{type:"string",required:false},working_branch:{type:"git_branch",required:true}}}]};
     else if(url.pathname==="/api/jobs"&&options.method==="POST"){submitted=JSON.parse(options.body);body={job_id:submitted.job_id,status_url:"/api/jobs/"+submitted.job_id};}
     else if(url.pathname==="/api/jobs"){
       const cursor=url.searchParams.get("cursor");pages.push(cursor);
-      const items=url.searchParams.get("repository").includes("/empty.git")?[]:cursor==="0"?[{id:"old",workflow:"maintenance",state:"completed",started_at:"2026-10-20T00:00:00Z"}]:cursor==="1"?[{id:"new",workflow:"maintenance",state:"completed",started_at:"2026-10-23T00:00:00Z"}]:[];
+      const items=url.searchParams.get("repository").includes("/empty.git")?[]:cursor==="0"?[{id:"old",accepted_snapshot:{inputs:{task:"Old task"}},workflow:"maintenance",state:"completed",started_at:"2026-10-20T00:00:00Z"}]:cursor==="1"?[{id:"new",accepted_snapshot:{inputs:{task_title:"New title",task_description:"Long description"}},workflow:"maintenance",state:"completed",started_at:"2026-10-23T00:00:00Z"}]:[];
       body={items,next_cursor:cursor==="0"?"1":"2"};
     } else if(url.pathname.endsWith("/history"))body={job:{id:url.pathname.split("/")[3],workflow:"maintenance",state:"completed"},executions:[],visits:[],attempts:[],sessions:[]};
     else body={job_id:url.pathname.split("/").at(-1),state:"completed"};
@@ -44,12 +44,16 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   t.after(()=>{for(const [key,value]of previous){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}listeners.pagehide?.();});
   await import("./static/app.mjs");await settle();
   assert.equal(location.pathname,"/repositories/homelab/runs/new");assert(pages.includes("1"));assert.equal(nodes.get("title").textContent,"new");
+  assert.deepEqual(nodes.get("runs").children.map(run=>run.children.find(child=>child.className==="run-title").textContent),["New title","Old task"]);
   nodes.get("repository").onchange({target:{value:"empty"}});await settle();
   assert.equal(location.pathname,"/repositories/empty/runs");assert.equal(nodes.get("empty-state").hidden,false);assert.equal(nodes.get("empty-new-run").hidden,false);
   await nodes.get("empty-new-run").onclick();await settle();
   assert.equal(nodes.get("run-dialog").open,true);assert.equal(nodes.get("workflow-select").value,"maintenance");
-  const fields=nodes.get("run-inputs").querySelectorAll("[data-workflow-input]");fields.find(f=>f.name==="task").value="Fix it";fields.find(f=>f.name==="working_branch").value="fix/task";
+  const fields=nodes.get("run-inputs").querySelectorAll("[data-workflow-input]");fields.find(f=>f.name==="task_title").value="Fix it";fields.find(f=>f.name==="working_branch").value="fix/task";
+  assert.equal(fields[0].name,"task_title");assert.equal(fields[0].tagName,"INPUT");
+  assert.equal(fields[1].name,"task_description");assert.equal(fields[1].tagName,"TEXTAREA");assert.equal(fields[1].required,false);
+  fields[1].value="First line\n第二行";
   await nodes.get("run-form").onsubmit({preventDefault(){}});await settle();
-  assert.equal(submitted.repository,"empty");assert.equal(submitted.workflow,"maintenance");assert.equal(submitted.inputs.task,"Fix it");assert.equal(nodes.get("run-dialog").open,false);assert(location.pathname.startsWith("/repositories/empty/runs/"));
+  assert.equal(submitted.inputs.task_description,"First line\n第二行");assert.equal(submitted.repository,"empty");assert.equal(submitted.workflow,"maintenance");assert.equal(submitted.inputs.task_title,"Fix it");assert.equal(nodes.get("run-dialog").open,false);assert(location.pathname.startsWith("/repositories/empty/runs/"));
   location.pathname="/repositories/homelab/runs/old";listeners.popstate();await settle();assert.equal(nodes.get("title").textContent,"old");
 });

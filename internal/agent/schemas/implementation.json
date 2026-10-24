@@ -1,1 +1,1 @@
-{"type":"object","properties":{"summary":{"type":"string"},"commit_message":{"type":"string"}},"required":["summary","commit_message"],"additionalProperties":false}
+{"type":"object","properties":{"summary":{"type":"string"},"commit_title":{"type":"string"}},"required":["summary","commit_title"],"additionalProperties":false}

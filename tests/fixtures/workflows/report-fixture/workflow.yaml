@@ -5,7 +5,7 @@ outcomes: [reported]
 inputs:
   repository: {type: repository_url}
   base_branch: {type: git_branch}
-  task: {type: string, required: true}
+  task_title: {type: string, required: true}
   issue_url: {type: url}
 defaults:
   on_limit: end:reported
@@ -16,7 +16,7 @@ steps:
     with:
       result_contract: {value: report}
       instructions: {value: Investigate the task and return a report.}
-      task: {from: inputs.task}
+      task_title: {from: inputs.task_title}
       issue_url: {from: inputs.issue_url, default: ""}
     routes:
       completed: end:reported

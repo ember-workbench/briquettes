@@ -113,8 +113,9 @@ function agentText(value) {
       parts.push(
         parsed.approved ? "Review: approved" : "Review: changes requested",
       );
-    if (typeof parsed.commit_message === "string" && parsed.commit_message)
-      parts.push("Commit: " + parsed.commit_message);
+    const commitTitle = parsed.commit_title ?? parsed.commit_message;
+    if (typeof commitTitle === "string" && commitTitle)
+      parts.push("Commit: " + commitTitle);
     return parts.join("\n\n");
   }
   return typeof value === "string" ? value : "";

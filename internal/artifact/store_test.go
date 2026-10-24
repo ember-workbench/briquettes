@@ -62,12 +62,12 @@ func TestReceiptInputIdentityAndPartialWrite(t *testing.T) {
 	if err != nil || found {
 		t.Fatal(found, err)
 	}
-	want := agent.ImplementationResult{Outcome: "completed", CommitMessage: "fix: example"}
+	want := agent.ImplementationResult{Outcome: "completed", CommitTitle: "fix: example"}
 	if err := s.SaveReceipt(ctx, inv, "input", want); err != nil {
 		t.Fatal(err)
 	}
 	found, err = s.LoadReceipt(ctx, inv, "input", &result)
-	if err != nil || !found || result.CommitMessage != want.CommitMessage {
+	if err != nil || !found || result.CommitTitle != want.CommitTitle {
 		t.Fatal(found, result, err)
 	}
 	if _, err := s.LoadReceipt(ctx, inv, "different", &result); err == nil {

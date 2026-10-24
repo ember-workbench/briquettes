@@ -68,11 +68,14 @@ docker compose run --rm client \
   --repository homelab \
   --branch feature/requested-change \
   --issue-url https://trollee.example/issues/123 --wait \
-  'Implement the requested change'
+  --title 'Implement the requested change' \
+  --description 'Follow the acceptance criteria in the linked issue.'
 ```
 
 Use `--a2a` for A2A submission. The software-change example requires `--branch`;
 other workflows follow their declared input requirements and defaults.
+Use `--title` for the task title and optional `--description` for detailed task
+context; positional task text is no longer accepted.
 The optional issue URL is explicit prompt
 context. An agent accesses it only through tools supplied by its deployment.
 
@@ -134,7 +137,7 @@ curl -fsS http://localhost:8000/api/jobs -H 'Content-Type: application/json' -d 
   "workflow": "maintenance",
   "inputs": {
     "working_branch": "feature/requested-change",
-    "task": "Implement the requested change",
+    "task_title": "Implement the requested change",
     "issue_url": "https://trollee.example/issues/123"
   }
 }'
@@ -155,7 +158,7 @@ differs. Temporal's history retention bounds this deduplication window.
 The A2A agent card is at `/.well-known/agent-card.json`. A2A 0.3 supports
 `message/send`, `tasks/get`, and `tasks/cancel`, asynchronously. Supply
 `metadata.factory.repository`, `metadata.factory.workflow`, and `metadata.factory.inputs` in `message/send`.
-Inputs are explicit in both transports; message text does not populate `task`.
+Inputs are explicit in both transports; message text does not populate `task_title`.
 Reusing a `messageId` produces the same job ID. Result metadata contains the same
 factory status as HTTP.
 
@@ -250,8 +253,10 @@ IDs, optional `job_id`, and `inputs`. The API resolves the named workflow's
 `template`, replaces any configured agent-step instructions, and injects the
 repository URL and base branch. Callers cannot override those two values. The
 workflow validates required fields, types, defaults, and unknown inputs before
-Temporal starts. The software-change template asks the caller for task and working
-branch; issue URL is optional.
+Temporal starts. The software-change template asks the caller for a required task title and working
+branch; task description and issue URL are optional. Both task fields enter coder
+and reviewer prompts. The task title supplies the PR title; the implementation
+summary supplies its body. The dashboard uses the task title as the run label.
 
 The API loads `FACTORY_CONFIG` (default `config/factory.yaml`) and
 `WORKFLOW_TEMPLATE_DIR` (default `config/workflow-templates`) at startup. Workers
@@ -304,14 +309,17 @@ Coder and reviewer have separate volumes and exchange published Git references,
 never local paths or implicit workspace mutations. CI echoes its inspected
 candidate so a configured rejection edge can pass that SHA into a new coder visit.
 
-Implementation and review agents propose a structured summary and commit message.
+Implementation and review agents propose a structured summary and commit title.
 Review also returns its approval decision and feedback, and may edit the candidate.
 After the agent answer is durably accepted, the orchestrator always schedules
 mechanical commit and push activities on that worker, each with its own retry
 boundary. Neither operation invokes AI; a commit/push failure does not rerun the
 agent. Workflow YAML cannot configure, omit, or reorder those completion activities.
-Report-only agents do not commit or push. A no-change completion reuses HEAD.
-The completed step exports `candidate`, `commit_message`, and `working_branch`
+Report-only agents do not commit or push. A no-change completion creates an empty commit.
+The worker formats each message as the agent's `commit_title`, a blank line,
+`Summary:`, and the summary, followed by a `Review feedback:` section when present.
+Commit retries recover the same commit rather than creating another child.
+The completed step exports `candidate`, `commit_title`, and `working_branch`
 alongside the agent's summary and review feedback. The candidate carries the exact
 commit SHA for checks. Commit verifies a clean worktree, while ignored build
 products may remain. No full-worktree archive or Git bundle is created.
@@ -463,3 +471,16 @@ Registry access follows Trollee's existing no-login setup; tests need no model,
 GitHub, or registry credentials. Verbose build/integration output is printed only
 on failure. Reproduce the integration job locally with
 `TEST_NAMESPACE=local-check scripts/ci-integration.sh`.
+
+### Upgrading task and agent contracts
+
+Drain running jobs before upgrading API, orchestrator, workers, CLI, and workflow
+configuration together. Submissions now use `task_title` and optional
+`task_description`; code agents return `commit_title`. Legacy submission aliases
+and replay/resumption of old in-flight executions are not supported by this
+change. Stored historical runs remain readable.
+
+The workflow checks CI before review. Every successful review now pushes a new
+commit, including approval without edits. Earlier checks describe the reviewed
+input SHA, and do not certify the final review commit. Post-review CI remains a
+separate workflow decision.

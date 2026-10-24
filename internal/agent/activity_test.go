@@ -65,7 +65,7 @@ func (f *fakeHarness) Run(_ context.Context, r harness.Request) (string, error) 
 	if f.response != "" {
 		return f.response, nil
 	}
-	return `{"summary":"implemented","commit_message":"fix: task"}`, nil
+	return `{"summary":"implemented","commit_title":"fix: task"}`, nil
 }
 
 func agentFixture(t *testing.T) (*Activities, *fakeHarness, ImplementationInput) {
@@ -74,7 +74,7 @@ func agentFixture(t *testing.T) (*Activities, *fakeHarness, ImplementationInput)
 	store, _ := artifact.New(t.TempDir())
 	fake := &fakeHarness{}
 	a := &Activities{Harness: fake, Workspaces: manager, Receipts: store, Publisher: store}
-	input := ImplementationInput{Invocation: execution.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "flow"}, AgentContext: AgentContext{Instructions: "Implement", Task: "fix slugify", IssueURL: "https://trollee.example/issues/123", ResultContract: "implementation"}}
+	input := ImplementationInput{Invocation: execution.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "flow"}, AgentContext: AgentContext{Instructions: "Implement", TaskTitle: "fix slugify", IssueURL: "https://trollee.example/issues/123", ResultContract: "implementation"}}
 	return a, fake, input
 }
 
@@ -88,7 +88,7 @@ func TestAgentLostReplyUsesReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fake.requests) != 1 || first != second || second.CommitMessage != "fix: task" {
+	if len(fake.requests) != 1 || first != second || second.CommitTitle != "fix: task" {
 		t.Fatal("agent was repeated", first, second, len(fake.requests))
 	}
 }
@@ -154,16 +154,18 @@ func TestAgentRejectsWrongModeAndMessage(t *testing.T) {
 		t.Fatal("wrong mode accepted")
 	}
 	input.ResultContract = "implementation"
-	fake.response = `{"summary":"done"}`
-	if _, err := a.Implement(context.Background(), input); err == nil {
-		t.Fatal("missing commit message accepted")
+	for _, response := range []string{`{"summary":"done"}`, `{"summary":"done","commit_message":"fix: old"}`, `{"summary":"done","commit_title":"fix: one\ntwo"}`} {
+		fake.response = response
+		if _, err := a.Implement(context.Background(), input); err == nil {
+			t.Fatal("invalid commit title accepted", response)
+		}
 	}
 }
 
 func TestReviewDoesNotPrepareMissingCheckout(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	a.Checkouts = &gitops.Client{}
-	fake.response = `{"commit_message":"fix: review","summary":"reviewed","approved":true}`
+	fake.response = `{"commit_title":"fix: review","summary":"reviewed","approved":true}`
 	review := AgentReviewInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	review.ResultContract = "review"
 	review.Candidate = &gitops.CandidateRef{Commit: "candidate"}
@@ -195,7 +197,7 @@ func reviewFixture(t *testing.T) (*Activities, *fakeHarness, AgentReviewInput, *
 	inv.StepID = "review"
 	checkout, err := reviewer.Checkout(ctx, gitops.CheckoutInput{Invocation: workspace.PhaseInvocation(inv, workspace.PhaseCheckout), Workspace: workspace.For(inv, inv.WorkerID), Candidate: &committed.Candidate})
 	require.NoError(t, err)
-	review := AgentReviewInput{Invocation: inv, Workspace: checkout.Workspace, AgentContext: AgentContext{ResultContract: "review", Task: "task", Instructions: "review", Candidate: &committed.Candidate}}
+	review := AgentReviewInput{Invocation: inv, Workspace: checkout.Workspace, AgentContext: AgentContext{ResultContract: "review", TaskTitle: "task_title", Instructions: "review", Candidate: &committed.Candidate}}
 	review.StepID = "review"
 	return a, fake, review, reviewer, filepath.Join(root, "remote.git")
 }
@@ -207,13 +209,13 @@ func TestReviewValidatesDecisionAndCandidateChecks(t *testing.T) {
 		t.Fatal("mismatched CI accepted")
 	}
 	review.Checks.CandidateCommit = review.Candidate.Commit
-	for _, response := range []string{`{"commit_message":"fix: review","summary":"reviewed","approved":false,"feedback":""}`, `{"summary":"reviewed","feedback":"fix"}`, `not json`} {
+	for _, response := range []string{`{"commit_title":"fix: review","summary":"reviewed","approved":false,"feedback":""}`, `{"summary":"reviewed","feedback":"fix"}`, `{"summary":"reviewed","approved":true,"commit_message":"fix: old"}`, `{"summary":"reviewed","approved":true,"commit_title":"fix: one\ntwo"}`, `not json`} {
 		fake.response = response
 		if _, err := a.Review(context.Background(), review); err == nil {
 			t.Fatal("invalid decision accepted", response)
 		}
 	}
-	fake.response = `{"commit_message":"fix: review","summary":"reviewed","approved":false,"feedback":"fix correctness"}`
+	fake.response = `{"commit_title":"fix: review","summary":"reviewed","approved":false,"feedback":"fix correctness"}`
 	out, err := a.Review(context.Background(), review)
 	if err != nil || out.Outcome != "changes_requested" {
 		t.Fatal(out, err)
@@ -248,7 +250,7 @@ func (h *notesHarness) Run(_ context.Context, r harness.Request) (string, error)
 	if h.calls == 1 {
 		return "", errors.New("interrupted review")
 	}
-	return `{"commit_message":"fix: review","summary":"reviewed","approved":true,"feedback":""}`, nil
+	return `{"commit_title":"fix: review","summary":"reviewed","approved":true,"feedback":""}`, nil
 }
 func TestReviewPreservesNotesAcrossRetryAndCandidateReplacement(t *testing.T) {
 	a, _, review, checkout, remote := reviewFixture(t)
@@ -349,7 +351,7 @@ func (h *editingReviewHarness) Run(_ context.Context, request harness.Request) (
 	if data, err := os.ReadFile(file); err != nil || string(data) != "reviewer change" {
 		return "", errors.New("partial reviewer edits lost")
 	}
-	return `{"summary":"fixed finding","approved":false,"feedback":"finish follow-up","commit_message":"fix: review finding"}`, nil
+	return `{"summary":"fixed finding","approved":false,"feedback":"finish follow-up","commit_title":"fix: review finding"}`, nil
 }
 
 func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
@@ -372,9 +374,9 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 	require.Equal(t, input.Candidate.Commit, gitCommand(t, repo, "rev-parse", "HEAD"), "agent must not commit")
 	inv := input.Invocation
 	inv = workspace.PhaseInvocation(input.Invocation, workspace.PhaseCommit)
-	committed, err := git.Commit(ctx, gitops.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: answer.CommitMessage})
+	committed, err := git.Commit(ctx, gitops.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: answer.CommitTitle})
 	require.NoError(t, err)
-	recovered, err := git.Commit(ctx, gitops.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: answer.CommitMessage})
+	recovered, err := git.Commit(ctx, gitops.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: answer.CommitTitle})
 	require.NoError(t, err)
 	require.Equal(t, committed, recovered)
 	require.NotEqual(t, input.Candidate.Commit, committed.Candidate.Commit)
@@ -394,13 +396,13 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "reviewer change", gitCommand(t, lease.Path(), "show", "HEAD:review-fix.txt"))
 	lease.Close()
-	// A review with no further edits reuses its input SHA and survives commit retry.
+	// A review with no further edits creates a child and survives commit retry.
 	git = coder
 	inv = workspace.PhaseInvocation(inv, workspace.PhaseCommit)
 	input.Workspace = checkout.Workspace
 	unchanged, err := git.Commit(ctx, gitops.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: "review: no further changes"})
 	require.NoError(t, err)
-	require.Equal(t, committed.Candidate, unchanged.Candidate)
+	require.NotEqual(t, committed.Candidate.Commit, unchanged.Candidate.Commit)
 	again, err := git.Commit(ctx, gitops.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: "review: no further changes"})
 	require.NoError(t, err)
 	require.Equal(t, unchanged, again)

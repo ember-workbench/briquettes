@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -42,12 +41,16 @@ func run() (int, error) {
 	workingBranch := flag.String("branch", "", "Workflow working branch input")
 	issueURL := flag.String("issue-url", "", "Trollee issue URL")
 	id := flag.String("id", "", "Stable HTTP job ID or A2A message ID for deduplication")
+	title := flag.String("title", "", "Task title")
+	description := flag.String("description", "", "Optional task description")
 	flag.Parse()
+	if flag.NArg() != 0 {
+		return 0, fmt.Errorf("use --title and optional --description instead of positional task text")
+	}
 
 	if *repository == "" || *workflowName == "" {
 		return 0, fmt.Errorf("--repository and --workflow are required")
 	}
-	task := strings.Join(flag.Args(), " ")
 	jobs, err := newJobClient(*url, *useA2A)
 	if err != nil {
 		return 0, err
@@ -57,12 +60,7 @@ func run() (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Hour)
 	defer cancel()
 
-	inputs := map[string]string{}
-	for key, value := range map[string]string{operations.FieldTask: task, operations.FieldIssueURL: *issueURL, operations.FieldWorkingBranch: *workingBranch} {
-		if value != "" {
-			inputs[key] = value
-		}
-	}
+	inputs := taskInputs(*title, *description, *workingBranch, *issueURL)
 	submission, err := jobs.submit(ctx, factoryapi.Request{RepositoryID: *repository, ID: *id, Workflow: *workflowName, Inputs: inputs})
 	if err != nil {
 		return 0, err
@@ -120,4 +118,14 @@ func printJSON(value any) error {
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
 	return encoder.Encode(value)
+}
+
+func taskInputs(title, description, branch, issueURL string) map[string]string {
+	inputs := map[string]string{}
+	for key, value := range map[string]string{operations.FieldTaskTitle: title, operations.FieldTaskDescription: description, operations.FieldIssueURL: issueURL, operations.FieldWorkingBranch: branch} {
+		if value != "" {
+			inputs[key] = value
+		}
+	}
+	return inputs
 }

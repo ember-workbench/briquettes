@@ -123,7 +123,7 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
     volumes:
       - reviewer-workspaces:/workspaces
-      - mock-git:/fixtures:ro
+      - mock-git:/fixtures
 
   github:
     <<: *worker

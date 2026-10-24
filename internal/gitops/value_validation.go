@@ -16,13 +16,13 @@ func (e *ValidationError) Error() string { return e.Message }
 // ValidationErrorType is the stable activity error category for invalid Git input.
 const ValidationErrorType = "InvalidGitOperation"
 
-// CommitMessageLimit bounds agent-proposed and mechanically accepted messages.
-const CommitMessageLimit = 8 * 1024
+// CommitMessageLimit bounds complete mechanically accepted messages.
+const CommitMessageLimit = 34 * 1024
 
-// ValidateCommitMessage accepts the same text from agents and mechanical commits.
+// ValidateCommitMessage validates the complete subject and body supplied to Git.
 func ValidateCommitMessage(message string) error {
 	if !utf8.ValidString(message) || strings.TrimSpace(message) == "" || len(message) > CommitMessageLimit || strings.ContainsRune(message, 0) {
-		return &ValidationError{"commit_message must be nonblank UTF-8 text, at most 8 KiB, without NUL bytes"}
+		return &ValidationError{"commit_message must be nonblank UTF-8 text, at most 34 KiB, without NUL bytes"}
 	}
 	return nil
 }

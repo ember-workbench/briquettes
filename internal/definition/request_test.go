@@ -42,17 +42,17 @@ func TestInputNamesAreWorkflowDefined(t *testing.T) {
 	d := c.workflows["report-fixture"]
 	d.Inputs = map[string]InputDeclaration{"request": {Type: "string", Required: true}}
 	delete(d.Steps[0].With, "issue_url")
-	d.Steps[0].With["task"] = operations.Binding{From: "inputs.request"}
+	d.Steps[0].With["task_title"] = operations.Binding{From: "inputs.request"}
 	id, workflow, inputs := "job", d.Name, map[string]string{"request": "investigate"}
 	e, err := Resolve(id, workflow, inputs, d, WorkflowSource{}, c.workers)
 	require.NoError(t, err)
 	_, input, err := operations.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, execution.Invocation{}, operations.BindingState{Inputs: e.Inputs})
 	require.NoError(t, err)
-	require.Equal(t, "investigate", input.(agent.ReportInput).Task)
-	inputs = map[string]string{"task": "undeclared"}
+	require.Equal(t, "investigate", input.(agent.ReportInput).TaskTitle)
+	inputs = map[string]string{"task_title": "undeclared"}
 	_, err = Resolve(id, workflow, inputs, d, WorkflowSource{}, c.workers)
 	require.Error(t, err)
-	d.Steps[0].With["task"] = operations.Binding{From: "request.unknown"}
+	d.Steps[0].With["task_title"] = operations.Binding{From: "request.unknown"}
 	inputs = map[string]string{"request": "investigate"}
 	_, err = Resolve(id, workflow, inputs, d, WorkflowSource{}, c.workers)
 	require.Error(t, err)

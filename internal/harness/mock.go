@@ -28,16 +28,16 @@ func runStructuredMock(request Request) (string, error) {
 			return "", err
 		}
 		data, err := json.Marshal(struct {
-			Summary       string `json:"summary"`
-			CommitMessage string `json:"commit_message"`
+			Summary     string `json:"summary"`
+			CommitTitle string `json:"commit_title"`
 		}{"Implemented the fixture task", "fix: implement slugify requirements"})
 		return string(data), err
 	case ResultReview:
 		data, err := json.Marshal(struct {
-			Summary       string `json:"summary"`
-			Approved      bool   `json:"approved"`
-			Feedback      string `json:"feedback"`
-			CommitMessage string `json:"commit_message"`
+			Summary     string `json:"summary"`
+			Approved    bool   `json:"approved"`
+			Feedback    string `json:"feedback"`
+			CommitTitle string `json:"commit_title"`
 		}{"Reviewed the candidate", true, "Mock review approved the candidate after CI.", "fix: address review findings"})
 		return string(data), err
 	case ResultReport:

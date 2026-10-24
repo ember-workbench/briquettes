@@ -53,7 +53,7 @@ func configuredExecution(t *testing.T) definition.Execution {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return definition.Execution{JobID: "job", Request: definition.RequestContext{Workflow: d.Name}, Digest: "digest", Definition: d, Inputs: map[string]string{"repository": "https://github.com/a/b.git", "base_branch": "main", "working_branch": "factory/job", "task": "fix"}, Workers: map[string]definition.WorkerDescriptor{
+	return definition.Execution{JobID: "job", Request: definition.RequestContext{Workflow: d.Name}, Digest: "digest", Definition: d, Inputs: map[string]string{"repository": "https://github.com/a/b.git", "base_branch": "main", "working_branch": "factory/job", "task_title": "fix"}, Workers: map[string]definition.WorkerDescriptor{
 		"coder": {ID: "coder", Queue: "coder", Revision: "1", WorkspaceOwner: "coder"}, "reviewer": {ID: "reviewer", Queue: "reviewer", Revision: "1", WorkspaceOwner: "reviewer"}, "github": {ID: "github", Queue: "github", Revision: "1"},
 	}}
 }
@@ -98,7 +98,7 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 		}
 		s.implementations++
 		s.feedback = append(s.feedback, i.Feedback)
-		return agent.ImplementationResult{Outcome: "completed", Summary: "done", CommitMessage: "fix: task"}, nil
+		return agent.ImplementationResult{Outcome: "completed", Summary: "done", CommitTitle: "fix: task"}, nil
 	}, activity.RegisterOptions{Name: "ImplementV1"})
 	env.RegisterActivityWithOptions(func(_ context.Context, i gitops.CommitInput) (gitops.CommitResult, error) {
 		s.calls = append(s.calls, "commit")
@@ -150,7 +150,7 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 		if s.rejectReview {
 			out, feedback = "changes_requested", "fix the bug"
 		}
-		return agent.AgentReviewResult{Outcome: out, Summary: "reviewed", Feedback: feedback, CommitMessage: "fix: task"}, nil
+		return agent.AgentReviewResult{Outcome: out, Summary: "reviewed", Feedback: feedback, CommitTitle: "fix: task"}, nil
 	}, activity.RegisterOptions{Name: "ReviewV1"})
 }
 
@@ -219,7 +219,7 @@ func TestReportOperationSkipsGitActivities(t *testing.T) {
 	}, activity.RegisterOptions{Name: "ReportV1"})
 	e := configuredExecution(t)
 	e.Definition.Start = "investigate"
-	e.Definition.Steps = []definition.Step{{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]operations.Binding{"result_contract": {Value: json.RawMessage(`"report"`)}, "task": {Value: json.RawMessage(`"investigate"`)}}, Routes: map[string]string{"completed": "end:done"}}}
+	e.Definition.Steps = []definition.Step{{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]operations.Binding{"result_contract": {Value: json.RawMessage(`"report"`)}, "task_title": {Value: json.RawMessage(`"investigate"`)}}, Routes: map[string]string{"completed": "end:done"}}}
 	env.ExecuteWorkflow(Workflow, e)
 	require.NoError(t, env.GetWorkflowError())
 }
@@ -358,7 +358,7 @@ func TestConfiguredPRPlacement(t *testing.T) {
 		}
 	}
 	val := func(v string) operations.Binding { b, _ := json.Marshal(v); return operations.Binding{Value: b} }
-	e.Definition.Steps = append(e.Definition.Steps, definition.Step{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]operations.Binding{"result_contract": val("report"), "instructions": val("Investigate"), "task": val("task")}, Routes: map[string]string{"completed": "pull-request"}})
+	e.Definition.Steps = append(e.Definition.Steps, definition.Step{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]operations.Binding{"result_contract": val("report"), "instructions": val("Investigate"), "task_title": val("task_title")}, Routes: map[string]string{"completed": "pull-request"}})
 	s := &configuredScenario{}
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
@@ -378,7 +378,11 @@ func TestAgentCompletionPublishesWithIndependentRetries(t *testing.T) {
 			commits := 0
 			env.RegisterActivityWithOptions(func(_ context.Context, i gitops.CommitInput) (gitops.CommitResult, error) {
 				commits++
-				require.Equal(t, "fix: task", i.CommitMessage)
+				want := "fix: task\n\nSummary:\ndone"
+				if kind == "review" {
+					want = "fix: task\n\nSummary:\nreviewed\n\nReview feedback:\nlooks good"
+				}
+				require.Equal(t, want, i.CommitMessage)
 				if commits == 1 {
 					return gitops.CommitResult{}, errors.New("transient commit failure")
 				}
@@ -412,7 +416,7 @@ func TestAgentCompletionPublishesWithIndependentRetries(t *testing.T) {
 			var result execution.Result
 			require.NoError(t, env.GetWorkflowResult(&result))
 			require.JSONEq(t, `"factory/job"`, string(result.History[0].Result.Exports["working_branch"]))
-			require.JSONEq(t, `"fix: task"`, string(result.History[0].Result.Exports["commit_message"]))
+			require.JSONEq(t, `"fix: task"`, string(result.History[0].Result.Exports["commit_title"]))
 		})
 	}
 }

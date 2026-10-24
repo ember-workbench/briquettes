@@ -51,10 +51,10 @@ func TestCodeVisitPhaseRetries(t *testing.T) {
 				env.RegisterActivityWithOptions(func(_ context.Context, i agent.ImplementationInput) (agent.ImplementationResult, error) {
 					require.Equal(t, source, *i.Candidate)
 					err := record("agent", i.Invocation, i.Workspace)
-					return agent.ImplementationResult{Outcome: "completed", Summary: "done", CommitMessage: "fix: task"}, err
+					return agent.ImplementationResult{Outcome: "completed", Summary: "done", CommitTitle: "fix: task"}, err
 				}, activity.RegisterOptions{Name: agent.ImplementActivity})
 				env.RegisterActivityWithOptions(func(_ context.Context, i gitops.CommitInput) (gitops.CommitResult, error) {
-					require.Equal(t, "fix: task", i.CommitMessage)
+					require.Equal(t, "fix: task\n\nSummary:\ndone", i.CommitMessage)
 					err := record("commit", i.Invocation, i.Workspace)
 					return gitops.CommitResult{Outcome: "completed", Candidate: published}, err
 				}, activity.RegisterOptions{Name: gitops.CommitWorkspaceActivity})

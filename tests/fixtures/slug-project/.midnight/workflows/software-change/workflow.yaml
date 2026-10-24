@@ -13,9 +13,11 @@ inputs:
   working_branch:
     type: git_branch
     required: true
-  task:
+  task_title:
     type: string
     required: true
+  task_description:
+    type: string
   issue_url:
     type: url
 
@@ -38,7 +40,8 @@ steps:
       working_branch: {from: inputs.working_branch}
       candidate: {from: incoming.candidate}
       instruction_files: {value: [IMPLEMENT.md]}
-      task: {from: inputs.task}
+      task_title: {from: inputs.task_title}
+      task_description: {from: inputs.task_description, default: ""}
       issue_url: {from: inputs.issue_url, default: ""}
       feedback: {from: incoming.feedback, default: ""}
     routes:
@@ -51,7 +54,7 @@ steps:
     with:
       candidate: {from: incoming.candidate}
       base_branch: {from: inputs.base_branch}
-      title: {from: inputs.task}
+      title: {from: inputs.task_title}
       body: {from: incoming.summary}
     routes:
       completed: checks
@@ -79,7 +82,8 @@ steps:
     with:
       result_contract: {value: review}
       instruction_files: {value: [REVIEW.md]}
-      task: {from: inputs.task}
+      task_title: {from: inputs.task_title}
+      task_description: {from: inputs.task_description, default: ""}
       issue_url: {from: inputs.issue_url, default: ""}
       candidate: {from: steps.checks.candidate}
       checks: {from: steps.checks.checks}

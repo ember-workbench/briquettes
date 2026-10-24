@@ -35,7 +35,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	defer cancel()
 	api := env("API_SERVICE_URL", "http://localhost:18000")
 	id := fmt.Sprintf("recovery-%d", time.Now().UnixNano())
-	job := factoryapi.Request{RepositoryID: "project", ID: id, Workflow: "software-change", Inputs: map[string]string{"working_branch": "factory/" + id, "task": fixtureTask}}
+	job := factoryapi.Request{RepositoryID: "project", ID: id, Workflow: "software-change", Inputs: map[string]string{"working_branch": "factory/" + id, "task_title": "Implement Slugify", "task_description": fixtureTask}}
 	data, err := json.Marshal(job)
 	require.NoError(t, err)
 	// Workflow triggers are public even while worker history intake is authenticated.
@@ -89,7 +89,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 		if visit.Invocation.StepID == "implement" {
 			implementations++
 		}
-		if visit.Invocation.StepID == "implement" {
+		if visit.Invocation.StepID == "implement" || visit.Invocation.StepID == "review" {
 			require.NoError(t, json.Unmarshal(visit.Result.Exports["candidate"], &candidate))
 		}
 	}
@@ -97,6 +97,22 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.Len(t, prURLs, 2)
 	require.Equal(t, prURLs[0], prURLs[1])
 	require.Equal(t, candidate.Commit, trim(compose(t, "exec", "-T", "coder", "git", "--git-dir=/fixtures/repository.git", "rev-parse", "refs/heads/factory/"+id)))
+	gitArgs := []string{"exec", "-T", "coder", "git", "--git-dir=/fixtures/repository.git"}
+	gitOutput := func(args ...string) string {
+		return trim(compose(t, append(append([]string{}, gitArgs...), args...)...))
+	}
+	require.Equal(t, "fix: address review findings\n\nSummary:\nReviewed the candidate\n\nReview feedback:\nMock review approved the candidate after CI.", gitOutput("show", "-s", "--format=%B", candidate.Commit))
+	require.Equal(t, gitOutput("rev-parse", candidate.Commit+"^{tree}"), gitOutput("rev-parse", candidate.Commit+"^^{tree}"))
+	require.Equal(t, "3", gitOutput("rev-list", "--count", "main.."+candidate.Commit))
+	require.Equal(t, "fix: implement slugify requirements\n\nSummary:\nImplemented the fixture task", gitOutput("show", "-s", "--format=%B", candidate.Commit+"^"))
+	prData := compose(t, "exec", "-T", "github", "node", "-e", `const fs=require('fs');const file='/mock-state/pr-'+Buffer.from(process.argv[1]).toString('base64url')+'.json';process.stdout.write(fs.readFileSync(file,'utf8'));`, "factory/"+id)
+	var pr struct {
+		Title string `json:"title"`
+		Body  string `json:"body"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(prData), &pr))
+	require.Equal(t, "Implement Slugify", pr.Title)
+	require.Equal(t, "Implemented the fixture task", pr.Body)
 	finalWorkspace := visitWorkspace(t, "coder", workspace.ID{JobID: id, OwnerID: "coder", StepID: "implement", Visit: implementations})
 	require.NotEqual(t, originalWorkspace, finalWorkspace)
 	compose(t, "exec", "-T", "coder", "test", "!", "-e", finalWorkspace+"/recovery-marker")
@@ -110,7 +126,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	replay(t, ctx, temporalClient, id)
 	verifyCapturedHistory(t, ctx, api, id, queuedRecordIDs)
 	// A2A submits the same coding workflow with a separate job and branch.
-	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":%q}]},"metadata":{"factory":{"repository":"project","workflow":"software-change","inputs":{"working_branch":%q,"task":%q}}}}}`, id+"-a2a", fixtureTask, "factory/"+id+"-a2a", fixtureTask)
+	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":%q}]},"metadata":{"factory":{"repository":"project","workflow":"software-change","inputs":{"working_branch":%q,"task_title":%q}}}}}`, id+"-a2a", fixtureTask, "factory/"+id+"-a2a", fixtureTask)
 	response, err = apiPost(api+"/api/a2a", "application/json", bytes.NewBufferString(message))
 	require.NoError(t, err)
 	var rpc struct {

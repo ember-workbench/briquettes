@@ -102,7 +102,8 @@ An optional value may be absent; absence differs from an empty string. Defaults
 are checked against their declared types. Computed defaults (`default_from`)
 are unsupported. No working branch is generated automatically. The
 software-change template requires resolved `repository`, `base_branch`,
-`working_branch`, and `task`; only the latter two are supplied by the caller; `issue_url` is optional. Other workflows declare
+`working_branch`, and `task_title`; only the latter two are supplied by the caller;
+`task_description` and `issue_url` are optional. Other workflows declare
 their own inputs. Checkout preparation rejects a working branch equal to the
 base branch.
 
@@ -179,9 +180,9 @@ are available through bindings. Optional inputs are listed separately.
 
 | Operation / result contract | Required `with` fields | Optional `with` fields | Outcomes | Exports |
 | --- | --- | --- | --- | --- |
-| `agent.run` / `implementation` | `result_contract`, `task`, `repository`, `base_branch`, `working_branch` | `instructions`, `instruction_files`, `issue_url`, `feedback`, `candidate` | `completed` | `summary`, `commit_message`, `candidate`, `working_branch` |
-| `agent.run` / `review` | `result_contract`, `task`, `candidate` | `instructions`, `instruction_files`, `issue_url`, `checks` | `approved`, `changes_requested` | `summary`, `feedback`, `commit_message`, `candidate`, `working_branch` |
-| `agent.run` / `report` | `result_contract`, `task` | `instructions`, `instruction_files`, `issue_url`, `feedback` | `completed` | `summary`, `report` |
+| `agent.run` / `implementation` | `result_contract`, `task_title`, `repository`, `base_branch`, `working_branch` | `task_description`, `instructions`, `instruction_files`, `issue_url`, `feedback`, `candidate` | `completed` | `summary`, `commit_title`, `candidate`, `working_branch` |
+| `agent.run` / `review` | `result_contract`, `task_title`, `candidate` | `task_description`, `instructions`, `instruction_files`, `issue_url`, `checks` | `approved`, `changes_requested` | `summary`, `feedback`, `commit_title`, `candidate`, `working_branch` |
+| `agent.run` / `report` | `result_contract`, `task_title` | `task_description`, `instructions`, `instruction_files`, `issue_url`, `feedback` | `completed` | `summary`, `report` |
 | `github.pr.create` | `candidate`, `base_branch`, `title`, `body` | — | `completed` | `url` |
 | `github.ci.inspect` | `candidate` | — | `pending`, `passed`, `failed` | `candidate`, `checks`, `feedback` |
 
@@ -190,7 +191,23 @@ Implementation and review complete through checkout → agent → commit → pus
 Each phase retries independently on the selected worker, using one visit
 workspace. After successful push, the complete result is validated before routing.
 Reviewers may edit files; those edits are committed and pushed even when the
-review outcome requests changes. No-change completions reuse the existing HEAD.
+review outcome requests changes. No-change completions create an empty commit.
+The worker composes each message as:
+
+```text
+<commit_title>
+
+Summary:
+<summary>
+
+Review feedback:
+<feedback>
+```
+
+The feedback section is omitted when returned feedback is absent or blank.
+Incoming feedback guides the coder but is not automatically copied into its
+commit. Messages preserve multiline summaries and feedback without truncation.
+Retries recover the same commit. Reports return no commit title and create no commit.
 Report runs one agent activity and exports a Markdown artifact reference.
 
 Checkout, commit, and push are internal activities, not configurable YAML
@@ -286,7 +303,9 @@ references contain `id`, SHA-256 `digest`, and `media_type`; download bytes thro
 | Submitted string input | 16 KiB per value |
 | Encoded operation result | 64 KiB, including publication fields |
 | Project instruction contents | 64 KiB combined |
-| Proposed commit message | 8192 bytes, nonblank UTF-8 without NUL |
+| Proposed commit title | 256 bytes, nonblank single-line UTF-8 without CR, LF or NUL |
+| Agent summary / review feedback | 16 KiB each |
+| Complete mechanical commit message | 34 KiB, nonblank UTF-8 without NUL |
 
 An oversized structured result is an error; report content is stored as an
 artifact rather than embedded in the step result. No job input raises these

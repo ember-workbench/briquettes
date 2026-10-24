@@ -67,14 +67,7 @@ func (c *Client) commit(ctx context.Context, input CommitInput, lease *workspace
 		if err := message.Close(); err != nil {
 			return result, err
 		}
-		parentTree, err := c.git(ctx, repo, "rev-parse", parent+"^{tree}")
-		if err != nil {
-			return result, err
-		}
-		commit := parent
-		if tree != parentTree {
-			commit, err = c.git(ctx, repo, "commit-tree", tree, "-p", parent, "-F", message.Name())
-		}
+		commit, err := c.git(ctx, repo, "commit-tree", tree, "-p", parent, "-F", message.Name())
 		if err != nil {
 			return result, err
 		}

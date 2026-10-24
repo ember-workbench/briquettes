@@ -90,7 +90,7 @@ workers:` + workers
 		require.NoError(t, err)
 		if name == "custom-report" {
 			d.Inputs = map[string]definition.InputDeclaration{"issue_url": {Type: "url", Required: true}, "repository": {Type: "repository_url"}, "base_branch": {Type: "git_branch"}}
-			d.Steps[0].With["task"] = operations.Binding{From: "inputs.issue_url"}
+			d.Steps[0].With["task_title"] = operations.Binding{From: "inputs.issue_url"}
 		}
 		for i := range d.Steps {
 			if _, ok := d.Steps[i].With["instruction_files"]; ok {
@@ -123,7 +123,7 @@ func configuredJob(id, name string, inputs map[string]string) Request {
 }
 
 func configuredInputs() map[string]string {
-	return map[string]string{"working_branch": "feature/task", "task": "fix", "issue_url": "https://trollee.example/issues/123"}
+	return map[string]string{"working_branch": "feature/task", "task_title": "fix", "issue_url": "https://trollee.example/issues/123"}
 }
 
 func TestTransportInputParity(t *testing.T) {
@@ -165,7 +165,7 @@ func TestConfiguredDuplicatePreservesFirstSubmission(t *testing.T) {
 	}
 	first, err := json.Marshal(capture.executions["job"])
 	require.NoError(t, err)
-	job.Inputs["task"] = "different"
+	job.Inputs["task_title"] = "different"
 	if _, err := jobs.Submit(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestConfiguredDuplicatePreservesFirstSubmission(t *testing.T) {
 	require.JSONEq(t, string(first), string(after), "duplicate changed the first accepted snapshot")
 	require.Equal(t, "configuration", capture.executions["job"].Source.Kind)
 	require.Equal(t, "factory-v1-coder", capture.executions["job"].Workers["coder"].Queue)
-	if capture.executions["job"].Inputs["task"] != "fix" {
+	if capture.executions["job"].Inputs["task_title"] != "fix" {
 		t.Fatal("duplicate replaced original")
 	}
 }
@@ -185,7 +185,7 @@ func TestGenericWorkflowDoesNotManufactureTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := capture.executions["report-job"].Inputs["task"]; ok {
+	if _, ok := capture.executions["report-job"].Inputs["task_title"]; ok {
 		t.Fatal("injected undeclared task")
 	}
 }
@@ -236,7 +236,7 @@ func TestA2AInputsWithoutText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if job.Inputs["task"] != "fix" {
+	if job.Inputs["task_title"] != "fix" {
 		t.Fatal(job)
 	}
 }
@@ -250,7 +250,7 @@ func TestConfiguredSubmissionDoesNotInventDemoTask(t *testing.T) {
 }
 
 func TestHTTPRejectsRemovedPoCFields(t *testing.T) {
-	for _, field := range []string{`"task":"fix"`, `"max_rounds":2`, `"repository":"https://github.com/a/b.git"`, `"base_branch":"main"`, `"working_branch":"feature"`} {
+	for _, field := range []string{`"task_title":"fix"`, `"max_rounds":2`, `"repository":"https://github.com/a/b.git"`, `"base_branch":"main"`, `"working_branch":"feature"`} {
 		jobs, _ := configuredJobs(t)
 		inputs, _ := json.Marshal(configuredInputs())
 		body := fmt.Sprintf(`{"job_id":"job","inputs":%s,%s}`, inputs, field)

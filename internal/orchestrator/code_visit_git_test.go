@@ -71,14 +71,14 @@ func TestCodeVisitsPublishReviewerChangesIntoFreshCoder(t *testing.T) {
 				require.True(t, os.IsNotExist(err))
 			}
 			require.NoError(t, os.WriteFile(filepath.Join(r.Repo, "code.txt"), []byte("implementation"), 0600))
-			return `{"summary":"implemented","commit_message":"fix: implementation"}`, nil
+			return `{"summary":"implemented","commit_title":"fix: implementation"}`, nil
 		case "review":
 			reviewCalls++
 			if reviewCalls == 1 {
 				require.NoError(t, os.WriteFile(filepath.Join(r.Repo, "review.txt"), []byte("reviewer change"), 0600))
-				return `{"summary":"fixed review finding","approved":false,"feedback":"finish follow-up","commit_message":"fix: review"}`, nil
+				return `{"summary":"fixed review finding","approved":false,"feedback":"finish follow-up","commit_title":"fix: review"}`, nil
 			}
-			return `{"summary":"approved","approved":true,"feedback":"","commit_message":"review: approved"}`, nil
+			return `{"summary":"approved","approved":true,"feedback":"","commit_title":"review: approved"}`, nil
 		default:
 			return "", errors.New("unexpected agent mode")
 		}
@@ -148,5 +148,11 @@ func TestCodeVisitsPublishReviewerChangesIntoFreshCoder(t *testing.T) {
 	require.Equal(t, 2, codeCalls)
 	require.Equal(t, 2, reviewCalls)
 	require.NotEmpty(t, reviewCommit)
-	require.Equal(t, reviewCommit, git(remote, "rev-parse", "refs/heads/factory/job"))
+	head := git(remote, "rev-parse", "refs/heads/factory/job")
+	require.NotEqual(t, reviewCommit, head)
+	require.Equal(t, "4", git(remote, "rev-list", "--count", snapshot.Inputs["base_branch"]+".."+head))
+	require.Equal(t, "review: approved\n\nSummary:\napproved", git(remote, "show", "-s", "--format=%B", head))
+	require.Equal(t, "fix: review\n\nSummary:\nfixed review finding\n\nReview feedback:\nfinish follow-up", git(remote, "show", "-s", "--format=%B", reviewCommit))
+	require.Equal(t, git(remote, "rev-parse", head+"^{tree}"), git(remote, "rev-parse", head+"^^{tree}"))
+	require.Equal(t, "fix: implementation\n\nSummary:\nimplemented", git(remote, "show", "-s", "--format=%B", head+"^"))
 }

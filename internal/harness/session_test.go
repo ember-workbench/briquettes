@@ -38,7 +38,7 @@ while [ "$#" -gt 0 ]; do
   if [ "$1" = '--output-last-message' ]; then shift; answer=$1; fi
   shift
 done
-printf '%s' '{"summary":"done","commit_message":"fix: task"}' > "$answer"
+printf '%s' '{"summary":"done","commit_title":"fix: task"}' > "$answer"
 `)
 	briquettes, err := New(Config{Backend: "codex", APIKey: "test", KeyVariable: "CODEX_API_KEY", Command: binary, NativeConfigDir: native, PassEnv: []string{"SESSION_TRACE"}, BaseURL: "https://service-01.example.invalid/llm/codex/v1"})
 	if err != nil {
@@ -46,7 +46,7 @@ printf '%s' '{"summary":"done","commit_message":"fix: task"}' > "$answer"
 	}
 	for i := 0; i < 2; i++ {
 		out, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", ResultSchema: []byte(`{"type":"object"}`)})
-		if err != nil || !strings.Contains(out, "commit_message") {
+		if err != nil || !strings.Contains(out, "commit_title") {
 			t.Fatalf("%q %v", out, err)
 		}
 	}
@@ -150,7 +150,7 @@ func TestStructuredMockResponses(t *testing.T) {
 		if err := json.Unmarshal([]byte(answer), &result); err != nil {
 			t.Fatal("mock did not satisfy structured response", contract, answer)
 		}
-		key := map[string]string{"implementation": "commit_message", "review": "approved", "report": "report"}[contract]
+		key := map[string]string{"implementation": "commit_title", "review": "approved", "report": "report"}[contract]
 		if len(result[key]) == 0 {
 			t.Fatal("missing mock output", contract, key)
 		}

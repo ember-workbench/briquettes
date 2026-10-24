@@ -163,7 +163,7 @@ func TestCatalogResolveSubmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := map[string]string{"task": "fix", "working_branch": "fix/task"}
+	input := map[string]string{"task_title": "fix", "working_branch": "fix/task"}
 	e, err := c.ResolveSubmission("job", "homelab", "software-change", input)
 	if err != nil {
 		t.Fatal(err)
@@ -174,12 +174,22 @@ func TestCatalogResolveSubmission(t *testing.T) {
 	if _, ok := input["repository"]; ok {
 		t.Fatal("mutated caller inputs")
 	}
+	input["task_description"] = "First line\n第二行"
+	detailed, err := c.ResolveSubmission("detailed", "homelab", "software-change", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detailed.Inputs["task_title"] != "fix" || detailed.Inputs["task_description"] != "First line\n第二行" {
+		t.Fatalf("lost task details: %+v", detailed.Inputs)
+	}
 	for _, values := range []map[string]string{
-		{"task": "fix", "working_branch": "fix/task", "repository": "https://github.com/other/repo.git"},
-		{"task": "fix", "working_branch": "fix/task", "base_branch": "other"},
-		{"task": "fix", "working_branch": "bad branch"},
-		{"task": "fix", "working_branch": "fix/task", "unknown": "value"},
+		{"task_title": "fix", "working_branch": "fix/task", "repository": "https://github.com/other/repo.git"},
+		{"task_title": "fix", "working_branch": "fix/task", "base_branch": "other"},
+		{"task_title": "fix", "working_branch": "bad branch"},
+		{"task_title": "fix", "working_branch": "fix/task", "unknown": "value"},
 		{"working_branch": "fix/task"},
+		{"task_title": " ", "working_branch": "fix/task"},
+		{"task": "legacy", "working_branch": "fix/task"},
 	} {
 		if _, err := c.ResolveSubmission("job", "homelab", "software-change", values); err == nil {
 			t.Fatalf("accepted invalid inputs: %v", values)
@@ -202,7 +212,7 @@ func TestNamedWorkflowsResolveDistinctInstructions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, want := range map[string]string{"maintenance": "Maintain this repository.", "new-feature": "Build the requested feature."} {
-		e, err := c.ResolveSubmission("job-"+name, "homelab", name, map[string]string{"task": "work", "working_branch": "feat/work"})
+		e, err := c.ResolveSubmission("job-"+name, "homelab", name, map[string]string{"task_title": "work", "working_branch": "feat/work"})
 		if err != nil {
 			t.Fatal(err)
 		}

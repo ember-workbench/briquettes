@@ -51,7 +51,7 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
     volumes:
       - ./tests/integration/config/factory.yaml:/opt/factory/config/factory.yaml:ro
-      - mock-git:/fixtures:ro
+      - mock-git:/fixtures
   github:
     depends_on:
       seed:
