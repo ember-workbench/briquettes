@@ -15,7 +15,11 @@ import (
 // activities. Retry attempts and polling do not consume additional graph visits.
 func Workflow(ctx workflow.Context, snapshot definition.Execution) (execution.Result, error) {
 	result := execution.Result{}
-	progress := execution.Progress{Workflow: snapshot.Definition.Name, Digest: snapshot.Digest, Stage: execution.ProgressStageQueued}
+	selectedWorkflow := snapshot.Request.Workflow
+	if selectedWorkflow == "" {
+		selectedWorkflow = snapshot.Definition.Name
+	}
+	progress := execution.Progress{Workflow: selectedWorkflow, Digest: snapshot.Digest, Stage: execution.ProgressStageQueued}
 	if err := workflow.SetQueryHandler(ctx, StatusQuery, func() (execution.Progress, error) { return progress, nil }); err != nil {
 		return result, err
 	}

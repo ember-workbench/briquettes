@@ -12,6 +12,7 @@ x-worker: &worker
     WORKSPACE_ROOT: /workspaces
     API_SERVICE_URL: http://api:8000
     API_SERVICE_TOKEN: synthetic-ingestion
+    FACTORY_CONFIG: /opt/factory/tests/integration/config/factory.yaml
 
 services:
   api-db:
@@ -54,6 +55,8 @@ services:
     environment:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
+      FACTORY_CONFIG: /opt/factory/tests/integration/config/factory.yaml
+      WORKFLOW_TEMPLATE_DIR: /opt/factory/tests/integration/config/workflow-templates
       PUBLIC_URL: http://api:8000
       ARTIFACT_DIR: /artifacts
       DATABASE_URL: postgres://briquettes_api:factory@api-db:5432/briquettes_api?sslmode=disable

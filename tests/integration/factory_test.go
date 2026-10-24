@@ -35,10 +35,11 @@ func TestFactoryMockRecovery(t *testing.T) {
 	defer cancel()
 	api := env("API_SERVICE_URL", "http://localhost:18000")
 	id := fmt.Sprintf("recovery-%d", time.Now().UnixNano())
-	job := factoryapi.Request{ID: id, Workflow: "software-change", Inputs: map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "working_branch": "factory/" + id, "task": fixtureTask}}
+	job := factoryapi.Request{RepositoryID: "project", ID: id, Workflow: "software-change", Inputs: map[string]string{"working_branch": "factory/" + id, "task": fixtureTask}}
 	data, err := json.Marshal(job)
 	require.NoError(t, err)
-	response, err := apiPost(api+"/api/jobs", "application/json", bytes.NewReader(data))
+	// Workflow triggers are public even while worker history intake is authenticated.
+	response, err := apiHTTPClient.Post(api+"/api/jobs", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
 	body, _ := io.ReadAll(response.Body)
 	response.Body.Close()
@@ -109,7 +110,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	replay(t, ctx, temporalClient, id)
 	verifyCapturedHistory(t, ctx, api, id, queuedRecordIDs)
 	// A2A submits the same coding workflow with a separate job and branch.
-	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":%q}]},"metadata":{"factory":{"workflow":"software-change","inputs":{"repository":"https://github.com/example/project.git","base_branch":"main","working_branch":%q,"task":%q}}}}}`, id+"-a2a", fixtureTask, "factory/"+id+"-a2a", fixtureTask)
+	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":%q}]},"metadata":{"factory":{"repository":"project","workflow":"software-change","inputs":{"working_branch":%q,"task":%q}}}}}`, id+"-a2a", fixtureTask, "factory/"+id+"-a2a", fixtureTask)
 	response, err = apiPost(api+"/api/a2a", "application/json", bytes.NewBufferString(message))
 	require.NoError(t, err)
 	var rpc struct {

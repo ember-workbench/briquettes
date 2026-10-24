@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: '22'
       - name: Verify dashboard state
-        run: node --test internal/dashboard/state.test.mjs
+        run: node --test internal/dashboard/*.test.mjs
       - name: Check formatting
         run: |
           files="$(gofmt -l api cmd internal pkg tests/integration)"

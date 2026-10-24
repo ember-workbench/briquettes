@@ -1,42 +1,88 @@
 # Workflow and worker contract
 
 This reference describes the current implementation with `schema_version: 1`.
-Use the [software-change example](../tests/fixtures/slug-project/.midnight/workflows/software-change/workflow.yaml) for
+Use the [software-change example](../config/workflow-templates/software-change.yaml) for
 a complete coding workflow and [How briquettes works](how-it-works.md) for
 execution and recovery details. Dated [implementation records](superpowers/README.md)
 describe earlier revisions.
 
 ## Submission and configuration loading
 
-HTTP submissions contain `workflow`, `inputs`, and optional `job_id`. The API
-generates an ID when omitted. `inputs.repository` and `inputs.base_branch` locate
-`.midnight/workflows/<workflow>/workflow.yaml` in the target repository. They are required
-even for report workflows and must also be declared as workflow inputs. There
-is no bundled workflow fallback. The YAML's `name` must match the requested name.
+HTTP submissions contain configured repository ID `repository`, repository-local
+`workflow`, `inputs`, and optional `job_id`. The API generates a job ID when omitted.
+REST submission is public for now; history intake, cancellation, artifact publication,
+and A2A keep their service-token authentication.
 
-A2A submissions use `metadata.factory.workflow` and `metadata.factory.inputs`.
-Reusing `messageId` addresses the same generated job ID. Message text does not
-populate `inputs.task`; all inputs are explicit in both transports.
+The API loads `FACTORY_CONFIG` (default `config/factory.yaml`) and
+`WORKFLOW_TEMPLATE_DIR` (default `config/workflow-templates`) at startup. Main
+configuration contains `schema_version`, `repositories`, and `workers`. Each
+repository has `url`, `base_branch`, and a `workflows` map. Its workflow values
+contain `template` and optional `instructions` keyed by agent step ID:
 
-Workflow retrieval uses the configured Git transport, with a 30-second timeout
-and a 256 KiB file limit. Missing branches/files, invalid YAML, invalid locators,
-and invalid configuration reject submission; transport failures are service
-errors. The API freezes the definition, normalized inputs, source commit/path,
-request context, selected worker descriptors, and their digest in Temporal.
-Later repository changes affect later submissions. Source pinning fixes the
-configuration; it does not pin an initial coding checkout to that same commit.
+```yaml
+workflows:
+  maintenance:
+    template: software-change
+    instructions:
+      implement: |
+        Make a focused maintenance change.
+  new-feature:
+    template: software-change
+```
 
-A valid duplicate job ID addresses the first accepted execution, rather than
-replacing its inputs. Temporal history retention bounds that deduplication window.
+Template filenames supply template IDs. The API rejects unknown template/step/worker
+references, instruction replacements for non-agent steps, and invalid definitions
+at startup. It replaces configured instructions on a detached template copy;
+omitted replacements keep template defaults. Repository workflow IDs are local to
+the repository, so two uses can share a template without sharing instructions.
+
+Repository URL and base branch are injected into declared workflow inputs from
+configuration; submitting either as an input is rejected. A2A uses
+`metadata.factory.repository`, `metadata.factory.workflow`, and
+`metadata.factory.inputs`. Message text never supplies an implicit task.
+
+Files use strict YAML and the existing 256 KiB individual file limit. The API
+freezes effective instructions, input values, repository/workflow/template identity,
+worker metadata, configuration provenance, and a snapshot digest in Temporal.
+Target repository changes do not alter configuration. Configuration snapshots do
+not change the existing Git checkout/candidate semantics.
+
+A valid duplicate job ID addresses the first accepted execution instead of
+replacing its inputs. Temporal history retention bounds deduplication.
+Catalog reads come from configuration, including repositories with zero runs;
+the database stores execution activity rather than editable catalog entities.
 
 Sources: [submission](../internal/api/submission.go),
-[repository loading](../internal/repositoryworkflow/load.go), and
-[configuration resolution](../internal/definition/resolve.go).
+[catalog loading](../internal/definition/catalog_load.go), and
+[configuration resolution](../internal/definition/catalog_resolve.go).
+
+## Deployment files
+
+Compose mounts the main configuration into API and worker containers and mounts
+the template directory into the API. Kubernetes can generate the same files with
+Kustomize, without registering any custom resource:
+
+```yaml
+configMapGenerator:
+  - name: briquettes-factory
+    files:
+      - factory.yaml=config/factory.yaml
+  - name: briquettes-workflow-templates
+    files:
+      - software-change.yaml=config/workflow-templates/software-change.yaml
+```
+
+Mount the first ConfigMap into API and workers and set `FACTORY_CONFIG` to its
+`factory.yaml` path. Mount the second into API and set `WORKFLOW_TEMPLATE_DIR` to
+its directory. Workers select their map entry using `WORKER_ID`. Keep model/native
+agent configuration, credentials, resources, and storage in the existing manifests.
+Changes activate on service restart; generated ConfigMap names can drive normal
+deployment rollouts. The application does not watch the Kubernetes API.
 
 ## Workflow YAML and inputs
 
-The root fields are `schema_version`, `name`, `start`, `outcomes`, `inputs`,
-`defaults`, and `steps`. Unknown fields, duplicate mapping keys, YAML
+Template root fields are `schema_version`, `start`, `outcomes`, `inputs`,
+`defaults`, and `steps`. The filename supplies the name; an authored `name` is rejected. Unknown fields, duplicate mapping keys, YAML
 anchors/aliases, and multiple YAML documents are rejected. A workflow has 1–100
 steps. Names and step IDs use 1–80 letters, digits, underscores, or hyphens;
 step IDs beginning with the `internal-` prefix are reserved. Every step must
@@ -55,8 +101,8 @@ Each input declaration has `type`, optional `required`, and an optional string
 An optional value may be absent; absence differs from an empty string. Defaults
 are checked against their declared types. Computed defaults (`default_from`)
 are unsupported. No working branch is generated automatically. The
-software-change example requires explicit `repository`, `base_branch`,
-`working_branch`, and `task`; `issue_url` is optional. Other workflows declare
+software-change template requires resolved `repository`, `base_branch`,
+`working_branch`, and `task`; only the latter two are supplied by the caller; `issue_url` is optional. Other workflows declare
 their own inputs. Checkout preparation rejects a working branch equal to the
 base branch.
 
@@ -161,13 +207,13 @@ Sources: [operation declarations](../internal/operations/contracts.go),
 
 ## Workers, workspaces, and instructions
 
-Deployment-owned YAML files in `WORKER_DIR` (default `config/workers`) declare
-`queue`, `revision`, `operations`, and optional `workspace_owner`. The filename
-supplies the worker ID; `WORKER_ID` selects one at startup. Queues must be
-distinct. Workers advertising `agent.run` require a workspace owner. The API
-loads the same descriptors for validation and freezes the selected ones per
-execution. Workflow YAML chooses a worker ID but cannot grant capabilities or
-configure credentials, tools, queues, or storage.
+The main configuration's `workers` map declares `queue`, `revision`,
+`operations`, and optional `workspace_owner`. Map keys supply IDs; `WORKER_ID`
+selects one. Queues must be distinct, and `agent.run` workers require workspace
+owners. API and workers read the same `FACTORY_CONFIG`; workers do not need the
+template directory. The API freezes selected worker metadata per execution.
+Templates select worker IDs but cannot grant capabilities or configure private
+credentials, native agent settings, or storage.
 
 `internal/definition` parses configuration, validates bindings, resolves input
 defaults and execution policy, and freezes the execution snapshot. `internal/operations` declares
@@ -189,25 +235,13 @@ An agent retry verifies the prepared checkout without fetching or replacing its
 edits. Workers exchange published Git references rather than local paths.
 Durable storage and fencing are deployment responsibilities.
 
-Agents receive a fresh native session for each invocation. Prompt order is the
-fixed execution protocol, ordered project instruction files, optional inline
-instructions, and task/context. `instruction_files` is an ordered list under
-the selected workflow's folder beside `workflow.yaml` in the checkout. For example,
-`instruction_files: {value: [IMPLEMENT.md]}` selects
-`.midnight/workflows/software-change/IMPLEMENT.md` for `software-change`. The
-orchestrator resolves workflow-relative paths into repository-relative activity inputs;
-the worker reads those files and inserts their contents into the prompt. Files must
-remain within the selected workflow directory,
-including symlink targets, and contain UTF-8 text with at most 64 KiB combined.
-The selected workflow folder itself must be a real directory.
-Missing/invalid files fail before agent invocation. The software-change example
-requires `IMPLEMENT.md` and `REVIEW.md` beside its `workflow.yaml`. A `README.md`
-is included only when explicitly listed. Report workspaces start empty, so report
-steps have no repository instruction files unless supplied there separately.
-
-Fresh invocations reread retained instruction files. Recovery from an accepted
-answer or completion receipt does not rerun the agent. Commit/push failures
-retry their own phase without starting another agent session.
+Agents receive a fresh native session for each invocation. New templates use
+inline `with.instructions.value` text; named repository workflows can replace that
+text for individual agent steps. Instructions are resolved before execution and
+retained in the accepted snapshot. New templates reject `instruction_files`.
+Legacy accepted snapshots can still read their selected project instruction files
+under the existing path and size restrictions. Recovery from an accepted answer
+or receipt does not rerun the agent, and commit/push failures retry their own phase.
 
 ## GitHub PRs and CI
 

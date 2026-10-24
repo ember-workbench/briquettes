@@ -16,6 +16,8 @@ services:
       seed:
         condition: service_completed_successfully
     volumes:
+      - ./tests/integration/config/workflow-templates:/opt/factory/config/workflow-templates:ro
+      - ./tests/integration/config/factory.yaml:/opt/factory/config/factory.yaml:ro
       - mock-git:/fixtures:ro
   seed:
     image: local/software-factory
@@ -38,6 +40,7 @@ services:
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
     volumes:
       - mock-git:/fixtures
+      - ./tests/integration/config/factory.yaml:/opt/factory/config/factory.yaml:ro
   reviewer:
     environment:
       AGENT_BACKEND: mock
@@ -47,6 +50,7 @@ services:
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
     volumes:
+      - ./tests/integration/config/factory.yaml:/opt/factory/config/factory.yaml:ro
       - mock-git:/fixtures:ro
   github:
     depends_on:
@@ -56,6 +60,7 @@ services:
       GH_COMMAND: /mock/gh
       GH_TOKEN: ""
     volumes:
+      - ./tests/integration/config/factory.yaml:/opt/factory/config/factory.yaml:ro
       - mock-git:/fixtures:ro
       - mock-ci:/mock-state
       - ./tests/integration:/mock:ro

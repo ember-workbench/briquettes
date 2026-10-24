@@ -90,6 +90,13 @@ func TestLoadCatalog(t *testing.T) {
 	}
 }
 
+func TestExampleFactoryAndTemplatesLoad(t *testing.T) {
+	_, err := LoadCatalog("../../config/factory.yaml", "../../config/workflow-templates")
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
 	valid := catalogFixture(t)
 	for name, text := range map[string]string{

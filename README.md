@@ -16,7 +16,7 @@ checkout → agent → commit → push. Report steps run without that Git sequen
 Different configured steps can reuse the same operation with different inputs
 and instructions.
 
-The example [software-change workflow](tests/fixtures/slug-project/.midnight/workflows/software-change/workflow.yaml) runs:
+The example [software-change workflow](config/workflow-templates/software-change.yaml) runs:
 
 ```text
 implement → PR → CI → review → approved
@@ -38,23 +38,14 @@ that GitHub has not reported.
 There is one CI activity, `InspectGitHubCIV1`, which accepts the candidate.
 Workflow, event, and required-job selection are not supported.
 
-The image bundles worker defaults in `config/workers/`. Each target repository
-owns its workflow definitions, instructions, and documentation under
-`.midnight/workflows/`:
-
-```text
-.midnight/workflows/software-change/
-  workflow.yaml
-  README.md
-  IMPLEMENT.md
-  REVIEW.md
-```
-
-The folder name selects the workflow, and `workflow.yaml` declares it. Keep its
-instructions and documentation alongside the definition. The [test repository's
-software-change workflow](tests/fixtures/slug-project/.midnight/workflows/software-change/)
-is a complete working example. Homelab owns deployment settings; no workflow
-catalog ConfigMaps or mounts are required.
+Deployment configuration owns repositories, workers, and named workflows in
+[config/factory.yaml](config/factory.yaml). Reusable graphs and default inline
+instructions live in [config/workflow-templates/](config/workflow-templates/).
+Each repository workflow selects a `template` and may replace instructions by
+agent step ID. Several named workflows can use one template for different purposes.
+Target repositories do not need workflow YAML or instruction Markdown files.
+Compose mounts configuration read-only; Kubernetes can provide the same files
+through ConfigMaps. See the [configuration contract](docs/workflow-contract.md).
 
 ## Run with real agents
 
@@ -73,9 +64,8 @@ application does not dispatch workflows or reruns.
 ```sh
 docker compose up --build -d --wait
 docker compose run --rm client \
-  --workflow software-change \
-  --repository https://github.com/OWNER/REPOSITORY.git \
-  --base-branch main \
+  --workflow maintenance \
+  --repository homelab \
   --branch feature/requested-change \
   --issue-url https://trollee.example/issues/123 --wait \
   'Implement the requested change'
@@ -118,7 +108,7 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 
 ## Submit over HTTP or A2A
 
-Submission, cancellation, worker ingestion/uploads and `/api/a2a` require
+Cancellation, worker ingestion/uploads and `/api/a2a` require
 `Authorization: Bearer <API_SERVICE_TOKEN>`. Repository/job lists, job status,
 history, events/SSE, original source records and artifact downloads are public
 GET/HEAD reads, alongside `/api/health`, `/api/service-info`, agent discovery and the dashboard at `/`.
@@ -138,12 +128,11 @@ host shell. Export the same configured token before using host clients:
 
 ```sh
 export API_SERVICE_TOKEN=local-development-api # replace if configured differently
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/api/jobs -H 'Content-Type: application/json' -d '{
+curl -fsS http://localhost:8000/api/jobs -H 'Content-Type: application/json' -d '{
   "job_id": "change-1",
-  "workflow": "software-change",
+  "repository": "homelab",
+  "workflow": "maintenance",
   "inputs": {
-    "repository": "https://github.com/OWNER/REPOSITORY.git",
-    "base_branch": "main",
     "working_branch": "feature/requested-change",
     "task": "Implement the requested change",
     "issue_url": "https://trollee.example/issues/123"
@@ -153,6 +142,7 @@ curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/ap
 curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/api/jobs/change-1/cancel
 ```
 
+REST submission and the UI Run action require no authentication for now.
 Submission returns 202 after Temporal accepts it. Status exposes
 `execution_progress` while running and `execution_result` after completion.
 A completed workflow can end in `changes_requested`; exhausted operational retries
@@ -164,7 +154,7 @@ differs. Temporal's history retention bounds this deduplication window.
 
 The A2A agent card is at `/.well-known/agent-card.json`. A2A 0.3 supports
 `message/send`, `tasks/get`, and `tasks/cancel`, asynchronously. Supply
-`metadata.factory.workflow` and `metadata.factory.inputs` in `message/send`.
+`metadata.factory.repository`, `metadata.factory.workflow`, and `metadata.factory.inputs` in `message/send`.
 Inputs are explicit in both transports; message text does not populate `task`.
 Reusing a `messageId` produces the same job ID. Result metadata contains the same
 factory status as HTTP.
@@ -227,9 +217,14 @@ new probes should use `/api/health`. Other former unprefixed API paths are remov
 ## Dashboard
 
 Open <http://localhost:8000/> after starting the stack. `/api/service-info` returns
-the JSON service endpoints; `/dashboard` remains a compatible page alias. Select a recorded
-repository and a run to replay its saved agent events and follow new ones over
-SSE. Desktop navigation and output scroll independently. Scrolling up pauses
+the JSON service endpoints; `/dashboard` remains a compatible page alias. Select a configured
+repository in the navbar; the latest run opens automatically after all history
+pages load. Runs stay in the left sidebar, with saved/live output on the right.
+Repositories with no runs remain selectable and show an empty state. New run in
+the sidebar or empty state opens the same workflow-selection dialog, whose fields
+come from the selected workflow template's input declarations. Repository and
+execution URLs use `/repositories/<id>/runs[/<job-id>]` and support refresh and
+browser back/forward navigation. Desktop navigation and output scroll independently. Scrolling up pauses
 following; **Jump to latest** resumes it. The displayed window retains 2,000
 events and explicitly labels omitted earlier entries. **Jump to top** scrolls to
 the first retained entry and pauses following without reloading output.
@@ -242,86 +237,49 @@ capture warnings remain visible when evidence is incomplete.
 
 Codex messages, command results, file changes and tool events appear when the
 provider publishes them; this is not a raw interactive terminal or guaranteed
-token-by-token text. Claude live event capture is deferred. The dashboard has no
-write controls or embedded credential. Keep `DATABASE_URL` and `API_TOKEN`
+token-by-token text. Claude live event capture is deferred. The dashboard submits workflows without an embedded credential. Keep `DATABASE_URL` and `API_TOKEN`
 configured on the service so history collection starts, and keep workers' service
-credentials configured for publication. Load more controls indicate partial
-repository/run lists; running jobs are ordered first within the loaded runs.
+credentials configured for publication. Run history pages are loaded and sorted
+in the browser; running jobs are listed first, while default selection uses the
+newest start time regardless of state.
 
 ## Configuration and responsibility boundaries
 
-The request root contains `job_id`, `workflow`, and `inputs`. The selected
-workflow declares accepted inputs, their types, requirements, and defaults;
-unknown inputs are rejected. The software-change example requires `repository`,
-`base_branch`, `working_branch`, and `task`. It explicitly binds those values
-through `inputs.*`. The working branch has no generated default, and the PR
-targets the supplied base branch.
+The request root contains configured `repository` and repository-local `workflow`
+IDs, optional `job_id`, and `inputs`. The API resolves the named workflow's
+`template`, replaces any configured agent-step instructions, and injects the
+repository URL and base branch. Callers cannot override those two values. The
+workflow validates required fields, types, defaults, and unknown inputs before
+Temporal starts. The software-change template asks the caller for task and working
+branch; issue URL is optional.
 
-The current repository workflow loader also needs `inputs.repository` and
-`inputs.base_branch` to locate `.midnight/workflows/<workflow>/workflow.yaml`, including for
-report-only submissions. That lookup happens before loading the YAML. The YAML's
-`name` must match the request. Missing branches/files and invalid definitions
-reject submission; there is no bundled fallback or default workflow.
-`request.workflow` remains available as execution context.
+The API loads `FACTORY_CONFIG` (default `config/factory.yaml`) and
+`WORKFLOW_TEMPLATE_DIR` (default `config/workflow-templates`) at startup. Workers
+read only `FACTORY_CONFIG` and select their capabilities with `WORKER_ID`.
+Worker IDs reference queues, revisions, operations, and workspace owners in the
+main config. Restart services after changing their configuration. Invalid
+references, unsupported operations, and invalid instruction replacements fail
+startup. There is no workflow fetch from the target repository or fallback catalog.
 
-The API freezes the workflow, source commit/path, request context, normalized
-inputs, and selected worker metadata in Temporal. Branch changes affect later
-submissions. The source commit pins the workflow configuration; subsequent worker
-checkouts retain their existing branch/candidate semantics. Fetching is bounded
-to 30 seconds and workflow YAML to 256 KiB.
+Configuration is the authority for catalog queries and UI selections, including
+repositories with no history. It does not seed editable database settings. Each
+execution freezes repository/workflow/template identity, effective instructions,
+normalized inputs, selected workers, and configuration digest. Config edits do
+not change accepted executions. History retains its repository URL for existing
+queries; a future provider identity integration is outside this change.
 
-Workers load their own handler capabilities, queues, revisions, and workspace
-owners from `WORKER_DIR` (default `config/workers`), selected by `WORKER_ID`.
-The API loads the same deployment-owned descriptors to validate and route steps.
-Neither service loads a workflow catalog at startup. Defaults ship in the image;
-restart API and workers after changing descriptors. Repository workflows bind
-`inputs.working_branch`; commit and push are automatic agent completion activities.
-Unknown operations, invalid
-owners, and shared queues prevent startup. Workflows reference workers by ID but
-do not declare deployment routing or grant capabilities. Existing revision guards
-remain; workflow/worker version negotiation is deferred.
+Workflow templates own coordination. Deployments supply model settings,
+credentials, tools, and storage; the config does not grant permissions. The GitHub
+worker runs PR and CI operations without an agent harness. Agent workers run typed
+implementation, review, and report operations. `AGENT_NATIVE_CONFIG_DIR` supplies
+selected native settings and `AGENT_PASS_ENV` permits extra environment variables;
+each invocation receives a fresh native session home.
 
-Workflows define operations and coordination. Deployments supply private model
-configuration, credentials, tools, and storage; workflow YAML contains no permission
-allowlists. The GitHub worker runs PR and CI operations directly without an agent
-harness. Agent workers run the typed implementation, review, and report modes,
-whose schemas and result validation remain application contracts.
-`AGENT_NATIVE_CONFIG_DIR` supplies selected native settings; `AGENT_PASS_ENV`
-explicitly permits extra variables in agent processes. Settings are copied into a
-fresh session home for every invocation; conversation histories are never copied.
-
-Agent steps can load an ordered list of project instruction files under `with`.
-For example, implementation can use:
-
-```yaml
-instruction_files:
-  value: [IMPLEMENT.md]
-```
-
-Review can instead list `[REVIEW.md]`. Paths are relative to the selected workflow's
-folder beside `workflow.yaml`. For `software-change`, `IMPLEMENT.md` loads
-`.midnight/workflows/software-change/IMPLEMENT.md`, and `REVIEW.md` loads
-`.midnight/workflows/software-change/REVIEW.md`. Arbitrary filenames and subdirectories
-inside that workflow folder are supported. Files are selected explicitly; a `README.md`
-is only included in the prompt when listed in `instruction_files`.
-
-The orchestrator resolves these paths before sending the activity request. The worker
-reads the files from its checkout and puts their contents into the prompt, in list
-order after the fixed execution protocol. Review reads from the exact candidate
-checkout. Optional inline `instructions` can add step-specific guidance after the
-project files. Omitting both leaves the execution protocol and task context.
-Configured files must exist, remain inside the selected workflow folder (including
-symlink targets), and contain UTF-8 text with at most 64 KiB of combined contents.
-The workflow folder itself must be a real directory.
-A file error prevents agent invocation. Each fresh attempt rereads the retained
-files; recovering an accepted implementation answer or a completion receipt does
-not invoke the agent again.
-
-The example `software-change` workflow declares `IMPLEMENT.md` for implementation
-and `REVIEW.md` for review, so its target repository must contain those files beside
-`.midnight/workflows/software-change/workflow.yaml`. Custom workflows can omit
-`instruction_files` when project files are not needed. The example supplies
-no default inline instructions.
+Templates use `with.instructions.value` for default inline instructions. A named
+repository workflow can replace these under `instructions.<step-id>`; omitted
+steps keep their defaults. Only existing agent steps accept replacements. New
+catalog definitions reject `instruction_files`; legacy accepted executions retain
+their existing instruction-file behavior for recovery.
 
 A workspace is identified by `(job_id, owner_id, step_id, visit)`. Its path is
 `WORKSPACE_ROOT/jobs/<job>/<owner>/visits/<hash>/workspace`, where `<hash>` is
@@ -361,7 +319,7 @@ products may remain. No full-worktree archive or Git bundle is created.
 Branch checkouts use a depth-one, single-branch clone without tags. Exact-candidate
 checkouts start at depth two and increase the bounded fetch depth only as needed
 to prove baseline ancestry, up to 4096 commits; they fail if that proof cannot be
-established within the limit. The workflow definition fetch is also depth one.
+established within the limit. Configuration loading requires no Git fetch.
 
 Accepted answers and prepared commit intents live beside the visit workspace
 on its PVC. After an agent interruption, a fresh session sees partial edits. After
@@ -375,7 +333,7 @@ explicitly. Its placement is controlled by workflow YAML.
 
 | Entry point / package | Responsibility |
 | --- | --- |
-| `cmd/api`, `internal/api` | HTTP/A2A translation, repository workflow loading, submission/status/cancel |
+| `cmd/api`, `internal/api` | HTTP/A2A translation, configured workflow submission/status/cancel |
 | `cmd/orchestrator`, `internal/orchestrator` | Serial routes, visit limits, retries and polling timers |
 | `cmd/worker` | Compose only advertised typed activities and private worker dependencies |
 | `internal/execution` | Shared invocation identity, execution progress, and step/result history |
@@ -384,7 +342,7 @@ explicitly. Its placement is controlled by workflow YAML.
 | `internal/agent` | Agent messages, prompt context, instruction validation, harness invocation and accepted answers |
 | `internal/harness` | Native coding CLI adapters and fresh session setup |
 | `internal/gitops` | Git messages and validation, checkout preparation, verification, commit/push recovery, activity adapters |
-| `internal/repositoryworkflow` | Temporary workflow fetch and immutable configuration source |
+| `internal/definition/catalog*` | Static factory and template loading, named workflow resolution, instruction replacement |
 | `internal/githubpr`, `internal/githubci` | Domain messages, PR reconciliation and exact-commit check/status inspection |
 | `internal/workspace` | Visit identity, directory addressing and exclusive leases |
 | `internal/artifact` | Immutable outputs and invocation receipts |
@@ -453,7 +411,7 @@ send these records to Loki.
 
 Each HTTP request has its own `request_id`. Once known, validated `job_id` and
 `workflow` fields enrich downstream context-aware logs and the request completion
-record. Job IDs are assigned before repository workflow loading. Activity logs
+record. Job IDs are assigned before configuration resolution. Activity logs
 carry `job_id`, `step_id`, `visit`, `worker_id`, `worker_revision`, and
 `workflow_digest`, plus `activity_id`, `activity_type`, `scheduler_run_id` and
 `attempt` from Temporal. Activity failures preserve the original error for retry

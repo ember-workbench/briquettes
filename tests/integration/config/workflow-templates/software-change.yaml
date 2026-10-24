@@ -1,0 +1,95 @@
+schema_version: 1
+start: implement
+outcomes: [approved, changes_requested]
+
+inputs:
+  repository:
+    type: repository_url
+    required: true
+  base_branch:
+    type: git_branch
+    required: true
+  working_branch:
+    type: git_branch
+    required: true
+  task:
+    type: string
+    required: true
+  issue_url:
+    type: url
+
+defaults:
+  timeout: 15m
+  schedule_timeout: 45m
+  attempts: 2
+  max_visits: 1
+  on_limit: end:changes_requested
+
+steps:
+  - id: implement
+    operation: agent.run
+    worker: coder
+    max_visits: 3
+    with:
+      result_contract: {value: implementation}
+      repository: {from: inputs.repository}
+      base_branch: {from: inputs.base_branch}
+      working_branch: {from: inputs.working_branch}
+      candidate: {from: incoming.candidate}
+      task: {from: inputs.task}
+      issue_url: {from: inputs.issue_url, default: ""}
+      feedback: {from: incoming.feedback, default: ""}
+      instructions:
+        value: |
+          Implement the requested task using the repository's guidance
+          and existing conventions. Run the appropriate checks and
+          address any supplied review or CI feedback.
+    routes:
+      completed: pull-request
+
+  - id: pull-request
+    operation: github.pr.create
+    worker: github
+    max_visits: 3
+    with:
+      candidate: {from: incoming.candidate}
+      base_branch: {from: inputs.base_branch}
+      title: {from: inputs.task}
+      body: {from: incoming.summary}
+    routes:
+      completed: checks
+
+  - id: checks
+    operation: github.ci.inspect
+    worker: github
+    max_visits: 3
+    timeout: 1m
+    schedule_timeout: 5m
+    poll:
+      outcome: pending
+      interval: 30s
+      timeout: 30m
+    with:
+      candidate: {from: steps.implement.candidate}
+    routes:
+      passed: review
+      failed: implement
+
+  - id: review
+    operation: agent.run
+    worker: reviewer
+    max_visits: 3
+    with:
+      result_contract: {value: review}
+      task: {from: inputs.task}
+      issue_url: {from: inputs.issue_url, default: ""}
+      candidate: {from: steps.checks.candidate}
+      checks: {from: steps.checks.checks}
+      instructions:
+        value: |
+          Review the candidate against the requested task and repository
+          guidance. Check correctness and relevant tests. Explain any
+          requested changes with concrete evidence.
+    routes:
+      approved: end:approved
+      changes_requested: implement

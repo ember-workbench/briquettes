@@ -1,0 +1,23 @@
+schema_version: 1
+start: report
+outcomes: [completed, failed]
+inputs:
+  repository: {type: repository_url, required: true}
+  base_branch: {type: git_branch, required: true}
+  task: {type: string, required: true}
+defaults:
+  timeout: 1m
+  schedule_timeout: 3m
+  attempts: 10
+  max_visits: 1
+  on_limit: end:failed
+steps:
+  - id: report
+    operation: agent.run
+    worker: coder
+    with:
+      result_contract: {value: report}
+      instructions: {value: Investigate the supplied task and return a report.}
+      task: {from: inputs.task}
+    routes:
+      completed: end:completed

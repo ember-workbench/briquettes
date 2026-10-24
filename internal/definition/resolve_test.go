@@ -18,7 +18,7 @@ type fixtureCatalog struct {
 
 func testCatalog(t *testing.T) *fixtureCatalog {
 	t.Helper()
-	workers, err := LoadWorkers("../../config/workers")
+	workers, err := LoadFactoryWorkers("../../config/factory.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

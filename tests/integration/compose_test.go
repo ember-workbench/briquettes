@@ -6,7 +6,6 @@ import (
 	"gopkg.in/yaml.v3"
 	"os"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -45,17 +44,13 @@ func TestComposeArtifactIsolation(t *testing.T) {
 }
 
 func TestReportRecoveryFixtureContract(t *testing.T) {
-	data, err := os.ReadFile("../fixtures/slug-project/.midnight/workflows/report-recovery/workflow.yaml")
+	catalog, err := definition.LoadCatalog("config/factory.yaml", "config/workflow-templates")
 	require.NoError(t, err)
-	parsed, err := definition.Parse(data)
-	require.NoError(t, err)
+	parsed, ok := catalog.Template("report-recovery")
+	require.True(t, ok)
 	require.Len(t, parsed.Steps, 1)
 	require.Equal(t, "report", parsed.Steps[0].ID)
-	workers, err := definition.LoadWorkers("../../config/workers")
-	require.NoError(t, err)
-	inputs := map[string]string{"repository": "https://github.com/example/project.git", "base_branch": "main", "task": "investigate accepted-report recovery"}
-	require.NoError(t, definition.ValidateLocator("report-recovery", inputs["repository"], inputs["base_branch"]))
-	_, err = definition.Resolve("report-fixture", "report-recovery", inputs, parsed, definition.WorkflowSource{Repository: inputs["repository"], BaseBranch: "main", Commit: strings.Repeat("a", 40), Path: ".midnight/workflows/report-recovery/workflow.yaml"}, workers)
+	_, err = catalog.ResolveSubmission("report-fixture", "project", "report-recovery", map[string]string{"task": "investigate accepted-report recovery"})
 	require.NoError(t, err)
 }
 
