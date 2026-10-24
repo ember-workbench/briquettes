@@ -30,9 +30,16 @@ func (s *restServer) ListRepositoryWorkflows(ctx context.Context, request wire.L
 			if key == operations.FieldRepository || key == operations.FieldBaseBranch {
 				continue
 			}
-			inputs[key] = wire.WorkflowInput{Type: input.Type, Required: input.Required, Default: input.Default}
+			inputs[key] = wire.WorkflowInput{Type: input.Type, Required: input.Required, Default: input.Default, Description: optionalDescription(input.Description)}
 		}
-		result.Items = append(result.Items, wire.ConfiguredWorkflow{Id: id, Template: binding.Template, Inputs: inputs})
+		result.Items = append(result.Items, wire.ConfiguredWorkflow{Id: id, Template: binding.Template, Inputs: inputs, Description: optionalDescription(d.Description)})
 	}
 	return result, nil
+}
+
+func optionalDescription(description string) *string {
+	if description == "" {
+		return nil
+	}
+	return &description
 }

@@ -99,8 +99,9 @@
       <form id="run-form">
         <div class="dialog-top"><div class="dialog-head"><h2 id="run-dialog-title">New workflow run</h2><button id="close-run" class="quiet" type="button" aria-label="Close new run">✕</button></div><p id="run-repository" class="dialog-context"></p></div>
         <div class="dialog-body">
-          <label class="field">Workflow<select id="workflow-select" required></select></label>
+          <label class="field">Workflow<select id="workflow-select" aria-describedby="template-context workflow-description" required></select></label>
           <p id="template-context" class="caption"></p>
+          <p id="workflow-description" class="description-help" hidden></p>
           <div id="run-inputs" class="run-inputs"></div>
           <p id="run-error" class="notice error" role="alert"></p>
         </div>
