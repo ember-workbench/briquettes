@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ember-workbench/briquettes/internal/definition"
@@ -35,7 +36,7 @@ func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
 	blockedStore := filepath.Join(root, "not-a-directory")
 	require.NoError(t, os.WriteFile(blockedStore, []byte("unused"), 0600))
 	t.Setenv("WORKER_ID", "github")
-	t.Setenv("WORKER_DIR", "../../config/workers")
+	t.Setenv("FACTORY_CONFIG", "../../config/factory.yaml")
 	t.Setenv("ARTIFACT_DIR", blockedStore)
 	t.Setenv("AGENT_BACKEND", "unsupported-on-purpose")
 	t.Setenv("CODEX_API_KEY", "")
@@ -52,12 +53,12 @@ func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
 func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
 	root := t.TempDir()
 	descriptor := "queue: investigate\nrevision: '1'\nworkspace_owner: investigation-files\noperations: [agent.run]\n"
-	if err := os.WriteFile(filepath.Join(root, "investigator.yaml"), []byte(descriptor), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "factory.yaml"), []byte("schema_version: 1\nworkers:\n  investigator:\n    "+strings.ReplaceAll(strings.TrimSpace(descriptor), "\n", "\n    ")+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("WORKER_ID", "investigator")
-	t.Setenv("WORKER_DIR", root)
-	t.Setenv("WORKFLOW_DIR", filepath.Join(root, "nonexistent"))
+	t.Setenv("FACTORY_CONFIG", filepath.Join(root, "factory.yaml"))
+	t.Setenv("WORKFLOW_TEMPLATE_DIR", filepath.Join(root, "nonexistent"))
 	t.Setenv("WORKSPACE_ROOT", filepath.Join(root, "workspaces"))
 	t.Setenv("ARTIFACT_DIR", filepath.Join(root, "artifacts"))
 	t.Setenv("AGENT_BACKEND", "mock")
@@ -90,7 +91,7 @@ func TestWorkerRejectsWrongInvocation(t *testing.T) {
 
 func TestWorkerRejectsUnknownIdentity(t *testing.T) {
 	t.Setenv("WORKER_ID", "missing")
-	t.Setenv("WORKER_DIR", "../../config/workers")
+	t.Setenv("FACTORY_CONFIG", "../../config/factory.yaml")
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("accepted unknown worker")
 	}
@@ -99,7 +100,7 @@ func TestWorkerRejectsUnknownIdentity(t *testing.T) {
 func TestWorkerPrivateReceipts(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("WORKER_ID", "coder")
-	t.Setenv("WORKER_DIR", "../../config/workers")
+	t.Setenv("FACTORY_CONFIG", "../../config/factory.yaml")
 	t.Setenv("WORKSPACE_ROOT", root)
 	t.Setenv("ARTIFACT_DIR", "")
 	t.Setenv("AGENT_BACKEND", "mock")
@@ -117,7 +118,7 @@ func TestWorkerPrivateReceipts(t *testing.T) {
 func TestClaudeUsesPairedPublisherSettingsWithoutCapture(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("WORKER_ID", "coder")
-	t.Setenv("WORKER_DIR", "../../config/workers")
+	t.Setenv("FACTORY_CONFIG", "../../config/factory.yaml")
 	t.Setenv("WORKSPACE_ROOT", root)
 	t.Setenv("ARTIFACT_DIR", "")
 	t.Setenv("AGENT_BACKEND", "claude")

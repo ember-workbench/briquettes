@@ -18,7 +18,6 @@ import (
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 
 	"go.temporal.io/sdk/client"
@@ -45,7 +44,7 @@ func run() error {
 	if pool != nil {
 		defer pool.Close()
 	}
-	workers, err := definition.LoadWorkers(setting(definition.EnvWorkerDirectory, definition.DefaultWorkerDir))
+	catalog, err := definition.LoadCatalog(setting(definition.EnvFactoryConfig, definition.DefaultFactoryConfig), setting(definition.EnvWorkflowTemplateDirectory, definition.DefaultWorkflowTemplateDir))
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
 	}
@@ -75,7 +74,7 @@ func run() error {
 		defer historyBackend.Close()
 		historyTransport = historyBackend.transport
 	}
-	return serveHTTP(ctx, &api.TemporalJobs{Client: temporalClient, Workers: workers, Loader: &repositoryworkflow.Loader{}, ExecutionTimeout: deadline}, store, historyTransport, settings.apiToken)
+	return serveHTTP(ctx, &api.TemporalJobs{Client: temporalClient, Catalog: catalog, ExecutionTimeout: deadline}, store, historyTransport, settings.apiToken)
 }
 
 func serveHTTP(ctx context.Context, jobs *api.TemporalJobs, store *artifact.Store, historyConfig *api.HistoryConfig, token string) error {
@@ -87,6 +86,7 @@ func serveHTTP(ctx context.Context, jobs *api.TemporalJobs, store *artifact.Stor
 		Addr: ":8000",
 		Handler: api.NewHandler(jobs, api.Config{
 			Token:     token,
+			Catalog:   jobs.Catalog,
 			PublicURL: publicURL,
 			Artifacts: store,
 			History:   historyConfig,

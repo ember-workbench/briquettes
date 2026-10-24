@@ -10,9 +10,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/operations"
 	"github.com/ember-workbench/briquettes/internal/orchestrator"
-	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -57,19 +55,13 @@ func (jobs *TemporalJobs) prepareSubmission(ctx context.Context, job Request) (d
 		return empty, fmt.Errorf("%w: invalid job ID", ErrInvalidJob)
 	}
 	ctx = logging.Enrich(ctx, slog.String(logging.JobID, job.ID))
-	if err := definition.ValidateLocator(job.Workflow, job.Inputs[operations.FieldRepository], job.Inputs[operations.FieldBaseBranch]); err != nil {
-		return empty, fmt.Errorf("%w: %v", ErrInvalidJob, err)
+	slog.InfoContext(ctx, "resolving workflow", "repository_id", job.RepositoryID)
+	if jobs.Catalog == nil {
+		return empty, fmt.Errorf("factory configuration unavailable")
 	}
-	loaded, err := jobs.Loader.Load(ctx, job.Inputs[operations.FieldRepository], job.Inputs[operations.FieldBaseBranch], job.Workflow)
+	execution, err := jobs.Catalog.ResolveSubmission(job.ID, job.RepositoryID, job.Workflow, job.Inputs)
 	if err != nil {
-		if errors.Is(err, repositoryworkflow.ErrInvalidSource) {
-			return empty, fmt.Errorf("%w: %v", ErrInvalidJob, err)
-		}
-		return empty, err
-	}
-	execution, err := definition.Resolve(job.ID, job.Workflow, job.Inputs, loaded.Definition, loaded.Source, jobs.Workers)
-	if err != nil {
-		return empty, fmt.Errorf("%w: %v", ErrInvalidJob, err)
+		return empty, fmt.Errorf("%w: %w", ErrInvalidJob, err)
 	}
 	return execution, nil
 }

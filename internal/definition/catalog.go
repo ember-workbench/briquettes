@@ -2,25 +2,32 @@ package definition
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 )
 
 const (
-	EnvFactoryConfig     = "FACTORY_CONFIG"
-	DefaultFactoryConfig = "config/factory.yaml"
-	EnvWorkflowDirectory = "WORKFLOW_DIR"
-	DefaultWorkflowDir   = "config/workflows"
-	CatalogSchemaVersion = 1
-	YAMLExtension        = ".yaml"
-	ShortYAMLExtension   = ".yml"
+	EnvFactoryConfig             = "FACTORY_CONFIG"
+	DefaultFactoryConfig         = "config/factory.yaml"
+	EnvWorkflowTemplateDirectory = "WORKFLOW_TEMPLATE_DIR"
+	DefaultWorkflowTemplateDir   = "config/workflow-templates"
+	CatalogSchemaVersion         = 1
+	YAMLExtension                = ".yaml"
+	ShortYAMLExtension           = ".yml"
 )
 
 // RepositoryConfig supplies deployment-owned repository context and workflow availability.
 type RepositoryConfig struct {
-	ID         string   `json:"-"`
-	URL        string   `json:"url"`
-	BaseBranch string   `json:"base_branch"`
-	Workflows  []string `json:"workflows"`
+	ID         string                        `json:"-"`
+	URL        string                        `json:"url"`
+	BaseBranch string                        `json:"base_branch"`
+	Workflows  map[string]RepositoryWorkflow `json:"workflows"`
+}
+
+// RepositoryWorkflow names one use of a template with optional instruction replacements.
+type RepositoryWorkflow struct {
+	Template     string            `json:"template"`
+	Instructions map[string]string `json:"instructions,omitempty"`
 }
 
 // Catalog is a startup snapshot. Lookups return copies so callers cannot change it.
@@ -33,7 +40,11 @@ type Catalog struct {
 
 func (c *Catalog) Repository(id string) (RepositoryConfig, bool) {
 	r, ok := c.repositories[id]
-	r.Workflows = slices.Clone(r.Workflows)
+	r.Workflows = maps.Clone(r.Workflows)
+	for id, w := range r.Workflows {
+		w.Instructions = maps.Clone(w.Instructions)
+		r.Workflows[id] = w
+	}
 	return r, ok
 }
 
@@ -51,7 +62,7 @@ func (c *Catalog) Repositories() []RepositoryConfig {
 	return result
 }
 
-func (c *Catalog) Workflow(id string) (Definition, bool) {
+func (c *Catalog) Template(id string) (Definition, bool) {
 	d, ok := c.workflows[id]
 	if !ok {
 		return Definition{}, false

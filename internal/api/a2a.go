@@ -93,8 +93,9 @@ func jobFromMessage(params *a2a.MessageSendParams) (Request, error) {
 	}
 
 	var options struct {
-		Workflow string            `json:"workflow"`
-		Inputs   map[string]string `json:"inputs"`
+		Repository string            `json:"repository"`
+		Workflow   string            `json:"workflow"`
+		Inputs     map[string]string `json:"inputs"`
 	}
 
 	if value, exists := params.Metadata["factory"]; exists {
@@ -111,9 +112,10 @@ func jobFromMessage(params *a2a.MessageSendParams) (Request, error) {
 	// Stable IDs make a retransmitted message address the original workflow.
 	sum := sha256.Sum256([]byte("factory:" + params.Message.ID))
 	return Request{
-		ID:       hex.EncodeToString(sum[:16]),
-		Workflow: options.Workflow,
-		Inputs:   options.Inputs,
+		ID:           hex.EncodeToString(sum[:16]),
+		RepositoryID: options.Repository,
+		Workflow:     options.Workflow,
+		Inputs:       options.Inputs,
 	}, nil
 }
 

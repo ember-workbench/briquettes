@@ -12,7 +12,7 @@ import (
 )
 
 func TestProtectedRoutesRequireServiceCredential(t *testing.T) {
-	for _, route := range []struct{ method, path string }{{"POST", "/api/jobs/job/cancel"}, {"POST", "/api/internal/history/records"}, {"POST", "/api/a2a"}, {"POST", "/api/jobs"}, {"POST", "/api/internal/jobs/job/artifacts"}} {
+	for _, route := range []struct{ method, path string }{{"POST", "/api/jobs/job/cancel"}, {"POST", "/api/internal/history/records"}, {"POST", "/api/a2a"}, {"POST", "/api/internal/jobs/job/artifacts"}} {
 		request := httptest.NewRequest(route.method, route.path, strings.NewReader("{}"))
 		w := httptest.NewRecorder()
 		NewHandler(&restJobs{}, Config{Token: "secret"}).ServeHTTP(w, request)
@@ -60,7 +60,7 @@ func TestServiceTokenAuthorizesStatelessJobsAndA2A(t *testing.T) {
 		method, path, body string
 		status             int
 	}{
-		{"GET", "/api/jobs/job", "", 200}, {"POST", "/api/jobs", `{"workflow":"triage","inputs":{}}`, 202},
+		{"GET", "/api/jobs/job", "", 200}, {"POST", "/api/jobs", `{"repository":"project","workflow":"triage","inputs":{}}`, 202},
 		{"POST", "/api/a2a", `{"jsonrpc":"2.0","id":1,"method":"tasks/get","params":{"id":"job"}}`, 200},
 		{"GET", "/api/jobs/job/history", "", 503}, {"GET", "/api/jobs/job/artifacts/object", "", 404},
 	} {

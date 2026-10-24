@@ -11,22 +11,15 @@ import (
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 )
 
-// WorkflowLoader reads the named workflow from a repository branch.
-type WorkflowLoader interface {
-	Load(context.Context, string, string, string) (repositoryworkflow.Loaded, error)
-}
-
 // TemporalJobs exposes factory operations backed by Temporal. HTTP and A2A share this service.
 type TemporalJobs struct {
 	Client           client.Client
-	Loader           WorkflowLoader
-	Workers          map[string]definition.WorkerDescriptor
+	Catalog          *definition.Catalog
 	ExecutionTimeout time.Duration
 }
 

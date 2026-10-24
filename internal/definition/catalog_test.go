@@ -29,7 +29,7 @@ repositories:
   homelab:
     url: https://github.com/example/homelab.git
     base_branch: main
-    workflows: [software-change]
+    workflows: {software-change: {template: software-change}}
 workers:
   coder:
     queue: factory-v1-coder
@@ -77,15 +77,15 @@ func TestLoadCatalog(t *testing.T) {
 	if !ok || r.ID != "homelab" || r.URL != "https://github.com/example/homelab.git" {
 		t.Fatalf("repository: %+v", r)
 	}
-	d, ok := c.Workflow("software-change")
+	d, ok := c.Template("software-change")
 	if !ok || d.Name != "software-change" || len(d.Steps) != 4 {
 		t.Fatalf("workflow: %+v", d)
 	}
-	r.Workflows[0] = "changed"
+	r.Workflows["software-change"] = RepositoryWorkflow{Template: "changed"}
 	d.Steps[0].With["instructions"] = operations.Binding{Value: json.RawMessage(`"changed"`)}
 	r, _ = c.Repository("homelab")
-	d, _ = c.Workflow("software-change")
-	if r.Workflows[0] != "software-change" || string(d.Steps[0].With["instructions"].Value) != `"Implement the task."` {
+	d, _ = c.Template("software-change")
+	if r.Workflows["software-change"].Template != "software-change" || string(d.Steps[0].With["instructions"].Value) != `"Implement the task."` {
 		t.Fatal("catalog can be mutated through lookup results")
 	}
 }
@@ -95,7 +95,7 @@ func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
 	for name, text := range map[string]string{
 		"duplicate": valid + "schema_version: 1\n",
 		"unknown":   valid + "extra: true\n",
-		"workflow":  strings.Replace(valid, "workflows: [software-change]", "workflows: [missing]", 1),
+		"workflow":  strings.Replace(valid, "workflows: {software-change: {template: software-change}}", "workflows: {software-change: {template: missing}}", 1),
 		"url":       strings.Replace(valid, "https://github.com/example/homelab.git", "https://other.example/repo", 1),
 		"branch":    strings.Replace(valid, "base_branch: main", "base_branch: 'bad branch'", 1),
 	} {
@@ -148,5 +148,79 @@ func TestCatalogRejectsInvalidWorkflows(t *testing.T) {
 				t.Fatal("accepted invalid workflow")
 			}
 		})
+	}
+}
+
+func TestCatalogResolveSubmission(t *testing.T) {
+	c, err := loadTestCatalog(t, catalogFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := map[string]string{"task": "fix", "working_branch": "fix/task"}
+	e, err := c.ResolveSubmission("job", "homelab", "software-change", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.RepositoryID != "homelab" || e.Inputs["repository"] != "https://github.com/example/homelab.git" || e.Inputs["base_branch"] != "main" || e.Source.ConfigDigest == "" {
+		t.Fatalf("snapshot: %+v", e)
+	}
+	if _, ok := input["repository"]; ok {
+		t.Fatal("mutated caller inputs")
+	}
+	for _, values := range []map[string]string{
+		{"task": "fix", "working_branch": "fix/task", "repository": "https://github.com/other/repo.git"},
+		{"task": "fix", "working_branch": "fix/task", "base_branch": "other"},
+		{"task": "fix", "working_branch": "bad branch"},
+		{"task": "fix", "working_branch": "fix/task", "unknown": "value"},
+		{"working_branch": "fix/task"},
+	} {
+		if _, err := c.ResolveSubmission("job", "homelab", "software-change", values); err == nil {
+			t.Fatalf("accepted invalid inputs: %v", values)
+		}
+	}
+}
+
+func TestNamedWorkflowsResolveDistinctInstructions(t *testing.T) {
+	config := strings.Replace(catalogFixture(t), "workflows: {software-change: {template: software-change}}", `workflows:
+      maintenance:
+        template: software-change
+        instructions:
+          implement: Maintain this repository.
+      new-feature:
+        template: software-change
+        instructions:
+          implement: Build the requested feature.`, 1)
+	c, err := loadTestCatalog(t, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"maintenance": "Maintain this repository.", "new-feature": "Build the requested feature."} {
+		e, err := c.ResolveSubmission("job-"+name, "homelab", name, map[string]string{"task": "work", "working_branch": "feat/work"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e.Request.Workflow != name || e.Definition.Name != "software-change" {
+			t.Fatalf("identities: %+v", e)
+		}
+		var actual string
+		if err := json.Unmarshal(e.Definition.Steps[0].With["instructions"].Value, &actual); err != nil {
+			t.Fatal(err)
+		}
+		if actual != want {
+			t.Fatalf("%s instructions: %q", name, actual)
+		}
+		if string(e.Definition.Steps[3].With["instructions"].Value) != `"Review the task."` {
+			t.Fatal("lost default review guidance")
+		}
+	}
+	d, _ := c.Template("software-change")
+	if string(d.Steps[0].With["instructions"].Value) != `"Implement the task."` {
+		t.Fatal("mutated shared template")
+	}
+	for _, step := range []string{"missing", "pull-request"} {
+		bad := strings.Replace(config, "          implement: Maintain", "          "+step+": Maintain", 1)
+		if _, err := loadTestCatalog(t, bad); err == nil {
+			t.Fatalf("accepted override on %s", step)
+		}
 	}
 }

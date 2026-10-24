@@ -2,7 +2,6 @@ package api
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -12,25 +11,17 @@ import (
 	"testing"
 
 	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/repositoryworkflow"
 	"github.com/stretchr/testify/require"
 )
 
-type failingLogLoader struct{}
-
-func (failingLogLoader) Load(ctx context.Context, _, _, _ string) (repositoryworkflow.Loaded, error) {
-	slog.InfoContext(ctx, "loading workflow")
-	return repositoryworkflow.Loaded{}, repositoryworkflow.ErrInvalidSource
-}
-
-func TestRequestLogsCarryGeneratedJobIDBeforeRepositoryIO(t *testing.T) {
+func TestRequestLogsCarryGeneratedJobIDBeforeConfigurationResolution(t *testing.T) {
 	var output bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(logging.NewHandler(slog.NewJSONHandler(&output, nil))))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	jobs := &TemporalJobs{Loader: failingLogLoader{}}
+	jobs, _ := configuredJobs(t)
 	handler := authenticatedTestHandler(jobs, Config{})
-	request := httptest.NewRequest(http.MethodPost, "/api/jobs", strings.NewReader(`{"workflow":"triage","inputs":{"repository":"https://github.com/example/project.git","base_branch":"main"}}`))
+	request := httptest.NewRequest(http.MethodPost, "/api/jobs", strings.NewReader(`{"repository":"project","workflow":"triage","inputs":{}}`))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	require.Equal(t, 400, response.Code)
@@ -57,7 +48,7 @@ func TestRequestLogsCarryGeneratedJobIDBeforeRepositoryIO(t *testing.T) {
 		require.Equal(t, requestID, record["request_id"])
 		require.Equal(t, "triage", record["workflow"])
 	}
-	require.Equal(t, "loading workflow", records[0]["msg"])
+	require.Equal(t, "resolving workflow", records[0]["msg"])
 	require.Equal(t, float64(400), records[2]["status"])
 	require.Equal(t, "POST", records[2]["method"])
 	require.NotContains(t, records[3], "job_id")

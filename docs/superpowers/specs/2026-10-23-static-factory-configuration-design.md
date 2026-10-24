@@ -5,7 +5,7 @@ Status: Draft for review
 ## Intent and scope
 
 One Briquettes installation is one factory. Git-managed deployment
-configuration defines the available repositories, shared workflows, and worker
+configuration defines the available repositories, workflow templates, and worker
 capabilities. The database records execution activity. Configured entities exist
 before their first execution and are available to the UI immediately.
 
@@ -15,7 +15,7 @@ trigger that workflow. Repository navigation leads to the existing execution
 progress and terminal/event view.
 
 This is a single-tenant installation. Separate factories, project entities,
-multi-repository workflows, repository-specific workflow overrides, schedules,
+multi-repository workflows, repository-specific graph overrides, schedules,
 general-purpose workflows, and automatic self-improvement are outside this version.
 The model leaves room for them without requiring them now.
 
@@ -45,23 +45,32 @@ The configuration contains three logical catalogs:
 
 | Catalog | Defines | References |
 | --- | --- | --- |
-| Workflows | Inputs, steps, routes, execution limits, inline instructions | Worker IDs |
-| Repositories | Repository URL, base branch default, enabled workflows | Workflow IDs |
+| Workflow templates | Inputs, steps, routes, execution limits, default inline instructions | Worker IDs |
+| Repositories | Repository URL, base branch default, named workflows and instruction overrides | Template IDs |
 | Workers | Supported operations, Temporal queue, revision, workspace owner | Existing implemented operations |
 
 IDs are stable, human-authored configuration keys. They are independent of file
 paths, display labels, and repository URLs. References use IDs. Renaming an ID
 replaces its identity; changing settings under an existing ID updates its definition.
-Workflow IDs identify reusable definitions, whereas job IDs and Temporal Run IDs
-continue identifying execution activity.
+Template IDs identify reusable definitions. Workflow IDs identify named uses of
+a template within one repository; the pair of repository ID and workflow ID
+selects that configuration. Job IDs and Temporal Run IDs identify execution
+activity.
 
-Each repository explicitly enables shared workflows. No repository supplies its
-own workflow graph, instruction overrides, or step overrides in this version.
+Each repository defines named workflows referencing a shared template through
+`template:`. Several workflows in one repository may use the same template for
+different purposes. Each may replace instructions for selected agent steps; an
+omitted override retains the template's default. Overrides are keyed by step ID
+and replace the entire instruction text, rather than appending implicitly. Reject
+unknown step IDs and overrides on non-agent steps at startup. Graph, worker,
+routing, and policy overrides remain outside this version.
+
 Repository context supplies the URL and base branch; the user supplies task inputs
-such as the task and working branch. Workflow steps own their inline instructions.
+such as the task and working branch. Input defaults specific to a named workflow
+are deferred; instruction overrides are included.
 
 The main `factory.yaml` contains repository entries and worker capabilities.
-Shared workflow definitions live in separate `workflows/*.yaml` files.
+Shared templates live in separate `workflow-templates/*.yaml` files.
 
 ## Configuration structure
 
@@ -70,21 +79,23 @@ The proposed deployment-owned file layout is:
 ```text
 config/
   factory.yaml
-  workflows/
+  workflow-templates/
     software-change.yaml
 ```
 
-The API reads `FACTORY_CONFIG` (default `config/factory.yaml`) and `WORKFLOW_DIR`
-(default `config/workflows`). Each worker reads the same `FACTORY_CONFIG` and
+The API reads `FACTORY_CONFIG` (default `config/factory.yaml`) and `WORKFLOW_TEMPLATE_DIR`
+(default `config/workflow-templates`). Each worker reads the same `FACTORY_CONFIG` and
 selects its entry under `workers` using `WORKER_ID`. Workers do not need the
 workflow files mounted to load their capabilities. Kubernetes ConfigMaps or Compose bind mounts provide these same
 files. Kubernetes manifests continue supplying private agent settings and container
 resources separately.
 
 `factory.yaml` contains repository and worker entries. Their map keys supply
-repository and worker IDs; each repository lists enabled workflow IDs. Workflow filenames supply workflow IDs,
-so `workflows/software-change.yaml` defines `software-change` without repeating a
-`name` field. Each workflow file keeps its steps and inline instructions together.
+repository and worker IDs. Each repository's `workflows` map supplies its workflow
+IDs and references template IDs. Template filenames supply template IDs, so
+`workflow-templates/software-change.yaml` defines the template `software-change`
+without repeating a `name` field. Each template file keeps its steps and default
+inline instructions together.
 The following is a complete example of the proposed configuration, not an already
 implemented configuration format.
 
@@ -97,12 +108,28 @@ repositories:
   homelab:
     url: https://github.com/example-org/project-18.git
     base_branch: main
-    workflows: [software-change]
+    workflows:
+      maintenance:
+        template: software-change
+        instructions:
+          implement: |
+            Make a focused maintenance change using the repository's conventions.
+          review: |
+            Check operational compatibility and the relevant validation.
+      new-feature:
+        template: software-change
+        instructions:
+          implement: |
+            Implement the requested feature and add appropriate test coverage.
+          review: |
+            Check the requested behavior and regression coverage.
 
   briquettes-demo:
     url: https://github.com/example-org/project-20.git
     base_branch: main
-    workflows: [software-change]
+    workflows:
+      software-change:
+        template: software-change
 
 workers:
   coder:
@@ -123,7 +150,7 @@ workers:
     operations: [github.pr.create, github.ci.inspect]
 ```
 
-`config/workflows/software-change.yaml`:
+`config/workflow-templates/software-change.yaml`:
 
 ```yaml
 schema_version: 1
@@ -229,21 +256,23 @@ entry; they are not editable submission fields. The task, working branch, and
 optional issue URL come from the New run dialog or another caller.
 
 The instruction text above illustrates shared guidance. Production instruction
-wording is authored in each workflow YAML file in Git. There are no separate workflow
-Markdown files or repository-specific instruction overrides in this version.
+default wording is authored in each template YAML file in Git. Repository workflow
+instruction overrides live in `factory.yaml`. Neither requires separate Markdown
+files.
 
 The `workers` map replaces the separate worker YAML files. Its keys are referenced
 by `steps[].worker` and selected by `WORKER_ID`. Queue, revision, workspace owner,
 and operations retain their existing meanings.
 
-A submission references the configured repository and workflow IDs. The root
+A submission references the configured repository ID and that repository's named
+workflow ID; the server resolves its `template` reference. The root
 `repository` value is an ID; the resolved workflow's `inputs.repository` value is
 the configured Git URL:
 
 ```json
 {
   "repository": "homelab",
-  "workflow": "software-change",
+  "workflow": "maintenance",
   "inputs": {
     "task": "Update the Jellyfin configuration",
     "working_branch": "fix/jellyfin-config"
@@ -278,8 +307,9 @@ history rather than being absent.
 
 The database does not seed independently editable workflow, repository, or worker
 definitions. A persisted catalog copy, if useful, is derived from configuration.
-Execution records retain selected configuration IDs, resolved inputs, workflow and
-worker metadata, instructions, and configuration provenance. Preserve the existing
+Execution records retain the repository ID, selected repository workflow ID,
+resolved template ID, inputs, workflow and worker metadata, effective instructions,
+and configuration provenance. Preserve the existing
 snapshot/digest boundary so changes do not alter accepted executions.
 
 Removing a configured entity prevents new selections but does not remove history
@@ -306,7 +336,9 @@ unknown references, invalid workflows, and unsupported worker/operation selectio
 before serving submissions. API and workers must use compatible worker configuration;
 retain existing revision checks without introducing automatic version negotiation.
 
-Submission resolves a configured repository ID and an enabled workflow ID. Target
+Submission resolves a configured repository ID and one of its named workflow IDs,
+then resolves the referenced template and applies instruction replacements to a
+copy before input validation and freezing. Target
 repositories no longer supply workflow YAML or instruction Markdown files, and
 workflow lookup no longer fetches the target repository. The existing Git execution
 behavior continues: configuration pins instructions and process, while checkouts
@@ -357,7 +389,7 @@ run, execution output on the right, and a generic New run dialog that selects th
 workflow and collects inputs. The local mock is stored under `output/ui-mock/`.
 
 The user selects a repository, then uses the sidebar's New run action. The dialog
-lets the user select an enabled workflow and collects its declared task inputs.
+lets the user select a named repository workflow and collects its declared task inputs.
 The right pane shows execution details or an empty state, without a competing
 workflow-specific Run card. On acceptance, the UI opens the execution view. Each
 execution owns its

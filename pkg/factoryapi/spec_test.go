@@ -20,6 +20,16 @@ func TestPendingActivitiesAreExplicitSnapshots(t *testing.T) {
 	}
 }
 
+func TestConfiguredSubmissionContract(t *testing.T) {
+	spec, err := openapi3.NewLoader().LoadFromFile("../../api/openapi.yaml")
+	require.NoError(t, err)
+	require.Contains(t, spec.Components.Schemas["JobRequest"].Value.Required, "repository")
+	submit := spec.Paths.Find("/api/jobs").Post
+	require.NotNil(t, submit.Security)
+	require.Empty(t, *submit.Security)
+	require.NotNil(t, spec.Paths.Find("/api/repositories/{repository_id}/workflows"))
+}
+
 func TestOpenAPIContract(t *testing.T) {
 	authored, err := openapi3.NewLoader().LoadFromFile("../../api/openapi.yaml")
 	require.NoError(t, err)
@@ -39,7 +49,7 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 	}
 	slices.Sort(operations)
-	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetJobEvents", "GetJobHistory", "GetServiceInfo", "GetSourceRecord", "IngestHistoryRecords", "ListJobs", "ListRepositories", "StreamJobEvents", "SubmitJob", "UploadArtifact"}, operations)
+	require.Equal(t, []string{"CancelJob", "DownloadArtifact", "GetHealth", "GetJob", "GetJobEvents", "GetJobHistory", "GetServiceInfo", "GetSourceRecord", "IngestHistoryRecords", "ListJobs", "ListRepositories", "ListRepositoryWorkflows", "StreamJobEvents", "SubmitJob", "UploadArtifact"}, operations)
 	require.Equal(t, "3.1.0", embedded.OpenAPI)
 }
 
@@ -77,7 +87,7 @@ func TestServiceAuthenticationContract(t *testing.T) {
 	require.NoError(t, err)
 	for _, item := range spec.Paths.Map() {
 		for method, operation := range item.Operations() {
-			if method == "GET" {
+			if method == "GET" || operation.OperationID == "SubmitJob" {
 				require.NotNil(t, operation.Security)
 				require.Empty(t, *operation.Security)
 				continue

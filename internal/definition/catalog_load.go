@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
+	"github.com/ember-workbench/briquettes/internal/agent"
 	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
@@ -120,15 +120,25 @@ func LoadCatalog(path, workflowDir string) (*Catalog, error) {
 		if err := ValidateLocator("repository", r.URL, r.BaseBranch); err != nil {
 			return nil, fmt.Errorf("repository %s: %w", id, err)
 		}
-		seen := map[string]bool{}
-		for _, workflow := range r.Workflows {
-			if _, ok := c.workflows[workflow]; !ok || seen[workflow] {
-				return nil, fmt.Errorf("repository %s: unknown or duplicate workflow %q", id, workflow)
+		for name, workflow := range r.Workflows {
+			d, ok := c.workflows[workflow.Template]
+			if !namePattern.MatchString(name) || !ok {
+				return nil, fmt.Errorf("repository %s: invalid workflow %q or unknown template %q", id, name, workflow.Template)
 			}
-			seen[workflow] = true
+			for stepID := range workflow.Instructions {
+				found := false
+				for _, step := range d.Steps {
+					if step.ID == stepID && step.Operation == agent.Operation {
+						found = true
+						break
+					}
+				}
+				if !found {
+					return nil, fmt.Errorf("repository %s workflow %s: instructions must reference an agent step, got %q", id, name, stepID)
+				}
+			}
 		}
 		r.ID = id
-		r.Workflows = slices.Clone(r.Workflows)
 		c.repositories[id] = r
 	}
 	data, err := json.Marshal(struct {

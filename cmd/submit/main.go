@@ -16,7 +16,6 @@ import (
 	factoryapi "github.com/ember-workbench/briquettes/internal/api"
 	"github.com/ember-workbench/briquettes/internal/factoryclient"
 	"github.com/ember-workbench/briquettes/internal/operations"
-	"github.com/ember-workbench/briquettes/internal/workflowpath"
 )
 
 const defaultAPIServiceURL = "http://localhost:8000"
@@ -38,16 +37,15 @@ func run() (int, error) {
 	url := flag.String("url", baseURL, "Factory API URL")
 	useA2A := flag.Bool("a2a", false, "Use the official A2A client for submission and polling")
 	wait := flag.Bool("wait", false, "Wait for completion")
-	workflowName := flag.String(operations.FieldWorkflow, "", "Workflow folder name under "+workflowpath.RootDirectory+"/")
-	repository := flag.String(operations.FieldRepository, "", "Canonical GitHub HTTPS repository URL")
-	baseBranch := flag.String("base-branch", "", "Starting repository branch")
+	workflowName := flag.String(operations.FieldWorkflow, "", "Configured repository workflow ID")
+	repository := flag.String(operations.FieldRepository, "", "Configured repository ID")
 	workingBranch := flag.String("branch", "", "Workflow working branch input")
 	issueURL := flag.String("issue-url", "", "Trollee issue URL")
 	id := flag.String("id", "", "Stable HTTP job ID or A2A message ID for deduplication")
 	flag.Parse()
 
-	if *repository == "" || *baseBranch == "" || *workflowName == "" {
-		return 0, fmt.Errorf("--repository, --base-branch and --workflow are required")
+	if *repository == "" || *workflowName == "" {
+		return 0, fmt.Errorf("--repository and --workflow are required")
 	}
 	task := strings.Join(flag.Args(), " ")
 	jobs, err := newJobClient(*url, *useA2A)
@@ -60,12 +58,12 @@ func run() (int, error) {
 	defer cancel()
 
 	inputs := map[string]string{}
-	for key, value := range map[string]string{operations.FieldTask: task, operations.FieldIssueURL: *issueURL, operations.FieldRepository: *repository, operations.FieldBaseBranch: *baseBranch, operations.FieldWorkingBranch: *workingBranch} {
+	for key, value := range map[string]string{operations.FieldTask: task, operations.FieldIssueURL: *issueURL, operations.FieldWorkingBranch: *workingBranch} {
 		if value != "" {
 			inputs[key] = value
 		}
 	}
-	submission, err := jobs.submit(ctx, factoryapi.Request{ID: *id, Workflow: *workflowName, Inputs: inputs})
+	submission, err := jobs.submit(ctx, factoryapi.Request{RepositoryID: *repository, ID: *id, Workflow: *workflowName, Inputs: inputs})
 	if err != nil {
 		return 0, err
 	}

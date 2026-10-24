@@ -11,6 +11,7 @@ import (
 	"github.com/a2aproject/a2a-go/a2asrv"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/dashboard"
+	"github.com/ember-workbench/briquettes/internal/definition"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
@@ -24,6 +25,7 @@ type Jobs interface {
 }
 
 type Config struct {
+	Catalog   *definition.Catalog
 	Token     string
 	PublicURL string
 	Artifacts *artifact.Store

@@ -83,9 +83,10 @@ func (client *jobClient) submit(ctx context.Context, job factoryapi.Request) (fa
 		Message: message,
 		Config:  &a2a.MessageSendConfig{Blocking: &blocking},
 		Metadata: map[string]any{"factory": struct {
-			Workflow string            `json:"workflow"`
-			Inputs   map[string]string `json:"inputs"`
-		}{Workflow: job.Workflow, Inputs: job.Inputs}},
+			Repository string            `json:"repository"`
+			Workflow   string            `json:"workflow"`
+			Inputs     map[string]string `json:"inputs"`
+		}{Repository: job.RepositoryID, Workflow: job.Workflow, Inputs: job.Inputs}},
 	})
 	if err != nil {
 		return factoryapi.Submission{}, err
