@@ -8,6 +8,8 @@
     <script type="module" src="/dashboard/app.mjs"></script>
   </head>
   <body id="dashboard-view">
+    <div id="refresh-feedback" class="refresh-feedback" role="status" hidden><span class="moon" aria-hidden="true"></span><span id="refresh-message"></span></div>
+    <div id="dashboard-content" class="dashboard-content">
     <header class="top">
       <div class="top-context">
         <div class="brand"><span class="moon" aria-hidden="true"></span>briquettes</div>
@@ -32,7 +34,6 @@
         </div>
       </aside>
       <main id="main-view">
-        <div id="refresh-feedback" class="refresh-feedback" role="status" hidden><span class="moon" aria-hidden="true"></span><span id="refresh-message"></span></div>
         <section id="empty-state" class="empty-state" aria-live="polite">
           <h1 id="empty-title">Loading repositories…</h1>
           <p id="empty-message">Reading the configured repository catalog.</p>
@@ -95,6 +96,7 @@
           ><span>All times local</span>
         </div>
       </main>
+    </div>
     </div>
     <dialog id="run-dialog" class="run-dialog" aria-labelledby="run-dialog-title">
       <form id="run-form">

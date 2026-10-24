@@ -10,6 +10,10 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   const flushFrames=(time=performance.now())=>{const pending=[...frames.values()];frames.clear();for(const fn of pending)fn(time);};
   const settle=async()=>{for(let i=0;i<12;i++){await new Promise(resolve=>setImmediate(resolve));flushFrames();}};
   const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(match=>[match[1],new Element()]));
+  for (const id of ["dashboard-content", "refresh-feedback"]) {
+    const properties = new Map();
+    nodes.get(id).style = { setProperty: (key, value) => properties.set(key, value), getPropertyValue: key => properties.get(key) };
+  }
   nodes.get("repository").tagName="SELECT";nodes.get("workflow-select").tagName="SELECT";
   const document={hidden:false,getElementById:id=>{assert(nodes.has(id),`missing DOM element ${id}`);return nodes.get(id);},querySelector:selector=>nodes.get(selector.slice(1)),createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element("fragment"),createTextNode:text=>({textContent:text}),addEventListener(){}};
   const listeners={},location={href:"http://localhost/",pathname:"/"};
@@ -138,12 +142,15 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   assert.equal(completed,false,"pull waits for saved output already loading during navigation");
   assert.equal(nodes.get("refresh-message").textContent,"Refreshing…");
   assert.match(nodes.get("refresh-feedback").className,/refreshing/);
+  assert.equal(nodes.get("dashboard-content").style.getPropertyValue("--refresh-offset"),"64px");
+  assert.equal(nodes.get("dashboard-content").dataset.pulling,"false");
   await pull();await settle();
   assert.equal(outputRequests.length,beforeOutput+1,"repeated pulls do not duplicate pending output requests");
   delayed.resolve();await pendingPull;await settle();
   assert.equal(nodes.get("title").textContent,"old");
   assert.equal(nodes.get("entries").children.filter(n=>n.tagName==="ARTICLE").length,625);
   assert.equal(nodes.get("refresh-feedback").hidden,true,"loading clears after output completes");
+  assert.equal(nodes.get("dashboard-content").style.getPropertyValue("--refresh-offset"),"0px");
 
   delayed=delayOutput("new");beforeOutput=outputRequests.length;
   location.pathname="/repositories/homelab/runs/new";listeners.popstate();await settle();
