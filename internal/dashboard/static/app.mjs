@@ -5,6 +5,7 @@ import {
   mergeJobs,
   isCurrent,
   isAtBottom,
+  jumpToTop,
   REFRESH_INTERVAL_MS,
   PAGE_SIZE,
 } from "./state.mjs";
@@ -346,7 +347,10 @@ async function inspectSource(event) {
 get("repository").onchange = (event) => navigate(event.target.value, "");
 get("more-repositories").onclick = () => void discover();
 get("more-jobs").onclick = () => void loadMore();
-get("replay").onclick = () => navigate(state.repository, state.jobId, false);
+get("jump-top").onclick = () => {
+  jumpToTop(state, get("output-scroll"));
+  paint();
+};
 get("jump").onclick = () => {
   state.follow = true;
   get("output-scroll").scrollTop = get("output-scroll").scrollHeight;

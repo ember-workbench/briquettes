@@ -276,7 +276,7 @@ export function render(root, state, actions) {
     ? "Recorded history and observed Temporal state"
     : "Recorded output and Temporal state";
   get("connection").textContent = state.connection;
-  get("replay").disabled = !state.jobId;
+  get("jump-top").disabled = !state.jobId;
   get("jump").hidden = state.follow || !state.jobId;
   get("follow-state").textContent = state.omitted
     ? `${state.omitted} earlier events omitted · retained window only`

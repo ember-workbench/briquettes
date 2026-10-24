@@ -9,6 +9,7 @@ import {
   displayEvents,
   isCurrent,
   isAtBottom,
+  jumpToTop,
 } from "./static/state.mjs";
 import { eventPresentation, visitPresentation } from "./static/render.mjs";
 import {
@@ -27,6 +28,23 @@ const event = (id, cursor, extra = {}) => ({
   session_id: "s1",
   execution_id: "e1",
   ...extra,
+});
+
+test("jump to top pauses following without resetting saved output or selection", () => {
+  const state = createState();
+  selectJob(state, "repo", "job");
+  applyEvent(state, event("first", "1"));
+  const revision = state.revision;
+  const scroll = { scrollTop: 800 };
+  jumpToTop(state, scroll);
+  assert.equal(scroll.scrollTop, 0);
+  assert.equal(state.follow, false);
+  assert.equal(state.jobId, "job");
+  assert.equal(state.revision, revision);
+  assert.equal(state.cursor, "1");
+  applyEvent(state, event("second", "2"));
+  assert.equal(state.follow, false);
+  assert.equal(state.events.size, 2);
 });
 
 test("reprocessing an earlier provider phase cannot replace completed output", () => {

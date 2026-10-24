@@ -50,6 +50,10 @@ export function selectJob(state, repository, jobId) {
 export const isCurrent = (state, revision) => state.revision === revision;
 export const isAtBottom = ({ scrollHeight, clientHeight, scrollTop }) =>
   scrollHeight - clientHeight - scrollTop <= BOTTOM_TOLERANCE_PX;
+export function jumpToTop(state, scroll) {
+  state.follow = false;
+  scroll.scrollTop = 0;
+}
 const validCursor = (value) => typeof value === "string" && /^\d+$/.test(value);
 export function applyEvent(state, event) {
   if (!event || !event.id || !validCursor(event.cursor)) return false;

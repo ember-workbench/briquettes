@@ -231,8 +231,8 @@ the JSON service endpoints; `/dashboard` remains a compatible page alias. Select
 repository and a run to replay its saved agent events and follow new ones over
 SSE. Desktop navigation and output scroll independently. Scrolling up pauses
 following; **Jump to latest** resumes it. The displayed window retains 2,000
-events and explicitly labels omitted earlier entries. **Replay from start**
-rebuilds that same bounded window.
+events and explicitly labels omitted earlier entries. **Jump to top** scrolls to
+the first retained entry and pauses following without reloading output.
 
 The workflow timeline shows observed steps/visits and activity attempts, including
 repeated visits. It does not draw future configured steps. Expand an execution to
