@@ -43,3 +43,43 @@ test("multitouch and cancellation do not refresh", async () => {
   const f = fixture(); f.begin(); f.move(0, 100); f.listeners.touchcancel(); await f.end();
   f.begin(); f.listeners.touchmove({ touches: [] }); await f.end(); assert.equal(f.calls(), 0);
 });
+
+test("pull reveals a resisted gap, holds it during refresh, and closes it afterward", async () => {
+  const listeners = {}, positions = [];
+  let complete;
+  installPullRefresh({ addEventListener: (name, fn) => listeners[name] = fn }, {
+    atTop: () => true,
+    feedback() {},
+    pull: (offset, dragging) => positions.push({ offset, dragging }),
+    refresh: () => new Promise(resolve => complete = resolve),
+  });
+  const touch = y => ({ target: {}, touches: [{ clientX: 0, clientY: y }], cancelable: true, preventDefault() {} });
+  listeners.touchstart(touch(0));
+  listeners.touchmove(touch(40));
+  assert.deepEqual(positions.at(-1), { offset: 20, dragging: true });
+  listeners.touchcancel();
+  assert.deepEqual(positions.at(-1), { offset: 0, dragging: false });
+  listeners.touchstart(touch(0));
+  listeners.touchmove(touch(400));
+  assert.deepEqual(positions.at(-1), { offset: 120, dragging: true }, "overscroll is bounded");
+  const pending = listeners.touchend();
+  assert.deepEqual(positions.at(-1), { offset: 64, dragging: false });
+  listeners.touchstart(touch(0));
+  assert.deepEqual(positions.at(-1), { offset: 64, dragging: false }, "another touch does not collapse the loading gap");
+  complete(); await pending;
+  assert.deepEqual(positions.at(-1), { offset: 0, dragging: false });
+});
+
+test("failed refresh closes the gap and keeps retry feedback", async () => {
+  const listeners = {}, offsets = [], messages = [];
+  installPullRefresh({ addEventListener: (name, fn) => listeners[name] = fn }, {
+    atTop: () => true,
+    feedback: message => messages.push(message),
+    pull: offset => offsets.push(offset),
+    refresh: async () => { throw new Error("Offline"); },
+  });
+  const touch = y => ({ target: {}, touches: [{ clientX: 0, clientY: y }], cancelable: true, preventDefault() {} });
+  listeners.touchstart(touch(0)); listeners.touchmove(touch(100)); await listeners.touchend();
+  assert.equal(offsets.at(-1), 0);
+  assert.match(messages.at(-1), /Refresh failed.*retry.*Offline/);
+});

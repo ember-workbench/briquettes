@@ -583,6 +583,12 @@ window.addEventListener("pageshow", (event) => {
   }
 });
 installPullRefresh(get("dashboard-view"), {
+  pull: (offset, dragging) => {
+    const content = get("dashboard-content");
+    content.style.setProperty("--refresh-offset", `${offset}px`);
+    content.dataset.pulling = String(dragging);
+    get("refresh-feedback").style.setProperty("--refresh-offset", `${offset}px`);
+  },
   blocked: () => get("run-dialog").open || get("source-dialog").open,
   atTop: target => {
     // A nested terminal/list owns its gesture even when the mobile page itself
@@ -602,7 +608,7 @@ installPullRefresh(get("dashboard-view"), {
   },
   feedback: (message, busy = false) => {
     get("refresh-feedback").hidden = !message;
-    get("refresh-feedback").className = "refresh-feedback" + (busy ? " refreshing" : "");
+    get("refresh-feedback").className = "refresh-feedback" + (busy ? " refreshing" : message.startsWith("Refresh failed") ? " failed" : "");
     get("refresh-message").textContent = message;
   },
 });
