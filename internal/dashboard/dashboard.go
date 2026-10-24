@@ -12,11 +12,11 @@ import (
 )
 
 const (
-	RootPath         = "/"
-	RootPattern      = http.MethodGet + " /{$}"
-	Path             = "/dashboard"
+	RootPath             = "/"
+	RootPattern          = http.MethodGet + " /{$}"
+	Path                 = "/dashboard"
 	RepositoriesRootPath = "/repositories"
-	RepositoriesPath = RepositoriesRootPath + "/"
+	RepositoriesPath     = RepositoriesRootPath + "/"
 )
 
 //go:embed static/*

@@ -1,6 +1,6 @@
 # Static factory configuration and workflow triggering
 
-Status: Draft for review
+Status: Implemented and verified
 
 ## Intent and scope
 
@@ -74,7 +74,7 @@ Shared templates live in separate `workflow-templates/*.yaml` files.
 
 ## Configuration structure
 
-The proposed deployment-owned file layout is:
+The deployment-owned file layout is:
 
 ```text
 config/
@@ -96,8 +96,7 @@ IDs and references template IDs. Template filenames supply template IDs, so
 `workflow-templates/software-change.yaml` defines the template `software-change`
 without repeating a `name` field. Each template file keeps its steps and default
 inline instructions together.
-The following is a complete example of the proposed configuration, not an already
-implemented configuration format.
+The following is a complete configuration example.
 
 `config/factory.yaml`:
 
@@ -425,4 +424,4 @@ Implementation planning uses the configuration structure above and owns catalog
 API shapes, repository ID
 persistence and legacy-history association, deployment rollout, and detailed UI
 layout. Existing execution and recovery
-contracts should be reused. No product code changes are authorized by this draft.
+contracts should be reused. The implementation and verification are recorded in the matching plan and verification notes.
