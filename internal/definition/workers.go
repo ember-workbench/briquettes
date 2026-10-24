@@ -26,7 +26,6 @@ func LoadWorkers(dir string) (map[string]WorkerDescriptor, error) {
 		return nil, err
 	}
 	workers := map[string]WorkerDescriptor{}
-	queues := map[string]string{}
 	for _, entry := range entries {
 		ext := filepath.Ext(entry.Name())
 		if entry.IsDir() || (ext != ".yaml" && ext != ".yml") {
@@ -54,24 +53,38 @@ func LoadWorkers(dir string) (map[string]WorkerDescriptor, error) {
 			return nil, fmt.Errorf("worker %s: %w", id, err)
 		}
 		w := WorkerDescriptor{ID: id, Queue: config.Queue, Revision: config.Revision, WorkspaceOwner: config.WorkspaceOwner, Operations: config.Operations}
+		workers[id] = w
+	}
+	if err := validateWorkerCatalog(workers); err != nil {
+		return nil, err
+	}
+	return workers, nil
+}
+
+func validateWorkerCatalog(workers map[string]WorkerDescriptor) error {
+	queues := map[string]string{}
+	for id, w := range workers {
+		if !namePattern.MatchString(id) {
+			return fmt.Errorf("invalid worker ID %q", id)
+		}
 		if strings.TrimSpace(w.Queue) == "" || strings.TrimSpace(w.Revision) == "" || len(w.Operations) == 0 {
-			return nil, fmt.Errorf("worker %s requires queue, revision and operations", id)
+			return fmt.Errorf("worker %s requires queue, revision and operations", id)
 		}
 		if w.WorkspaceOwner != "" && !execution.ValidID(w.WorkspaceOwner) {
-			return nil, fmt.Errorf("worker %s has invalid workspace owner", id)
+			return fmt.Errorf("worker %s has invalid workspace owner", id)
 		}
 		if other, ok := queues[w.Queue]; ok {
-			return nil, fmt.Errorf("workers %s and %s share queue %q", other, id, w.Queue)
+			return fmt.Errorf("workers %s and %s share queue %q", other, id, w.Queue)
 		}
 		for _, op := range w.Operations {
 			switch op {
 			case agent.Operation:
 				if w.WorkspaceOwner == "" {
-					return nil, fmt.Errorf("worker %s requires a workspace owner for %s", id, op)
+					return fmt.Errorf("worker %s requires a workspace owner for %s", id, op)
 				}
 			case githubpr.Operation, githubci.Operation:
 			default:
-				return nil, fmt.Errorf("worker %s has unknown operation %q", id, op)
+				return fmt.Errorf("worker %s has unknown operation %q", id, op)
 			}
 		}
 		slices.Sort(w.Operations)
@@ -80,7 +93,7 @@ func LoadWorkers(dir string) (map[string]WorkerDescriptor, error) {
 		workers[id] = w
 	}
 	if len(workers) == 0 {
-		return nil, fmt.Errorf("worker catalog is empty")
+		return fmt.Errorf("worker catalog is empty")
 	}
-	return workers, nil
+	return nil
 }

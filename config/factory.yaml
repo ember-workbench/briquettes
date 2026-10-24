@@ -1,0 +1,30 @@
+schema_version: 1
+
+repositories:
+  homelab:
+    url: https://github.com/example-org/project-18.git
+    base_branch: main
+    workflows: [software-change]
+
+  briquettes-demo:
+    url: https://github.com/example-org/project-20.git
+    base_branch: main
+    workflows: [software-change]
+
+workers:
+  coder:
+    queue: factory-v1-coder
+    revision: "1"
+    workspace_owner: coder
+    operations: [agent.run]
+
+  reviewer:
+    queue: factory-v1-reviewer
+    revision: "1"
+    workspace_owner: reviewer
+    operations: [agent.run]
+
+  github:
+    queue: factory-v1-github
+    revision: "1"
+    operations: [github.pr.create, github.ci.inspect]

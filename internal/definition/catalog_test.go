@@ -1,0 +1,152 @@
+package definition
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ember-workbench/briquettes/internal/operations"
+)
+
+func workflowFixture(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("../../tests/fixtures/slug-project/.midnight/workflows/software-change/workflow.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.ReplaceAll(string(b), "name: software-change\n", "")
+	s = strings.ReplaceAll(s, "instruction_files: {value: [IMPLEMENT.md]}", "instructions: {value: Implement the task.}")
+	s = strings.ReplaceAll(s, "instruction_files: {value: [REVIEW.md]}", "instructions: {value: Review the task.}")
+	return s
+}
+
+func catalogFixture(t *testing.T) string {
+	t.Helper()
+	return `schema_version: 1
+repositories:
+  homelab:
+    url: https://github.com/example/homelab.git
+    base_branch: main
+    workflows: [software-change]
+workers:
+  coder:
+    queue: factory-v1-coder
+    revision: "1"
+    workspace_owner: coder
+    operations: [agent.run]
+  reviewer:
+    queue: factory-v1-reviewer
+    revision: "1"
+    workspace_owner: reviewer
+    operations: [agent.run]
+  github:
+    queue: factory-v1-github
+    revision: "1"
+    operations: [github.pr.create, github.ci.inspect]
+`
+}
+
+func loadTestCatalog(t *testing.T, text string, workflow ...string) (*Catalog, error) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "factory.yaml")
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(filepath.Dir(path), "workflows")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	content := workflowFixture(t)
+	if len(workflow) > 0 {
+		content = workflow[0]
+	}
+	if err := os.WriteFile(filepath.Join(dir, "software-change.yaml"), []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return LoadCatalog(path, dir)
+}
+
+func TestLoadCatalog(t *testing.T) {
+	c, err := loadTestCatalog(t, catalogFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, ok := c.Repository("homelab")
+	if !ok || r.ID != "homelab" || r.URL != "https://github.com/example/homelab.git" {
+		t.Fatalf("repository: %+v", r)
+	}
+	d, ok := c.Workflow("software-change")
+	if !ok || d.Name != "software-change" || len(d.Steps) != 4 {
+		t.Fatalf("workflow: %+v", d)
+	}
+	r.Workflows[0] = "changed"
+	d.Steps[0].With["instructions"] = operations.Binding{Value: json.RawMessage(`"changed"`)}
+	r, _ = c.Repository("homelab")
+	d, _ = c.Workflow("software-change")
+	if r.Workflows[0] != "software-change" || string(d.Steps[0].With["instructions"].Value) != `"Implement the task."` {
+		t.Fatal("catalog can be mutated through lookup results")
+	}
+}
+
+func TestCatalogRejectsInvalidConfiguration(t *testing.T) {
+	valid := catalogFixture(t)
+	for name, text := range map[string]string{
+		"duplicate": valid + "schema_version: 1\n",
+		"unknown":   valid + "extra: true\n",
+		"workflow":  strings.Replace(valid, "workflows: [software-change]", "workflows: [missing]", 1),
+		"url":       strings.Replace(valid, "https://github.com/example/homelab.git", "https://other.example/repo", 1),
+		"branch":    strings.Replace(valid, "base_branch: main", "base_branch: 'bad branch'", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadTestCatalog(t, text); err == nil {
+				t.Fatal("accepted invalid configuration")
+			}
+		})
+	}
+}
+
+func TestLoadCatalogMountedFiles(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "..revision"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "..revision", "factory.yaml"), []byte(catalogFixture(t)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..revision", filepath.Join(root, "..data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..data/factory.yaml", filepath.Join(root, "factory.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "..revision", "software-change.yaml"), []byte(workflowFixture(t)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("..data/software-change.yaml", filepath.Join(root, "software-change.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCatalog(filepath.Join(root, "factory.yaml"), root); err != nil {
+		t.Fatal(err)
+	}
+	if workers, err := LoadFactoryWorkers(filepath.Join(root, "factory.yaml")); err != nil || workers["coder"].ID != "coder" {
+		t.Fatalf("workers: %v %v", workers, err)
+	}
+}
+
+func TestCatalogRejectsInvalidWorkflows(t *testing.T) {
+	valid := workflowFixture(t)
+	for name, content := range map[string]string{
+		"worker":            strings.ReplaceAll(valid, "worker: coder", "worker: missing"),
+		"zero-policy":       strings.Replace(valid, "attempts: 2", "attempts: 0", 1),
+		"name":              "name: software-change\n" + valid,
+		"instruction-files": strings.Replace(valid, "instructions: {value: Implement the task.}", "instruction_files: {value: [IMPLEMENT.md]}", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := loadTestCatalog(t, catalogFixture(t), content); err == nil {
+				t.Fatal("accepted invalid workflow")
+			}
+		})
+	}
+}
