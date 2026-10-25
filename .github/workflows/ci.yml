@@ -3,8 +3,6 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    paths-ignore:
-      - 'docs/**'
   push:
     branches: [main]
 
@@ -12,34 +10,73 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # PR updates must not cancel running work or replace an older pending run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      run_ci: ${{ steps.changes.outputs.run_ci }}
     env:
       TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-test
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Determine whether tests and builds are needed
+        id: changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          docs_directory='docs'
+          run_ci=true
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            changed_files="$(mktemp)"
+            trap 'rm -f "$changed_files"' EXIT
+            git diff --name-only --no-renames -z "${BASE_SHA}...${HEAD_SHA}" -- > "$changed_files"
+            if [[ -s "$changed_files" ]]; then
+              run_ci=false
+              while IFS= read -r -d '' path; do
+                if [[ "$path" != "$docs_directory/"* ]]; then
+                  run_ci=true
+                  break
+                fi
+              done < "$changed_files"
+            fi
+          fi
+          echo "run_ci=$run_ci" >> "$GITHUB_OUTPUT"
+      - name: Documentation-only pull request
+        if: steps.changes.outputs.run_ci == 'false'
+        run: echo 'Only docs/ changed. Tests and image builds are not needed.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-go@v6
+        if: steps.changes.outputs.run_ci == 'true'
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
       - uses: docker/setup-compose-action@v2
+        if: steps.changes.outputs.run_ci == 'true'
       - uses: actions/setup-node@v4
+        if: steps.changes.outputs.run_ci == 'true'
         with:
           node-version: '22'
       - name: Verify dashboard state
+        if: steps.changes.outputs.run_ci == 'true'
         run: node --test internal/dashboard/*.test.mjs
       - name: Verify generated dashboard icons
+        if: steps.changes.outputs.run_ci == 'true'
         run: |
           npm --prefix internal/dashboard/artwork ci --ignore-scripts
           npm --prefix internal/dashboard/artwork run check
       - name: Check formatting
+        if: steps.changes.outputs.run_ci == 'true'
         run: |
           files="$(gofmt -l api cmd internal pkg tests/integration)"
           if [ -n "$files" ]; then
@@ -47,6 +84,7 @@ jobs:
             exit 1
           fi
       - name: Verify generated REST contract
+        if: steps.changes.outputs.run_ci == 'true'
         run: |
           go generate ./api
           if [ -n "$(git status --porcelain -- api pkg/factoryapi)" ]; then
@@ -56,8 +94,10 @@ jobs:
             exit 1
           fi
       - name: Run Go tests, race checks and vet
+        if: steps.changes.outputs.run_ci == 'true'
         run: scripts/ci-go.sh
       - name: Build image and verify recovery and replay
+        if: steps.changes.outputs.run_ci == 'true'
         run: |
           log_file="${RUNNER_TEMP}/factory-integration.log"
           if ! scripts/ci-integration.sh >"$log_file" 2>&1; then
@@ -66,7 +106,7 @@ jobs:
           fi
           echo 'Image build and integration tests passed.'
       - name: Clean integration resources
-        if: always()
+        if: always() && steps.changes.outputs.run_ci == 'true'
         run: |
           log_file="${RUNNER_TEMP}/factory-cleanup.log"
           if ! scripts/ci-integration.sh cleanup >"$log_file" 2>&1; then
@@ -74,13 +114,14 @@ jobs:
             exit 1
           fi
       - name: Clean Go test resources
-        if: always()
+        if: always() && steps.changes.outputs.run_ci == 'true'
         run: scripts/ci-go.sh cleanup
 
   image:
     if: >-
-      github.event_name == 'push' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      needs.test.outputs.run_ci == 'true' &&
+      (github.event_name == 'push' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 30
