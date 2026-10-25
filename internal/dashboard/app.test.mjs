@@ -15,7 +15,7 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
     nodes.get(id).style = { setProperty: (key, value) => properties.set(key, value), getPropertyValue: key => properties.get(key) };
   }
   nodes.get("repository").tagName="SELECT";nodes.get("workflow-select").tagName="SELECT";
-  const document={hidden:false,getElementById:id=>{assert(nodes.has(id),`missing DOM element ${id}`);return nodes.get(id);},querySelector:selector=>nodes.get(selector.slice(1)),createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element("fragment"),createTextNode:text=>({textContent:text}),addEventListener(){}};
+  const document={documentElement:{style:{setProperty(){}}},hidden:false,getElementById:id=>{assert(nodes.has(id),`missing DOM element ${id}`);return nodes.get(id);},querySelector:selector=>nodes.get(selector.slice(1)),createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element("fragment"),createTextNode:text=>({textContent:text}),addEventListener(){}};
   const listeners={},location={href:"http://localhost/",pathname:"/"};
   const history={pushState(_state,_title,path){location.pathname=path;location.href="http://localhost"+path;},replaceState(...args){this.pushState(...args);}};
   let submitted, outputDelay;const pages=[], savedEvents=[], outputRequests=[];let requests=0;

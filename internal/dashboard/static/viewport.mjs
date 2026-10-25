@@ -18,6 +18,20 @@ export function restorePosition(scroll, entries, position) {
 }
 
 const STORAGE_KEY = "briquettes:reading-positions";
+
+// iOS's layout viewport does not shrink with the keyboard. Keep modal bounds
+// inside the visible viewport as Safari pans to the focused field.
+export function bindDialogViewport(viewport, style) {
+  if (!viewport) return;
+  const update = () => {
+    style.setProperty("--dialog-viewport-height", `${viewport.height}px`);
+    style.setProperty("--dialog-viewport-top", `${viewport.offsetTop}px`);
+  };
+  viewport.addEventListener("resize", update);
+  viewport.addEventListener("scroll", update);
+  update();
+  // Listeners share the page's lifetime.
+}
 export function createReadingPositions(storage) {
   let positions = new Map();
   try { positions = new Map(JSON.parse(storage?.getItem(STORAGE_KEY) || "[]")); } catch {}

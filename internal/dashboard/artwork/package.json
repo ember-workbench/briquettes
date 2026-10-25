@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": { "generate": "node generate.mjs", "check": "node generate.mjs --check" },
+  "dependencies": { "@resvg/resvg-js": "2.6.2" }
+}

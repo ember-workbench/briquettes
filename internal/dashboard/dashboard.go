@@ -17,12 +17,24 @@ const (
 	Path                 = "/dashboard"
 	RepositoriesRootPath = "/repositories"
 	RepositoriesPath     = RepositoriesRootPath + "/"
+	FaviconPath          = Path + "/favicon.svg"
+	ManifestPath         = Path + "/manifest.json"
+	IconsPath            = Path + "/icons/"
+	Apple180Path         = IconsPath + "apple-180.png"
+	Apple167Path         = IconsPath + "apple-167.png"
+	App192Path           = IconsPath + "app-192.png"
+	App512Path           = IconsPath + "app-512.png"
+	Maskable512Path      = IconsPath + "maskable-512.png"
+	manifestMediaType    = "application/manifest+json"
 )
 
 //go:embed static/*
 var assets embed.FS
 
 var assetNames = map[string]string{
+	FaviconPath: "favicon.svg", ManifestPath: "manifest.json",
+	Apple180Path: "icons/apple-180.png", Apple167Path: "icons/apple-167.png",
+	App192Path: "icons/app-192.png", App512Path: "icons/app-512.png", Maskable512Path: "icons/maskable-512.png",
 	RootPath: "index.html",
 	Path:     "index.html", Path + "/": "index.html", Path + "/style.css": "style.css",
 	Path + "/app.mjs": "app.mjs", Path + "/state.mjs": "state.mjs", Path + "/render.mjs": "render.mjs",
@@ -74,6 +86,9 @@ func NewHandler() http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-cache")
+		if r.URL.Path == ManifestPath {
+			w.Header().Set("Content-Type", manifestMediaType)
+		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
