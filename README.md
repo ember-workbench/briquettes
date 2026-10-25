@@ -13,6 +13,41 @@ Codex or Claude with workflow-defined instructions.
 
 </details>
 
+## Run locally with Docker Compose
+
+You can run the entire stack locally with Docker Compose. Install Docker with
+Compose 2.24.4 or newer and start the Docker daemon; host Go and Node.js installs
+are not required for this setup.
+
+For first-time setup, from the repository root:
+
+```sh
+cp .env.example .env
+# Set GH_TOKEN in .env for GitHub PR and CI operations.
+# Review config/factory.yaml for repositories, models, and gateway connections.
+docker compose up --build -d --wait
+```
+
+Open the **dashboard at <http://localhost:8000/>** and select **New run** to submit
+work. The Temporal UI is at <http://localhost:8233>.
+
+Compose starts PostgreSQL, applies the service database migrations, and runs
+Temporal, the API/dashboard, the orchestrator, and coder/reviewer/GitHub workers.
+The default deployment uses external model and MCP gateways from
+[config/factory.yaml](config/factory.yaml) and a Git proxy configured through
+`GIT_PROXY_BASE_URL`. Those connections must be reachable to execute real work.
+See [Configure agents and submit work](#configure-agents-and-submit-work)
+below, or use the [isolated mock demonstration](#run-the-isolated-mock-demonstration)
+to exercise the workflow without model or GitHub calls.
+
+Stop the stack while keeping its database, artifacts, and worker workspaces:
+
+```sh
+docker compose down
+```
+
+## Execution overview
+
 Start with [How briquettes works](docs/how-it-works.md) for architecture,
 workflow, and recovery diagrams, plus the boundaries between retries, sessions,
 and persistent workspaces.
@@ -56,9 +91,9 @@ Target repositories do not need workflow YAML or instruction Markdown files.
 Compose mounts configuration read-only; Kubernetes can provide the same files
 through ConfigMaps. See the [configuration contract](docs/workflow-contract.md).
 
-## Run with real agents
+## Configure agents and submit work
 
-Copy `.env.example` to `.env` if needed. The intended Codex gateway is
+The intended Codex gateway is
 `https://service-01.example.invalid/llm/codex/v1`; the default Git rewrite points at
 `https://service-01.example.invalid/git/`. Set `GIT_PROXY_BASE_URL` with a trailing
 slash to change it. Submitted and persisted repository URLs remain canonical
@@ -71,7 +106,6 @@ must trigger checks on PR creation/updates or candidate branch pushes; the
 application does not dispatch workflows or reruns.
 
 ```sh
-docker compose up --build -d --wait
 docker compose run --rm client \
   --workflow maintenance \
   --repository homelab \
