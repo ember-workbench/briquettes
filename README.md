@@ -561,9 +561,13 @@ targets remain inside the source tree; escaping links are rejected.
 
 GitHub Actions runs the [CI workflow](.github/workflows/ci.yml) on pull request
 creation/updates/reopening and pushes to `main`, using the same self-hosted runner
-scale set as Trollee. Pull requests that change only files under `docs/` skip the
-workflow, including tests and image builds. Changes to `README.md` or any other
-path still run CI; pushes to `main` keep the full pipeline.
+scale set as Trollee. Pull requests that change only files under `docs/` complete
+the `test` check after checkout and change detection, without running tests or
+image builds. The workflow still reports a result so required checks do not stay
+pending. Changes to `README.md` or any other path run the full pipeline; pushes
+to `main` do too. Each PR update has its own concurrency group, so a newer push,
+including a docs-only push, does not cancel running CI or replace queued work
+from earlier updates. Main pushes retain their shared concurrency group.
 `scripts/ci-go.sh` runs Go tests, race checks and vet in a
 Go container beside the Docker daemon, with its Unix socket mounted for
 Testcontainers, matching Trollee's backend tests. Formatting and generation checks
