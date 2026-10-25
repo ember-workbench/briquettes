@@ -548,7 +548,10 @@ targets remain inside the source tree; escaping links are rejected.
 
 GitHub Actions runs the [CI workflow](.github/workflows/ci.yml) on pull request
 creation/updates/reopening and pushes to `main`, using the same self-hosted runner
-scale set as Trollee. `scripts/ci-go.sh` runs Go tests, race checks and vet in a
+scale set as Trollee. Pull requests that change only files under `docs/` skip the
+workflow, including tests and image builds. Changes to `README.md` or any other
+path still run CI; pushes to `main` keep the full pipeline.
+`scripts/ci-go.sh` runs Go tests, race checks and vet in a
 Go container beside the Docker daemon, with its Unix socket mounted for
 Testcontainers, matching Trollee's backend tests. Formatting and generation checks
 run on the Actions briquettes. The
