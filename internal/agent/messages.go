@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/githubci"
@@ -11,6 +12,7 @@ import (
 // AgentContext contains the prompt inputs explicitly bound by the workflow.
 // It carries no private model/tool credentials.
 type AgentContext struct {
+	Runtime          *agentconfig.Runtime  `json:"agent_runtime,omitempty"`
 	Instructions     string                `json:"instructions,omitempty"`
 	InstructionFiles []string              `json:"instruction_files,omitempty"`
 	TaskTitle        string                `json:"task_title"`

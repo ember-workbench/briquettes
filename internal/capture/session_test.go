@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/history"
 	"github.com/stretchr/testify/require"
@@ -192,4 +193,31 @@ func TestContainerOutputDuringDeliveryFailure(t *testing.T) {
 	session.Accept(nil)
 	session.Finish()
 	require.True(t, session.degraded)
+}
+
+func TestSessionRecordsFrozenRuntimeWithoutMutatingFactory(t *testing.T) {
+	records := &recordCollector{}
+	factory := NewFactory(records, history.Model{Backend: "codex", CLIVersion: "0.162.1", SelectionPolicy: "explicit", RequestedModel: "legacy"})
+	runtime := &agentconfig.Runtime{Harness: "codex", Model: "frozen", ReasoningEffort: "high", Provider: agentconfig.Provider{URL: "https://gateway.example/v1", APIKeyEnv: "MODEL_KEY"}}
+	for _, r := range []*agentconfig.Runtime{runtime, nil} {
+		session, err := factory.Begin(context.Background(), SessionInput{Runtime: r, Directory: t.TempDir(), Schema: json.RawMessage(`{}`)})
+		require.NoError(t, err)
+		session.ProcessExited(nil, nil)
+		session.Finish()
+	}
+	var models []history.Model
+	for _, record := range records.records {
+		if record.Format == "session.started" {
+			var started history.SessionStart
+			require.NoError(t, json.Unmarshal(*record.Body.Inline, &started))
+			models = append(models, started.Model)
+		}
+	}
+	require.Len(t, models, 2)
+	require.Equal(t, "frozen", models[0].RequestedModel)
+	require.Equal(t, "high", models[0].ReasoningEffort)
+	require.Equal(t, "https://gateway.example", models[0].Provider)
+	require.Equal(t, "0.162.1", models[0].CLIVersion)
+	require.Equal(t, "legacy", models[1].RequestedModel)
+	require.Empty(t, models[1].ReasoningEffort)
 }

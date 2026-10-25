@@ -53,7 +53,7 @@ func Workflow(ctx workflow.Context, snapshot definition.Execution) (execution.Re
 		visits[step.ID]++
 		invocation := execution.Invocation{JobID: snapshot.JobID, StepID: step.ID, Visit: visits[step.ID], WorkerID: step.Worker, WorkerRevision: snapshot.Workers[step.Worker].Revision, WorkflowDigest: snapshot.Digest}
 		progress.Step, progress.Worker, progress.Visit, progress.Stage = step.ID, step.Worker, invocation.Visit, execution.ProgressStageRunning
-		output, err := executeStep(ctx, step, policy, invocation, state, snapshot.Workers[step.Worker])
+		output, err := executeStep(ctx, step, policy, invocation, state, snapshot.Workers[step.Worker], snapshot.AgentSettings[step.ID])
 		if err != nil {
 			progress.Stage = execution.ProgressStageFailed
 			return result, fmt.Errorf("step %s visit %d: %w", step.ID, invocation.Visit, err)

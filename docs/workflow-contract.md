@@ -15,7 +15,8 @@ and A2A keep their service-token authentication.
 
 The API loads `FACTORY_CONFIG` (default `config/factory.yaml`) and
 `WORKFLOW_TEMPLATE_DIR` (default `config/workflow-templates`) at startup. Main
-configuration contains `schema_version`, `repositories`, and `workers`. Each
+configuration contains `schema_version`, `repositories`, and `workers`, plus optional
+`model_providers` and `mcp_servers`. Each
 repository has `url`, `base_branch`, and a `workflows` map. Its workflow values
 contain `template` and optional `instructions` keyed by agent step ID:
 
@@ -74,10 +75,80 @@ configMapGenerator:
 
 Mount the first ConfigMap into API and workers and set `FACTORY_CONFIG` to its
 `factory.yaml` path. Mount the second into API and set `WORKFLOW_TEMPLATE_DIR` to
-its directory. Workers select their map entry using `WORKER_ID`. Keep model/native
-agent configuration, credentials, resources, and storage in the existing manifests.
+its directory. Workers select their map entry using `WORKER_ID`. Agent settings can
+be defined in factory configuration as described below. Keep credential values,
+sandbox policy, resources, and storage in the deployment manifests.
 Changes activate on service restart; generated ConfigMap names can drive normal
 deployment rollouts. The application does not watch the Kubernetes API.
+
+## Agent execution settings
+
+See the [factory settings example](../config/agent-settings.example.yaml). The
+`model_providers` map defines named HTTP(S) model connections using `url` and
+`api_key_env`. The `mcp_servers` map defines HTTP(S) MCP connections using `url`,
+an explicit `tools` list, and optional `bearer_token_env`. Environment fields are
+names of credentials supplied to workers, never their values. URLs cannot contain
+embedded credentials, query strings, or fragments. Reserved service-token and
+process-setting environment variables cannot be used as credential references.
+
+An agent worker may declare an `agent` object with:
+
+- `harness`: `codex` (or `mock` for local testing). The deployed worker backend must
+  match; a mock deployment can execute Codex-configured workflows without calls.
+- `provider`: a key in `model_providers`.
+- `model`: the required default model identifier, interpreted by that provider.
+- `reasoning_effort`: optional `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`.
+  Actual model support remains provider-specific.
+- `allowed_tools`: MCP server names mapped to explicitly permitted tool lists.
+  Omission or `{}` permits no MCP tools.
+- `tools`: the default selection, restricted to `allowed_tools` and the catalog.
+  Omission or `{}` selects no MCP servers.
+
+An `agent.run` step can declare `agent` alongside `with`, for example:
+
+```yaml
+agent:
+  model: another-model
+  reasoning_effort: high
+  tools: {}
+```
+
+The step may override only model, reasoning effort, and tools. Omitted model and
+effort inherit worker defaults. Omitted/null `tools` inherits the worker selection;
+an explicitly empty map disables MCP tools. An explicit nonempty map replaces the
+entire default selection, rather than merging. Selected server entries must name
+at least one tool. Provider, harness, connections, credentials, and tool permission
+limits cannot be overridden by a step. Non-agent steps reject `agent`; step overrides
+require worker defaults. Unsupported configured harnesses fail at catalog startup;
+Claude remains available through its existing legacy configuration path until its
+adapter implements the shared runtime contract.
+
+The API validates the catalog at startup and freezes effective settings and selected
+connection definitions per step under execution `agent_settings`. Connection or
+default edits affect subsequent submissions only. Activities receive this runtime
+in `agent_runtime`; it participates in receipt input digests. Retries preserve it.
+The snapshot includes credential environment names only; credential values are
+resolved in the worker at execution time, allowing credential rotation.
+
+Configured Codex attempts generate a fresh `config.toml` outside the checkout in
+the private session home, set `CODEX_HOME`, and clean up the session after invocation.
+Legacy native files, `AGENT_MODEL`, and `OPENAI_BASE_URL` do not override frozen
+settings. Missing referenced credentials fail before launching the CLI. The runtime
+is request-local, so concurrent invocations cannot change each other's settings.
+
+Model/reasoning metadata is recorded per attempt, with tool/connection selection
+in the existing session-context artifact. Configuration placement alone does not
+hide it from the current agent shell. Approval and sandbox policy remain deployment
+settings, independent of workflow model and MCP selection. Built-in filesystem and
+shell tools are not controlled by the MCP selection map.
+
+Existing catalogs without worker `agent` settings and previously frozen executions
+without `agent_settings` retain native/environment fallback behavior. Keep native
+mounts until old jobs depending on them have drained. New settings are opt-in;
+the repository's default factory configuration stays compatible with existing
+Compose model/provider environment settings. Roll out a supporting application
+image before migrating the configuration; no database migration or REST contract
+change is required.
 
 ## Workflow YAML and inputs
 

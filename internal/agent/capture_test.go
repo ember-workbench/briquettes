@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"github.com/ember-workbench/briquettes/internal/capture"
 	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/history"
@@ -59,4 +60,44 @@ func TestAgentDoesNotLaunchWhenInitialCaptureCannotPersist(t *testing.T) {
 	_, err = a.Report(context.Background(), report)
 	require.ErrorIs(t, err, capture.ErrCapacity)
 	require.Empty(t, fake.requests)
+}
+
+func TestActivityPassesRuntimeToHarnessAndCapture(t *testing.T) {
+	a, fake, input := agentFixture(t)
+	box, err := capture.OpenOutbox(t.TempDir(), 1048576)
+	require.NoError(t, err)
+	defer box.Close()
+	a.Capture = capture.NewFactory(box, history.Model{Backend: "codex", RequestedModel: "process-default"})
+	input.Runtime = &agentconfig.Runtime{Harness: "codex", Model: "frozen", ReasoningEffort: "high", Provider: agentconfig.Provider{URL: "https://gateway.example/v1", APIKeyEnv: "MODEL_KEY"}, MCPServers: map[string]agentconfig.MCPServer{"trollee": {URL: "https://gateway.example/mcp", Tools: []string{"ListIssues"}}}}
+	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
+	report.ResultContract = "report"
+	fake.response = `{"summary":"done","report":"findings"}`
+	_, err = a.Report(context.Background(), report)
+	require.NoError(t, err)
+	require.Len(t, fake.requests, 1)
+	require.Equal(t, input.Runtime, fake.requests[0].Runtime)
+	records, err := box.Pending(context.Background(), 128, 4194304)
+	require.NoError(t, err)
+	starts, contexts := 0, 0
+	for _, record := range records {
+		switch record.Format {
+		case "session.started":
+			starts++
+			var started history.SessionStart
+			require.NoError(t, json.Unmarshal(*record.Body.Inline, &started))
+			require.Equal(t, "frozen", started.Model.RequestedModel)
+			require.Equal(t, "high", started.Model.ReasoningEffort)
+		case "session.context":
+			contexts++
+			var supplied struct {
+				Context struct {
+					Input AgentContext `json:"input"`
+				} `json:"context"`
+			}
+			require.NoError(t, json.Unmarshal(*record.Body.Inline, &supplied))
+			require.Equal(t, input.Runtime, supplied.Context.Input.Runtime)
+		}
+	}
+	require.Equal(t, 1, starts)
+	require.Equal(t, 1, contexts)
 }

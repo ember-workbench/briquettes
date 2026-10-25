@@ -1,5 +1,7 @@
 package definition
 
+import "github.com/ember-workbench/briquettes/internal/agentconfig"
+
 // RequestContext supplies validated job context to explicit step bindings.
 type RequestContext struct {
 	Workflow string `json:"workflow"`
@@ -19,12 +21,13 @@ type WorkflowSource struct {
 // covers the definition, inputs, request context, source, and selected workers.
 // Workers receive explicit operation inputs derived from this snapshot.
 type Execution struct {
-	RepositoryID string                      `json:"repository_id,omitempty"`
-	Request      RequestContext              `json:"request"`
-	Source       WorkflowSource              `json:"source"`
-	JobID        string                      `json:"job_id"`
-	Definition   Definition                  `json:"definition"`
-	Inputs       map[string]string           `json:"inputs"`
-	Workers      map[string]WorkerDescriptor `json:"workers"`
-	Digest       string                      `json:"digest"`
+	AgentSettings map[string]*agentconfig.Runtime `json:"agent_settings,omitempty"`
+	RepositoryID  string                          `json:"repository_id,omitempty"`
+	Request       RequestContext                  `json:"request"`
+	Source        WorkflowSource                  `json:"source"`
+	JobID         string                          `json:"job_id"`
+	Definition    Definition                      `json:"definition"`
+	Inputs        map[string]string               `json:"inputs"`
+	Workers       map[string]WorkerDescriptor     `json:"workers"`
+	Digest        string                          `json:"digest"`
 }

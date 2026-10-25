@@ -53,6 +53,10 @@ func (c *Catalog) ResolveSubmission(jobID, repositoryID, workflowID string, inpu
 	if err != nil {
 		return empty, err
 	}
+	e.AgentSettings, err = c.resolveAgents(d)
+	if err != nil {
+		return empty, err
+	}
 	e.RepositoryID = repositoryID
 	e.Request.Workflow = workflowID
 	return Freeze(e)

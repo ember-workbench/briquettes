@@ -13,6 +13,9 @@ import (
 // validateOperationStep checks advertised capability, workspace ownership, input shapes, and
 // complete outcome routing. Graph-wide reference availability is checked separately.
 func validateOperationStep(step Step, workers map[string]WorkerDescriptor) error {
+	if step.Agent != nil && step.Operation != agent.Operation {
+		return fmt.Errorf("agent settings require agent.run")
+	}
 	c, err := operations.Describe(step.Operation, step.With)
 	if err != nil {
 		return err

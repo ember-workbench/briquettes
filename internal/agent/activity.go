@@ -117,6 +117,7 @@ func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv exe
 		ResultContract:   input.ResultContract,
 	}
 	request := harness.Request{
+		Runtime:        input.Runtime,
 		Repo:           checkout,
 		SessionDir:     session,
 		Round:          inv.Visit,
@@ -154,6 +155,7 @@ func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv exe
 			return err
 		}
 		observation, err = a.Capture.Begin(ctx, capture.SessionInput{
+			Runtime:     input.Runtime,
 			Correlation: correlation,
 			Provider:    provider,
 			Directory:   logs,

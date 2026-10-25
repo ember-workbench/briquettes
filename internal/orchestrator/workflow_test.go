@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/execution"
@@ -28,6 +29,8 @@ import (
 )
 
 type configuredScenario struct {
+	reviewInputs                                 []agent.AgentReviewInput
+	reportInputs                                 []agent.ReportInput
 	preparations                                 []gitops.CheckoutInput
 	codeInputs                                   []agent.ImplementationInput
 	implementationFiles, reviewFiles             [][]string
@@ -124,6 +127,7 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 	}, activity.RegisterOptions{Name: "CreateGitHubPRV1"})
 	env.RegisterActivityWithOptions(func(_ context.Context, i agent.ReportInput) (agent.ReportResult, error) {
 		s.calls = append(s.calls, "report")
+		s.reportInputs = append(s.reportInputs, i)
 		return agent.ReportResult{Outcome: "completed", Summary: "investigated", Report: artifact.Ref{ID: "report"}}, nil
 	}, activity.RegisterOptions{Name: "ReportV1"})
 	env.RegisterActivityWithOptions(func(ctx context.Context, i githubci.Input) (githubci.Result, error) {
@@ -143,6 +147,7 @@ func (s *configuredScenario) register(env *testsuite.TestWorkflowEnvironment) {
 
 	env.RegisterActivityWithOptions(func(_ context.Context, i agent.AgentReviewInput) (agent.AgentReviewResult, error) {
 		s.reviewFiles = append(s.reviewFiles, i.InstructionFiles)
+		s.reviewInputs = append(s.reviewInputs, i)
 		s.calls = append(s.calls, "review")
 		s.reviewAttempts++
 		if s.reviewFailure && s.reviewAttempts == 1 {
@@ -471,4 +476,41 @@ func TestIncomingCandidateFollowsConfiguredFeedbackEdge(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFrozenAgentSettingsSurviveCodeRetriesAndReview(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	scenario := &configuredScenario{codeFailure: true, reviewFailure: true}
+	scenario.register(env)
+	snapshot := configuredExecution(t)
+	snapshot.AgentSettings = map[string]*agentconfig.Runtime{
+		"implement": {Harness: "codex", Model: "frozen-coder", ReasoningEffort: "high", Provider: agentconfig.Provider{URL: "https://frozen.example/v1", APIKeyEnv: "MODEL_KEY"}, MCPServers: map[string]agentconfig.MCPServer{"trollee": {URL: "https://frozen.example/mcp", Tools: []string{"ListIssues"}}}},
+		"review":    {Harness: "codex", Model: "frozen-reviewer", MCPServers: map[string]agentconfig.MCPServer{}},
+	}
+	env.ExecuteWorkflow(Workflow, snapshot)
+	require.NoError(t, env.GetWorkflowError())
+	require.Len(t, scenario.codeInputs, 2)
+	require.Len(t, scenario.reviewInputs, 2)
+	for _, input := range scenario.codeInputs {
+		require.Equal(t, snapshot.AgentSettings["implement"], input.Runtime)
+	}
+	for _, input := range scenario.reviewInputs {
+		require.Equal(t, snapshot.AgentSettings["review"], input.Runtime)
+	}
+}
+
+func TestFrozenAgentSettingsReachReport(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	scenario := &configuredScenario{}
+	scenario.register(env)
+	snapshot := configuredExecution(t)
+	snapshot.Definition.Start = "investigate"
+	snapshot.Definition.Steps = []definition.Step{{ID: "investigate", Operation: "agent.run", Worker: "coder", With: map[string]operations.Binding{"result_contract": {Value: json.RawMessage(`"report"`)}, "task_title": {Value: json.RawMessage(`"task"`)}}, Routes: map[string]string{"completed": "end:approved"}}}
+	snapshot.AgentSettings = map[string]*agentconfig.Runtime{"investigate": {Harness: "codex", Model: "report-model"}}
+	env.ExecuteWorkflow(Workflow, snapshot)
+	require.NoError(t, env.GetWorkflowError())
+	require.Len(t, scenario.reportInputs, 1)
+	require.Equal(t, snapshot.AgentSettings["investigate"], scenario.reportInputs[0].Runtime)
 }

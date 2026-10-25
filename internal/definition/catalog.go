@@ -2,6 +2,7 @@ package definition
 
 import (
 	"encoding/json"
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"maps"
 	"slices"
 )
@@ -32,6 +33,8 @@ type RepositoryWorkflow struct {
 
 // Catalog is a startup snapshot. Lookups return copies so callers cannot change it.
 type Catalog struct {
+	providers    map[string]agentconfig.Provider
+	servers      map[string]agentconfig.MCPServer
 	repositories map[string]RepositoryConfig
 	workflows    map[string]Definition
 	workers      map[string]WorkerDescriptor
@@ -78,6 +81,12 @@ func (c *Catalog) Workers() map[string]WorkerDescriptor {
 	result := make(map[string]WorkerDescriptor, len(c.workers))
 	for id, w := range c.workers {
 		w.Operations = slices.Clone(w.Operations)
+		if w.Agent != nil {
+			data, _ := json.Marshal(w.Agent)
+			var copy agentconfig.Worker
+			_ = json.Unmarshal(data, &copy)
+			w.Agent = &copy
+		}
 		result[id] = w
 	}
 	return result

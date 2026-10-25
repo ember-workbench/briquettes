@@ -298,12 +298,19 @@ normalized inputs, selected workers, and configuration digest. Config edits do
 not change accepted executions. History retains its repository URL for existing
 queries; a future provider identity integration is outside this change.
 
-Workflow templates own coordination. Deployments supply model settings,
-credentials, tools, and storage; the config does not grant permissions. The GitHub
-worker runs PR and CI operations without an agent harness. Agent workers run typed
-implementation, review, and report operations. `AGENT_NATIVE_CONFIG_DIR` supplies
-selected native settings and `AGENT_PASS_ENV` permits extra environment variables;
-each invocation receives a fresh native session home.
+Workflow templates own coordination. Factory configuration can define agent model
+providers, MCP connections, and worker defaults; agent steps may override model,
+reasoning effort, and tool selection within their worker's allowed tools. Effective
+settings are frozen with each execution. See the [settings example](config/agent-settings.example.yaml)
+and [configuration contract](docs/workflow-contract.md#agent-execution-settings).
+Credentials, sandbox policy, and storage remain deployment-owned.
+
+The GitHub worker runs PR and CI operations without an agent harness. Agent workers
+run typed implementation, review, and report operations. Configured Codex invocations
+generate private native settings per attempt instead of copying mounted TOML.
+`AGENT_NATIVE_CONFIG_DIR` and `AGENT_MODEL` remain legacy fallbacks for executions
+without frozen settings; `AGENT_PASS_ENV` permits extra environment variables.
+Each invocation receives a fresh native session home.
 
 Templates use `with.instructions.value` for default inline instructions. A named
 repository workflow can replace these under `instructions.<step-id>`; omitted
