@@ -1,5 +1,14 @@
 # Historical implementation records
 
+## Proposals awaiting a decision
+
+- [Repository task workspace](specs/2026-10-25-task-workspace-proposal.md): saved
+  tasks, To Do / Doing / Done navigation, and Details / Run views. Includes a
+  [standalone interactive mock](mockups/2026-10-25-task-workspace/index.html).
+  Preserved for later consideration; implementation is not authorized.
+
+## Using these records
+
 The dated files in `specs/`, `plans/`, and `verification/` record designs,
 implementation steps, and test results from particular revisions. They may refer
 to packages, operations, configuration, or compatibility behavior that has since
