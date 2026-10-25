@@ -147,11 +147,18 @@ export function render(root, state, actions) {
     recorded?.workflow ??
     progress?.workflow ??
     (state.jobId ? "Workflow run" : "Select a run");
-  get("title").textContent = state.jobId || "Your workflow activity, live.";
+  const taskInputs =
+    recorded?.accepted_snapshot?.inputs ??
+    state.jobs.get(state.jobId)?.accepted_snapshot?.inputs ??
+    {};
+  get("title").textContent = state.jobId
+    ? taskInputs.task_title || taskInputs.task || "Workflow run"
+    : "Your workflow activity, live.";
   const status = current?.state ?? recorded?.state;
-  get("status").hidden = !status;
-  get("status").textContent = status ?? "";
-  get("status").className = "badge " + (status ?? "unknown");
+  get("status").hidden = !state.jobId;
+  get("status").textContent = status || "Loading…";
+  get("status").className = "badge " + (status || "loading");
+  get("status").setAttribute("aria-hidden", String(!status));
   get("metadata").replaceChildren();
   if (state.jobId) {
     get("metadata").append(
@@ -237,6 +244,21 @@ export function render(root, state, actions) {
           `${attempt.activity_type ?? attempt.activity_id} · attempt ${attempt.attempt} · ${attempt.state}${attempt.worker_observed ? " · worker observed" : ""}`,
         ),
       );
+    for (const session of (history.sessions ?? []).filter(
+      (s) => s.execution_id === execution.id,
+    )) {
+      const model = session.model ?? {};
+      const labels = [session.worker_id || "Agent"];
+      if (session.step_id) labels.push(session.step_id);
+      if (session.visit != null) labels.push(`visit ${session.visit}`);
+      if (model.backend) labels.push(model.backend);
+      labels.push(`Requested model: ${model.requested_model || "unknown"}`);
+      if (model.reasoning_effort)
+        labels.push(`Reasoning effort: ${model.reasoning_effort}`);
+      if (model.reported_model)
+        labels.push(`Reported model: ${model.reported_model}`);
+      detail.append(node("p", "", labels.join(" · ")));
+    }
     for (const pending of execution.pending_activities ?? [])
       detail.append(
         node(

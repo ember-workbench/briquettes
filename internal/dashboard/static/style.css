@@ -320,6 +320,9 @@ h1 {
   padding: 3px 10px;
   font-size: 11px;
 }
+.badge.loading {
+  visibility: hidden;
+}
 .badge.failed,
 .badge.timed_out,
 .badge.terminated {
@@ -328,6 +331,7 @@ h1 {
 }
 .metadata {
   display: flex;
+  align-items: baseline;
   gap: 8px 20px;
   flex-wrap: wrap;
   color: var(--muted);
@@ -344,7 +348,7 @@ h1 {
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--panel);
-  max-height: 27vh;
+  min-height: 152px;
   overflow: auto;
 }
 .workflow-header {
@@ -359,6 +363,7 @@ h1 {
   font-size: 11px;
 }
 .pipeline {
+  min-height: 18px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -381,6 +386,7 @@ h1 {
   font: 13px var(--mono);
 }
 .activity {
+  min-height: 52px;
   border-top: 1px solid var(--line);
   padding-top: 10px;
   font: 11px/1.8 var(--mono);
@@ -639,9 +645,6 @@ dialog pre {
   }
   main {
     padding: 22px 18px;
-  }
-  .workflow {
-    max-height: none;
   }
   .output {
     flex: none;

@@ -114,7 +114,8 @@ export function displayEvents(state) {
   );
 }
 export function mergeJobs(state, jobs) {
-  for (const job of jobs) state.jobs.set(job.id, job);
+  for (const job of jobs)
+    state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job });
 }
 export function sortedJobs(state) {
   return [...state.jobs.values()].sort(

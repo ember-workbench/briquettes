@@ -49,7 +49,7 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   Object.assign(globalThis,replacements);
   t.after(()=>{listeners.pagehide?.();for(const [key,value]of previous){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}});
   await import("./static/app.mjs");await settle();
-  assert.equal(location.pathname,"/repositories/homelab/runs/new");assert(pages.includes("1"));assert.equal(nodes.get("title").textContent,"new");
+  assert.equal(location.pathname,"/repositories/homelab/runs/new");assert(pages.includes("1"));assert.equal(nodes.get("title").textContent,"New title");
   assert.deepEqual(nodes.get("runs").children.map(run=>run.children.find(child=>child.className==="run-title").textContent),["New title","Old task"]);
   const feed=streams.at(-1);
   const deliver=feed.listeners.history;
@@ -147,7 +147,7 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   await pull();await settle();
   assert.equal(outputRequests.length,beforeOutput+1,"repeated pulls do not duplicate pending output requests");
   delayed.resolve();await pendingPull;await settle();
-  assert.equal(nodes.get("title").textContent,"old");
+  assert.equal(nodes.get("title").textContent,"Old task");
   assert.equal(nodes.get("entries").children.filter(n=>n.tagName==="ARTICLE").length,625);
   assert.equal(nodes.get("refresh-feedback").hidden,true,"loading clears after output completes");
   assert.equal(nodes.get("dashboard-content").style.getPropertyValue("--refresh-offset"),"0px");

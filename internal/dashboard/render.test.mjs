@@ -13,7 +13,7 @@ function fixture(){
   const state=createState();selectJob(state,'example','job-1');
   const paint=()=>render(doc,state,{});
   const entries=nodes.get('entries');
-  return {state,paint,entries};
+  return {state,paint,entries,activity:nodes.get("activity"),statusBadge:nodes.get("status"),title:nodes.get("title"),metadata:nodes.get("metadata")};
 }
 const event=(id,cursor,step='code')=>({id,cursor:String(cursor),generation:1,job_id:'job-1',session_id:'session-1',execution_id:'execution-1',source_sequence:cursor,step_id:step,visit:1,source:'codex',type:'command.completed',payload:{item:{id,command:'git status',aggregated_output:'saved output'}}});
 
@@ -89,4 +89,53 @@ test('eviction reconciles groups and selection clears old nodes',()=>{
  paint();assert.equal(entries.children.filter(n=>n.tagName==='ARTICLE').length,2000);
  assert.deepEqual(entries.children.filter(n=>n.className==='group-label').map(n=>n.textContent),['new · visit 1']);
  selectJob(state,'example','job-2');paint();assert.equal(entries.children.length,0);
+});
+
+test('activity details show requested model and reasoning separately from provider reports',()=>{
+ const {state,paint,activity}=fixture();
+ state.history={executions:[{id:'execution-1',state:'running',collection_status:'complete'}],sessions:[
+  {id:'one',execution_id:'execution-1',worker_id:'coder',step_id:'implement',visit:1,model:{backend:'codex',requested_model:'requested-model',reasoning_effort:'high'}},
+  {id:'two',execution_id:'execution-1',worker_id:'reviewer',step_id:'review',visit:1,model:{backend:'codex',requested_model:'review-model',reported_model:'provider-model',reasoning_effort:'medium'}},
+  {id:'other',execution_id:'other-execution',model:{requested_model:'unrelated'}},
+  {id:'legacy',execution_id:'execution-1',model:{backend:'codex'}},
+ ]};
+ paint();
+ const detail=activity.children.find(n=>n.tagName==='DETAILS');
+ const lines=detail.children.map(n=>n.textContent);
+ assert.ok(lines.some(s=>s.includes('coder')&&s.includes('Requested model: requested-model')&&s.includes('Reasoning effort: high')));
+ assert.ok(lines.some(s=>s.includes('Requested model: review-model')&&s.includes('Reported model: provider-model')));
+ assert.ok(lines.some(s=>s.includes('Requested model: unknown')));
+ assert.ok(lines.every(s=>!s.includes('unrelated')&&!s.includes('undefined')));
+ assert.ok(lines.find(s=>s.includes('requested-model')).includes('Reported model:')===false);
+});
+
+test('selected runs reserve a silent status placeholder until status arrives',()=>{
+ const {state,paint,statusBadge}=fixture();
+ paint();
+ assert.equal(statusBadge.hidden,false);
+ assert.equal(statusBadge.textContent,'Loading…');
+ assert.equal(statusBadge.getAttribute('aria-hidden'),'true');
+ state.status={state:'running'};paint();
+ assert.equal(statusBadge.textContent,'running');
+ assert.equal(statusBadge.getAttribute('aria-hidden'),'false');
+ assert.equal(statusBadge.className,'badge running');
+ selectJob(state,'example','');paint();
+ assert.equal(statusBadge.hidden,true);
+});
+
+test('run heading uses the task title and leaves the ID in metadata',()=>{
+ const {state,paint,title,metadata}=fixture();
+ state.jobs.set('job-1',{id:'job-1',accepted_snapshot:{inputs:{task_title:'Configure agent settings'}}});
+ state.history={job:{id:'job-1',state:'running'}};
+ paint();
+ assert.equal(title.textContent,'Configure agent settings');
+ assert.equal(metadata.children[0].textContent,'job-1');
+ state.history.job.accepted_snapshot={inputs:{task_title:'Recorded title'}};paint();
+ assert.equal(title.textContent,'Recorded title');
+ state.history.job.accepted_snapshot={inputs:{task:'Legacy title'}};paint();
+ assert.equal(title.textContent,'Legacy title');
+ state.jobs.clear();state.history=null;paint();
+ assert.equal(title.textContent,'Workflow run');
+ selectJob(state,'example','');paint();
+ assert.equal(title.textContent,'Your workflow activity, live.');
 });
