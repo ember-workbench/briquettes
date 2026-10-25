@@ -130,7 +130,12 @@ overrides:
 | `on_limit` | `end:changes_requested` | Must name a declared terminal outcome |
 
 A new graph entry increments the step's visit count. Exceeding `max_visits`
-ends at `on_limit` without invoking another activity. Infrastructure retries
+fails with `StepVisitLimitExceeded` without invoking another activity. The failure
+details include the exhausted step, visit limit, configured `on_limit` outcome,
+and last step result/feedback. `on_limit` remains a declared terminal-outcome
+reference for diagnostics; it does not make limit exhaustion successful.
+Historical executions replay with their original completion behavior.
+Infrastructure retries
 stay in the same visit. Implementation/review apply the effective activity
 policy independently to checkout, agent, commit, and push. Exhausted
 operational retries fail the execution rather than following a business route.
@@ -187,6 +192,26 @@ are available through bindings. Optional inputs are listed separately.
 | `github.ci.inspect` | `candidate` | — | `pending`, `passed`, `failed` | `candidate`, `checks`, `feedback` |
 
 `result_contract` must be a literal `implementation`, `review`, or `report`.
+Agent JSON responses may include an explicit `code`: `completed` for implementation
+and report, `approved` or `changes_requested` for review, or `blocked`/`failed`
+for any contract. Legacy responses without a code retain their existing behavior;
+review can still supply `approved`, but conflicting normal codes/verdicts are
+rejected. Unknown codes and malformed responses are activity errors.
+
+`blocked` means required access, evidence, tools, or human intervention prevents
+completion; `failed` reports inability to complete the task. Both require a
+nonblank summary within the existing summary limit. The model-facing schemas
+require all fields for strict structured output: failures use empty strings for
+unused commit title, feedback, or report, and a null review verdict. These fields
+carry no success requirement on failure. The decoder also accepts older/minimal
+answers and receipts. The activity saves its failure
+result as a receipt, then returns non-retryable `AgentFailure` with the code and
+summary in error details. Loading that receipt reconstructs the same error without
+invoking the model. Receipt storage errors remain retryable operational errors.
+Failure codes are not graph outcomes and need no YAML routes. Implementation/review
+stop before commit/push, report does not publish partial content, and previously
+published commits and existing PRs remain available for manual intervention.
+
 Implementation and review complete through checkout → agent → commit → push.
 Each phase retries independently on the selected worker, using one visit
 workspace. After successful push, the complete result is validated before routing.

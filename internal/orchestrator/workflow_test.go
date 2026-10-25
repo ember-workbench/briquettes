@@ -22,7 +22,9 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workspace"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/workflow"
 )
 
 type configuredScenario struct {
@@ -264,7 +266,7 @@ func TestAgentRetriesDoNotRepeatCheckout(t *testing.T) {
 func TestReviewRevisionsCheckoutEachCandidate(t *testing.T) {
 	s := &configuredScenario{rejectReview: true}
 	_, err := runConfigured(t, s)
-	require.NoError(t, err)
+	require.Error(t, err)
 	require.Equal(t, 6, s.checkoutAttempts, "three coding and three review visits")
 	require.Equal(t, 3, s.reviewAttempts)
 }
@@ -272,18 +274,44 @@ func TestConfiguredBoundedRevision(t *testing.T) {
 	for _, ci := range []bool{false, true} {
 		t.Run(fmt.Sprint(ci), func(t *testing.T) {
 			s := &configuredScenario{rejectCI: ci, rejectReview: !ci}
-			result, err := runConfigured(t, s)
-			if err != nil {
-				t.Fatal(err)
+			_, err := runConfigured(t, s)
+			var app *temporal.ApplicationError
+			require.ErrorAs(t, err, &app)
+			require.Equal(t, "StepVisitLimitExceeded", app.Type())
+			require.True(t, app.NonRetryable())
+			require.Contains(t, app.Message(), "implement")
+			require.Contains(t, app.Message(), "3")
+			require.Contains(t, app.Message(), "changes_requested")
+			var details VisitLimitDetails
+			require.NoError(t, app.Details(&details))
+			require.Equal(t, "implement", details.StepID)
+			require.Equal(t, 3, details.MaxVisits)
+			require.Equal(t, "changes_requested", details.Outcome)
+			wantFeedback := `"fix the bug"`
+			if ci {
+				wantFeedback = `"CI failed"`
 			}
-			if result.Outcome != "changes_requested" || s.implementations != 3 {
-				t.Fatalf("%+v calls=%v", result, s.calls)
-			}
+			require.JSONEq(t, wantFeedback, string(details.LastResult.Exports["feedback"]))
+			require.Equal(t, 3, s.implementations)
 			if s.feedback[0] != "" || s.feedback[1] == "" {
 				t.Fatal(s.feedback)
 			}
 		})
 	}
+}
+
+func TestLegacyVisitLimitPreservesCompletedOutcome(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	s := &configuredScenario{rejectReview: true}
+	s.register(env)
+	env.OnGetVersion("fail-on-step-visit-limit", workflow.DefaultVersion, workflow.Version(1)).Return(workflow.DefaultVersion)
+	env.ExecuteWorkflow(Workflow, configuredExecution(t))
+	require.NoError(t, env.GetWorkflowError())
+	var result execution.Result
+	require.NoError(t, env.GetWorkflowResult(&result))
+	require.Equal(t, "changes_requested", result.Outcome)
+	env.AssertExpectations(t)
 }
 func TestConfiguredPolling(t *testing.T) {
 	s := &configuredScenario{pending: true}
@@ -425,20 +453,18 @@ func TestIncomingCandidateFollowsConfiguredFeedbackEdge(t *testing.T) {
 	for _, ci := range []bool{true, false} {
 		t.Run(fmt.Sprint(ci), func(t *testing.T) {
 			s := &configuredScenario{rejectCI: ci, rejectReview: !ci}
-			result, err := runConfigured(t, s)
-			require.NoError(t, err)
+			_, err := runConfigured(t, s)
+			require.Error(t, err)
 			require.Len(t, s.codeInputs, 3)
-			var incoming gitops.CandidateRef
-			for _, v := range result.History {
-				if v.Invocation.StepID == "implement" && v.Invocation.Visit > 1 {
-					input := s.codeInputs[v.Invocation.Visit-1]
-					require.Equal(t, incoming, *input.Candidate)
-					require.Equal(t, workspace.For(v.Invocation, "coder"), input.Workspace)
-					require.NotEqual(t, s.codeInputs[0].Workspace, input.Workspace)
-				}
-				if (ci && v.Invocation.StepID == "checks") || (!ci && v.Invocation.StepID == "review") {
-					require.NoError(t, json.Unmarshal(v.Result.Exports["candidate"], &incoming))
-				}
+			source := "review"
+			if ci {
+				source = "implement"
+			}
+			for previous, input := range s.codeInputs[1:] {
+				incoming := gitops.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "base", Commit: fmt.Sprintf("commit-%s-%d", source, previous+1), WorkingBranch: "factory/job"}
+				require.Equal(t, incoming, *input.Candidate)
+				require.Equal(t, workspace.For(input.Invocation, "coder"), input.Workspace)
+				require.NotEqual(t, s.codeInputs[0].Workspace, input.Workspace)
 			}
 			for _, input := range s.preparations {
 				require.NoError(t, input.Workspace.ValidateFor(input.Invocation, input.WorkerID, workspace.PhaseCheckout))
