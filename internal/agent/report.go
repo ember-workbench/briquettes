@@ -58,7 +58,10 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 			if err := validateSummary(answer.Summary); err != nil {
 				return err
 			}
-			if !isFailureCode(code) && strings.TrimSpace(answer.Report) == "" {
+			if err := agentResultError(code, answer.Summary); err != nil {
+				return err
+			}
+			if strings.TrimSpace(answer.Report) == "" {
 				return fmt.Errorf("report needs summary and content")
 			}
 			return accepted.SaveReceipt(ctx, input.Invocation, digest, answer)
@@ -73,9 +76,6 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 	}
 	if isFailureCode(code) {
 		result = ReportResult{Outcome: code, Summary: answer.Summary}
-		if err := a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result); err != nil {
-			return result, err
-		}
 		return result, agentResultError(result.Outcome, result.Summary)
 	}
 	ref, err := a.Publisher.Put(ctx, input.JobID, reportMediaType, strings.NewReader(answer.Report))

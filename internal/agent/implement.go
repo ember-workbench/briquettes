@@ -57,7 +57,10 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 			if err := validateSummary(answer.Summary); err != nil {
 				return err
 			}
-			if !isFailureCode(code) && gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
+			if err := agentResultError(code, answer.Summary); err != nil {
+				return err
+			}
+			if gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
 				return fmt.Errorf("agent must return a summary and valid commit_title")
 			}
 			return accepted.SaveReceipt(ctx, input.Invocation, digest, answer)
@@ -71,8 +74,11 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 		return result, err
 	}
 	result = ImplementationResult{Outcome: code, Summary: answer.Summary, CommitTitle: answer.CommitTitle}
+	if err := agentResultError(result.Outcome, result.Summary); err != nil {
+		return result, err
+	}
 	if err := a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result); err != nil {
 		return result, err
 	}
-	return result, agentResultError(result.Outcome, result.Summary)
+	return result, nil
 }

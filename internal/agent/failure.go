@@ -31,8 +31,8 @@ func validateSummary(summary string) error {
 	return nil
 }
 
-// FailureDetails retains the agent's accepted explanation across Temporal's
-// error boundary. The same receipt must reproduce this error after a lost reply.
+// FailureDetails carries the agent's explanation across Temporal's error
+// boundary. Failures are not saved as accepted-answer or completion receipts.
 type FailureDetails struct {
 	Code    string `json:"code"`
 	Summary string `json:"summary"`

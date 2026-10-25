@@ -75,10 +75,11 @@ func (a *Activities) Review(ctx context.Context, input AgentReviewInput) (AgentR
 			if err != nil {
 				return err
 			}
-			if !isFailureCode(outcome) {
-				if (legacyCode != "" && legacyCode != outcome) || (outcome == OutcomeChangesRequested && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > ReviewFeedbackLimit || gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
-					return fmt.Errorf("invalid review decision, commit title or feedback")
-				}
+			if err := agentResultError(outcome, answer.Summary); err != nil {
+				return err
+			}
+			if (legacyCode != "" && legacyCode != outcome) || (outcome == OutcomeChangesRequested && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > ReviewFeedbackLimit || gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
+				return fmt.Errorf("invalid review decision, commit title or feedback")
 			}
 			return accepted.SaveReceipt(ctx, input.Invocation, digest, answer)
 		})
@@ -98,8 +99,11 @@ func (a *Activities) Review(ctx context.Context, input AgentReviewInput) (AgentR
 		return result, err
 	}
 	result = AgentReviewResult{Outcome: outcome, Summary: answer.Summary, Feedback: answer.Feedback, CommitTitle: answer.CommitTitle}
+	if err := agentResultError(result.Outcome, result.Summary); err != nil {
+		return result, err
+	}
 	if err := a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result); err != nil {
 		return result, err
 	}
-	return result, agentResultError(result.Outcome, result.Summary)
+	return result, nil
 }

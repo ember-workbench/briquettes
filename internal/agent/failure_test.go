@@ -9,92 +9,87 @@ import (
 	"testing"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/temporal"
 )
 
-func failureFixture(t *testing.T, contract string) (*Activities, *fakeHarness, func() (string, error), func() json.RawMessage) {
+func failureFixture(t *testing.T, contract string) (*Activities, *fakeHarness, func() (string, error), func() bool) {
 	t.Helper()
 	ctx := context.Background()
 	var a *Activities
 	var fake *fakeHarness
 	var call func() (string, error)
-	var receipt func() json.RawMessage
+	var inv execution.Invocation
+	var input any
 	switch contract {
 	case "implementation":
-		activity, harness, input, _, _ := implementationFixture(t)
-		a, fake = activity, harness
-		call = func() (string, error) { r, err := a.Implement(ctx, input); return r.Outcome, err }
-		receipt = func() json.RawMessage {
-			digest, err := artifact.InputDigest(input)
-			require.NoError(t, err)
-			var result json.RawMessage
-			found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result)
-			require.NoError(t, err)
-			require.True(t, found)
-			return result
-		}
+		activity, harness, request, _, _ := implementationFixture(t)
+		a, fake, inv, input = activity, harness, request.Invocation, request
+		call = func() (string, error) { r, err := a.Implement(ctx, request); return r.Outcome, err }
 	case "review":
-		activity, harness, input, _, _ := reviewFixture(t)
-		a, fake = activity, harness
-		call = func() (string, error) { r, err := a.Review(ctx, input); return r.Outcome, err }
-		receipt = func() json.RawMessage {
-			digest, err := artifact.InputDigest(input)
-			require.NoError(t, err)
-			var result json.RawMessage
-			found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result)
-			require.NoError(t, err)
-			require.True(t, found)
-			return result
-		}
+		activity, harness, request, _, _ := reviewFixture(t)
+		a, fake, inv, input = activity, harness, request.Invocation, request
+		call = func() (string, error) { r, err := a.Review(ctx, request); return r.Outcome, err }
 	case "report":
-		activity, harness, input := agentFixture(t)
-		a, fake = activity, harness
-		report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
+		activity, harness, request := agentFixture(t)
+		report := ReportInput{Invocation: request.Invocation, AgentContext: request.AgentContext}
 		report.ResultContract = "report"
+		a, fake, inv, input = activity, harness, report.Invocation, report
 		call = func() (string, error) { r, err := a.Report(ctx, report); return r.Outcome, err }
-		receipt = func() json.RawMessage {
-			digest, err := artifact.InputDigest(report)
-			require.NoError(t, err)
-			var result json.RawMessage
-			found, err := a.Receipts.LoadReceipt(ctx, report.Invocation, digest, &result)
-			require.NoError(t, err)
-			require.True(t, found)
-			return result
-		}
 	default:
 		t.Fatal("unknown fixture contract")
+	}
+	receipt := func() bool {
+		digest, err := artifact.InputDigest(input)
+		require.NoError(t, err)
+		var saved json.RawMessage
+		found, err := a.Receipts.LoadReceipt(ctx, inv, digest, &saved)
+		require.NoError(t, err)
+		return found
 	}
 	return a, fake, call, receipt
 }
 
-func TestAgentFailureReceiptReproducesNonRetryableError(t *testing.T) {
+func TestAgentFailureDoesNotSaveReceiptAndManualRetryRunsAgent(t *testing.T) {
 	for _, contract := range []string{"implementation", "review", "report"} {
 		for _, code := range []string{"blocked", "failed"} {
 			t.Run(contract+"/"+code, func(t *testing.T) {
-				_, fake, call, receipt := failureFixture(t, contract)
-				fake.response = fmt.Sprintf(`{"code":%q,"summary":"Physical device validation is unavailable"}`, code)
-				for range 2 {
-					outcome, err := call()
-					var app *temporal.ApplicationError
-					require.ErrorAs(t, err, &app)
-					require.Equal(t, "AgentFailure", app.Type())
-					require.True(t, app.NonRetryable())
-					require.Contains(t, app.Message(), "Physical device validation is unavailable")
-					require.Contains(t, app.Message(), code)
-					var details FailureDetails
-					require.NoError(t, app.Details(&details))
-					require.Equal(t, code, details.Code)
-					require.Equal(t, "Physical device validation is unavailable", details.Summary)
-					require.Equal(t, code, outcome)
-					var saved struct{ Outcome, Summary string }
-					require.NoError(t, json.Unmarshal(receipt(), &saved))
-					require.Equal(t, code, saved.Outcome)
-					require.Equal(t, "Physical device validation is unavailable", saved.Summary)
-					// A changed model response must not replace the saved failure.
-					fake.response = `{"summary":"should never run again"}`
+				a, fake, call, receipt := failureFixture(t, contract)
+				// A failure must not depend on completion receipt storage being writable.
+				receipts := &failingCompletion{ReceiptStore: a.Receipts, fail: true}
+				a.Receipts = receipts
+				fake.response = fmt.Sprintf(`{"code":%q,"summary":"GitHub access is unavailable"}`, code)
+				_, err := call()
+				var app *temporal.ApplicationError
+				require.ErrorAs(t, err, &app)
+				require.Equal(t, "AgentFailure", app.Type())
+				require.True(t, app.NonRetryable())
+				var details FailureDetails
+				require.NoError(t, app.Details(&details))
+				require.Equal(t, code, details.Code)
+				require.Equal(t, "GitHub access is unavailable", details.Summary)
+				require.False(t, receipt(), "failure must not create a completion receipt")
+				receipts.fail = false
+				// Once access is fixed, retrying the exact same invocation must run again.
+				success := "completed"
+				switch contract {
+				case "implementation":
+					fake.response = `{"code":"completed","summary":"Access fixed","commit_title":"fix: task"}`
+				case "review":
+					success = "approved"
+					fake.response = `{"code":"approved","summary":"Access fixed","feedback":"","commit_title":"fix: review"}`
+				case "report":
+					fake.response = `{"code":"completed","summary":"Access fixed","report":"Findings"}`
 				}
-				require.Len(t, fake.requests, 1)
+				outcome, err := call()
+				require.NoError(t, err)
+				require.Equal(t, success, outcome)
+				require.Len(t, fake.requests, 2, "neither an accepted-answer nor completion receipt may cache failure")
+				require.True(t, receipt(), "successful retry still saves a receipt")
+				_, err = call()
+				require.NoError(t, err)
+				require.Len(t, fake.requests, 2, "successful result recovery must still avoid repeating agent work")
 			})
 		}
 	}
@@ -117,29 +112,6 @@ func TestReviewRejectsCodeConflictingWithVerdict(t *testing.T) {
 	fake.response = `{"code":"approved","approved":false,"summary":"Reviewed","feedback":"Fix the bug","commit_title":"fix: review"}`
 	_, err := a.Review(context.Background(), input)
 	require.Error(t, err)
-}
-
-func TestAgentFailureReceiptWriteMustSucceedBeforeTerminalError(t *testing.T) {
-	for _, contract := range []string{"implementation", "review", "report"} {
-		t.Run(contract, func(t *testing.T) {
-			a, fake, call, _ := failureFixture(t, contract)
-			receipts := &failingCompletion{ReceiptStore: a.Receipts, fail: true}
-			a.Receipts = receipts
-			fake.response = `{"code":"blocked","summary":"Need human assistance"}`
-			_, err := call()
-			require.ErrorContains(t, err, "receipt disk unavailable")
-			fake.response = `{"code":"completed","summary":"Do not replace accepted failure","commit_title":"fix: task","report":"details"}`
-			if contract == "review" {
-				fake.response = `{"code":"approved","summary":"Do not replace accepted failure","feedback":"","commit_title":"fix: task"}`
-			}
-			receipts.fail = false
-			_, err = call()
-			var app *temporal.ApplicationError
-			require.ErrorAs(t, err, &app)
-			require.True(t, app.NonRetryable())
-			require.Len(t, fake.requests, 1, "accepted answer survives completion receipt failure")
-		})
-	}
 }
 
 func TestAgentRejectsInvalidFailureResponseWithoutSavingReceipt(t *testing.T) {

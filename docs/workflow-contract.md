@@ -204,10 +204,12 @@ nonblank summary within the existing summary limit. The model-facing schemas
 require all fields for strict structured output: failures use empty strings for
 unused commit title, feedback, or report, and a null review verdict. These fields
 carry no success requirement on failure. The decoder also accepts older/minimal
-answers and receipts. The activity saves its failure
-result as a receipt, then returns non-retryable `AgentFailure` with the code and
-summary in error details. Loading that receipt reconstructs the same error without
-invoking the model. Receipt storage errors remain retryable operational errors.
+answers and successful receipts. The activity returns non-retryable `AgentFailure`
+with the code and summary in error details, without saving either an accepted-answer
+or completion receipt. A later manual retry of the same invocation runs the agent
+again, so fixing access or another blocker can change the result. This stops
+automatic retries of an explicit failure; operational failures keep their existing
+retry policies. Successful responses retain their receipt-based recovery.
 Failure codes are not graph outcomes and need no YAML routes. Implementation/review
 stop before commit/push, report does not publish partial content, and previously
 published commits and existing PRs remain available for manual intervention.

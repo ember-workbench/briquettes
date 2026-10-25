@@ -146,8 +146,9 @@ still complete with their selected business outcome. Historical runs replay with
 their original limit behavior.
 
 An agent can explicitly return `code: blocked` or `code: failed` with its reason
-in `summary`. The activity saves the result as a receipt and returns a
-non-retryable error; receipt recovery returns the same error. No commit/push or
+in `summary`. The activity returns a non-retryable error without saving a failure
+receipt, so a later manual retry can run the agent after the blocker is fixed.
+Successful responses still use receipts for recovery. No commit/push or
 partial report publication follows an agent failure. Operational errors use the
 activity retry policy and fail the execution if recovery is exhausted. Review
 rejection (`changes_requested`) remains a normal revision outcome until a visit
