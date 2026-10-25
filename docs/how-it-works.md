@@ -35,9 +35,12 @@ translates status and cancellation requests. HTTP and A2A use the same job
 service. The **orchestrator** follows graph edges using recorded inputs and
 results. It performs no Git commands, model calls, or filesystem reads.
 
-A **worker** polls its declared task queue and executes its independently configured handlers, selected by workflows. Workflow YAML defines coordination and operation inputs; it does
-not describe permissions. Credentials, native agent settings, tools, and storage
-come from the worker deployment. The GitHub worker executes mechanical PR and CI
+A **worker** polls its declared task queue and executes its independently configured handlers, selected by workflows. Workflow YAML defines coordination and operation inputs.
+Factory configuration also defines model providers, MCP connections, and agent
+defaults; agent steps may override model, reasoning effort, and selected MCP tools.
+Credentials, sandbox policy, and storage remain owned by the deployment. Tool
+selection does not grant credentials or restrict the agent's built-in shell and
+filesystem tools. The GitHub worker executes mechanical PR and CI
 operations without loading a model harness. Agent workers invoke a fresh model
 session for implementation, review, or report, using fixed result schemas and
 project instructions selected by the step.
@@ -74,7 +77,10 @@ required fields, types, defaults, and unknown-key rejection. Software-change ask
 the caller for a task title and working branch. Task description is optional; callers cannot override repository context.
 
 The API freezes a detached definition, effective instructions, normalized inputs,
-selected identities, configuration digest, and worker metadata in Temporal. The
+selected identities, resolved agent settings, configuration digest, and worker
+metadata in Temporal. Agent settings include the selected model, provider, and
+MCP connections. Credential references contain environment variable names, not
+secret values; workers resolve the current values when invoking the agent. The
 snapshot digest includes execution-specific inputs. Editing configuration cannot
 rewrite an accepted execution; workers still require compatible revisions.
 
@@ -94,14 +100,17 @@ retention. An accepted response means the job is durably submitted; it does not
 mean any worker has completed it.
 
 
-Sources: [resolution](../internal/definition/resolve.go),
+Sources: [catalog resolution](../internal/definition/catalog_resolve.go),
+[input validation](../internal/definition/resolve.go),
 [snapshot freezing](../internal/definition/freeze.go), and
 [workflow wire names](../internal/orchestrator/names.go).
 
-The `definition` package owns this configuration preparation: `Parse` reads the
-workflow YAML, `LoadFactoryWorkers` reads deployment capabilities, and `Resolve` validates
-the configured graph and submitted inputs before `Freeze` copies and hashes the
-execution. `operations` declares each supported operation's inputs and results;
+The `definition` package owns this configuration preparation. `LoadCatalog` reads
+the factory file and template directory and validates references and graphs at
+startup. `Catalog.ResolveSubmission` applies repository context and instruction
+replacements, validates inputs, resolves agent settings, and freezes the accepted
+execution. Workers use `LoadFactoryWorkers` to read their capabilities without
+loading workflow templates. `operations` declares each supported operation's inputs and results;
 `definition` checks how the YAML uses them. The orchestrator runs the resulting
 snapshot.
 
@@ -142,13 +151,17 @@ flowchart TD
 Revision bounds apply to the other steps too; the diagram shows the coding bound
 for readability. Exhausting a visit bound fails the execution with the configured
 limit outcome and final feedback in the error details. Ordinary terminal routes
-still complete with their selected business outcome. Historical runs replay with
-their original limit behavior.
+still complete with their selected business outcome.
+
+Review always commits and pushes its accepted result, including an empty commit
+when it approves without edits. In this example, CI therefore certifies the input
+to review, not the final review commit. The graph ends on approval without another
+CI inspection or automatic merge; an additional gate is a workflow design choice.
 
 An agent can explicitly return `code: blocked` or `code: failed` with its reason
 in `summary`. The activity returns a non-retryable error without saving a failure
-receipt, so a later manual retry can run the agent after the blocker is fixed.
-Successful responses still use receipts for recovery. No commit/push or
+receipt, and the workflow fails rather than automatically invoking the agent
+again. Successful responses still use receipts for recovery. No commit/push or
 partial report publication follows an agent failure. Operational errors use the
 activity retry policy and fail the execution if recovery is exhausted. Review
 rejection (`changes_requested`) remains a normal revision outcome until a visit
@@ -185,6 +198,14 @@ workflow can replace instructions by agent step ID in the main configuration.
 The effective text is frozen before execution; no new workflow instruction files
 are loaded from target repositories. Existing accepted histories retain their
 legacy instruction-file behavior for recovery.
+
+For configured Codex steps, each invocation receives native settings generated
+from its frozen runtime in a fresh private session home. Mounted native settings,
+`AGENT_MODEL`, and `OPENAI_BASE_URL` cannot override that runtime. The shared
+settings contract currently supports Codex and mock execution; Claude continues
+through the legacy configuration path. See
+[agent execution settings](workflow-contract.md#agent-execution-settings) for
+inheritance and override rules.
 
 For example, the PR step binds its candidate from `incoming.candidate`
 and exports `url`. The checks step returns `checks` and `feedback`. A failed
@@ -283,19 +304,19 @@ Sources: [implementation](../internal/agent/implement.go),
 [candidate fetch](../internal/gitops/materialize.go), and
 [PR reconciliation](../internal/githubpr/activity.go).
 
-Git storage has three lifetimes. A **workflow fetch** is temporary bare storage
-used only to read the selected YAML file. A **preparation staging directory**
-exists while initializing a visit. The **visit checkout** persists across that
-visit's activity retries. The workflow source records the configuration commit;
-the prepared source records where editing starts; the committed candidate
+Normal execution uses a **preparation staging directory** while initializing a
+visit and a **visit checkout** that persists across that visit's activity retries.
+Workflow YAML comes from the API's configured template directory, not a Git fetch.
+Its source records configuration provenance using the catalog digest and template
+path. The prepared source records where editing starts; the committed candidate
 records its result; the expected published tip controls safe branch advancement.
 
 The [Git recovery records](../internal/gitops/state.go) live beside the checkout.
 The [private checkout copier](../internal/gitops/copy.go) preserves contained
 relative and dangling links and safely replaces partial destination entries.
 Process-group cancellation is shared through
-[process.Run](../internal/process/run.go), used by Git, workflow loading, and
-harness execution so descendants stop before a lease is released.
+[process.Run](../internal/process/run.go), used by Git commands and harness
+execution so descendants stop before a lease is released.
 
 ## What survives a worker replacement
 
@@ -312,8 +333,8 @@ sequenceDiagram
     T->>Old: Run implementation, attempt 1
     Old->>Disk: Write partial working files
     Note over Old: Fresh session A is active
-    Note over Old: Pod terminates normally during work
-    T->>T: Heartbeat timeout makes activity retryable
+    Note over Old: Pod stops before activity completes
+    T->>T: Activity failure or heartbeat timeout permits retry
     T->>New: Same activity and visit, attempt 2
     New->>Disk: Acquire lease and inspect retained files
     Note over New: Start fresh session B
@@ -336,7 +357,8 @@ Git/agent commands stops their owned subprocess group before the lease is releas
 | Frozen execution and activity history | Temporal server |
 | Coding checkout and partial edits | Job/owner/step/visit workspace on private durable storage |
 | Accepted answer and prepared commit intent | Owning worker storage; used to reconcile retries |
-| Completion receipts, reports, artifact bytes | Configured artifact store; durable only if its supplied storage is durable |
+| Completion receipts | Owning worker's configured receipt store, on its private durable storage |
+| Published reports and artifact bytes | API artifact store; durable only if its supplied storage is durable |
 | Agent session home | New directory per invocation; normally removed on return, never reused for recovery |
 | Invocation logs | Retained beside the worker's workspace for diagnosis |
 | Reviewer candidate checkout | One fixed checkout per review visit; sibling notes survive retries of that visit |
@@ -405,9 +427,40 @@ REST submission needs no login for now; history intake remains authenticated.
 Workflow parameters use `inputs.*`; `request.workflow` identifies the selected
 repository workflow. Only explicit bindings enter activities. `incoming.*` reads
 the preceding step's exports; `steps.<name>.*` selects a named step's latest exports.
-Homelab still owns containers, native agent settings, credentials, and private
-storage. Its manifest rollout is separate from this application change. The
-orchestrator needs neither a catalog nor a repository mount.
+Factory configuration owns model/provider/MCP defaults and template step overrides.
+Homelab owns containers, credentials, sandbox policy, private storage, and any legacy
+native settings. Its manifest rollout is separate from application configuration.
+The orchestrator needs neither a catalog nor a repository mount.
+
+## How the dashboard gets run data
+
+The dashboard combines current job status from Temporal with persisted execution
+history and agent output. The API's collector reads Temporal history; workers
+publish captured agent records and artifacts through authenticated HTTP, with an
+outbox retaining pending records across retries. A processor turns the collected
+records into queryable history and events in PostgreSQL. The job projection
+includes `accepted_snapshot`, so the submitted title, description, inputs, and
+effective configuration remain available alongside execution results.
+
+The browser loads recorded history, follows saved and live events through SSE,
+and refreshes status/history every five seconds while visible. Codex and mock
+output capture are supported; Claude live event capture remains deferred. Agent
+visit tabs keep implementation and review output separate; activity retries share
+the same visit tab. The current dashboard lists runs and submits them immediately;
+saved tasks and the proposed task workspace are not implemented.
+
+The API owns the PostgreSQL pool and checks schema compatibility at startup when
+`DATABASE_URL` is configured. Apply schema changes with the separate `migrate`
+command. History collection starts only when both the database and `API_TOKEN`
+are configured. Worker publication uses `API_SERVICE_TOKEN` with the same shared
+credential value. REST submission and viewing are public for now; A2A,
+cancellation, and worker publication require that credential.
+
+Sources: [API startup](../cmd/api/main.go),
+[history collection and processing](../cmd/api/history.go),
+[snapshot projection](../internal/schedulerhistory/transform.go),
+[worker capture](../internal/agent/activity.go), and
+[execution history](execution-history.md).
 
 ## What the tests establish
 
