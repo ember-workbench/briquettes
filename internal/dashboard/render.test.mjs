@@ -13,7 +13,7 @@ function fixture(){
   const state=createState();selectJob(state,'example','job-1');
   const paint=()=>render(doc,state,{});
   const entries=nodes.get('entries');
-  return {state,paint,entries,activity:nodes.get("activity"),statusBadge:nodes.get("status"),title:nodes.get("title"),metadata:nodes.get("metadata")};
+  return {state,paint,entries,activity:nodes.get("activity"),statusBadge:nodes.get("status"),title:nodes.get("title"),metadata:nodes.get("metadata"),pipeline:nodes.get("pipeline"),warnings:nodes.get("history-warnings"),workflowPanel:nodes.get("workflow-panel"),followState:nodes.get("follow-state")};
 }
 const event=(id,cursor,step='code')=>({id,cursor:String(cursor),generation:1,job_id:'job-1',session_id:'session-1',execution_id:'execution-1',source_sequence:cursor,step_id:step,visit:1,source:'codex',type:'command.completed',payload:{item:{id,command:'git status',aggregated_output:'saved output'}}});
 
@@ -138,4 +138,59 @@ test('run heading uses the task title and leaves the ID in metadata',()=>{
  assert.equal(title.textContent,'Workflow run');
  selectJob(state,'example','');paint();
  assert.equal(title.textContent,'Your workflow activity, live.');
+});
+
+test('normal collecting is shown once while real collection errors remain visible',()=>{
+ const {state,paint,activity,warnings}=fixture();
+ state.history={executions:[{id:'execution-1',state:'running',collection_status:'collecting'}]};
+ paint();
+ assert.equal(activity.children.filter(n=>n.tagName==='DETAILS').length,1);
+ assert.equal(warnings.textContent,'');
+ state.history.executions[0].collection_error='Collector disconnected';paint();
+ assert.ok(warnings.textContent.includes('Collector disconnected'));
+ state.history.executions[0].collection_error='';
+ state.history.executions[0].collection_status='unavailable';paint();
+ assert.ok(warnings.textContent.includes('unavailable'));
+ state.history.executions[0].collection_status='complete';paint();
+ assert.equal(warnings.textContent,'');
+});
+
+test('loading and recorded visits use the same step row layout without reopening the panel',()=>{
+ const {state,paint,pipeline,workflowPanel}=fixture();
+ workflowPanel.open=false;paint();
+ assert.equal(pipeline.children[0].className,'step');
+ assert.equal(pipeline.getAttribute('aria-busy'),'true');
+ assert.equal(pipeline.children[0].children[1].textContent,'Loading step visits…');
+ state.history={visits:[{step_id:'implement',visit:1,result:{outcome:'completed'}}]};paint();
+ assert.equal(pipeline.children[0].className,'step');
+ assert.equal(pipeline.getAttribute('aria-busy'),'false');
+ assert.equal(workflowPanel.open,false);
+ workflowPanel.open=true;paint();assert.equal(workflowPanel.open,true);
+});
+
+test('journey preserves chronological visits and separates executions',()=>{
+ const {state,paint,pipeline}=fixture();
+ state.history={executions:[{id:'failed-run',state:'failed'},{id:'current-run',state:'running'}],visits:[
+  {execution_id:'failed-run',step_id:'implement',visit:1,result:{outcome:'completed'}},
+  {execution_id:'current-run',step_id:'implement',visit:1,result:{outcome:'completed'}},
+  {execution_id:'current-run',step_id:'checks',visit:1,result:{outcome:'completed'}},
+  {execution_id:'current-run',step_id:'implement',visit:2},
+ ]};
+ state.status={execution_progress:{stage:'running',step:'implement',visit:2,worker:'coder'}};
+ paint();
+ assert.deepEqual(pipeline.children.filter(n=>n.className.includes('step')).map(n=>n.children[1].textContent),['implement · visit 1','implement · visit 1','checks · visit 1','implement · visit 2']);
+ assert.deepEqual(pipeline.children.filter(n=>n.className==='visit-execution').map(n=>n.textContent),['Execution 1 · failed','Execution 2 · running']);
+});
+
+test('follow status only describes live following for running runs',()=>{
+ const {state,paint,followState}=fixture();
+ for(const status of ['completed','failed','canceled','timed_out','terminated','continued']) {
+  state.status={state:status};state.follow=true;paint();
+  assert.equal(followState.textContent,'End of recorded output');
+  state.follow=false;paint();assert.equal(followState.textContent,'Browsing recorded output');
+ }
+ state.status={state:'running'};state.follow=true;paint();
+ assert.equal(followState.textContent,'Following latest output');
+ state.follow=false;paint();assert.equal(followState.textContent,'Auto-scroll paused');
+ state.status=null;state.follow=true;paint();assert.equal(followState.textContent,'Waiting for output');
 });

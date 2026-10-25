@@ -1,5 +1,6 @@
 import {
   createState,
+  validCursor,
   selectJob,
   applyEvent,
   displayEventKey,
@@ -8,11 +9,13 @@ import {
   jumpToTop,
   REFRESH_INTERVAL_MS,
   PAGE_SIZE,
+  EVENT_WINDOW_LIMIT,
 } from "./state.mjs";
+import { buildAgentTabs, eventMatchesTab, createAgentTabMemory } from "./agent-tabs.mjs";
 import { createOutputFollower } from "./follow.mjs";
-import { render, renderStructured } from "./render.mjs";
+import { render, renderStructured, outputFollowLabel } from "./render.mjs";
 import { capturePosition, restorePosition, createReadingPositions, bindDialogViewport } from "./viewport.mjs";
-import { installPullRefresh } from "./refresh.mjs";
+import { installPullRefresh, atRefreshTop } from "./refresh.mjs";
 import { inlineBytes, sourcePresentation, visibleOutput } from "./output.mjs";
 import { repositoryPath, runPath, parseRoute, loadRunPages, newestJob } from "./routes.mjs";
 import { validateInputs, SubmissionAttempt } from "./submission.mjs";
@@ -43,18 +46,22 @@ function clearSourceDownload() {
   }
   get("source-download").hidden = true;
 }
-const actions = { selectJob: navigate, inspectSource };
+const actions = { selectJob: navigate, selectAgentTab, inspectSource };
 const follower = createOutputFollower(state, get("output-scroll"));
 let positionedOutput = false, loadingOutput = false, readingPosition = null;
-let pendingOutput = null;
+let pendingOutput = null, outputController = new AbortController(), liveDuringLoad = null;
+let outputScopeSignature = "";
 let storage;
 try { storage = window.sessionStorage; } catch {}
 const positions = createReadingPositions(storage);
+const tabMemory = createAgentTabMemory(storage);
 let seenOutput = new Set();
 function rememberPosition() {
   if (loadingOutput) return;
   if (!state.follow) readingPosition = capturePosition(get("output-scroll"), get("entries"));
-  positions.set(state.repository, state.jobId, { follow: state.follow, position: readingPosition, newMessages: state.newMessages });
+  const value = { follow: state.follow, position: readingPosition, newMessages: state.newMessages };
+  if (state.selectedAgentTab) tabMemory.setReading(state.repository, state.jobId, state.selectedAgentTab, value);
+  else positions.set(state.repository, state.jobId, value);
 }
 let paintFrame = null;
 const paint = () => {
@@ -89,6 +96,50 @@ async function request(path, signal) {
     );
   }
   return response.json();
+}
+
+const selectedTab = () => state.agentTabs.find(tab => tab.id === state.selectedAgentTab);
+const scopeSignature = tab => tab ? JSON.stringify([tab.id, [...tab.sessionIDs].sort()]) : "";
+const maxCursor = (a, b) => !a ? b || "" : !b ? a : BigInt(a) > BigInt(b) ? a : b;
+
+// Merge one bounded HTTP page (or live window) in publication order. A late
+// session page must not evict newer retry output just because it arrived last.
+function mergeOutputWindow(target, incoming) {
+  const snapshot = createState();
+  const events = [...target.events.values(), ...incoming].filter(event => validCursor(event.cursor));
+  events.sort((a, b) => BigInt(a.cursor) < BigInt(b.cursor) ? -1 : BigInt(a.cursor) > BigInt(b.cursor) ? 1 : 0);
+  for (const event of events) applyEvent(snapshot, event);
+  target.events = snapshot.events;
+  target.omitted += snapshot.omitted;
+  target.eventsVersion++;
+  return snapshot.cursor;
+}
+
+function selectAgentTab(id, force = false) {
+  const tab = state.agentTabs.find(item => item.id === id);
+  if (!tab || (!force && id === state.selectedAgentTab)) return;
+  rememberPosition();
+  state.selectedAgentTab = id;
+  tabMemory.select(state.repository, state.jobId, id);
+  const saved = tabMemory.reading(state.repository, state.jobId, id);
+  outputController.abort(); outputController = new AbortController();
+  state.outputRevision++; pendingOutput = null; liveDuringLoad = null;
+  outputScopeSignature = scopeSignature(tab);
+  follower.reset(); positionedOutput = false;
+  state.events = new Map(); state.eventsVersion++; state.outputCursor = ""; state.omitted = 0; state.outputReplayNeeded = true;
+  state.follow = saved.follow; state.newMessages = saved.newMessages;
+  readingPosition = saved.position; seenOutput = new Set();
+  state.eventError = ""; state.outputLoading = true;
+  paint(); void loadOutput(state.revision, true);
+}
+
+function syncAgentTabs() {
+  state.agentTabs = buildAgentTabs(state.history);
+  if (!state.agentTabs.length) return;
+  const preferred = state.selectedAgentTab ?? tabMemory.selected(state.repository, state.jobId);
+  const tab = state.agentTabs.find(item => item.id === preferred) ?? state.agentTabs[0];
+  if (state.selectedAgentTab !== tab.id || outputScopeSignature !== scopeSignature(tab))
+    selectAgentTab(tab.id, true);
 }
 
 async function discover() {
@@ -182,6 +233,7 @@ async function refreshData() {
             state.historyObservedAt = new Date().toISOString();
             state.historyError = "";
             mergeJobs(state, [history.job]);
+            syncAgentTabs();
           }
         } catch (error) {
           if (isCurrent(state, revision) && error.name !== "AbortError")
@@ -191,6 +243,8 @@ async function refreshData() {
     );
   }
   await Promise.allSettled(work);
+  if (isCurrent(state, revision) && pendingOutput?.revision === revision)
+    await pendingOutput.promise;
   if (isCurrent(state, revision)) {
     if(!state.jobId && !state.listMessage && state.jobs.size) {
       const latest=newestJob(state.jobs.values());
@@ -201,52 +255,83 @@ async function refreshData() {
 }
 
 function loadOutput(revision, initial = true) {
-  if (pendingOutput?.revision === revision) return pendingOutput.promise;
-  const promise = loadOutputData(revision, initial).finally(() => {
+  initial = initial || state.outputReplayNeeded;
+  if (pendingOutput?.revision === revision && pendingOutput.outputRevision === state.outputRevision) return pendingOutput.promise;
+  const outputRevision = state.outputRevision;
+  const promise = loadOutputData(revision, outputRevision, initial).finally(() => {
     if (pendingOutput?.promise === promise) pendingOutput = null;
   });
-  pendingOutput = { revision, promise };
+  pendingOutput = { revision, outputRevision, promise };
   return promise;
 }
 
-async function loadOutputData(revision, initial) {
-  if (initial) loadingOutput = true;
-  const signal = selectionController.signal, path = jobPath();
-  // Stage initial pages in a bounded event window; only publish once replay is complete.
-  // Subsequent refreshes merge by ID/cursor without disrupting the healthy stream.
-  const snapshot = initial ? createState() : state;
+async function loadOutputData(revision, outputRevision, initial) {
+  if (initial) { loadingOutput = true; state.outputLoading = true; liveDuringLoad = createState(); }
+  const signal = outputController.signal, path = jobPath(), tab = selectedTab();
+  const current = () => isCurrent(state, revision) && state.outputRevision === outputRevision && !signal.aborted;
+  const snapshot = createState();
+  const sessions = tab ? tab.sessionIDs : [null];
   let completed = false;
   try {
-    let cursor = initial ? "" : state.cursor;
-    for (;;) {
-      const params = new URLSearchParams({ include_raw: "true", limit: String(OUTPUT_PAGE_SIZE) });
-      if (cursor) params.set("cursor", cursor);
-      const page = await request(path + "/events?" + params, signal);
-      if (!isCurrent(state, revision)) return;
-      for (const event of page.items) if (event.job_id === state.jobId) applyEvent(snapshot, event);
-      if (page.items.length < OUTPUT_PAGE_SIZE) break;
-      if (!page.next_cursor || page.next_cursor === cursor) throw new Error("Output pagination did not advance");
-      cursor = page.next_cursor;
+    for (const session of sessions) {
+      let cursor = initial ? "" : state.outputCursor;
+      for (;;) {
+        const params = new URLSearchParams({ include_raw: "true", limit: String(OUTPUT_PAGE_SIZE) });
+        if (session) params.set("session_id", session);
+        if (cursor) params.set("cursor", cursor);
+        const page = await request(path + "/events?" + params, signal);
+        if (!current()) return;
+        const events = page.items.filter(event => event.job_id === state.jobId && (!tab || eventMatchesTab(event, tab)));
+        snapshot.cursor = maxCursor(snapshot.cursor, mergeOutputWindow(snapshot, events));
+        if (!tab) state.cursor = maxCursor(state.cursor, page.next_cursor);
+        if (page.items.length < OUTPUT_PAGE_SIZE) break;
+        if (!page.next_cursor || page.next_cursor === cursor) throw new Error("Output pagination did not advance");
+        cursor = page.next_cursor;
+      }
     }
-    completed = true;
-    state.eventError = "";
+    if (!current()) return;
     if (initial) {
-      state.events = snapshot.events;
-      state.cursor = snapshot.cursor;
-      state.omitted = snapshot.omitted;
-      state.eventsVersion++;
+      if (liveDuringLoad) snapshot.cursor = maxCursor(snapshot.cursor, mergeOutputWindow(snapshot, [...liveDuringLoad.events.values()]));
+      state.events = snapshot.events; state.omitted = snapshot.omitted; state.eventsVersion++;
+      state.outputCursor = snapshot.cursor;
+      state.outputReplayNeeded = false;
       seenOutput = new Set(visibleOutput(state).map(({ event }) => displayEventKey(event)));
+    } else {
+      state.outputCursor = maxCursor(state.outputCursor, mergeOutputWindow(state, [...snapshot.events.values()]));
     }
+    state.eventError = ""; completed = true;
   } catch (error) {
-    if (!isCurrent(state, revision) || error.name === "AbortError") return;
+    if (!current() || error.name === "AbortError") return;
     state.eventError = "Saved output " + error.message;
   } finally {
-    if (isCurrent(state, revision) && !signal.aborted) {
-      if (initial) loadingOutput = false;
+    if (current()) {
+      if (initial) {
+        // Preserve live bytes even if replay failed; a retry can still reload
+        // older records without losing output that arrived during the request.
+        if (!completed && liveDuringLoad)
+          state.outputCursor = maxCursor(state.outputCursor, mergeOutputWindow(state, [...liveDuringLoad.events.values()]));
+        loadingOutput = false; state.outputLoading = false; liveDuringLoad = null;
+      }
       paint();
-      if (initial && completed) connect(revision);
+      if (initial && completed && !stream) connect(revision);
     }
   }
+}
+
+function applyLiveOutput(event) {
+  if (liveDuringLoad) return applyEvent(liveDuringLoad, event);
+  if (state.outputCursor && BigInt(event.cursor) <= BigInt(state.outputCursor)) {
+    const previous = state.events.get(event.id);
+    if (previous && (previous.generation > event.generation ||
+      (previous.generation === event.generation && BigInt(previous.cursor) >= BigInt(event.cursor)))) return false;
+    const earliest = state.events.values().next().value;
+    if (state.events.size >= EVENT_WINDOW_LIMIT && earliest && BigInt(event.cursor) < BigInt(earliest.cursor)) return false;
+    // Late evidence inside the retained window must be inserted by cursor,
+    // rather than displacing newer output based on arrival order.
+    mergeOutputWindow(state, [event]);
+    return true;
+  }
+  return applyEvent(state, event);
 }
 
 function connect(revision) {
@@ -269,8 +354,13 @@ function connect(revision) {
     try {
       const event = JSON.parse(message.data);
       if (event.job_id !== state.jobId) return;
-      const changed = applyEvent(state, event);
-      if (changed) paint();
+      if (!validCursor(event.cursor)) throw new Error("Invalid event cursor");
+      state.cursor = maxCursor(state.cursor, event.cursor);
+      const tab = selectedTab();
+      if (tab && !eventMatchesTab(event, tab)) return;
+      const changed = applyLiveOutput(event);
+      if (!liveDuringLoad) state.outputCursor = maxCursor(state.outputCursor, event.cursor);
+      if (changed && !liveDuringLoad) paint();
     } catch {
       state.eventError =
         "An event could not be displayed. Reconnect or inspect its original record.";
@@ -295,6 +385,8 @@ function navigate(repository, jobId, updateURL = "push") {
   const changedRepository = repository !== state.repository;
   selectionController.abort();
   selectionController = new AbortController();
+  outputController.abort(); outputController = new AbortController();
+  pendingOutput = null; liveDuringLoad = null; outputScopeSignature = "";
   stream?.close();
   stream = null;
   clearTimeout(reconnectTimer);
@@ -507,11 +599,7 @@ get("output-scroll").addEventListener(
     rememberPosition();
     get("jump").textContent = `${state.newMessages ? state.newMessages + " new messages · " : ""}↓ Jump to latest`;
     get("jump").hidden = state.follow;
-    get("follow-state").textContent = state.omitted
-      ? `${state.omitted} earlier events omitted · retained window only`
-      : state.follow
-        ? "Following latest output"
-        : "Auto-scroll paused";
+    get("follow-state").textContent = outputFollowLabel(state);
   },
   { passive: true },
 );
@@ -568,6 +656,7 @@ window.addEventListener("pagehide", () => {
   if (paintFrame !== null) cancelAnimationFrame(paintFrame);
   paintFrame = null;
   selectionController.abort();
+  outputController.abort();
   discoveryController.abort();
   sourceRequest?.abort();
   clearSourceDownload();
@@ -577,6 +666,7 @@ window.addEventListener("pagehide", () => {
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) {
     selectionController = new AbortController();
+    outputController = new AbortController(); pendingOutput = null;
     discoveryController = new AbortController();
     if (loadingOutput && state.jobId) void loadOutput(state.revision);
     else if (state.jobId) connect(state.revision);
@@ -591,15 +681,8 @@ installPullRefresh(get("dashboard-view"), {
     get("refresh-feedback").style.setProperty("--refresh-offset", `${offset}px`);
   },
   blocked: () => get("run-dialog").open || get("source-dialog").open,
-  atTop: target => {
-    // A nested terminal/list owns its gesture even when the mobile page itself
-    // has scrolled down. Otherwise use the outer page's scrolling boundary.
-    const scrollers = [get("output-scroll"), get("runs"), get("main-view")];
-    for (let node = target; node; node = node.parentElement) {
-      if (scrollers.includes(node) && node.scrollHeight > node.clientHeight) return node.scrollTop <= 0;
-    }
-    return (document.scrollingElement?.scrollTop ?? 0) <= 0;
-  },
+  atTop: target => atRefreshTop(target,
+    [get("output-scroll"), get("runs"), get("main-view")], document.scrollingElement),
   refresh: async () => {
     rememberPosition();
     if (!state.repositories.length) await discover();

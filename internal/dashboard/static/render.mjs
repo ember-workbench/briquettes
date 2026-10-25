@@ -4,6 +4,19 @@ import { repositoryPath } from "./routes.mjs";
 export { eventPresentation, decodeInline } from "./output.mjs";
 
 const outputViews = new WeakMap();
+const TERMINAL_RUN_STATES = new Set([
+  "completed", "failed", "canceled", "timed_out", "terminated", "continued",
+]);
+
+export function outputFollowLabel(state) {
+  if (state.omitted) return `${state.omitted} earlier events omitted · retained window only`;
+  const jobState = state.status?.state ?? state.history?.job?.state ?? state.jobs.get(state.jobId)?.state;
+  const tabState = state.agentTabs?.find(tab => tab.id === state.selectedAgentTab)?.state;
+  const status = TERMINAL_RUN_STATES.has(jobState) ? jobState : tabState ?? jobState;
+  if (TERMINAL_RUN_STATES.has(status)) return state.follow ? "End of recorded output" : "Browsing recorded output";
+  if (status === "running") return state.follow ? "Following latest output" : "Auto-scroll paused";
+  return "Waiting for output";
+}
 
 const INSPECTION_ENTRY_LIMIT = 200;
 const INSPECTION_NODE_LIMIT = 1000;
@@ -129,8 +142,8 @@ export function render(root, state, actions) {
       dot.setAttribute("aria-label", job.state ?? "unknown");
       top.append(dot);
       button.append(
-        top,
         node("span", "run-title", job.accepted_snapshot?.inputs?.task_title ?? job.accepted_snapshot?.inputs?.task ?? job.workflow ?? "Workflow unknown"),
+        top,
         node("span", "run-time", `${job.state} · ${time(job.started_at)}`),
       );
       button.onclick = () => actions.selectJob(state.repository, job.id);
@@ -176,38 +189,51 @@ export function render(root, state, actions) {
     : "Waiting for recorded state";
   const pipeline = get("pipeline");
   pipeline.replaceChildren();
-  for (const visit of history?.visits ?? []) {
-    const view = visitPresentation(progress, visit);
+  pipeline.setAttribute("aria-busy", String(!history && !progress));
+  const visits = history?.visits ?? [];
+  const executions = history?.executions ?? [];
+  const activeExecution = executions.at(-1)?.id;
+  const executionGroups = new Map(executions.map((e, i) => [e.id, { ...e, number: i + 1 }]));
+  const groupIDs = new Set(visits.map(v => v.execution_id).filter(Boolean));
+  if (progress && activeExecution) groupIDs.add(activeExecution);
+  const showGroups = groupIDs.size > 1;
+  let lastExecution = null;
+  const appendVisit = (visit, view) => {
+    if (showGroups && visit.execution_id !== lastExecution) {
+      const execution = executionGroups.get(visit.execution_id);
+      const label = node("span", "visit-execution", execution
+        ? `Execution ${execution.number} · ${execution.state}`
+        : "Execution");
+      label.title = visit.execution_id ?? "";
+      pipeline.append(label);
+      lastExecution = visit.execution_id;
+    }
     const step = node("div", "step" + (view.current ? " current" : ""));
     step.append(
       node("span", "step-icon", view.icon),
       node("span", "", `${visit.step_id} · visit ${visit.visit}`),
     );
     pipeline.append(step);
+  };
+  for (const visit of visits) {
+    const currentProgress = !visit.execution_id || !activeExecution || visit.execution_id === activeExecution
+      ? progress : null;
+    appendVisit(visit, visitPresentation(currentProgress, visit));
   }
-  if (
-    progress &&
-    !history?.visits?.some(
-      (v) => v.step_id === progress.step && v.visit === progress.visit,
-    )
-  ) {
-    const view = visitPresentation(progress, {
-      step_id: progress.step,
-      visit: progress.visit,
-    });
-    const step = node("div", "step" + (view.current ? " current" : ""));
-    step.append(
-      node("span", "step-icon", view.icon),
-      node(
-        "span",
-        "",
-        `${progress.step || progress.stage} · visit ${progress.visit}`,
-      ),
+  if (progress && !visits.some(v =>
+    v.step_id === progress.step && v.visit === progress.visit &&
+    (!activeExecution || v.execution_id === activeExecution))) {
+    const visit = { execution_id: activeExecution, step_id: progress.step || progress.stage, visit: progress.visit };
+    appendVisit(visit, visitPresentation(progress, visit));
+  }
+  if (!pipeline.childNodes.length) {
+    const placeholder = node("div", "step");
+    placeholder.append(
+      node("span", "step-icon", "○"),
+      node("span", "", history ? "No step visits recorded yet." : "Loading step visits…"),
     );
-    pipeline.append(step);
+    pipeline.append(placeholder);
   }
-  if (!pipeline.childNodes.length)
-    pipeline.append(node("span", "caption", "No step visits recorded yet."));
   const activity = get("activity"),
     openExecutions = new Set(
       [...activity.querySelectorAll("details[open]")].map(
@@ -271,7 +297,7 @@ export function render(root, state, actions) {
   }
   const warnings = [];
   for (const e of history?.executions ?? [])
-    if (e.collection_status !== "complete")
+    if (e.collection_status === "unavailable" || e.collection_error)
       warnings.push(
         `Execution ${e.id}: ${e.collection_status}${e.collection_error ? " · " + e.collection_error : ""}`,
       );
@@ -300,11 +326,45 @@ export function render(root, state, actions) {
   get("jump-top").disabled = !state.jobId;
   get("jump").hidden = state.follow || !state.jobId;
   get("jump").textContent = `${state.newMessages ? state.newMessages + " new messages · " : ""}↓ Jump to latest`;
-  get("follow-state").textContent = state.omitted
-    ? `${state.omitted} earlier events omitted · retained window only`
-    : state.follow
-      ? "Following latest output"
-      : "Auto-scroll paused";
+  get("follow-state").textContent = outputFollowLabel(state);
+  const tabs = state.agentTabs ?? [];
+  const selectedTab = tabs.find(tab => tab.id === state.selectedAgentTab);
+  const tabList = get("agent-tabs"), tabSelect = get("agent-select");
+  tabList.hidden = tabSelect.hidden = tabs.length === 0;
+  get("output-title-label").hidden = tabs.length > 0;
+  const tabSignature = JSON.stringify(tabs.map(tab => [tab.id, tab.label]));
+  if (tabList.dataset.signature !== tabSignature) {
+    tabList.replaceChildren(); tabSelect.replaceChildren();
+    tabs.forEach((tab, index) => {
+      const button = node("button", "agent-tab", tab.label);
+      button.type = "button"; button.dataset.tab = tab.id;
+      button.setAttribute("role", "tab"); button.setAttribute("aria-controls", "output-scroll");
+      button.onclick = () => actions.selectAgentTab?.(tab.id);
+      button.onkeydown = event => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const next = (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+        actions.selectAgentTab?.(tabs[next].id);
+        tabList.children[next].focus?.();
+      };
+      tabList.append(button);
+      const option = node("option", "", tab.label); option.value = tab.id; tabSelect.append(option);
+    });
+    tabList.dataset.signature = tabSignature;
+  }
+  tabs.forEach((tab, index) => {
+    const button = tabList.children[index];
+    button.setAttribute("aria-selected", String(tab.id === state.selectedAgentTab));
+    button.tabIndex = tab.id === state.selectedAgentTab ? 0 : -1;
+    button.dataset.state = tab.state;
+    button.title = `${tab.workerID} · ${tab.stepID} · visit ${tab.visit} · execution ${tab.executionID} · ${tab.state}`;
+  });
+  tabSelect.value = state.selectedAgentTab ?? "";
+  tabSelect.onchange = event => actions.selectAgentTab?.(event.target.value);
+  get("output-scroll").setAttribute("role", "tabpanel");
+  get("output-scroll").setAttribute("aria-label", selectedTab ? `Agent output · ${selectedTab.label}` : "Scrollable agent output");
+  if (TERMINAL_RUN_STATES.has(selectedTab?.state) || TERMINAL_RUN_STATES.has(status))
+    get("connection").textContent = "Recorded output";
   const entries = get("entries");
   let cached = outputViews.get(entries);
   if (!cached || cached.revision !== state.revision) {
@@ -317,7 +377,7 @@ export function render(root, state, actions) {
   const output = cached.output;
   get("output-message").textContent =
     state.eventError ||
-    (!state.jobId
+    (state.outputLoading ? "Loading saved output…" : !state.jobId
       ? "Choose a repository and run to view saved and live agent output."
       : output.length
         ? ""

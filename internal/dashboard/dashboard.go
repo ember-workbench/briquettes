@@ -44,6 +44,7 @@ var assetNames = map[string]string{
 	Path + "/output.mjs":     "output.mjs",
 	Path + "/routes.mjs":     "routes.mjs",
 	Path + "/submission.mjs": "submission.mjs",
+	Path + "/agent-tabs.mjs": "agent-tabs.mjs",
 }
 
 func PublicPath(path string) bool {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { installPullRefresh } from "./static/refresh.mjs";
+import { installPullRefresh, atRefreshTop } from "./static/refresh.mjs";
 
 function fixture(refresh = async () => {}) {
   const listeners = {}, feedback = [];
@@ -82,4 +82,16 @@ test("failed refresh closes the gap and keeps retry feedback", async () => {
   listeners.touchstart(touch(0)); listeners.touchmove(touch(100)); await listeners.touchend();
   assert.equal(offsets.at(-1), 0);
   assert.match(messages.at(-1), /Refresh failed.*retry.*Offline/);
+});
+
+test('pull refresh requires the outer page and every enclosing scroller to be at top',()=>{
+ const terminal={scrollTop:0,scrollHeight:900,clientHeight:300,parentElement:null};
+ const main={scrollTop:0,scrollHeight:1000,clientHeight:600,parentElement:null};
+ const target={parentElement:terminal};terminal.parentElement=main;
+ const page={scrollTop:250};
+ assert.equal(atRefreshTop(target,[terminal,main],page),false,'page can scroll upward when terminal is already at top');
+ page.scrollTop=0;assert.equal(atRefreshTop(target,[terminal,main],page),true);
+ main.scrollTop=20;assert.equal(atRefreshTop(target,[terminal,main],page),false);
+ main.scrollTop=0;terminal.scrollTop=10;assert.equal(atRefreshTop(target,[terminal,main],page),false);
+ terminal.scrollTop=0;assert.equal(atRefreshTop(target,[terminal,main],page),true);
 });

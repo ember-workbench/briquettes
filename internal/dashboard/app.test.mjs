@@ -65,7 +65,7 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   const emit=(id)=>feed.listeners.history({data:JSON.stringify({id:"event-"+id,cursor:String(id),generation:1,job_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+id,text:"Message "+id}}})});
   emit(101);flushFrames(0);flushFrames(0);flushFrames(100);
   assert(scroll.scrollTop>700 && scroll.scrollTop<900,"new output scrolls gradually");
-  scroll.listeners.scroll();assert.equal(nodes.get("follow-state").textContent,"Following latest output");
+  scroll.listeners.scroll();assert.equal(nodes.get("follow-state").textContent,"End of recorded output");
   nodes.get("jump-top").onclick();assert.equal(scroll.scrollTop,0);
   emit(102);flushFrames(200);assert.equal(scroll.scrollTop,0,"new output does not interrupt reading at the top");
   assert.equal(nodes.get("jump").hidden,false);

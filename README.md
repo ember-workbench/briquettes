@@ -247,6 +247,13 @@ credentials configured for publication. Run history pages are loaded and sorted
 in the browser; running jobs are listed first, while default selection uses the
 newest start time regardless of state.
 
+Agent output is split into chronological visit tabs such as `implement-1` and
+`review-1`; retries share a tab. On mobile, choose the visit from the select above
+the terminal. The browser session remembers each run's selected tab and each tab's
+reading position. Workflow activity starts collapsed and can be expanded to see
+the execution journey. Recorded visits use original scheduler chronology; see
+[history ordering](docs/history-ordering.md) for existing-run behavior.
+
 ## Configuration and responsibility boundaries
 
 The request root contains configured `repository` and repository-local `workflow`

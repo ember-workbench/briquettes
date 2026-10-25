@@ -8,6 +8,12 @@ export function createState() {
     repository: "",
     jobId: "",
     revision: 0,
+    agentTabs: [],
+    selectedAgentTab: null,
+    outputRevision: 0,
+    outputCursor: "",
+    outputLoading: false,
+    outputReplayNeeded: true,
     events: new Map(),
     cursor: "",
     omitted: 0,
@@ -37,6 +43,12 @@ export function selectJob(state, repository, jobId) {
     repository,
     jobId,
     revision: state.revision + 1,
+    agentTabs: [],
+    selectedAgentTab: null,
+    outputRevision: state.outputRevision + 1,
+    outputCursor: "",
+    outputLoading: false,
+    outputReplayNeeded: true,
     events: new Map(),
     cursor: "",
     omitted: 0,
@@ -59,7 +71,7 @@ export function jumpToTop(state, scroll) {
   state.follow = false;
   scroll.scrollTop = 0;
 }
-const validCursor = (value) => typeof value === "string" && /^\d+$/.test(value);
+export const validCursor = (value) => typeof value === "string" && /^\d+$/.test(value);
 export function applyEvent(state, event) {
   if (!event || !event.id || !validCursor(event.cursor)) return false;
   if (!state.cursor || BigInt(event.cursor) > BigInt(state.cursor))
