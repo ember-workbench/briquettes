@@ -99,9 +99,8 @@ An agent worker may declare an `agent` object with:
 - `model`: the required default model identifier, interpreted by that provider.
 - `reasoning_effort`: optional `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`.
   Actual model support remains provider-specific.
-- `allowed_tools`: MCP server names mapped to explicitly permitted tool lists.
-  Omission or `{}` permits no MCP tools.
-- `tools`: the default selection, restricted to `allowed_tools` and the catalog.
+- `tools`: the default selection from the MCP catalog, using server names mapped
+  to tool lists.
   Omission or `{}` selects no MCP servers.
 
 An `agent.run` step can declare `agent` alongside `with`, for example:
@@ -117,8 +116,9 @@ The step may override only model, reasoning effort, and tools. Omitted model and
 effort inherit worker defaults. Omitted/null `tools` inherits the worker selection;
 an explicitly empty map disables MCP tools. An explicit nonempty map replaces the
 entire default selection, rather than merging. Selected server entries must name
-at least one tool. Provider, harness, connections, credentials, and tool permission
-limits cannot be overridden by a step. Non-agent steps reject `agent`; step overrides
+at least one tool from that server's catalog entry. Provider, harness, connections,
+and credential references cannot be overridden by a step. MCP server/gateway
+authorization is configured separately. Non-agent steps reject `agent`; step overrides
 require worker defaults. Unsupported configured harnesses fail at catalog startup;
 Claude remains available through its existing legacy configuration path until its
 adapter implements the shared runtime contract.

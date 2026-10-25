@@ -26,7 +26,7 @@
 ### Task 1: Configuration and resolution
 **Files:** internal/agentconfig/{model,validate}.go, internal/definition/{model,catalog,catalog_load,catalog_resolve,execution}.go, internal/definition/agent_settings_test.go.
 **Interfaces:** agentconfig.Settings, Worker, Runtime, Provider, MCPServer; Catalog resolves Runtime per step into Execution.AgentSettings.
-- [x] Write catalog tests for defaults, step overrides, explicit empty maps, allowed tools, invalid settings, detached copies, and changed digests.
+- [x] Write catalog tests for defaults, step overrides, explicit empty maps, catalog tool selection, invalid settings, detached copies, and changed digests.
 - [x] Run tests and observe failure before implementation.
 - [x] Implement typed settings, validation, catalog resolution and snapshot copying.
 - [x] Run definition tests.
@@ -57,3 +57,5 @@ User-approved UI follow-up: display requested model and reasoning in execution a
 Verification: full `go test -p 1 ./...`, race tests for changed Go packages, `go vet ./...`, all 56 dashboard tests, unchanged generated REST output after `go generate ./api`, clean diff whitespace/formatting, local homelab Kustomize render, resolution of all five homelab workflow selections, and Python TOML parsing of generated configuration. Independent review found no actionable issues. Native execution tests use fake CLI processes; the deployed pinned CLI was not exercised against live model or MCP endpoints.
 
 Deployment remains pending: the homelab image reference must point to the application PR image before the configuration migration is reconciled. The dependent homelab PR is queued pending that image build. No changes were deployed or merged; no cluster or secret store was accessed. Old jobs relying on mounted native files must drain before mounts are removed.
+
+User-requested simplification: removed the extra worker tool permission layer. Defaults and step overrides select tools from the shared MCP catalog; populated settings use block-style YAML in both factory files. Homelab must track the resulting briquettes PR image.

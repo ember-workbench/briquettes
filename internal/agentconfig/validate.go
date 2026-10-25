@@ -96,12 +96,9 @@ func (s Settings) Validate() error {
 	return nil
 }
 
-// Resolve validates defaults, allowed capabilities and overrides against the
+// Resolve validates defaults and overrides against the
 // catalog, returning detached selected connection definitions.
 func Resolve(w Worker, override *Settings, providers map[string]Provider, servers map[string]MCPServer) (*Runtime, error) {
-	if w.AllowedTools == nil {
-		w.AllowedTools = map[string][]string{}
-	}
 	if w.Harness != HarnessCodex && w.Harness != HarnessMock {
 		return nil, fmt.Errorf("configured agent settings unsupported by harness %q", w.Harness)
 	}
@@ -118,10 +115,7 @@ func Resolve(w Worker, override *Settings, providers map[string]Provider, server
 	if err := provider.Validate(); err != nil {
 		return nil, err
 	}
-	if err := validateSelection(w.AllowedTools, nil, servers); err != nil {
-		return nil, err
-	}
-	if err := validateSelection(w.Tools, w.AllowedTools, servers); err != nil {
+	if err := validateSelection(w.Tools, servers); err != nil {
 		return nil, err
 	}
 	selected := w.Settings
@@ -139,7 +133,7 @@ func Resolve(w Worker, override *Settings, providers map[string]Provider, server
 			selected.Tools = override.Tools
 		}
 	}
-	if err := validateSelection(selected.Tools, w.AllowedTools, servers); err != nil {
+	if err := validateSelection(selected.Tools, servers); err != nil {
 		return nil, err
 	}
 	r := &Runtime{Harness: w.Harness, Model: selected.Model, ReasoningEffort: selected.ReasoningEffort, Provider: provider, MCPServers: map[string]MCPServer{}}
@@ -151,7 +145,7 @@ func Resolve(w Worker, override *Settings, providers map[string]Provider, server
 	return r, nil
 }
 
-func validateSelection(selected, allowed map[string][]string, servers map[string]MCPServer) error {
+func validateSelection(selected map[string][]string, servers map[string]MCPServer) error {
 	for name, tools := range selected {
 		server, ok := servers[name]
 		if !ok {
@@ -163,9 +157,6 @@ func validateSelection(selected, allowed map[string][]string, servers map[string
 		for _, tool := range tools {
 			if !slices.Contains(server.Tools, tool) {
 				return fmt.Errorf("unknown MCP tool %s.%s", name, tool)
-			}
-			if allowed != nil && !slices.Contains(allowed[name], tool) {
-				return fmt.Errorf("MCP tool %s.%s is not allowed for worker", name, tool)
 			}
 		}
 	}

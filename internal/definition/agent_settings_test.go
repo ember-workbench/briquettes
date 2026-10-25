@@ -18,7 +18,6 @@ func configuredCatalog(t *testing.T) string {
       model: coder-model
       reasoning_effort: medium
       tools: {trollee: [ListIssues]}
-      allowed_tools: {trollee: [ListIssues, GetIssue]}
 `, 1)
 	text = strings.Replace(text, "  reviewer:\n", `  reviewer:
     agent:
@@ -26,7 +25,6 @@ func configuredCatalog(t *testing.T) string {
       provider: gateway
       model: reviewer-model
       tools: {}
-      allowed_tools: {trollee: [ListIssues]}
 `, 1)
 	return text + `
 model_providers:
@@ -91,8 +89,7 @@ func TestInvalidAgentConfigurationRejectedAtStartup(t *testing.T) {
 	for _, tc := range []struct{ name, old, replacement string }{
 		{"unknown provider", "provider: gateway", "provider: missing"},
 		{"unknown server", "tools: {trollee: [ListIssues]}", "tools: {missing: [ListIssues]}"},
-		{"disallowed default", "allowed_tools: {trollee: [ListIssues, GetIssue]}", "allowed_tools: {}"},
-		{"unknown advertised tool", "allowed_tools: {trollee: [ListIssues, GetIssue]}", "allowed_tools: {trollee: [DeleteIssue]}"},
+		{"unknown default tool", "tools: {trollee: [ListIssues]}", "tools: {trollee: [DeleteIssue]}"},
 		{"unsupported harness", "harness: codex", "harness: claude"},
 		{"invalid effort", "reasoning_effort: medium", "reasoning_effort: turbo"},
 		{"credential URL", "https://gateway.example/v1", "https://user:secret@gateway.example/v1"},

@@ -35,7 +35,8 @@ model_providers:
 mcp_servers:
   trollee:
     url: https://service-01.example.invalid/mcp/trollee
-    tools: [ListIssues]
+    tools:
+      - ListIssues
 
 workers:
   coder:
@@ -44,8 +45,9 @@ workers:
       provider: gateway
       model: gpt-6.1-sol
       reasoning_effort: medium
-      tools: {trollee: [ListIssues]}
-      allowed_tools: {trollee: [ListIssues]}
+      tools:
+        trollee:
+          - ListIssues
     queue: factory-v1-coder
     revision: "1"
     workspace_owner: coder
@@ -57,8 +59,6 @@ workers:
       provider: gateway
       model: gpt-6.1-sol
       reasoning_effort: medium
-      tools: {}
-      allowed_tools: {}
     queue: factory-v1-reviewer
     revision: "1"
     workspace_owner: reviewer

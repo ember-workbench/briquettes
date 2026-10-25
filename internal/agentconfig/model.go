@@ -24,9 +24,8 @@ type Settings struct {
 
 type Worker struct {
 	Settings
-	Harness      string              `json:"harness"`
-	Provider     string              `json:"provider"`
-	AllowedTools map[string][]string `json:"allowed_tools,omitempty"`
+	Harness  string `json:"harness"`
+	Provider string `json:"provider"`
 }
 
 type Provider struct {
