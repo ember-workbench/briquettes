@@ -4,6 +4,15 @@ A small Go application for serial, YAML-defined workflows on Temporal. HTTP and
 A2A submit jobs; ordinary activities handle Git and GitHub CI; selected steps run
 Codex or Claude with workflow-defined instructions.
 
+![Briquettes dashboard showing repository runs, workflow activity, and recorded agent output](docs/images/dashboard.png)
+
+<details>
+<summary>Create a workflow run</summary>
+
+![New workflow run dialog with workflow selection, task instructions, and a working branch](docs/images/new-workflow-run.png)
+
+</details>
+
 Start with [How briquettes works](docs/how-it-works.md) for architecture,
 workflow, and recovery diagrams, plus the boundaries between retries, sessions,
 and persistent workspaces.
@@ -312,11 +321,19 @@ settings are frozen with each execution. See the [factory settings](config/facto
 and [configuration contract](docs/workflow-contract.md#agent-execution-settings).
 Credentials, sandbox policy, and storage remain deployment-owned.
 
+Configured agent settings currently support Codex and the mock harness. Claude
+remains available through the legacy environment/native configuration path; it
+cannot use the shared runtime settings yet. The worker's `AGENT_BACKEND` must
+match its configured harness, except that mock workers can execute Codex-configured
+jobs without external calls. Changing only `CODER_BACKEND` or `REVIEWER_BACKEND`
+in `.env` does not switch a worker configured with `agent.harness: codex` to Claude.
+
 The GitHub worker runs PR and CI operations without an agent harness. Agent workers
 run typed implementation, review, and report operations. Configured Codex invocations
 generate private native settings per attempt instead of copying mounted TOML.
-`AGENT_NATIVE_CONFIG_DIR` and `AGENT_MODEL` remain legacy fallbacks for executions
-without frozen settings; `AGENT_PASS_ENV` permits extra environment variables.
+`AGENT_NATIVE_CONFIG_DIR`, `AGENT_MODEL`, and `OPENAI_BASE_URL` remain legacy
+fallbacks for executions without frozen settings; `AGENT_PASS_ENV` permits extra
+environment variables.
 Each invocation receives a fresh native session home.
 
 Templates use `with.instructions.value` for default inline instructions. A named
@@ -393,7 +410,7 @@ explicitly. Its placement is controlled by workflow YAML.
 | `internal/githubpr`, `internal/githubci` | Domain messages, PR reconciliation and exact-commit check/status inspection |
 | `internal/workspace` | Visit identity, directory addressing and exclusive leases |
 | `internal/artifact` | Immutable outputs and invocation receipts |
-| `internal/process` | Subprocess-group lifetime shared by Git, workflow fetching and harnesses |
+| `internal/process` | Subprocess-group lifetime for Git commands and agent harnesses |
 
 Within `gitops`, start at [activity.go](internal/gitops/activity.go) for leases,
 receipts and Temporal errors, [client.go](internal/gitops/client.go) for the Git
@@ -475,6 +492,11 @@ for storage, live queries, configuration, migrations and operational limits.
 ## Verify
 
 ```sh
+node --test internal/dashboard/*.test.mjs
+npm --prefix internal/dashboard/artwork ci --ignore-scripts
+npm --prefix internal/dashboard/artwork run check
+go generate ./api
+git diff --exit-code -- api pkg/factoryapi
 go test ./...
 go test -race ./internal/... ./pkg/... ./cmd/...
 go vet ./...
