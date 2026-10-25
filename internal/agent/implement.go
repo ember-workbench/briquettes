@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/gitops"
@@ -30,7 +29,7 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 	if found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil {
 		return result, err
 	} else if found {
-		return result, nil
+		return result, agentResultError(result.Outcome, result.Summary)
 	}
 	// Preserve answer acceptance independently of the completion receipt store.
 	accepted, err := artifact.New(filepath.Join(lease.Dir(), acceptedImplementationsDirectory))
@@ -38,6 +37,7 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 		return result, err
 	}
 	var answer struct {
+		Code        string `json:"code,omitempty"`
 		Summary     string `json:"summary"`
 		CommitTitle string `json:"commit_title"`
 	}
@@ -50,7 +50,17 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 			if err := decodeResponse(response, &answer); err != nil {
 				return err
 			}
-			if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
+			code, err := resolveResponseCode(answer.Code, OutcomeCompleted, OutcomeCompleted)
+			if err != nil {
+				return err
+			}
+			if err := validateSummary(answer.Summary); err != nil {
+				return err
+			}
+			if err := agentResultError(code, answer.Summary); err != nil {
+				return err
+			}
+			if gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
 				return fmt.Errorf("agent must return a summary and valid commit_title")
 			}
 			return accepted.SaveReceipt(ctx, input.Invocation, digest, answer)
@@ -59,6 +69,16 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 			return result, err
 		}
 	}
-	result = ImplementationResult{Outcome: OutcomeCompleted, Summary: answer.Summary, CommitTitle: answer.CommitTitle}
-	return result, a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result)
+	code, err := resolveResponseCode(answer.Code, OutcomeCompleted, OutcomeCompleted)
+	if err != nil {
+		return result, err
+	}
+	result = ImplementationResult{Outcome: code, Summary: answer.Summary, CommitTitle: answer.CommitTitle}
+	if err := agentResultError(result.Outcome, result.Summary); err != nil {
+		return result, err
+	}
+	if err := a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result); err != nil {
+		return result, err
+	}
+	return result, nil
 }

@@ -57,6 +57,7 @@ type Activities struct {
 const (
 	notesDirectory                   = "notes"
 	acceptedImplementationsDirectory = "accepted-implementations"
+	acceptedReviewsDirectory         = "accepted-reviews"
 	acceptedReportsDirectory         = "accepted-reports"
 	invocationLogPattern             = ".invoke-%s-%d-"
 	sessionDirectory                 = "session"

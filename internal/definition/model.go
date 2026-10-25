@@ -38,7 +38,8 @@ type Step struct {
 }
 
 // StepPolicy separates infrastructure retries (Attempts) from graph revisits
-// (MaxVisits). OnLimit is a configured terminal route, not another retry.
+// (MaxVisits). OnLimit names the diagnostic terminal outcome for visit-limit
+// failure; it is not another retry or a successful route on newly executing code.
 type StepPolicy struct {
 	Timeout         string `json:"timeout,omitempty"`
 	ScheduleTimeout string `json:"schedule_timeout,omitempty"`

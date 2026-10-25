@@ -1,1 +1,39 @@
-{"type":"object","properties":{"summary":{"type":"string"},"approved":{"type":"boolean"},"feedback":{"type":"string"},"commit_title":{"type":"string"}},"required":["summary","approved","feedback","commit_title"],"additionalProperties":false}
+{
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16384
+    },
+    "approved": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "feedback": {
+      "type": "string"
+    },
+    "commit_title": {
+      "type": "string"
+    },
+    "code": {
+      "type": "string",
+      "enum": [
+        "approved",
+        "changes_requested",
+        "blocked",
+        "failed"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "summary",
+    "approved",
+    "feedback",
+    "commit_title",
+    "code"
+  ]
+}

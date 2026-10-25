@@ -136,15 +136,23 @@ flowchart TD
     CI -->|Passed: inspected candidate| Review[Review: checkout → agent → commit → push]
     Review -->|Changes requested: published candidate + feedback| Code
     Review -->|Approved| Done[Finish approved]
-    Code -.->|Configured visit bound exhausted| Limit[Finish with limit outcome]
+    Code -.->|Configured visit bound exhausted| Limit[Fail with visit-limit error]
 ```
 
 Revision bounds apply to the other steps too; the diagram shows the coding bound
-for readability. Exhausting a visit bound follows its configured terminal
-outcome. An operational error instead uses the activity retry policy and fails
-the execution if it cannot be recovered. A completed job can therefore have a
-business outcome such as `changes_requested`, while a failed job reports an
-execution error.
+for readability. Exhausting a visit bound fails the execution with the configured
+limit outcome and final feedback in the error details. Ordinary terminal routes
+still complete with their selected business outcome. Historical runs replay with
+their original limit behavior.
+
+An agent can explicitly return `code: blocked` or `code: failed` with its reason
+in `summary`. The activity returns a non-retryable error without saving a failure
+receipt, so a later manual retry can run the agent after the blocker is fixed.
+Successful responses still use receipts for recovery. No commit/push or
+partial report publication follows an agent failure. Operational errors use the
+activity retry policy and fail the execution if recovery is exhausted. Review
+rejection (`changes_requested`) remains a normal revision outcome until a visit
+bound is reached.
 
 Each new workspace-owning step visit creates its own directory. Preparation,
 agent execution, commit, and push are private activities of one logical code

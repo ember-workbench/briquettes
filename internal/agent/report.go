@@ -24,8 +24,10 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 	if err != nil {
 		return result, err
 	}
-	if found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil || found {
+	if found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil {
 		return result, err
+	} else if found {
+		return result, agentResultError(result.Outcome, result.Summary)
 	}
 
 	if a.Publisher == nil {
@@ -36,6 +38,7 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 		return result, err
 	}
 	var answer struct {
+		Code    string `json:"code,omitempty"`
 		Summary string `json:"summary"`
 		Report  string `json:"report"`
 	}
@@ -48,7 +51,17 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 			if err := decodeResponse(response, &answer); err != nil {
 				return err
 			}
-			if strings.TrimSpace(answer.Summary) == "" || len(answer.Summary) > SummaryLimit || strings.TrimSpace(answer.Report) == "" {
+			code, err := resolveResponseCode(answer.Code, OutcomeCompleted, OutcomeCompleted)
+			if err != nil {
+				return err
+			}
+			if err := validateSummary(answer.Summary); err != nil {
+				return err
+			}
+			if err := agentResultError(code, answer.Summary); err != nil {
+				return err
+			}
+			if strings.TrimSpace(answer.Report) == "" {
 				return fmt.Errorf("report needs summary and content")
 			}
 			return accepted.SaveReceipt(ctx, input.Invocation, digest, answer)
@@ -56,6 +69,14 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 		if err != nil {
 			return result, err
 		}
+	}
+	code, err := resolveResponseCode(answer.Code, OutcomeCompleted, OutcomeCompleted)
+	if err != nil {
+		return result, err
+	}
+	if isFailureCode(code) {
+		result = ReportResult{Outcome: code, Summary: answer.Summary}
+		return result, agentResultError(result.Outcome, result.Summary)
 	}
 	ref, err := a.Publisher.Put(ctx, input.JobID, reportMediaType, strings.NewReader(answer.Report))
 	if err != nil {

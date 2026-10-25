@@ -1,1 +1,27 @@
-{"type":"object","properties":{"summary":{"type":"string"},"report":{"type":"string"}},"required":["summary","report"],"additionalProperties":false}
+{
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 16384
+    },
+    "report": {
+      "type": "string"
+    },
+    "code": {
+      "type": "string",
+      "enum": [
+        "completed",
+        "blocked",
+        "failed"
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "summary",
+    "report",
+    "code"
+  ]
+}

@@ -7,6 +7,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/operations"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 )
 
@@ -38,6 +39,15 @@ func Workflow(ctx workflow.Context, snapshot definition.Execution) (execution.Re
 		policy := definition.EffectivePolicy(snapshot.Definition.Defaults, step.StepPolicy)
 		if visits[step.ID] >= policy.MaxVisits {
 			next = policy.OnLimit
+			if workflow.GetVersion(ctx, visitLimitFailureChangeID, workflow.DefaultVersion, visitLimitFailureVersion) != workflow.DefaultVersion {
+				result.Outcome = strings.TrimPrefix(next, definition.TerminalRoutePrefix)
+				progress.Stage = execution.ProgressStageFailed
+				return result, temporal.NewNonRetryableApplicationError(
+					fmt.Sprintf("step %s exhausted max_visits=%d (limit outcome %s)", step.ID, policy.MaxVisits, result.Outcome),
+					VisitLimitErrorType, nil,
+					VisitLimitDetails{StepID: step.ID, MaxVisits: policy.MaxVisits, Outcome: result.Outcome, LastResult: state.Incoming},
+				)
+			}
 			break
 		}
 		visits[step.ID]++
