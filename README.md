@@ -24,7 +24,7 @@ For first-time setup, from the repository root:
 ```sh
 cp .env.example .env
 # Set GH_TOKEN in .env for GitHub PR and CI operations.
-# Review config/factory.yaml for repositories, models, and gateway connections.
+# Review config/factory.yaml for repositories, models, and provider connections.
 docker compose up --build -d --wait
 ```
 
@@ -33,9 +33,10 @@ work. The Temporal UI is at <http://localhost:8233>.
 
 Compose starts PostgreSQL, applies the service database migrations, and runs
 Temporal, the API/dashboard, the orchestrator, and coder/reviewer/GitHub workers.
-The default deployment uses external model and MCP gateways from
-[config/factory.yaml](config/factory.yaml) and a Git proxy configured through
-`GIT_PROXY_BASE_URL`. Those connections must be reachable to execute real work.
+Gateways are optional. The checked-in deployment uses example model and MCP
+gateways from [config/factory.yaml](config/factory.yaml) and a Git proxy configured
+through `GIT_PROXY_BASE_URL`. To execute real work, either use those reachable
+services or configure your own direct connections and credentials.
 See [Configure agents and submit work](#configure-agents-and-submit-work)
 below, or use the [isolated mock demonstration](#run-the-isolated-mock-demonstration)
 to exercise the workflow without model or GitHub calls.
@@ -93,11 +94,23 @@ through ConfigMaps. See the [configuration contract](docs/workflow-contract.md).
 
 ## Configure agents and submit work
 
-The intended Codex gateway is
-`https://service-01.example.invalid/llm/codex/v1`; the default Git rewrite points at
+The checked-in Codex provider points at
+`https://service-01.example.invalid/llm/codex/v1`; the example Git rewrite points at
 `https://service-01.example.invalid/git/`. Set `GIT_PROXY_BASE_URL` with a trailing
 slash to change it. Submitted and persisted repository URLs remain canonical
 GitHub HTTPS URLs.
+
+No gateway service is required by Briquettes. For direct connections:
+
+- Configure the model provider's `url` and `api_key_env` in `config/factory.yaml`
+  for a compatible endpoint, and supply that credential to the agent workers.
+- MCP is optional. Remove the coder's Trollee tool selection if you do not use
+  that integration; configure MCP servers only for tools you want to provide.
+- For direct GitHub Git access, remove the `GIT_CONFIG_COUNT`,
+  `GIT_CONFIG_KEY_0`, and `GIT_CONFIG_VALUE_0` rewrite settings from the API, coder,
+  and reviewer services in `compose.yaml`. Supply Git credentials to workers
+  when cloning or pushing private repositories. Leaving `GIT_PROXY_BASE_URL`
+  empty does not disable the rewrite: Compose falls back to its example proxy.
 
 Supply `GH_TOKEN` only to the GitHub worker with contents, checks, commit statuses,
 and Actions read access, plus pull requests read/write access. The configured

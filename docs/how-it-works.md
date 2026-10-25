@@ -432,6 +432,14 @@ Homelab owns containers, credentials, sandbox policy, private storage, and any l
 native settings. Its manifest rollout is separate from application configuration.
 The orchestrator needs neither a catalog nor a repository mount.
 
+Gateways are optional deployment choices. The checked-in Compose/factory files
+use model and MCP gateways and a Git URL rewrite for the example homelab setup.
+Briquettes can instead connect to a compatible model provider directly, use GitHub
+without the rewrite, and omit MCP integrations. Those connections still need the
+appropriate credentials. See the README's
+[connection setup](../README.md#configure-agents-and-submit-work) for how to replace
+the example endpoints and remove the Compose rewrite.
+
 ## How the dashboard gets run data
 
 The dashboard combines current job status from Temporal with persisted execution
