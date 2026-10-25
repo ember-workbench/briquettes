@@ -13,6 +13,42 @@ Codex or Claude with workflow-defined instructions.
 
 </details>
 
+## Run locally with Docker Compose
+
+You can run the entire stack locally with Docker Compose. Install Docker with
+Compose 2.24.4 or newer and start the Docker daemon; host Go and Node.js installs
+are not required for this setup.
+
+For first-time setup, from the repository root:
+
+```sh
+cp .env.example .env
+# Set GH_TOKEN in .env for GitHub PR and CI operations.
+# Review config/factory.yaml for repositories, models, and provider connections.
+docker compose up --build -d --wait
+```
+
+Open the **dashboard at <http://localhost:8000/>** and select **New run** to submit
+work. The Temporal UI is at <http://localhost:8233>.
+
+Compose starts PostgreSQL, applies the service database migrations, and runs
+Temporal, the API/dashboard, the orchestrator, and coder/reviewer/GitHub workers.
+Gateways are optional. The checked-in deployment uses example model and MCP
+gateways from [config/factory.yaml](config/factory.yaml) and a Git proxy configured
+through `GIT_PROXY_BASE_URL`. To execute real work, either use those reachable
+services or configure your own direct connections and credentials.
+See [Configure agents and submit work](#configure-agents-and-submit-work)
+below, or use the [isolated mock demonstration](#run-the-isolated-mock-demonstration)
+to exercise the workflow without model or GitHub calls.
+
+Stop the stack while keeping its database, artifacts, and worker workspaces:
+
+```sh
+docker compose down
+```
+
+## Execution overview
+
 Start with [How briquettes works](docs/how-it-works.md) for architecture,
 workflow, and recovery diagrams, plus the boundaries between retries, sessions,
 and persistent workspaces.
@@ -56,13 +92,25 @@ Target repositories do not need workflow YAML or instruction Markdown files.
 Compose mounts configuration read-only; Kubernetes can provide the same files
 through ConfigMaps. See the [configuration contract](docs/workflow-contract.md).
 
-## Run with real agents
+## Configure agents and submit work
 
-Copy `.env.example` to `.env` if needed. The intended Codex gateway is
-`https://service-01.example.invalid/llm/codex/v1`; the default Git rewrite points at
+The checked-in Codex provider points at
+`https://service-01.example.invalid/llm/codex/v1`; the example Git rewrite points at
 `https://service-01.example.invalid/git/`. Set `GIT_PROXY_BASE_URL` with a trailing
 slash to change it. Submitted and persisted repository URLs remain canonical
 GitHub HTTPS URLs.
+
+No gateway service is required by Briquettes. For direct connections:
+
+- Configure the model provider's `url` and `api_key_env` in `config/factory.yaml`
+  for a compatible endpoint, and supply that credential to the agent workers.
+- MCP is optional. Remove the coder's Trollee tool selection if you do not use
+  that integration; configure MCP servers only for tools you want to provide.
+- For direct GitHub Git access, remove the `GIT_CONFIG_COUNT`,
+  `GIT_CONFIG_KEY_0`, and `GIT_CONFIG_VALUE_0` rewrite settings from the API, coder,
+  and reviewer services in `compose.yaml`. Supply Git credentials to workers
+  when cloning or pushing private repositories. Leaving `GIT_PROXY_BASE_URL`
+  empty does not disable the rewrite: Compose falls back to its example proxy.
 
 Supply `GH_TOKEN` only to the GitHub worker with contents, checks, commit statuses,
 and Actions read access, plus pull requests read/write access. The configured
@@ -71,7 +119,6 @@ must trigger checks on PR creation/updates or candidate branch pushes; the
 application does not dispatch workflows or reruns.
 
 ```sh
-docker compose up --build -d --wait
 docker compose run --rm client \
   --workflow maintenance \
   --repository homelab \
@@ -514,7 +561,10 @@ targets remain inside the source tree; escaping links are rejected.
 
 GitHub Actions runs the [CI workflow](.github/workflows/ci.yml) on pull request
 creation/updates/reopening and pushes to `main`, using the same self-hosted runner
-scale set as Trollee. `scripts/ci-go.sh` runs Go tests, race checks and vet in a
+scale set as Trollee. Pull requests that change only files under `docs/` skip the
+workflow, including tests and image builds. Changes to `README.md` or any other
+path still run CI; pushes to `main` keep the full pipeline.
+`scripts/ci-go.sh` runs Go tests, race checks and vet in a
 Go container beside the Docker daemon, with its Unix socket mounted for
 Testcontainers, matching Trollee's backend tests. Formatting and generation checks
 run on the Actions briquettes. The
