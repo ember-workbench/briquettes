@@ -4,6 +4,15 @@ const PULL_RESISTANCE = 0.5;
 const MAX_PULL_OFFSET_PX = 120;
 const REFRESH_HOLD_OFFSET_PX = 64;
 
+// A nested area reaching its top does not put the surrounding page at its top.
+// Let the browser scroll the remaining ancestors before claiming a refresh.
+export function atRefreshTop(target, scrollers, page) {
+  for (let node = target; node; node = node.parentElement) {
+    if (scrollers.includes(node) && node.scrollHeight > node.clientHeight && node.scrollTop > 0) return false;
+  }
+  return (page?.scrollTop ?? 0) <= 0;
+}
+
 // Only a gesture that begins at the top can become a refresh. Scrolling to the
 // top during an existing gesture must never arm it.
 export function installPullRefresh(target, { atTop, refresh, feedback, pull = () => {}, blocked = () => false }) {

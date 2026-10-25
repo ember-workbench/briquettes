@@ -17,7 +17,6 @@ x-agent-env: &agent-env
   API_SERVICE_TOKEN: ${API_TOKEN:-local-development-api}
   CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-  OPENAI_BASE_URL: ${CODEX_BASE_URL:-https://service-01.example.invalid/llm/codex/v1}
   ANTHROPIC_BASE_URL: ${CLAUDE_BASE_URL:-}
   CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
 
@@ -103,7 +102,6 @@ services:
     environment:
       <<: *agent-env
       AGENT_BACKEND: ${CODER_BACKEND:-codex}
-      AGENT_MODEL: ${CODER_MODEL:-}
       WORKER_ID: coder
       FACTORY_CONFIG: /opt/factory/config/factory.yaml
       GIT_AUTHOR_NAME: ${FACTORY_GIT_NAME:-Factory}
@@ -121,7 +119,6 @@ services:
     environment:
       <<: *agent-env
       AGENT_BACKEND: ${REVIEWER_BACKEND:-codex}
-      AGENT_MODEL: ${REVIEWER_MODEL:-}
       WORKER_ID: reviewer
       FACTORY_CONFIG: /opt/factory/config/factory.yaml
       GIT_CONFIG_COUNT: "1"

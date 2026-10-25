@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {Element} from './dom-test-helper.mjs';
+
+const event=(id,cursor,session,step='implement',visit=1,text=id)=>({id,cursor:String(cursor),generation:1,job_id:'job',execution_id:'execution',worker_id:step==='review'?'reviewer':'coder',step_id:step,visit,session_id:session,source:'codex',type:'message.completed',payload:{item:{id,text}}});
+
+test('agent visit tabs load scoped history, group retries, isolate streams and restore selection',async t=>{
+ const html=readFileSync(new URL('./static/index.html',import.meta.url),'utf8');
+ const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
+ assert.ok(nodes.has('agent-tabs'),'agent tabs exist in the terminal header');
+ const frames=new Map(),streams=[],listeners={};let frameID=0;
+ const flush=()=>{const pending=[...frames.values()];frames.clear();for(const fn of pending)fn(performance.now());};
+ const settle=async()=>{for(let i=0;i<20;i++){await new Promise(r=>setImmediate(r));flush();}};
+ for(const id of ['dashboard-content','refresh-feedback'])nodes.get(id).style={setProperty(){},getPropertyValue(){return '0px';}};
+ nodes.get('repository').tagName='SELECT';nodes.get('workflow-select').tagName='SELECT';nodes.get('agent-select').tagName='SELECT';
+ const document={documentElement:{style:{setProperty(){}}},hidden:false,getElementById:id=>nodes.get(id),querySelector:s=>nodes.get(s.slice(1)),createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment'),createTextNode:text=>({textContent:text}),addEventListener(){}};
+ const location={pathname:'/repositories/repo/runs/job',href:'http://localhost/repositories/repo/runs/job'};
+ const urlHistory={pushState(_s,_t,path){location.pathname=path;},replaceState(...args){this.pushState(...args);}};
+ const stored=new Map(),storage={getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)};
+ const visits=[{execution_id:'execution',step_id:'implement',visit:1,worker_id:'coder',result:{outcome:'completed',exports:{}}},{execution_id:'execution',step_id:'checks',visit:1,worker_id:'github'},{execution_id:'execution',step_id:'implement',visit:2,worker_id:'coder'},{execution_id:'execution',step_id:'review',visit:1,worker_id:'reviewer'}];
+ const sessions=[{id:'first',execution_id:'execution',step_id:'implement',visit:1,worker_id:'coder',state:'failed'},{id:'retry',execution_id:'execution',step_id:'implement',visit:1,worker_id:'coder',state:'accepted'},{id:'second',execution_id:'execution',step_id:'implement',visit:2,worker_id:'coder',state:'running'},{id:'review',execution_id:'execution',step_id:'review',visit:1,worker_id:'reviewer',state:'running'}];
+ const job={id:'job',state:'running',workflow:'change',accepted_snapshot:{inputs:{task_title:'Task'},definition:{steps:[{id:'implement',operation:'agent.run'},{id:'checks',operation:'github.ci.inspect'},{id:'review',operation:'agent.run'}]}}};
+ const events=[event('first-output',1,'first'),event('retry-output',2,'retry'),event('second-output',3,'second','implement',2),...Array.from({length:2100},(_,i)=>event('review-'+i,i+4,'review','review',1))];
+ const queries=[];let delayed=null;
+ const fetch=async(path)=>{
+  const url=new URL(path,'http://localhost');let body;
+  if(url.pathname==='/api/repositories')body={items:[{id:'repo',url:'https://github.com/example/repo.git',workflows:['change']}],next_cursor:''};
+  else if(url.pathname==='/api/jobs')body={items:[job,{...job,id:'other'}],next_cursor:''};
+  else if(url.pathname.endsWith('/history'))body=url.pathname.includes('/job/')?{job,visits,sessions,executions:[{id:'execution',state:'running'}]}:{job:{...job,id:'other'},visits:[],sessions:[],executions:[]};
+  else if(url.pathname.endsWith('/events')){
+   queries.push(url);
+   const session=url.searchParams.get('session_id');
+   if(delayed?.session===session)await delayed.promise;
+   const after=BigInt(url.searchParams.get('cursor')||0),limit=Number(url.searchParams.get('limit')||500);
+   const available=url.pathname.includes('/job/')?events:[];
+   const filtered=available.filter(e=>(!session||e.session_id===session)&&BigInt(e.cursor)>after);
+   const items=filtered.slice(0,limit);
+   body={items,next_cursor:items.at(-1)?.cursor||String(after)};
+  }else body={job_id:url.pathname.split('/').at(-1),state:'running'};
+  return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}});
+ };
+ const replacements={document,location,history:urlHistory,fetch,window:{sessionStorage:storage,addEventListener:(n,f)=>listeners[n]=f},matchMedia:()=>({matches:false}),Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},EventSource:class{static CLOSED=2;constructor(url){this.url=url;this.listeners={};streams.push(this);}addEventListener(n,f){this.listeners[n]=f;}close(){}},requestAnimationFrame:fn=>{frames.set(++frameID,fn);return frameID;},cancelAnimationFrame:id=>frames.delete(id),ResizeObserver:class{observe(){}},setInterval:()=>0};
+ const previous=new Map(Object.keys(replacements).map(k=>[k,globalThis[k]]));Object.assign(globalThis,replacements);
+ t.after(()=>{listeners.pagehide?.();for(const [key,value]of previous){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}});
+ await import('./static/app.mjs?agent-tabs');await settle();
+ const tabs=()=>nodes.get('agent-tabs').children;
+ const messages=()=>nodes.get('entries').children.filter(n=>n.tagName==='ARTICLE').map(n=>n.children[1].children[1].textContent);
+ assert.deepEqual(tabs().map(n=>n.textContent),['implement-1','implement-2','review-1']);
+ assert.deepEqual(messages(),['first-output','retry-output'],'old visit is loaded even after global tail evicted it');
+ assert.ok(queries.some(q=>q.searchParams.get('session_id')==='first'));
+ assert.ok(queries.some(q=>q.searchParams.get('session_id')==='retry'));
+ tabs()[1].onclick();await settle();assert.deepEqual(messages(),['second-output']);
+ assert.equal(nodes.get('agent-select').value,tabs()[1].dataset.tab);
+ let resolve;delayed={session:'review',promise:new Promise(r=>resolve=r)};
+ tabs()[2].onclick();await settle();
+ const stream=streams.at(-1);
+ const live=event('live-review',3000,'review','review',1);events.push(live);stream.listeners.history({data:JSON.stringify(live)});
+ const unrelated=event('late-first',3001,'first');events.push(unrelated);stream.listeners.history({data:JSON.stringify(unrelated)});
+ resolve();await settle();
+ assert.ok(messages().includes('live-review'),'stream output arriving during replay is retained');
+ assert.ok(!messages().includes('late-first'),'inactive tabs never leak into active output');
+ const omittedBefore=nodes.get('follow-state').textContent;
+ stream.listeners.history({data:JSON.stringify(events.find(item=>item.id==='review-0'))});await settle();
+ assert.ok(!messages().includes('review-0'),'old SSE replay cannot evict the loaded recent window');
+ assert.equal(nodes.get('follow-state').textContent,omittedBefore,'already omitted replay does not inflate the omitted count');
+ tabs()[0].onclick();await settle();assert.ok(messages().includes('late-first'),'inactive output is fetched when returning');
+ nodes.get('agent-select').onchange({target:{value:tabs()[1].dataset.tab}});await settle();
+ assert.deepEqual(messages(),['second-output']);
+ const selection=tabs()[1].dataset.tab;
+ const other=nodes.get('runs').children.find(n=>n.children.find(child=>child.className==='run-top').children[0].textContent==='other');other.onclick();await settle();
+ nodes.get('runs').children.find(n=>n.children.find(child=>child.className==='run-top').children[0].textContent==='job').onclick();await settle();
+ assert.equal(tabs().find(n=>n.getAttribute('aria-selected')==='true').dataset.tab,selection);
+ assert.ok([...stored.values()].some(value=>value.includes('implement')),'selection is persisted in session storage');
+ // A failed initial replay must retry from the beginning even with a healthy
+ // job stream and newer buffered live output.
+ let rejectReplay;
+ delayed={session:'review',promise:new Promise((_resolve,reject)=>rejectReplay=reject)};
+ tabs()[2].onclick();await settle();
+ const latest=event('live-after-error',4000,'review','review',1);events.push(latest);
+ streams.at(-1).listeners.history({data:JSON.stringify(latest)});
+ rejectReplay(new Error('Temporary replay outage'));await settle();
+ assert.ok(messages().includes('live-after-error'));
+ delayed=null;
+ const refreshTarget=nodes.get('dashboard-view');
+ const touch=y=>({target:refreshTarget,touches:[{clientX:0,clientY:y}],cancelable:true,preventDefault(){}});
+ refreshTarget.listeners.touchstart(touch(0));refreshTarget.listeners.touchmove(touch(100));
+ await refreshTarget.listeners.touchend();await settle();
+ assert.ok(messages().includes('review-1000'),'retry recovers earlier saved output after the failed replay');
+
+});

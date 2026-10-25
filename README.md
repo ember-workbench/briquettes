@@ -247,6 +247,13 @@ credentials configured for publication. Run history pages are loaded and sorted
 in the browser; running jobs are listed first, while default selection uses the
 newest start time regardless of state.
 
+Agent output is split into chronological visit tabs such as `implement-1` and
+`review-1`; retries share a tab. On mobile, choose the visit from the select above
+the terminal. The browser session remembers each run's selected tab and each tab's
+reading position. Workflow activity starts collapsed and can be expanded to see
+the execution journey. Recorded visits use original scheduler chronology; see
+[history ordering](docs/history-ordering.md) for existing-run behavior.
+
 ## Configuration and responsibility boundaries
 
 The request root contains configured `repository` and repository-local `workflow`
@@ -298,12 +305,19 @@ normalized inputs, selected workers, and configuration digest. Config edits do
 not change accepted executions. History retains its repository URL for existing
 queries; a future provider identity integration is outside this change.
 
-Workflow templates own coordination. Deployments supply model settings,
-credentials, tools, and storage; the config does not grant permissions. The GitHub
-worker runs PR and CI operations without an agent harness. Agent workers run typed
-implementation, review, and report operations. `AGENT_NATIVE_CONFIG_DIR` supplies
-selected native settings and `AGENT_PASS_ENV` permits extra environment variables;
-each invocation receives a fresh native session home.
+Workflow templates own coordination. Factory configuration can define agent model
+providers, MCP connections, and worker defaults; agent steps may override model,
+reasoning effort, and tool selection from the MCP catalog. Effective
+settings are frozen with each execution. See the [factory settings](config/factory.yaml)
+and [configuration contract](docs/workflow-contract.md#agent-execution-settings).
+Credentials, sandbox policy, and storage remain deployment-owned.
+
+The GitHub worker runs PR and CI operations without an agent harness. Agent workers
+run typed implementation, review, and report operations. Configured Codex invocations
+generate private native settings per attempt instead of copying mounted TOML.
+`AGENT_NATIVE_CONFIG_DIR` and `AGENT_MODEL` remain legacy fallbacks for executions
+without frozen settings; `AGENT_PASS_ENV` permits extra environment variables.
+Each invocation receives a fresh native session home.
 
 Templates use `with.instructions.value` for default inline instructions. A named
 repository workflow can replace these under `instructions.<step-id>`; omitted

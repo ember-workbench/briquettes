@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"sync"
 	"time"
 
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"github.com/ember-workbench/briquettes/internal/harness"
 	"github.com/ember-workbench/briquettes/internal/history"
 )
@@ -37,6 +39,7 @@ func NewFactory(records RecordAppender, model history.Model) *Factory {
 }
 
 type SessionInput struct {
+	Runtime     *agentconfig.Runtime
 	Correlation history.Correlation
 	Provider    *history.ProviderReference
 	Directory   string
@@ -55,6 +58,7 @@ type captureGap struct {
 // Session serializes observed output order while the native process drains both
 // pipes concurrently. Telemetry errors after Begin never become model retries.
 type Session struct {
+	model            history.Model
 	mu               sync.Mutex
 	factory          *Factory
 	ctx              context.Context
@@ -83,7 +87,21 @@ func (f *Factory) Begin(ctx context.Context, input SessionInput) (session *Sessi
 		return nil, err
 	}
 	input.Correlation.SessionID = rand.Text()
+	model := f.model
+	if input.Runtime != nil {
+		model.RequestedModel = input.Runtime.Model
+		model.ReasoningEffort = input.Runtime.ReasoningEffort
+		model.ReportedModel, model.ReportedSource = "", ""
+		model.SelectionPolicy = history.ModelExplicit
+		if model.Backend == harness.BackendMock {
+			model.SelectionPolicy = history.ModelUnknown
+		}
+		if provider, err := url.Parse(input.Runtime.Provider.URL); err == nil {
+			model.Provider = provider.Scheme + "://" + provider.Host
+		}
+	}
 	s := &Session{
+		model:       model,
 		factory:     f,
 		ctx:         ctx,
 		correlation: input.Correlation,
@@ -95,7 +113,7 @@ func (f *Factory) Begin(ctx context.Context, input SessionInput) (session *Sessi
 	}, discard: func(err error) {
 		s.missing(s.record(history.SourceCodex, history.CodexJSONL, s.protocolVersion(), history.StreamStdout, history.Body{}), err)
 	}}
-	if err := s.metadata(history.SessionStarted, history.SessionStart{Model: f.model}); err != nil {
+	if err := s.metadata(history.SessionStarted, history.SessionStart{Model: model}); err != nil {
 		return nil, err
 	}
 	contextBody := struct {
@@ -106,7 +124,7 @@ func (f *Factory) Begin(ctx context.Context, input SessionInput) (session *Sessi
 	if err := s.metadata(history.SessionContext, contextBody); err != nil {
 		return nil, err
 	}
-	if f.model.Backend == harness.BackendMock {
+	if model.Backend == harness.BackendMock {
 		if err := s.metadata(history.UsageReported, history.UsageReport{Scope: history.UsageScopeSession}); err != nil {
 			return nil, err
 		}
@@ -115,10 +133,10 @@ func (f *Factory) Begin(ctx context.Context, input SessionInput) (session *Sessi
 }
 
 func (s *Session) protocolVersion() string {
-	if s.factory.model.Backend == harness.BackendCodex && s.factory.model.CLIVersion != "" {
-		return s.factory.model.CLIVersion
+	if s.model.Backend == harness.BackendCodex && s.model.CLIVersion != "" {
+		return s.model.CLIVersion
 	}
-	if s.factory.model.Backend == harness.BackendMock {
+	if s.model.Backend == harness.BackendMock {
 		return history.CodexVersion
 	}
 	return history.ModelUnknown

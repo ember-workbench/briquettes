@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"github.com/ember-workbench/briquettes/internal/process"
 )
 
@@ -33,6 +34,7 @@ type Config struct {
 // after a worker crash; the activity retries with the existing workspace files.
 // Repo may survive retries; SessionDir must start empty and must not be resumed.
 type Request struct {
+	Runtime        *agentconfig.Runtime
 	Prompt         string
 	Repo           string
 	Stdout, Stderr io.Writer
@@ -71,6 +73,12 @@ func New(config Config) (*Briquettes, error) {
 // The temporary home contains approved native configuration, never old sessions.
 func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string, error) {
 	var err error
+	if request.Runtime != nil {
+		briquettes, err = briquettes.configuredBriquettes(request.Runtime)
+		if err != nil {
+			return "", err
+		}
+	}
 	if request.SessionDir == "" {
 		request.SessionDir, err = os.MkdirTemp("", sessionTempPattern)
 		if err != nil {
@@ -80,6 +88,11 @@ func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string,
 	}
 	if err := briquettes.prepareSession(request.SessionDir); err != nil {
 		return "", err
+	}
+	if request.Runtime != nil {
+		if err := writeRuntimeConfig(request.SessionDir, request.Runtime); err != nil {
+			return "", err
+		}
 	}
 	return briquettes.run(ctx, request, request.ReadOnly || briquettes.config.ReadOnly)
 }

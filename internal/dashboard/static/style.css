@@ -80,7 +80,7 @@
     gap: 6px 12px;
   }
   .output-bar {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 }
 * {
@@ -313,6 +313,7 @@ h1 {
   overflow-wrap: anywhere;
 }
 .badge {
+  flex-shrink: 0;
   color: var(--green);
   border: 1px solid #83d6b02b;
   background: #83d6b00b;
@@ -320,19 +321,31 @@ h1 {
   padding: 3px 10px;
   font-size: 11px;
 }
+.badge.loading {
+  visibility: hidden;
+}
 .badge.failed,
 .badge.timed_out,
 .badge.terminated {
   color: var(--red);
   border-color: #f19b9b33;
 }
-.metadata {
+.run-meta-row {
   display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 10px;
+}
+.metadata {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
   gap: 8px 20px;
   flex-wrap: wrap;
   color: var(--muted);
   font-size: 12px;
-  margin-top: 10px;
   overflow-wrap: anywhere;
 }
 .metadata code {
@@ -344,28 +357,59 @@ h1 {
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--panel);
-  max-height: 27vh;
+  min-height: 152px;
   overflow: auto;
+}
+.workflow:not([open]) {
+  min-height: 0;
 }
 .workflow-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
+  cursor: pointer;
+  list-style: none;
+}
+.workflow-header::-webkit-details-marker {
+  display: none;
+}
+.workflow-header::before {
+  content: "▸";
+  color: var(--dim);
+  flex-shrink: 0;
+}
+.workflow[open] > .workflow-header::before {
+  content: "▾";
+}
+.workflow-header .eyebrow {
+  flex-shrink: 0;
+}
+.workflow-header .caption {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .caption {
   color: var(--dim);
   font-size: 11px;
 }
 .pipeline {
+  min-height: 18px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   margin: 16px 0;
   gap: 10px;
 }
+.visit-execution {
+  flex-basis: 100%;
+  color: var(--dim);
+  font: 11px/18px var(--mono);
+}
 .step {
+  line-height: 18px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -381,11 +425,18 @@ h1 {
   font: 13px var(--mono);
 }
 .activity {
+  min-height: 52px;
   border-top: 1px solid var(--line);
   padding-top: 10px;
   font: 11px/1.8 var(--mono);
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+.activity details:not([open]) > summary {
+  list-style-position: inside;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .notice {
   color: var(--muted);
@@ -411,6 +462,7 @@ h1 {
   flex-direction: column;
 }
 .output-bar {
+  min-height: 60px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -430,6 +482,40 @@ h1 {
 .prompt-symbol {
   font: 13px var(--mono);
   color: var(--accent);
+}
+.agent-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.agent-tab {
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  padding: 4px 14px;
+  background: transparent;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.agent-tab:not(:last-child) { border-right: 1px solid var(--line); }
+.agent-tab[aria-selected="true"] { color: var(--text); }
+.agent-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 14px;
+  right: 14px;
+  height: 2px;
+  background: var(--accent);
+}
+.agent-select { display: none; }
+@media (max-width: 700px) {
+  .agent-tabs { display: none; }
+  .agent-select { display: block; flex: none; width: 100%; min-width: 0; margin-top: 14px; padding: 9px 10px; font-size: 16px; }
+  .agent-select:not([hidden]) + .output { margin-top: 10px; }
 }
 .live {
   display: flex;
@@ -640,9 +726,6 @@ dialog pre {
   main {
     padding: 22px 18px;
   }
-  .workflow {
-    max-height: none;
-  }
   .output {
     flex: none;
     height: 65dvh;
@@ -723,6 +806,10 @@ dialog.run-dialog { width:min(610px,calc(100vw - 32px)); padding:0; max-height:9
 }
 
 main, .output-scroll { overscroll-behavior-y: contain; }
+@media (max-width: 700px) {
+  main { overflow: visible; overscroll-behavior-y: auto; }
+  .output-scroll { overscroll-behavior-y: auto; }
+}
 #dashboard-view, .refresh-feedback { background: linear-gradient(var(--refresh-gap), var(--refresh-gap)), var(--bg); }
 .dashboard-content {
   display: flex;

@@ -25,6 +25,7 @@ import (
 	workflowpb "go.temporal.io/api/workflow/v1"
 	workflowservice "go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
+	"gopkg.in/yaml.v3"
 	"path/filepath"
 )
 
@@ -67,18 +68,19 @@ func configuredJobs(t *testing.T) (*TemporalJobs, *captureTemporal) {
 	root := t.TempDir()
 	main, err := os.ReadFile("../../config/factory.yaml")
 	require.NoError(t, err)
-	workers := strings.SplitN(string(main), "\nworkers:", 2)[1]
-	config := `schema_version: 1
-repositories:
-  project:
-    url: https://github.com/example/project.git
-    base_branch: main
-    workflows:
-      software-change: {template: software-change}
-      report-fixture: {template: report-fixture}
-      custom-report: {template: custom-report}
-workers:` + workers
-	require.NoError(t, os.WriteFile(filepath.Join(root, "factory.yaml"), []byte(config), 0600))
+	// Preserve the provider/MCP catalogs when replacing repository fixtures.
+	var factory map[string]any
+	require.NoError(t, yaml.Unmarshal(main, &factory))
+	factory["repositories"] = map[string]definition.RepositoryConfig{
+		"project": {URL: "https://github.com/example/project.git", BaseBranch: "main", Workflows: map[string]definition.RepositoryWorkflow{
+			"software-change": {Template: "software-change"},
+			"report-fixture":  {Template: "report-fixture"},
+			"custom-report":   {Template: "custom-report"},
+		}},
+	}
+	config, err := json.Marshal(factory)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "factory.yaml"), config, 0600))
 	for _, name := range []string{"software-change", "report-fixture", "custom-report"} {
 		file := "../../tests/fixtures/workflows/report-fixture/workflow.yaml"
 		if name == "software-change" {

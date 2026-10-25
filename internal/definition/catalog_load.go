@@ -7,23 +7,28 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"github.com/ember-workbench/briquettes/internal/operations"
 )
 
 type workerSettings struct {
-	Queue          string   `json:"queue"`
-	Revision       string   `json:"revision"`
-	WorkspaceOwner string   `json:"workspace_owner,omitempty"`
-	Operations     []string `json:"operations"`
+	Agent          *agentconfig.Worker `json:"agent,omitempty"`
+	Queue          string              `json:"queue"`
+	Revision       string              `json:"revision"`
+	WorkspaceOwner string              `json:"workspace_owner,omitempty"`
+	Operations     []string            `json:"operations"`
 }
 
 type factoryConfig struct {
-	SchemaVersion int                         `json:"schema_version"`
-	Repositories  map[string]RepositoryConfig `json:"repositories"`
-	Workers       map[string]workerSettings   `json:"workers"`
+	ModelProviders map[string]agentconfig.Provider  `json:"model_providers,omitempty"`
+	MCPServers     map[string]agentconfig.MCPServer `json:"mcp_servers,omitempty"`
+	SchemaVersion  int                              `json:"schema_version"`
+	Repositories   map[string]RepositoryConfig      `json:"repositories"`
+	Workers        map[string]workerSettings        `json:"workers"`
 }
 
 func loadFactory(path string) (factoryConfig, map[string]WorkerDescriptor, error) {
@@ -40,10 +45,37 @@ func loadFactory(path string) (factoryConfig, map[string]WorkerDescriptor, error
 	}
 	workers := make(map[string]WorkerDescriptor, len(f.Workers))
 	for id, w := range f.Workers {
-		workers[id] = WorkerDescriptor{ID: id, Queue: w.Queue, Revision: w.Revision, WorkspaceOwner: w.WorkspaceOwner, Operations: w.Operations}
+		workers[id] = WorkerDescriptor{Agent: w.Agent, ID: id, Queue: w.Queue, Revision: w.Revision, WorkspaceOwner: w.WorkspaceOwner, Operations: w.Operations}
 	}
 	if err := validateWorkerCatalog(workers); err != nil {
 		return f, nil, err
+	}
+	for name, provider := range f.ModelProviders {
+		if err := agentconfig.ValidateName(name); err != nil {
+			return f, nil, err
+		}
+		if err := provider.Validate(); err != nil {
+			return f, nil, fmt.Errorf("provider %s: %w", name, err)
+		}
+	}
+	for name, server := range f.MCPServers {
+		if err := agentconfig.ValidateName(name); err != nil {
+			return f, nil, err
+		}
+		if err := server.Validate(); err != nil {
+			return f, nil, fmt.Errorf("MCP server %s: %w", name, err)
+		}
+	}
+	for id, w := range workers {
+		if w.Agent == nil {
+			continue
+		}
+		if !slices.Contains(w.Operations, agent.Operation) {
+			return f, nil, fmt.Errorf("worker %s: agent settings require agent.run", id)
+		}
+		if _, err := agentconfig.Resolve(*w.Agent, nil, f.ModelProviders, f.MCPServers); err != nil {
+			return f, nil, fmt.Errorf("worker %s: %w", id, err)
+		}
 	}
 	return f, workers, nil
 }
@@ -59,7 +91,7 @@ func LoadCatalog(path, workflowDir string) (*Catalog, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Catalog{repositories: f.Repositories, workers: workers, workflows: map[string]Definition{}}
+	c := &Catalog{providers: f.ModelProviders, servers: f.MCPServers, repositories: f.Repositories, workers: workers, workflows: map[string]Definition{}}
 	entries, err := os.ReadDir(workflowDir)
 	if err != nil {
 		return nil, fmt.Errorf("read workflow directory: %w", err)
@@ -101,6 +133,9 @@ func LoadCatalog(path, workflowDir string) (*Catalog, error) {
 			return nil, fmt.Errorf("workflow %s: %w", id, err)
 		}
 		if err := validateDefinition(d, workers); err != nil {
+			return nil, fmt.Errorf("workflow %s: %w", id, err)
+		}
+		if _, err := c.resolveAgents(d); err != nil {
 			return nil, fmt.Errorf("workflow %s: %w", id, err)
 		}
 		for _, step := range d.Steps {

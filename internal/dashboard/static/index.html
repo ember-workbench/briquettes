@@ -50,30 +50,34 @@
           <div class="eyebrow" id="workflow">Select a run</div>
           <div class="page-top">
             <h1 id="title">Your workflow activity, live.</h1>
+          </div>
+          <div class="run-meta-row">
+            <div id="metadata" class="metadata"></div>
             <span id="status" class="badge" hidden></span>
           </div>
-          <div id="metadata" class="metadata"></div>
           <p id="status-message" class="notice" role="status"></p>
         </section>
-        <section
+        <details
           id="workflow-panel"
           class="workflow"
           aria-label="Observed workflow state"
           hidden
         >
-          <div class="workflow-header">
+          <summary class="workflow-header">
             <h2 class="eyebrow">Workflow activity</h2>
             <span class="caption" id="observed"></span>
-          </div>
+          </summary>
           <div id="pipeline" class="pipeline"></div>
           <div id="activity" class="activity"></div>
           <div id="history-warnings" class="notice"></div>
-        </section>
+        </details>
+        <select id="agent-select" class="agent-select" aria-label="Agent visit" hidden></select>
         <section id="output-panel" class="output" aria-label="Agent output" hidden>
           <div class="output-bar">
             <h2 class="output-title">
-              <span class="prompt-symbol">&gt;_</span> Agent output
+              <span class="prompt-symbol">&gt;_</span><span id="output-title-label">Agent output</span>
             </h2>
+            <nav id="agent-tabs" class="agent-tabs" role="tablist" aria-label="Agent visits" hidden></nav>
             <span id="connection" class="live">No run selected</span>
           </div>
           <div

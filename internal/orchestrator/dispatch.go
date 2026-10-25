@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/agent"
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"github.com/ember-workbench/briquettes/internal/definition"
 	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/ember-workbench/briquettes/internal/operations"
@@ -16,10 +17,25 @@ import (
 // executeStep keeps resolved inputs fixed across retries and polls. Temporal owns
 // activity retries; this loop creates new inspection activities after pending
 // outcomes and waits with workflow timers, within one visit’s polling deadline.
-func executeStep(ctx workflow.Context, step definition.Step, policy definition.StepPolicy, inv execution.Invocation, state operations.BindingState, w definition.WorkerDescriptor) (execution.StepResult, error) {
+func executeStep(ctx workflow.Context, step definition.Step, policy definition.StepPolicy, inv execution.Invocation, state operations.BindingState, w definition.WorkerDescriptor, runtime *agentconfig.Runtime) (execution.StepResult, error) {
 	operation, input, err := operations.BuildInput(step.Operation, step.With, inv, state)
 	if err != nil {
 		return execution.StepResult{}, err
+	}
+	if runtime != nil {
+		switch v := input.(type) {
+		case agent.ImplementationInput:
+			v.Runtime = runtime
+			input = v
+		case agent.AgentReviewInput:
+			v.Runtime = runtime
+			input = v
+		case agent.ReportInput:
+			v.Runtime = runtime
+			input = v
+		default:
+			return execution.StepResult{}, fmt.Errorf("agent settings on non-agent activity")
+		}
 	}
 	if w.Queue == "" {
 		return execution.StepResult{}, fmt.Errorf("worker %s has no queue", step.Worker)

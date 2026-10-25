@@ -27,14 +27,38 @@ repositories:
       software-change:
         template: software-change
 
+model_providers:
+  gateway:
+    url: https://service-01.example.invalid/llm/codex/v1
+    api_key_env: CODEX_API_KEY
+
+mcp_servers:
+  trollee:
+    url: https://service-01.example.invalid/mcp/trollee
+    tools:
+      - ListIssues
+
 workers:
   coder:
+    agent:
+      harness: codex
+      provider: gateway
+      model: gpt-6.1-sol
+      reasoning_effort: medium
+      tools:
+        trollee:
+          - ListIssues
     queue: factory-v1-coder
     revision: "1"
     workspace_owner: coder
     operations: [agent.run]
 
   reviewer:
+    agent:
+      harness: codex
+      provider: gateway
+      model: gpt-6.1-sol
+      reasoning_effort: medium
     queue: factory-v1-reviewer
     revision: "1"
     workspace_owner: reviewer

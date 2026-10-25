@@ -1,6 +1,9 @@
 package definition
 
-import "github.com/ember-workbench/briquettes/internal/operations"
+import (
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
+	"github.com/ember-workbench/briquettes/internal/operations"
+)
 
 // Definition is the public, serializable workflow configuration validated by
 // this package before it becomes a frozen execution.
@@ -28,6 +31,7 @@ type InputDeclaration struct {
 // Step selects an operation and worker, binds its inputs, and routes each allowed
 // outcome. Graph execution is serial.
 type Step struct {
+	Agent     *agentconfig.Settings         `json:"agent,omitempty"`
 	ID        string                        `json:"id"`
 	Operation string                        `json:"operation"`
 	Worker    string                        `json:"worker"`
@@ -59,9 +63,10 @@ type PollPolicy struct {
 // WorkerDescriptor advertises a deployment’s queue, revision, and operations.
 // It carries public routing metadata; actual credentials and tools stay private.
 type WorkerDescriptor struct {
-	ID             string   `json:"id"`
-	Queue          string   `json:"queue"`
-	Revision       string   `json:"revision"`
-	Operations     []string `json:"operations"`
-	WorkspaceOwner string   `json:"workspace_owner,omitempty"`
+	Agent          *agentconfig.Worker `json:"agent,omitempty"`
+	ID             string              `json:"id"`
+	Queue          string              `json:"queue"`
+	Revision       string              `json:"revision"`
+	Operations     []string            `json:"operations"`
+	WorkspaceOwner string              `json:"workspace_owner,omitempty"`
 }

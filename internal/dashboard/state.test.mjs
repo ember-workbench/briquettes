@@ -411,3 +411,12 @@ test("oversized captured agent output and prompts remain inspectable in the feed
   assert.equal(output[1].event.source_record_id, "message-record");
   assert.match(output[1].view.text, /Inspect original/);
 });
+
+test('partial history updates preserve previously loaded run metadata', () => {
+  const state = createState();
+  mergeJobs(state, [{id:'run',state:'running',started_at:'2026-10-25T12:00:00Z',accepted_snapshot:{inputs:{task_title:'Configure agents'}}}]);
+  mergeJobs(state, [{id:'run',state:'completed'}]);
+  assert.equal(state.jobs.get('run').state,'completed');
+  assert.equal(state.jobs.get('run').accepted_snapshot.inputs.task_title,'Configure agents');
+  assert.equal(state.jobs.get('run').started_at,'2026-10-25T12:00:00Z');
+});

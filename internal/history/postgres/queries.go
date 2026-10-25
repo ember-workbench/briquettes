@@ -7,7 +7,58 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ember-workbench/briquettes/internal/history"
+	"github.com/ember-workbench/briquettes/internal/schedulerhistory"
 )
+
+// Only selected normalized scheduler generations describe the execution journey.
+// Publication cursors and projection_sequence describe processing, not occurrence.
+const schedulerJourney = `WITH scheduler_events AS (
+  SELECT e.body,r.source_sequence,e.event_type FROM execution_events e
+  JOIN source_processing p ON p.record_id=e.record_id AND p.selected_generation=e.generation
+  JOIN source_records r ON r.id=e.record_id
+  WHERE e.job_id=@job_id AND e.source=@scheduler
+) `
+
+const orderedVisits = schedulerJourney + `, visit_events AS (
+  SELECT body->>'execution_id' AS execution_id,body->>'step_id' AS step_id,
+    (body->>'visit')::int AS visit,min(source_sequence) AS first_sequence
+  FROM scheduler_events WHERE body->>'step_id' IS NOT NULL
+  GROUP BY body->>'execution_id',body->>'step_id',(body->>'visit')::int
+), completed_visits AS (
+  SELECT e.body->>'execution_id' AS execution_id,v.body->'invocation'->>'step_id' AS step_id,
+    (v.body->'invocation'->>'visit')::int AS visit,min(v.position) AS position
+  FROM scheduler_events e
+  CROSS JOIN LATERAL jsonb_array_elements(CASE
+    WHEN jsonb_typeof(e.body->'payload'->'result'->'history')='array'
+    THEN e.body->'payload'->'result'->'history' ELSE '[]'::jsonb END)
+    WITH ORDINALITY AS v(body,position)
+  WHERE e.event_type=@completed
+  GROUP BY e.body->>'execution_id',v.body->'invocation'->>'step_id',(v.body->'invocation'->>'visit')::int
+)
+SELECT v.body FROM step_visits v
+LEFT JOIN executions x ON x.id=v.body->>'execution_id' AND x.job_id=v.job_id
+LEFT JOIN visit_events e ON e.execution_id=v.body->>'execution_id'
+  AND e.step_id=v.body->>'step_id' AND e.visit=(v.body->>'visit')::int
+LEFT JOIN completed_visits c ON c.execution_id=v.body->>'execution_id'
+  AND c.step_id=v.body->>'step_id' AND c.visit=(v.body->>'visit')::int
+WHERE v.job_id=@job_id
+ORDER BY (x.body->>'started_at')::timestamptz NULLS LAST,v.body->>'execution_id',
+  c.position NULLS LAST,e.first_sequence NULLS LAST,(v.body->>'visit')::int,v.body->>'step_id',v.id`
+
+const orderedAttempts = schedulerJourney + `, activity_events AS (
+  SELECT body->>'execution_id' AS execution_id,
+    body->'payload'->'provider_reference'->>'activity_id' AS activity_id,
+    min(source_sequence) AS first_sequence
+  FROM scheduler_events WHERE body->'payload'->'provider_reference'->>'activity_id' IS NOT NULL
+  GROUP BY body->>'execution_id',body->'payload'->'provider_reference'->>'activity_id'
+)
+SELECT a.body FROM activity_attempts a
+LEFT JOIN executions x ON x.id=a.body->>'execution_id' AND x.job_id=a.job_id
+LEFT JOIN activity_events e ON e.execution_id=a.body->>'execution_id' AND e.activity_id=a.body->>'activity_id'
+WHERE a.job_id=@job_id
+ORDER BY (x.body->>'started_at')::timestamptz NULLS LAST,a.body->>'execution_id',
+  e.first_sequence NULLS LAST,(a.body->>'visit')::int,a.body->>'step_id',a.body->>'activity_id',
+  (a.body->>'attempt')::int,a.id`
 
 func (r *Repository) Events(ctx context.Context, filter history.Filter) (history.EventPage, error) {
 	page := history.EventPage{Items: []history.Event{}, NextCursor: strconv.FormatInt(filter.After, 10)}
@@ -124,31 +175,32 @@ func (r *Repository) History(ctx context.Context, id string) (history.JobHistory
 	targets := []struct {
 		query  string
 		append func([]byte) error
+		args   pgx.StrictNamedArgs
 	}{
-		{"SELECT body FROM executions WHERE job_id=@job_id ORDER BY id", func(body []byte) error {
+		{"SELECT body FROM executions WHERE job_id=@job_id ORDER BY (body->>'started_at')::timestamptz NULLS LAST,id", func(body []byte) error {
 			var v history.Execution
 			if err := json.Unmarshal(body, &v); err != nil {
 				return err
 			}
 			result.Executions = append(result.Executions, v)
 			return nil
-		}},
-		{"SELECT body FROM step_visits WHERE job_id=@job_id ORDER BY id", func(body []byte) error {
+		}, nil},
+		{orderedVisits, func(body []byte) error {
 			var v history.Visit
 			if err := json.Unmarshal(body, &v); err != nil {
 				return err
 			}
 			result.Visits = append(result.Visits, v)
 			return nil
-		}},
-		{"SELECT body FROM activity_attempts WHERE job_id=@job_id ORDER BY id", func(body []byte) error {
+		}, pgx.StrictNamedArgs{"scheduler": history.SourceScheduler, "completed": schedulerhistory.ExecutionCompleted}},
+		{orderedAttempts, func(body []byte) error {
 			var v history.Attempt
 			if err := json.Unmarshal(body, &v); err != nil {
 				return err
 			}
 			result.Attempts = append(result.Attempts, v)
 			return nil
-		}},
+		}, pgx.StrictNamedArgs{"scheduler": history.SourceScheduler}},
 		{"SELECT body FROM agent_sessions WHERE job_id=@job_id ORDER BY id", func(body []byte) error {
 			var v history.Session
 			if err := json.Unmarshal(body, &v); err != nil {
@@ -156,10 +208,14 @@ func (r *Repository) History(ctx context.Context, id string) (history.JobHistory
 			}
 			result.Sessions = append(result.Sessions, v)
 			return nil
-		}},
+		}, nil},
 	}
 	for _, target := range targets {
-		rows, err := tx.Query(ctx, target.query, pgx.StrictNamedArgs{"job_id": id})
+		if target.args == nil {
+			target.args = pgx.StrictNamedArgs{}
+		}
+		target.args["job_id"] = id
+		rows, err := tx.Query(ctx, target.query, target.args)
 		if err != nil {
 			return result, err
 		}
