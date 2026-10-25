@@ -83,7 +83,7 @@ deployment rollouts. The application does not watch the Kubernetes API.
 
 ## Agent execution settings
 
-See the [factory settings example](../config/agent-settings.example.yaml). The
+See the [factory configuration](../config/factory.yaml). The
 `model_providers` map defines named HTTP(S) model connections using `url` and
 `api_key_env`. The `mcp_servers` map defines HTTP(S) MCP connections using `url`,
 an explicit `tools` list, and optional `bearer_token_env`. Environment fields are
@@ -144,9 +144,10 @@ shell tools are not controlled by the MCP selection map.
 
 Existing catalogs without worker `agent` settings and previously frozen executions
 without `agent_settings` retain native/environment fallback behavior. Keep native
-mounts until old jobs depending on them have drained. New settings are opt-in;
-the repository's default factory configuration stays compatible with existing
-Compose model/provider environment settings. Roll out a supporting application
+mounts until old jobs depending on them have drained. The checked-in factory configuration defines Codex model/provider defaults and
+the coder's Trollee selection directly. Compose supplies credentials and sandbox
+policy; model IDs and provider URLs are edited in `factory.yaml`, rather than
+`CODER_MODEL`, `REVIEWER_MODEL`, or `CODEX_BASE_URL` environment settings. Roll out a supporting application
 image before migrating the configuration; no database migration or REST contract
 change is required.
 

@@ -113,3 +113,23 @@ func TestInvalidAgentConfigurationRejectedAtStartup(t *testing.T) {
 	_, err := loadTestCatalog(t, configuredCatalog(t), strings.Replace(workflowFixture(t), "  - id: checks\n", "  - id: checks\n    agent: {model: wrong}\n", 1))
 	require.Error(t, err)
 }
+
+func TestDefaultFactoryFreezesRoleSettings(t *testing.T) {
+	catalog, err := LoadCatalog("../../config/factory.yaml", "../../config/workflow-templates")
+	require.NoError(t, err)
+	snapshot, err := catalog.ResolveSubmission("configured-job", "briquettes-demo", "software-change", map[string]string{"task_title": "Use configured settings", "working_branch": "feat/configured-settings"})
+	require.NoError(t, err)
+	coder := snapshot.AgentSettings["implement"]
+	require.NotNil(t, coder)
+	require.Equal(t, "codex", coder.Harness)
+	require.Equal(t, "gpt-6.1-sol", coder.Model)
+	require.Equal(t, "medium", coder.ReasoningEffort)
+	require.Equal(t, "https://service-01.example.invalid/llm/codex/v1", coder.Provider.URL)
+	require.Equal(t, "CODEX_API_KEY", coder.Provider.APIKeyEnv)
+	require.Equal(t, []string{"ListIssues"}, coder.MCPServers["trollee"].Tools)
+	reviewer := snapshot.AgentSettings["review"]
+	require.NotNil(t, reviewer)
+	require.Equal(t, "gpt-6.1-sol", reviewer.Model)
+	require.Equal(t, "medium", reviewer.ReasoningEffort)
+	require.Empty(t, reviewer.MCPServers)
+}

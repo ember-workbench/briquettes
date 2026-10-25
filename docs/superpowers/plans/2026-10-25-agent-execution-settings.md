@@ -50,7 +50,7 @@
 
 ## Implementation record
 
-Implemented on `feat/agent-execution-settings` in both repositories. The capture interface accepts `SessionInput.Runtime` rather than a complete model override so it can preserve worker-owned backend/CLI metadata while recording the invocation's requested settings. The default application factory file stays on the legacy-compatible path; the new example demonstrates opt-in settings, and homelab is migrated.
+Implemented on `feat/agent-execution-settings` in both repositories. The capture interface accepts `SessionInput.Runtime` rather than a complete model override so it can preserve worker-owned backend/CLI metadata while recording the invocation's requested settings. The checked-in application factory and homelab factory both define role defaults and connection catalogs directly. Compose no longer supplies competing model/provider defaults; the separate example fragment was removed. Legacy catalogs and frozen executions without runtime settings retain compatibility.
 
 User-approved UI follow-up: display requested model and reasoning in execution activity details, distinguish provider-reported model when present, align run metadata on the baseline, and reserve the compact collapsed workflow/step-row height while loading and allow expanded execution details to grow naturally. A silent status-badge placeholder preserves the title-row layout until status arrives. The page heading shows the task title (legacy task supported), retaining the run ID only in metadata and using a generic heading if title data is unavailable. Partial history refreshes preserve previously loaded run metadata. The sample-data preview uses actual dashboard rendering and styles. MCP selection remains inspectable in session-context history.
 

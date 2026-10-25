@@ -301,7 +301,7 @@ queries; a future provider identity integration is outside this change.
 Workflow templates own coordination. Factory configuration can define agent model
 providers, MCP connections, and worker defaults; agent steps may override model,
 reasoning effort, and tool selection within their worker's allowed tools. Effective
-settings are frozen with each execution. See the [settings example](config/agent-settings.example.yaml)
+settings are frozen with each execution. See the [factory settings](config/factory.yaml)
 and [configuration contract](docs/workflow-contract.md#agent-execution-settings).
 Credentials, sandbox policy, and storage remain deployment-owned.
 
