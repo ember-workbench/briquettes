@@ -5,6 +5,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const (
@@ -59,6 +60,9 @@ func (briquettes *Briquettes) sessionEnvironment(dir string) []string {
 	allowed = append(allowed, briquettes.config.PassEnv...)
 	env := []string{}
 	for _, key := range allowed {
+		if briquettes.config.runtimeConfigured && (strings.HasPrefix(key, "ANTHROPIC_") || key == "CLAUDE_CODE_EFFORT_LEVEL") {
+			continue
+		}
 		if key == apiauth.EnvToken || key == apiauth.EnvServiceToken || key == envSessionHome || key == envCodexHome || key == envClaudeConfigDirectory {
 			continue
 		}
@@ -72,6 +76,9 @@ func (briquettes *Briquettes) sessionEnvironment(dir string) []string {
 	}
 	if briquettes.config.Backend == BackendClaude && briquettes.config.BaseURL != "" {
 		env = append(env, EnvClaudeBaseURL+"="+briquettes.config.BaseURL)
+	}
+	if briquettes.config.runtimeConfigured {
+		env = append(env, EnvClaudeAPIKey+"=")
 	}
 	return env
 }

@@ -297,7 +297,8 @@ capture warnings remain visible when evidence is incomplete.
 
 Codex messages, command results, file changes and tool events appear when the
 provider publishes them; this is not a raw interactive terminal or guaranteed
-token-by-token text. Claude live event capture is deferred. The dashboard submits workflows without an embedded credential. Keep `DATABASE_URL` and `API_TOKEN`
+token-by-token text. Claude messages and tool calls/results use the same normalized
+payload contract and dashboard rendering. The dashboard submits workflows without an embedded credential. Keep `DATABASE_URL` and `API_TOKEN`
 configured on the service so history collection starts, and keep workers' service
 credentials configured for publication. Run history pages are loaded and sorted
 in the browser; running jobs are listed first, while default selection uses the
@@ -368,12 +369,24 @@ settings are frozen with each execution. See the [factory settings](config/facto
 and [configuration contract](docs/workflow-contract.md#agent-execution-settings).
 Credentials, sandbox policy, and storage remain deployment-owned.
 
-Configured agent settings currently support Codex and the mock harness. Claude
-remains available through the legacy environment/native configuration path; it
-cannot use the shared runtime settings yet. The worker's `AGENT_BACKEND` must
-match its configured harness, except that mock workers can execute Codex-configured
-jobs without external calls. Changing only `CODER_BACKEND` or `REVIEWER_BACKEND`
+Configured agent settings support Codex, Claude and the mock harness. The worker's
+`AGENT_BACKEND` must match its configured harness, except that mock workers can
+execute configured jobs without external calls. Changing only `CODER_BACKEND` or `REVIEWER_BACKEND`
 in `.env` does not switch a worker configured with `agent.harness: codex` to Claude.
+
+The factory catalog names the existing provider `codex` and adds `claude` at
+`https://service-01.example.invalid/llm/ollama`. To switch a worker, set its factory
+agent `harness: claude`, `provider: claude`, and `model: glm-5.3`, and set the
+matching deployment backend (`CODER_BACKEND=claude` or `REVIEWER_BACKEND=claude`).
+Claude accepts omitted effort or low/medium/high/xhigh. Compose supplies the
+gateway placeholder `ANTHROPIC_AUTH_TOKEN=ollama`; configured Claude invocations
+use an empty `ANTHROPIC_API_KEY`. The gateway already handles upstream credentials.
+Existing worker defaults stay on Codex.
+
+This rollout deliberately breaks the normalized event payload contract and uses
+a one-time destructive [fresh-history migration](docs/execution-history.md#fresh-history-rollout).
+Drain existing work/outboxes and deploy the matching services together. No old
+event translation or repair layer is retained.
 
 The GitHub worker runs PR and CI operations without an agent harness. Agent workers
 run typed implementation, review, and report operations. Configured Codex invocations
@@ -593,7 +606,8 @@ Drain running jobs before upgrading API, orchestrator, workers, CLI, and workflo
 configuration together. Submissions now use `task_title` and optional
 `task_description`; code agents return `commit_title`. Legacy submission aliases
 and replay/resumption of old in-flight executions are not supported by this
-change. Stored historical runs remain readable.
+change. The Claude/shared-event rollout separately clears previous API history
+through migration 000004 as described above.
 
 The workflow checks CI before review. Every successful review now pushes a new
 commit, including approval without edits. Earlier checks describe the reviewed

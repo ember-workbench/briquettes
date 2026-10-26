@@ -16,10 +16,12 @@ const (
 	EnvBackend               = "AGENT_BACKEND"
 	EnvModel                 = "AGENT_MODEL"
 	EnvCodexVersion          = "CODEX_VERSION"
+	EnvClaudeVersion         = "CLAUDE_VERSION"
 	EnvExternalSandbox       = "CODEX_EXTERNAL_SANDBOX"
 	EnvCodexAPIKey           = "CODEX_API_KEY"
 	EnvCodexBaseURL          = "OPENAI_BASE_URL"
 	EnvClaudeAPIKey          = "ANTHROPIC_API_KEY"
+	EnvClaudeAuthToken       = "ANTHROPIC_AUTH_TOKEN"
 	EnvClaudeBaseURL         = "ANTHROPIC_BASE_URL"
 	EnvNativeConfigDirectory = "AGENT_NATIVE_CONFIG_DIR"
 	EnvPassEnv               = "AGENT_PASS_ENV"
@@ -34,15 +36,17 @@ func LoadConfig() (Config, error) {
 	}
 
 	backend := env(EnvBackend, DefaultBackend)
+	version := os.Getenv(EnvCodexVersion)
 	keyName, baseURL := EnvCodexAPIKey, os.Getenv(EnvCodexBaseURL)
 	if backend == BackendClaude {
 		keyName, baseURL = EnvClaudeAPIKey, os.Getenv(EnvClaudeBaseURL)
+		version = os.Getenv(EnvClaudeVersion)
 	}
 
 	return Config{
 		Backend:         backend,
 		Model:           os.Getenv(EnvModel),
-		CLIVersion:      os.Getenv(EnvCodexVersion),
+		CLIVersion:      version,
 		BaseURL:         baseURL,
 		APIKey:          os.Getenv(keyName),
 		KeyVariable:     keyName,

@@ -10,6 +10,7 @@ const (
 	EnvelopeMetadataLimit        = 512
 	SourceWorker                 = "worker"
 	SourceCodex                  = "codex"
+	SourceClaude                 = "claude"
 	SourceScheduler              = "scheduler"
 	FormatVersion                = "1"
 	InlineBodyLimit        int64 = 4 << 20

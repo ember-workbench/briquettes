@@ -106,16 +106,21 @@ export function displayEvents(state) {
     const item = event.payload?.item;
     const key = displayEventKey(event);
     const previous = grouped.get(key);
-    // Reprocessing republishes a source record at a new cursor. The original
-    // capture sequence still determines which provider item phase is newest.
-    if (
-      !previous ||
-      !item?.id ||
-      !event.session_id ||
-      (event.source_sequence ?? 0) >= (previous.source_sequence ?? 0)
-    ) {
-      grouped.set(key, event);
-    }
+    // Publication order may differ from capture order after reprocessing or
+    // out-of-order arrival. Merge earlier fields underneath the newest phase.
+    if (previous?.payload?.item && item?.id && event.session_id) {
+      const [earlier, latest] =
+        (event.source_sequence ?? 0) >= (previous.source_sequence ?? 0)
+          ? [previous, event]
+          : [event, previous];
+      grouped.set(key, {
+        ...latest,
+        payload: {
+          ...latest.payload,
+          item: { ...earlier.payload.item, ...latest.payload.item },
+        },
+      });
+    } else grouped.set(key, event);
   }
   return [...grouped.values()].sort((a, b) =>
     BigInt(a.cursor) < BigInt(b.cursor)

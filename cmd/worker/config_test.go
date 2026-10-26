@@ -115,7 +115,7 @@ func TestWorkerPrivateReceipts(t *testing.T) {
 	require.Same(t, c.Receipts, c.Agent.Receipts)
 	require.Same(t, c.Receipts, c.Git.Receipts)
 }
-func TestClaudeUsesPairedPublisherSettingsWithoutCapture(t *testing.T) {
+func TestClaudeUsesPairedPublisherSettingsAndCapture(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("WORKER_ID", "coder")
 	t.Setenv("FACTORY_CONFIG", "../../config/factory.yaml")
@@ -133,6 +133,7 @@ func TestClaudeUsesPairedPublisherSettingsWithoutCapture(t *testing.T) {
 	require.NotNil(t, c.Agent.Publisher)
 	runtime, err := startHistory(context.Background(), &c)
 	require.NoError(t, err)
-	require.Nil(t, runtime)
-	require.Nil(t, c.Agent.Capture)
+	require.NotNil(t, runtime)
+	require.NotNil(t, c.Agent.Capture)
+	require.NoError(t, runtime.Close())
 }

@@ -15,6 +15,8 @@ func TestLoadConfigSelectsBackendEnvironment(t *testing.T) {
 			t.Setenv("OPENAI_BASE_URL", "https://codex.example/v1")
 			t.Setenv("ANTHROPIC_API_KEY", "claude-test-key")
 			t.Setenv("ANTHROPIC_BASE_URL", "https://claude.example")
+			t.Setenv("CODEX_VERSION", "0.162.1")
+			t.Setenv("CLAUDE_VERSION", "2.1.287")
 			t.Setenv("CODEX_EXTERNAL_SANDBOX", "true")
 			config, err := LoadConfig()
 			if err != nil {
@@ -29,6 +31,13 @@ func TestLoadConfigSelectsBackendEnvironment(t *testing.T) {
 			}
 			if config.KeyVariable != expectedVariable {
 				t.Fatal("incorrect session key variable", config.KeyVariable)
+			}
+			wantVersion := "0.162.1"
+			if test.backend == "claude" {
+				wantVersion = "2.1.287"
+			}
+			if config.CLIVersion != wantVersion {
+				t.Fatal("incorrect backend CLI version", config.CLIVersion)
 			}
 		})
 	}

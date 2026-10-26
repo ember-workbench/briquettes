@@ -113,7 +113,7 @@ func TestClaudeUsesRequestedSchemaAndFreshReadOnlySession(t *testing.T) {
 	trace := filepath.Join(t.TempDir(), "args")
 	t.Setenv("ARG_TRACE", trace)
 	binary := script(t, `printf '%s\n' "$@" > "$ARG_TRACE"
-printf '%s' '{"is_error":false,"structured_output":{"summary":"report","report":"details"}}'
+printf '%s' '{"type":"result","is_error":false,"structured_output":{"summary":"report","report":"details"}}'
 `)
 	briquettes, _ := New(Config{Backend: "claude", APIKey: "test", KeyVariable: "ANTHROPIC_API_KEY", Command: binary, PassEnv: []string{"ARG_TRACE"}, ReadOnly: true})
 	schema := []byte(`{"type":"object","properties":{"report":{"type":"string"}}}`)

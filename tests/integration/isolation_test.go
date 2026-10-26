@@ -72,7 +72,7 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 	require.NoError(t, err)
 	defer box.Close()
 	for index, size := range []int{512 << 10, 4 << 20, 4<<20 + 1, 8 << 20} {
-		prefix := []byte(`{"type":"item.completed","unknown":9007199254740993,"item":{"type":"command_execution","id":"tool","output":"`)
+		prefix := []byte(`{"type":"item.completed","unknown":9007199254740993,"item":{"type":"command_execution","id":"tool","command":"go test","aggregated_output":"`)
 		suffix := []byte("\"}}\n")
 		original := append(prefix, bytes.Repeat([]byte("x"), size-len(prefix)-len(suffix))...)
 		original = append(original, suffix...)

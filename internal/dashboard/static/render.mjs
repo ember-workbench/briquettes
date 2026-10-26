@@ -315,8 +315,6 @@ export function render(root, state, actions) {
       warnings.push(
         `Session ${session.id}: capture incomplete${session.diagnostic ? " · " + session.diagnostic : ""}`,
       );
-    if (session.model?.backend === "claude")
-      warnings.push("Claude live event capture is not yet supported.");
   }
   get("history-warnings").textContent = warnings.join(" · ");
   get("collection").textContent = state.jobId

@@ -15,7 +15,7 @@ function fixture(){
   const entries=nodes.get('entries');
   return {state,paint,entries,activity:nodes.get("activity"),statusBadge:nodes.get("status"),title:nodes.get("title"),metadata:nodes.get("metadata"),pipeline:nodes.get("pipeline"),warnings:nodes.get("history-warnings"),workflowPanel:nodes.get("workflow-panel"),followState:nodes.get("follow-state")};
 }
-const event=(id,cursor,step='code')=>({id,cursor:String(cursor),generation:1,job_id:'job-1',session_id:'session-1',execution_id:'execution-1',source_sequence:cursor,step_id:step,visit:1,source:'codex',type:'command.completed',payload:{item:{id,command:'git status',aggregated_output:'saved output'}}});
+const event=(id,cursor,step='code')=>({id,cursor:String(cursor),generation:1,job_id:'job-1',session_id:'session-1',execution_id:'execution-1',source_sequence:cursor,step_id:step,visit:1,source:'codex',type:'command.completed',payload:{item:{id,command:'git status',output:'saved output'}}});
 
 test('appending output preserves existing entries and expanded details',()=>{
  const {state,paint,entries}=fixture();applyEvent(state,event('one',1));paint();
@@ -29,7 +29,7 @@ test('provider phase replacements preserve other entries and replace changed out
  const {state,paint,entries}=fixture();applyEvent(state,event('one',1));applyEvent(state,event('two',2));paint();
  const [one,two]=entries.children.filter(n=>n.tagName==='ARTICLE');
  one.children[1].children.find(n=>n.tagName==='DETAILS').open=true;
- const update=event('one',3);update.payload.item.aggregated_output='updated';applyEvent(state,update);paint();
+ const update=event('one',3);update.payload.item.output='updated';applyEvent(state,update);paint();
  const rows=entries.children.filter(n=>n.tagName==='ARTICLE');
  assert.equal(rows[0],two);assert.notEqual(rows[1],one);
  assert.equal(rows[1].children[1].children[1].textContent,'$ git status\nupdated');

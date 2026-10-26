@@ -10,10 +10,15 @@ import (
 	"strings"
 )
 
-const claudeCommand = "claude"
+const (
+	claudeCommand       = "claude"
+	claudeResponseLimit = 16 << 20
+	claudeResultType    = "result"
+)
 
 type claudeResult struct {
-	IsError          bool            `json:"is_error"`
+	Type             string          `json:"type"`
+	IsError          *bool           `json:"is_error"`
 	Result           string          `json:"result"`
 	StructuredOutput json.RawMessage `json:"structured_output"`
 }
@@ -23,71 +28,98 @@ func (briquettes *Briquettes) runClaude(ctx context.Context, request Request, re
 	if !reviewing {
 		tools += ",Write,Edit"
 	}
-	args := []string{
-		"--print",
-		"--output-format", "json",
-		"--permission-mode", "dontAsk",
-		"--tools", tools,
-		"--allowedTools", tools,
+	runtimeArgs, mcpTools := claudeRuntimeArgs(request)
+	allowed := tools
+	if len(mcpTools) > 0 {
+		allowed += "," + strings.Join(mcpTools, ",")
 	}
-	schema := request.ResultSchema
-	if len(schema) > 0 {
-		args = append(args, "--json-schema", string(schema))
+	args := []string{"--print", "--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk", "--tools", tools, "--allowedTools", allowed}
+	args = append(args, runtimeArgs...)
+	if len(request.ResultSchema) > 0 {
+		args = append(args, "--json-schema", string(request.ResultSchema))
 	}
 	if briquettes.config.Model != "" {
 		args = append(args, "--model", briquettes.config.Model)
 	}
-	// Only Claude's structured response is retained, with a fixed bound. stderr
-	// goes directly to its log stream and cannot contaminate the response.
+	// Capture drains the complete transcript; this writer keeps one bounded line
+	// and the final result, never the accumulated conversation.
 	response := &claudeResponse{}
 	request.Stdout = io.MultiWriter(request.stdoutOrDiscard(), response)
 	if err := briquettes.execute(ctx, request, claudeCommand, args); err != nil {
 		return "", err
 	}
+	output := response.Bytes()
 	if response.overflow {
 		return "", fmt.Errorf("Claude response exceeds size limit")
 	}
-	output := response.Bytes()
-	return decodeClaudeResult(output, len(schema) > 0)
+	return decodeClaudeResult(output, len(request.ResultSchema) > 0)
 }
 
-func decodeClaudeResult(output []byte, reviewing bool) (string, error) {
-	// Scan backward through stdout for the final JSON result,
-	// tolerating diagnostic lines without interpreting them as model output.
-	lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		var result claudeResult
-		if err := json.Unmarshal([]byte(lines[i]), &result); err != nil {
-			continue
-		}
-		if result.IsError {
-			return "", errors.New("Claude reported an execution error")
-		}
-		if reviewing && len(result.StructuredOutput) > 0 {
-			return string(result.StructuredOutput), nil
-		}
-		if result.Result != "" {
-			return result.Result, nil
-		}
+func decodeClaudeResult(output []byte, structured bool) (string, error) {
+	var result claudeResult
+	if json.Unmarshal(bytes.TrimSpace(output), &result) != nil || result.Type != claudeResultType || result.IsError == nil {
+		return "", errors.New("Claude did not return a usable JSON result")
+	}
+	if *result.IsError {
+		return "", errors.New("Claude reported an execution error")
+	}
+	if structured && len(result.StructuredOutput) > 0 && !bytes.Equal(result.StructuredOutput, []byte("null")) {
+		return string(result.StructuredOutput), nil
+	}
+	if result.Result != "" {
+		return result.Result, nil
 	}
 	return "", errors.New("Claude did not return a usable JSON result")
 }
 
-const claudeResponseLimit = 16 << 20
-
 type claudeResponse struct {
-	bytes.Buffer
-	overflow bool
+	line       []byte
+	terminal   []byte
+	overflow   bool
+	discarding bool
 }
 
 func (b *claudeResponse) Write(p []byte) (int, error) {
 	n := len(p)
-	if b.Len()+n > claudeResponseLimit {
-		b.overflow = true
-		return n, nil
+	for len(p) > 0 {
+		end := bytes.IndexByte(p, '\n')
+		part := p
+		if end >= 0 {
+			part = p[:end]
+		}
+		if !b.discarding {
+			if len(b.line)+len(part) > claudeResponseLimit {
+				b.overflow = true
+				b.discarding = true
+				b.line = nil
+			} else {
+				b.line = append(b.line, part...)
+			}
+		}
+		if end < 0 {
+			break
+		}
+		b.consumeLine()
+		b.discarding = false
+		p = p[end+1:]
 	}
-	_, _ = b.Buffer.Write(p)
+	// Parsing errors cannot stop pipe draining or change process supervision.
 	return n, nil
+}
+func (b *claudeResponse) consumeLine() {
+	var header struct {
+		Type string `json:"type"`
+	}
+	if !b.discarding && json.Unmarshal(b.line, &header) == nil && header.Type == claudeResultType {
+		b.terminal = append(b.terminal[:0], b.line...)
+	}
+	b.line = b.line[:0]
+}
+func (b *claudeResponse) Bytes() []byte {
+	if len(b.line) > 0 {
+		b.consumeLine()
+	}
+	return b.terminal
 }
 func (r Request) stdoutOrDiscard() io.Writer {
 	if r.Stdout != nil {

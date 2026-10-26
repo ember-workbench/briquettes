@@ -99,7 +99,7 @@ func (s Settings) Validate() error {
 // Resolve validates defaults and overrides against the
 // catalog, returning detached selected connection definitions.
 func Resolve(w Worker, override *Settings, providers map[string]Provider, servers map[string]MCPServer) (*Runtime, error) {
-	if w.Harness != HarnessCodex && w.Harness != HarnessMock {
+	if w.Harness != HarnessCodex && w.Harness != HarnessClaude && w.Harness != HarnessMock {
 		return nil, fmt.Errorf("configured agent settings unsupported by harness %q", w.Harness)
 	}
 	if err := w.Settings.Validate(); err != nil {
@@ -142,6 +142,9 @@ func Resolve(w Worker, override *Settings, providers map[string]Provider, server
 		server.Tools = slices.Clone(tools)
 		r.MCPServers[name] = server
 	}
+	if err := r.Validate(); err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 
@@ -165,8 +168,15 @@ func validateSelection(selected map[string][]string, servers map[string]MCPServe
 
 // Validate rechecks activity inputs before a native process can consume them.
 func (r Runtime) Validate() error {
-	if r.Harness != HarnessCodex && r.Harness != HarnessMock {
+	if r.Harness != HarnessCodex && r.Harness != HarnessClaude && r.Harness != HarnessMock {
 		return fmt.Errorf("configured agent settings unsupported by harness %q", r.Harness)
+	}
+	if r.Harness == HarnessClaude {
+		switch r.ReasoningEffort {
+		case "", EffortLow, EffortMedium, EffortHigh, EffortXHigh:
+		default:
+			return fmt.Errorf("unsupported Claude reasoning effort %q", r.ReasoningEffort)
+		}
 	}
 	if r.Model == "" {
 		return fmt.Errorf("agent runtime requires a model")

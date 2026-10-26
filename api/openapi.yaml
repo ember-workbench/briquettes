@@ -856,6 +856,7 @@ components:
           "enum":
             - "worker"
             - "codex"
+            - "claude"
             - "scheduler"
         "format":
           "type": "string"

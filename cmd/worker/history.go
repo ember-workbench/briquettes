@@ -40,7 +40,7 @@ type historyRuntime struct {
 }
 
 func startHistory(ctx context.Context, config *configuration) (*historyRuntime, error) {
-	if !config.History.Enabled() || (config.Model.Backend != harness.BackendCodex && config.Model.Backend != harness.BackendMock) {
+	if !config.History.Enabled() {
 		return nil, nil
 	}
 	box, err := capture.OpenOutbox(config.History.Directory, config.History.Capacity)

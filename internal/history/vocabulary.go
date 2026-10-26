@@ -23,6 +23,8 @@ const (
 	EncodingBase64    = "base64"
 	CodexJSONL        = "codex.exec.jsonl"
 	CodexVersion      = "0.162.1"
+	ClaudeJSONL       = "claude.stream-json"
+	ClaudeVersion     = "2.1.287"
 	UsageScopeTurn    = "turn"
 	UsageScopeSession = "session"
 	EventPayloadLimit = 64 << 10

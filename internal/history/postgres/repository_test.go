@@ -52,7 +52,7 @@ func source(id string) history.Record {
 	return history.Record{EnvelopeVersion: 1, ID: id, Correlation: history.Correlation{JobID: "job"}, Source: "worker", Format: "output.chunk", FormatVersion: "1", CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 123, time.UTC), Sequence: 1, Body: history.InlineBody([]byte{0xff, 0, 10, 0x80})}
 }
 
-func TestMigrationsPreserveExistingEvidence(t *testing.T) {
+func TestInitialMigrationsPreserveExistingEvidence(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.Error(t, migrations.CheckSchema(ctx, pool))
@@ -65,16 +65,15 @@ func TestMigrationsPreserveExistingEvidence(t *testing.T) {
 	require.NoError(t, repo.Publish(ctx, "first", 0, 1, "processed", "", history.TransformResult{Events: []history.Event{{Type: "example", Payload: json.RawMessage(`{"preserved":true}`)}}}))
 	_, err := pool.Exec(ctx, `INSERT INTO collector_executions(execution_id,job_id,namespace,run_id,last_event_id) VALUES(@execution_id,@job_id,@namespace,@run_id,@last_event_id)`, pgx.StrictNamedArgs{"execution_id": record.ExecutionID, "job_id": "job", "namespace": "namespace", "run_id": "run", "last_event_id": 17})
 	require.NoError(t, err)
-	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	require.NoError(t, migrations.CheckSchema(ctx, pool))
+	require.NoError(t, migrations.Run(ctx, dsn, 2))
+	require.Error(t, migrations.CheckSchema(ctx, pool), "version 3 predates the explicit history reset")
 	before, err := repo.Record(ctx, "job", "first")
 	require.NoError(t, err)
 	require.Equal(t, []byte{0xff, 0, 10, 0x80}, *before.Record.Body.Inline)
 	require.Equal(t, "processed", before.Processing.Status)
-	require.NoError(t, migrations.Run(ctx, dsn, 0))
 	require.NoError(t, migrations.Run(ctx, dsn, -1))
 	require.Error(t, migrations.CheckSchema(ctx, pool))
-	require.NoError(t, migrations.Run(ctx, dsn, 0))
+	require.NoError(t, migrations.Run(ctx, dsn, 1))
 	after, err := repo.Record(ctx, "job", "first")
 	require.NoError(t, err)
 	require.Equal(t, before, after)

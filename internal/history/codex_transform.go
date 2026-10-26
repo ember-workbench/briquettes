@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 const (
-	codexTransformVersion = 1
+	codexTransformVersion = 2
 	codexThreadStarted    = "thread.started"
 	codexTurnStarted      = "turn.started"
 	codexTurnCompleted    = "turn.completed"
@@ -23,16 +24,6 @@ const (
 	codexItemReasoning    = "reasoning"
 	codexItemSearch       = "web_search"
 	codexItemPlan         = "todo_list"
-	normalizedMessage     = "message"
-	normalizedCommand     = "command"
-	normalizedFiles       = "files"
-	normalizedTool        = "tool"
-	normalizedReasoning   = "reasoning"
-	normalizedSearch      = "search"
-	normalizedPlan        = "plan"
-	itemPhaseStarted      = "started"
-	itemPhaseUpdated      = "updated"
-	itemPhaseCompleted    = "completed"
 )
 
 type CodexTransformer struct{}
@@ -46,17 +37,35 @@ func (CodexTransformer) Transform(ctx context.Context, record Record, body []byt
 		return TransformResult{}, ErrUnsupported
 	}
 	var message struct {
-		Type  string          `json:"type"`
-		Item  json.RawMessage `json:"item"`
-		Usage *Usage          `json:"usage"`
+		Type     string          `json:"type"`
+		Item     json.RawMessage `json:"item"`
+		Usage    *Usage          `json:"usage"`
+		Message  string          `json:"message"`
+		Error    *ErrorPayload   `json:"error"`
+		ThreadID string          `json:"thread_id"`
 	}
 	if err := json.Unmarshal(body, &message); err != nil {
 		return TransformResult{}, fmt.Errorf("%w: Codex JSON: %v", ErrInvalid, err)
 	}
-	event := Event{Type: message.Type, Payload: json.RawMessage(body)}
+	event, err := payloadEvent(message.Type, struct{}{})
+	if err != nil {
+		return TransformResult{}, err
+	}
 	switch message.Type {
-	case codexThreadStarted, codexTurnStarted, codexTurnFailed, codexError:
+	case codexThreadStarted:
+		event, err = payloadEvent(message.Type, struct {
+			ID string `json:"id"`
+		}{message.ThreadID})
+		return TransformResult{Events: []Event{event}}, err
+	case codexTurnStarted:
 		return TransformResult{Events: []Event{event}}, nil
+	case codexTurnFailed, codexError:
+		text := message.Message
+		if message.Error != nil {
+			text = message.Error.Message
+		}
+		event, err = payloadEvent(message.Type, ErrorPayload{Message: text})
+		return TransformResult{Events: []Event{event}}, err
 	case codexTurnCompleted:
 		if message.Usage == nil {
 			return TransformResult{}, fmt.Errorf("%w: missing usage", ErrInvalid)
@@ -74,36 +83,63 @@ func (CodexTransformer) Transform(ctx context.Context, record Record, body []byt
 		return TransformResult{Events: []Event{event, {Type: UsageReported, Payload: payload}}}, nil
 	case codexItemStarted, codexItemUpdated, codexItemCompleted:
 		var item struct {
-			ID   string `json:"id"`
-			Type string `json:"type"`
+			ID        string          `json:"id"`
+			Type      string          `json:"type"`
+			Text      string          `json:"text"`
+			Command   string          `json:"command"`
+			Output    string          `json:"aggregated_output"`
+			ExitCode  *int            `json:"exit_code"`
+			Status    string          `json:"status"`
+			Changes   []FileChange    `json:"changes"`
+			Server    string          `json:"server"`
+			Tool      string          `json:"tool"`
+			Arguments json.RawMessage `json:"arguments"`
+			Result    json.RawMessage `json:"result"`
+			Error     *ErrorPayload   `json:"error"`
+			Query     string          `json:"query"`
+			Queries   []string        `json:"queries"`
+			Items     []PlanEntry     `json:"items"`
+			Message   string          `json:"message"`
 		}
 		if err := json.Unmarshal(message.Item, &item); err != nil || item.ID == "" {
 			return TransformResult{}, fmt.Errorf("%w: malformed Codex item", ErrInvalid)
 		}
-		var kind string
+		phase := map[string]string{codexItemStarted: itemPhaseStarted, codexItemUpdated: itemPhaseUpdated, codexItemCompleted: itemPhaseCompleted}[message.Type]
 		switch item.Type {
-		case codexItemMessage:
-			kind = normalizedMessage
+		case codexItemMessage, codexItemReasoning:
+			kind := normalizedMessage
+			if item.Type == codexItemReasoning {
+				kind = normalizedReasoning
+			}
+			event, err = itemEvent(kind, phase, MessageItem{ID: item.ID, Text: item.Text})
 		case codexItemCommand:
-			kind = normalizedCommand
+			event, err = itemEvent(normalizedCommand, phase, CommandItem{ID: item.ID, Command: item.Command, Output: item.Output, ExitCode: item.ExitCode, Status: item.Status})
 		case codexItemFiles:
-			kind = normalizedFiles
+			event, err = itemEvent(normalizedFiles, phase, FilesItem{ID: item.ID, Changes: item.Changes, Status: item.Status})
 		case codexItemTool:
-			kind = normalizedTool
-		case codexItemReasoning:
-			kind = normalizedReasoning
+			output := item.Result
+			failed := item.Status == "failed" || item.Error != nil
+			if item.Error != nil {
+				output, err = json.Marshal(item.Error)
+				if err != nil {
+					return TransformResult{}, err
+				}
+			}
+			event, err = itemEvent(normalizedTool, phase, ToolItem{ID: item.ID, Name: strings.Trim(strings.Join([]string{item.Server, item.Tool}, "/"), "/"), Input: item.Arguments, Output: output, IsError: failed, Status: item.Status})
 		case codexItemSearch:
-			kind = normalizedSearch
+			query := item.Query
+			if query == "" {
+				query = strings.Join(item.Queries, "\n")
+			}
+			event, err = itemEvent(normalizedSearch, phase, SearchItem{ID: item.ID, Query: query})
 		case codexItemPlan:
-			kind = normalizedPlan
+			event, err = itemEvent(normalizedPlan, phase, PlanItem{ID: item.ID, Items: item.Items})
 		case codexError:
-			kind = codexError
+			event, err = payloadEvent(codexError, ErrorPayload{Message: item.Message})
 		default:
 			return TransformResult{}, ErrUnsupported
 		}
-		phase := map[string]string{codexItemStarted: itemPhaseStarted, codexItemUpdated: itemPhaseUpdated, codexItemCompleted: itemPhaseCompleted}[message.Type]
-		event.Type = kind + "." + phase
-		return TransformResult{Events: []Event{event}}, nil
+		return TransformResult{Events: []Event{event}}, err
 	default:
 		return TransformResult{}, ErrUnsupported
 	}

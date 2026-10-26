@@ -37,7 +37,7 @@ func startHistory(ctx context.Context, pool *pgxpool.Pool, store *artifact.Store
 		done:       make(chan struct{}),
 		transport:  &api.HistoryConfig{Ingestor: history.NewIngestor(repository, store), Queries: history.NewQueries(repository)},
 	}
-	processor := history.NewProcessor(repository, store, map[string]history.Transformer{history.SourceWorker: history.WorkerTransformer{}, history.SourceCodex: history.CodexTransformer{}, history.SourceScheduler: schedulerhistory.NewTransformer(repository, store)})
+	processor := history.NewProcessor(repository, store, map[string]history.Transformer{history.SourceWorker: history.WorkerTransformer{}, history.SourceCodex: history.CodexTransformer{}, history.SourceClaude: history.ClaudeTransformer{}, history.SourceScheduler: schedulerhistory.NewTransformer(repository, store)})
 	var group sync.WaitGroup
 	for _, component := range []struct {
 		name string

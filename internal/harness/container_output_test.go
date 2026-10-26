@@ -15,7 +15,7 @@ while [ "$#" -gt 0 ]; do
  if [ "$1" = '--output-last-message' ]; then shift; answer=$1; fi
  shift
 done
-printf '%s' '{"structured_output":{"summary":"report","report":"details"}}'
+printf '%s' '{"type":"result","is_error":false,"structured_output":{"summary":"report","report":"details"}}'
 printf 'diagnostic\n' >&2
 if [ -n "$answer" ]; then printf '%s' '{"summary":"report","report":"details"}' > "$answer"; fi
 `)

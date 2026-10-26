@@ -93,12 +93,13 @@ process-setting environment variables cannot be used as credential references.
 
 An agent worker may declare an `agent` object with:
 
-- `harness`: `codex` (or `mock` for local testing). The deployed worker backend must
-  match; a mock deployment can execute Codex-configured workflows without calls.
+- `harness`: `codex`, `claude`, or `mock` for local testing. The deployed worker
+  backend must match; mock workers execute configured workflows without calls.
 - `provider`: a key in `model_providers`.
 - `model`: the required default model identifier, interpreted by that provider.
 - `reasoning_effort`: optional `none`, `minimal`, `low`, `medium`, `high`, or `xhigh`.
-  Actual model support remains provider-specific.
+  Claude accepts omitted effort or `low`, `medium`, `high`, `xhigh`; it rejects
+  `none` and `minimal`. Actual model support remains provider-specific.
 - `tools`: the default selection from the MCP catalog, using server names mapped
   to tool lists.
   Omission or `{}` selects no MCP servers.
@@ -119,9 +120,7 @@ entire default selection, rather than merging. Selected server entries must name
 at least one tool from that server's catalog entry. Provider, harness, connections,
 and credential references cannot be overridden by a step. MCP server/gateway
 authorization is configured separately. Non-agent steps reject `agent`; step overrides
-require worker defaults. Unsupported configured harnesses fail at catalog startup;
-Claude remains available through its existing legacy configuration path until its
-adapter implements the shared runtime contract.
+require worker defaults. Unsupported configured harnesses fail at catalog startup.
 
 The API validates the catalog at startup and freezes effective settings and selected
 connection definitions per step under execution `agent_settings`. Connection or
@@ -136,6 +135,15 @@ Legacy native files, `AGENT_MODEL`, and `OPENAI_BASE_URL` do not override frozen
 settings. Missing referenced credentials fail before launching the CLI. The runtime
 is request-local, so concurrent invocations cannot change each other's settings.
 
+Configured Claude attempts generate private settings and HTTP MCP JSON, select
+them explicitly with `--settings`, `--setting-sources ''`, `--mcp-config`, and
+`--strict-mcp-config`, and pass the frozen model/effort. The provider credential
+reference supplies `ANTHROPIC_AUTH_TOKEN`; `ANTHROPIC_API_KEY` is explicitly empty.
+Only selected MCP tools are allowed under `dontAsk`, alongside the existing
+built-in read/write policy (read-only reviews exclude Write/Edit). Empty MCP
+selection disables native/checkout MCP discovery. MCP bearer tokens exist only
+in the private invocation files and are never part of frozen settings or history.
+
 Model/reasoning metadata is recorded per attempt, with tool/connection selection
 in the existing session-context artifact. Configuration placement alone does not
 hide it from the current agent shell. Approval and sandbox policy remain deployment
@@ -148,8 +156,9 @@ mounts until old jobs depending on them have drained. The checked-in factory con
 the coder's Trollee selection directly. Compose supplies credentials and sandbox
 policy; model IDs and provider URLs are edited in `factory.yaml`, rather than
 `CODER_MODEL`, `REVIEWER_MODEL`, or `CODEX_BASE_URL` environment settings. Roll out a supporting application
-image before migrating the configuration; no database migration or REST contract
-change is required.
+image and factory configuration together. The Claude/shared-payload rollout also
+requires migration 000004, which intentionally discards existing API history; see
+[execution history](execution-history.md#fresh-history-rollout).
 
 ## Workflow YAML and inputs
 

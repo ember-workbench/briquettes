@@ -90,7 +90,7 @@ func TestInvalidAgentConfigurationRejectedAtStartup(t *testing.T) {
 		{"unknown provider", "provider: gateway", "provider: missing"},
 		{"unknown server", "tools: {trollee: [ListIssues]}", "tools: {missing: [ListIssues]}"},
 		{"unknown default tool", "tools: {trollee: [ListIssues]}", "tools: {trollee: [DeleteIssue]}"},
-		{"unsupported harness", "harness: codex", "harness: claude"},
+		{"unsupported harness", "harness: codex", "harness: unknown"},
 		{"invalid effort", "reasoning_effort: medium", "reasoning_effort: turbo"},
 		{"credential URL", "https://gateway.example/v1", "https://user:secret@gateway.example/v1"},
 		{"service credential", "api_key_env: MODEL_KEY", "api_key_env: API_SERVICE_TOKEN"},

@@ -67,7 +67,7 @@ func (r Record) Validate() error {
 	if !execution.ValidID(r.ID) || !execution.ValidID(r.JobID) || r.CapturedAt.IsZero() || r.Sequence < 1 || r.Format == "" || len(r.Format) > FormatNameLimit || r.FormatVersion == "" || len(r.FormatVersion) > FormatVersionLimit {
 		return fmt.Errorf("%w: identity, timestamp, sequence or format", ErrInvalid)
 	}
-	if r.Source != SourceWorker && r.Source != SourceCodex && r.Source != SourceScheduler {
+	if r.Source != SourceWorker && r.Source != SourceCodex && r.Source != SourceClaude && r.Source != SourceScheduler {
 		return fmt.Errorf("%w: source", ErrInvalid)
 	}
 	for _, id := range []string{r.ExecutionID, r.AttemptID, r.SessionID, r.StepID, r.WorkerID} {

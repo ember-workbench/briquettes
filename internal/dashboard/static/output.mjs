@@ -12,7 +12,7 @@ const AGENT_ITEM_KINDS = new Set([
 ]);
 const INSPECTION_DEPTH_LIMIT = 12;
 const TEMPORAL_FORMAT = "temporal.history";
-const SOURCE_AGENT = "codex";
+const AGENT_SOURCES = new Set(["codex", "claude"]);
 const SOURCE_WORKER = "worker";
 const TEXT_ENCODINGS = new Set(["json/plain", "text/plain", "json/protobuf"]);
 
@@ -135,7 +135,7 @@ export function eventPresentation(event) {
       ? { label: "Prompt", text: payload.prompt, kind: "prompt" }
       : null;
   }
-  if (event.source !== SOURCE_AGENT) return null;
+  if (!AGENT_SOURCES.has(event.source)) return null;
   const [kind, phase] = String(event.type ?? "").split(".");
   if (AGENT_ITEM_KINDS.has(kind)) {
     if (payload.source_record_id)
@@ -160,7 +160,7 @@ export function eventPresentation(event) {
           "$ " +
           (item.command ?? "") +
           "\n" +
-          (item.aggregated_output ?? "") +
+          (item.output ?? "") +
           (item.exit_code != null ? "\nExit code: " + item.exit_code : ""),
         kind: "command",
       };
@@ -174,21 +174,11 @@ export function eventPresentation(event) {
         kind: "files",
       };
     if (kind === "tool") {
-      const content = item.result?.content ?? [];
-      const text = content
-        .filter((c) => c.type === "text" && typeof c.text === "string")
-        .map((c) => c.text)
-        .join("\n");
+      const contentText = value => value == null ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2);
       return {
-        label: `Tool · ${phase}`,
-        text:
-          [
-            [item.server, item.tool].filter(Boolean).join("/"),
-            text || printable(item.error?.message),
-          ]
-            .filter(Boolean)
-            .join("\n") || "Tool call",
-        kind: "command",
+        label: `Tool · ${phase}${item.is_error ? " · failed" : ""}`,
+        text: [item.name, contentText(item.input), contentText(item.output)].filter(Boolean).join("\n") || "Tool call",
+        kind: item.is_error ? "error" : "command",
       };
     }
     if (kind === "search")
@@ -215,9 +205,7 @@ export function eventPresentation(event) {
       return {
         label: "Agent error",
         text:
-          printable(item.message) ||
           printable(payload.message) ||
-          printable(payload.error?.message) ||
           "The agent reported an error. Expand details to inspect.",
         kind: "error",
       };
@@ -226,7 +214,6 @@ export function eventPresentation(event) {
     return {
       label: "Agent turn failed",
       text:
-        printable(payload.error?.message) ||
         printable(payload.message) ||
         "The agent turn failed.",
       kind: "error",

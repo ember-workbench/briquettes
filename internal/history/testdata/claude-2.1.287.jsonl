@@ -1,0 +1,6 @@
+{"type":"system","subtype":"init","session_id":"session","uuid":"init","model":"glm-5.3","tools":["Read"]}
+{"type":"system","subtype":"thinking_tokens","estimated_tokens":10,"estimated_tokens_delta":1,"session_id":"session","uuid":"progress"}
+{"type":"assistant","uuid":"a1","session_id":"session","parent_tool_use_id":null,"message":{"id":"msg1","role":"assistant","content":[{"type":"thinking","thinking":"checking","signature":"opaque"},{"type":"text","text":"Reading file"},{"type":"tool_use","id":"call1","name":"Read","input":{"file_path":"main.go","revision":9007199254740993}}],"usage":{"input_tokens":100,"output_tokens":3}}}
+{"type":"user","uuid":"u1","session_id":"session","parent_tool_use_id":null,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call1","content":"package main","is_error":false}]}}
+{"type":"assistant","uuid":"a2","session_id":"session","message":{"id":"msg2","role":"assistant","content":[{"type":"text","text":"Done"}],"usage":{"input_tokens":150,"output_tokens":7}}}
+{"type":"result","subtype":"success","is_error":false,"session_id":"session","uuid":"result","result":"Done","structured_output":{"summary":"Done"},"usage":{"input_tokens":250,"output_tokens":10,"cache_read_input_tokens":40,"cache_creation_input_tokens":5}}

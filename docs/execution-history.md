@@ -39,8 +39,8 @@ Agent workers need `API_SERVICE_URL` (the API base URL) and the matching
 database credentials. Without these settings,
 event history is disabled and reports fail before model launch because no content
 publisher is configured. Both settings must be supplied together for every agent
-backend. Claude uses HTTP report publication and process logging; it has no event
-capture adapter. Local Compose uses development credentials; deployment IaC
+backend. Codex, Claude and mock all support semantic history capture as well as
+HTTP report publication and process logging. Local Compose uses development credentials; deployment IaC
 supplies the database and shared service credential. Ingestion is
 `POST /api/internal/history/records` with bearer authentication. Submission,
 cancellation, A2A, ingestion and uploads require the API bearer credential.
@@ -62,7 +62,8 @@ keeps Codex's default selection and unknown effective identity. The image sets
 `CODEX_VERSION` from its installed build argument, currently `0.162.1`. Custom CLI
 images must supply their actual version. Unknown or unsupported versions retain
 original bytes without claiming compatible semantic interpretation. Mock usage
-stays unknown. Claude capture is deferred.
+stays unknown. Claude uses `CLAUDE_VERSION`, currently `2.1.287`, independently of
+the Codex version. Its original format is `claude.stream-json` with source `claude`.
 
 ## Reading history
 
@@ -98,8 +99,8 @@ and expanded details. Desktop run navigation and agent output scroll independent
 The observed step timeline supports multiple and repeated visits; future steps
 are not inferred. Pending activities are timestamped snapshots, not a complete
 retry history. State/history refresh every five seconds while the page is visible.
-Codex text/tool results appear when published rather than as a raw terminal;
-Claude live event capture remains deferred.
+Codex and Claude messages/tool results appear when complete CLI records are
+published, rather than as raw terminal output or token-by-token text.
 
 Publication cursors are independent of provider timestamps. Stable event IDs and
 transform generations identify replacements after reprocessing. Reprocessing
@@ -139,8 +140,44 @@ bound: larger originals remain downloadable with an unsupported diagnostic.
 Normalized payloads above 64 KiB reference their original. The in-house parser,
 provider transforms, immutable originals, persisted normalized events, summaries,
 background processing, replacement generations/reprocessing and Temporal
-collection remain. Provider-neutral message/tool/usage payload schemas are a
-separate follow-up before another provider adapter.
+collection remain. Both harnesses translate into the same normalized payloads;
+the dashboard does not interpret provider envelopes.
+
+## Shared agent payloads
+
+Item events use `payload.item` and a stable `id`. Phase suffixes are `started`,
+`updated`, and `completed`. Tool results can omit the name/input already supplied
+by their call; shared item-phase merging retains those fields for display.
+
+| Event kind | Common item fields |
+| --- | --- |
+| message, reasoning | `id`, `text` |
+| command | `id`, `command`, `output`, optional `exit_code`, `status` |
+| files | `id`, `changes` (`path`, `kind`), `status` |
+| tool | `id`, optional `name`, `input`, `output`, `is_error`, `status` |
+| search | `id`, `query` |
+| plan | `id`, `items` (`text`, `completed`) |
+
+`error` and `turn.failed` use `payload.message`. Tool inputs and outputs retain
+structured JSON values. Provider-specific fields remain in immutable original
+records, rather than leaking into normalized payloads. Claude terminal result
+usage supplies session totals; per-message usage is not added again. Missing
+counters remain unknown, and cache-read/write counters are separate.
+
+## Fresh-history rollout
+
+Migration **000004 intentionally truncates stored history**, including jobs,
+executions, visits, attempts, sessions, originals, processing state, events, and
+collector checkpoints. It resets the collection cutoff and preserves the monotonic
+publication cursor. It runs once through the existing `migrate` deployment step;
+subsequent migration runs preserve new work. Rollback cannot restore this data.
+
+Finish existing jobs and drain worker outboxes, stop old API/collector instances,
+then run migrations and deploy the matching API, workers, configuration and
+dashboard. Reload existing browser views. The reset does not cancel Temporal
+workflows or delete artifact files or repository checkouts. Old running workflows
+can still be discovered, so drain them before rollout. There is no old-payload
+compatibility layer, repair job, or automatic historical replay in this change.
 
 Capture must persist initial context before launching a session. Storage failures
 after launch keep draining process output, mark capture incomplete and report

@@ -25,6 +25,12 @@ func (briquettes *Briquettes) configuredBriquettes(runtime *agentconfig.Runtime)
 	local.config.NativeConfigDir, local.config.Model, local.config.BaseURL = "", "", ""
 	local.config.KeyVariable = runtime.Provider.APIKeyEnv
 	local.config.APIKey = os.Getenv(runtime.Provider.APIKeyEnv)
+	if runtime.Harness == BackendClaude {
+		local.config.Model = runtime.Model
+		local.config.BaseURL = runtime.Provider.URL
+		local.config.KeyVariable = EnvClaudeAuthToken
+		local.config.runtimeConfigured = true
+	}
 	local.config.PassEnv = slices.Clone(briquettes.config.PassEnv)
 	if local.config.Backend != BackendMock && local.config.APIKey == "" {
 		return nil, fmt.Errorf("missing model credential %s", runtime.Provider.APIKeyEnv)
@@ -40,10 +46,13 @@ func (briquettes *Briquettes) configuredBriquettes(runtime *agentconfig.Runtime)
 	return &local, nil
 }
 
-// writeRuntimeConfig is the native Codex translation boundary. The trusted
+// writeRuntimeConfig is the native harness translation boundary. The trusted
 // session is outside the checkout; tool isolation can later be implemented by
 // the execution layer without moving configuration into the workspace.
 func writeRuntimeConfig(dir string, runtime *agentconfig.Runtime) error {
+	if runtime.Harness == BackendClaude {
+		return writeClaudeConfig(dir, runtime)
+	}
 	var b strings.Builder
 	field := func(name string, value any) {
 		// JSON strings/arrays are valid TOML basic strings/arrays. Unlike Go quoting,

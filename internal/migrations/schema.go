@@ -9,7 +9,7 @@ import (
 
 // SchemaVersion describes the complete API service schema, whose current
 // migrations happen to establish history persistence. Applied SQL stays immutable.
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 type schemaReader interface {
 	QueryRow(context.Context, string, ...any) pgx.Row

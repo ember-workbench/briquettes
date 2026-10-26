@@ -108,10 +108,12 @@ func (f *Factory) Begin(ctx context.Context, input SessionInput) (session *Sessi
 		provider:    input.Provider,
 	}
 	s.framer = lineFramer{directory: input.Directory, emit: func(reader io.Reader, size, offset int64) error {
-		record := s.record(history.SourceCodex, history.CodexJSONL, s.protocolVersion(), history.StreamStdout, history.Body{})
+		source, format := s.protocol()
+		record := s.record(source, format, s.protocolVersion(), history.StreamStdout, history.Body{})
 		return s.persistContent(record, semanticMediaType, reader, size)
 	}, discard: func(err error) {
-		s.missing(s.record(history.SourceCodex, history.CodexJSONL, s.protocolVersion(), history.StreamStdout, history.Body{}), err)
+		source, format := s.protocol()
+		s.missing(s.record(source, format, s.protocolVersion(), history.StreamStdout, history.Body{}), err)
 	}}
 	if err := s.metadata(history.SessionStarted, history.SessionStart{Model: model}); err != nil {
 		return nil, err
@@ -133,13 +135,20 @@ func (f *Factory) Begin(ctx context.Context, input SessionInput) (session *Sessi
 }
 
 func (s *Session) protocolVersion() string {
-	if s.model.Backend == harness.BackendCodex && s.model.CLIVersion != "" {
+	if (s.model.Backend == harness.BackendCodex || s.model.Backend == harness.BackendClaude) && s.model.CLIVersion != "" {
 		return s.model.CLIVersion
 	}
 	if s.model.Backend == harness.BackendMock {
 		return history.CodexVersion
 	}
 	return history.ModelUnknown
+}
+
+func (s *Session) protocol() (string, string) {
+	if s.model.Backend == harness.BackendClaude {
+		return history.SourceClaude, history.ClaudeJSONL
+	}
+	return history.SourceCodex, history.CodexJSONL
 }
 
 func (s *Session) record(source, format, version, stream string, body history.Body) history.Record {

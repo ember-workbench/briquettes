@@ -17,17 +17,18 @@ import (
 const sessionTempPattern = "factory-session-"
 
 type Config struct {
-	Backend         string
-	Model           string
-	CLIVersion      string
-	BaseURL         string
-	APIKey          string
-	KeyVariable     string
-	ExternalSandbox bool
-	Command         string
-	NativeConfigDir string
-	PassEnv         []string
-	ReadOnly        bool
+	Backend           string
+	Model             string
+	CLIVersion        string
+	BaseURL           string
+	APIKey            string
+	KeyVariable       string
+	ExternalSandbox   bool
+	Command           string
+	NativeConfigDir   string
+	PassEnv           []string
+	ReadOnly          bool
+	runtimeConfigured bool
 }
 
 // Request describes one fresh harness invocation. No conversation is resumed
@@ -89,7 +90,7 @@ func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string,
 	if err := briquettes.prepareSession(request.SessionDir); err != nil {
 		return "", err
 	}
-	if request.Runtime != nil {
+	if request.Runtime != nil && briquettes.config.Backend != BackendMock {
 		if err := writeRuntimeConfig(request.SessionDir, request.Runtime); err != nil {
 			return "", err
 		}

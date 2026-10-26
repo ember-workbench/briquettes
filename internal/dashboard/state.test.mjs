@@ -54,7 +54,7 @@ test("reprocessing an earlier provider phase cannot replace completed output", (
     event("start", "1", {
       type: "command.started",
       source_sequence: 1,
-      payload: { item: { id: "cmd", aggregated_output: "" } },
+      payload: { item: { id: "cmd", output: "" } },
     }),
   );
   applyEvent(
@@ -62,7 +62,7 @@ test("reprocessing an earlier provider phase cannot replace completed output", (
     event("complete", "2", {
       type: "command.completed",
       source_sequence: 2,
-      payload: { item: { id: "cmd", aggregated_output: "PASS" } },
+      payload: { item: { id: "cmd", output: "PASS" } },
     }),
   );
   applyEvent(
@@ -71,11 +71,11 @@ test("reprocessing an earlier provider phase cannot replace completed output", (
       type: "command.started",
       generation: 2,
       source_sequence: 1,
-      payload: { item: { id: "cmd", aggregated_output: "" } },
+      payload: { item: { id: "cmd", output: "" } },
     }),
   );
   assert.equal(displayEvents(s).length, 1);
-  assert.equal(displayEvents(s)[0].payload.item.aggregated_output, "PASS");
+  assert.equal(displayEvents(s)[0].payload.item.output, "PASS");
 });
 
 test("terminal workflow progress does not style its last visit as active", () => {
@@ -201,7 +201,7 @@ test("Codex output exposes message text, command output and file changes", () =>
       payload: {
         item: {
           command: "go test ./...",
-          aggregated_output: "ok tests",
+          output: "ok tests",
           exit_code: 0,
         },
       },
