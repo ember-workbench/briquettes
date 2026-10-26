@@ -581,13 +581,20 @@ pending. Changes to `README.md` or any other path run the full pipeline; pushes
 to `main` do too. Each PR update has its own concurrency group, so a newer push,
 including a docs-only push, does not cancel running CI or replace queued work
 from earlier updates. Main pushes retain their shared concurrency group.
+After change detection, frontend checks, formatting/generated-contract checks
+plus vet, Go tests, Go race checks, and integration tests run in parallel. The
+`test` check collects all results and fails if any required branch fails or is
+cancelled; image publication waits for that check. Go package execution remains
+serialized within each test job because database-owning packages share a
+Testcontainers reaper session.
 `scripts/ci-go.sh` runs Go tests, race checks and vet in a
 Go container beside the Docker daemon, with its Unix socket mounted for
-Testcontainers, matching Trollee's backend tests. Formatting and generation checks
-run on the Actions briquettes. The
+Testcontainers, matching Trollee's backend tests. With no arguments it runs the
+full suite; `test`, `race`, and `vet` select individual checks for CI. Formatting
+and generation checks run on the Actions briquettes. The
 [integration script](scripts/ci-integration.sh) builds the application and runs
 mock recovery/replay beside the Docker daemon, so remote Docker needs no checkout
-bind mounts or host port forwarding. Each run owns separate images, volumes and
+bind mounts or host port forwarding. Each run and Docker job owns separate images, volumes and
 network resources; cleanup never prunes the shared daemon.
 
 After tests pass, same-repository PRs publish the shared runtime image with

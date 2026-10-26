@@ -15,13 +15,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  test:
+  changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
       run_ci: ${{ steps.changes.outputs.run_ci }}
-    env:
-      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-test
     steps:
       - uses: actions/checkout@v5
         with:
@@ -56,27 +54,42 @@ jobs:
       - name: Documentation-only pull request
         if: steps.changes.outputs.run_ci == 'false'
         run: echo 'Only docs/ changed. Tests and image builds are not needed.' >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/setup-go@v6
-        if: steps.changes.outputs.run_ci == 'true'
+
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.run_ci == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
         with:
-          go-version-file: go.mod
-          cache-dependency-path: go.sum
-      - uses: docker/setup-compose-action@v2
-        if: steps.changes.outputs.run_ci == 'true'
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
-        if: steps.changes.outputs.run_ci == 'true'
         with:
           node-version: '22'
       - name: Verify dashboard state
-        if: steps.changes.outputs.run_ci == 'true'
         run: node --test internal/dashboard/*.test.mjs
       - name: Verify generated dashboard icons
-        if: steps.changes.outputs.run_ci == 'true'
         run: |
           npm --prefix internal/dashboard/artwork ci --ignore-scripts
           npm --prefix internal/dashboard/artwork run check
+
+  quality:
+    needs: changes
+    if: needs.changes.outputs.run_ci == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-quality
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
       - name: Check formatting
-        if: steps.changes.outputs.run_ci == 'true'
         run: |
           files="$(gofmt -l api cmd internal pkg tests/integration)"
           if [ -n "$files" ]; then
@@ -84,7 +97,6 @@ jobs:
             exit 1
           fi
       - name: Verify generated REST contract
-        if: steps.changes.outputs.run_ci == 'true'
         run: |
           go generate ./api
           if [ -n "$(git status --porcelain -- api pkg/factoryapi)" ]; then
@@ -93,11 +105,46 @@ jobs:
             echo 'Run go generate ./api and commit the generated output.'
             exit 1
           fi
-      - name: Run Go tests, race checks and vet
-        if: steps.changes.outputs.run_ci == 'true'
-        run: scripts/ci-go.sh
+      - name: Run Go vet
+        run: scripts/ci-go.sh vet
+      - name: Clean Go vet resources
+        if: always()
+        run: scripts/ci-go.sh cleanup
+
+  go:
+    needs: changes
+    if: needs.changes.outputs.run_ci == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [test, race]
+    env:
+      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-go-${{ matrix.check }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Run Go ${{ matrix.check }} checks
+        run: scripts/ci-go.sh ${{ matrix.check }}
+      - name: Clean Go test resources
+        if: always()
+        run: scripts/ci-go.sh cleanup
+
+  integration:
+    needs: changes
+    if: needs.changes.outputs.run_ci == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-integration
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: docker/setup-compose-action@v2
       - name: Build image and verify recovery and replay
-        if: steps.changes.outputs.run_ci == 'true'
         run: |
           log_file="${RUNNER_TEMP}/factory-integration.log"
           if ! scripts/ci-integration.sh >"$log_file" 2>&1; then
@@ -106,16 +153,51 @@ jobs:
           fi
           echo 'Image build and integration tests passed.'
       - name: Clean integration resources
-        if: always() && steps.changes.outputs.run_ci == 'true'
+        if: always()
         run: |
           log_file="${RUNNER_TEMP}/factory-cleanup.log"
           if ! scripts/ci-integration.sh cleanup >"$log_file" 2>&1; then
             cat "$log_file"
             exit 1
           fi
-      - name: Clean Go test resources
-        if: always() && steps.changes.outputs.run_ci == 'true'
-        run: scripts/ci-go.sh cleanup
+
+  # Keep the existing required check name and reject failed/cancelled branches.
+  test:
+    needs: [changes, frontend, quality, go, integration]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run_ci: ${{ needs.changes.outputs.run_ci }}
+    steps:
+      - name: Require all selected checks to pass
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RUN_CI: ${{ needs.changes.outputs.run_ci }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          GO_RESULT: ${{ needs.go.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$CHANGES_RESULT" != success ]]; then
+            echo "Change detection did not pass: $CHANGES_RESULT" >&2
+            exit 1
+          fi
+          if [[ "$RUN_CI" == false ]]; then
+            echo 'Documentation-only pull request; checks were not needed.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            if [[ "$RUN_CI" != true ]]; then
+              echo 'Change detection did not select a valid CI mode.' >&2
+              exit 1
+            fi
+            for result in "$FRONTEND_RESULT" "$QUALITY_RESULT" "$GO_RESULT" "$INTEGRATION_RESULT"; do
+              if [[ "$result" != success ]]; then
+                echo "A required CI branch did not pass: $result" >&2
+                exit 1
+              fi
+            done
+          fi
 
   image:
     if: >-
