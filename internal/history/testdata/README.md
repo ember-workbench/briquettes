@@ -13,6 +13,11 @@ The [official non-interactive documentation](https://learn.chatgpt.com/docs/non-
 explains the JSONL stdout stream; it does not establish the schema for an older
 pinned release. Preserve unknown records for later processing.
 
+The collaboration wait cases in `../codex_collaboration_test.go` are minimized
+from captured 0.162.1 `collab_tool_call` records, with thread IDs replaced.
+They preserve the observed null prompt, empty agent states, and receiver list;
+the failed-status case is synthetic and checks tool error rendering.
+
 ## Claude fixture
 
 `claude-2.1.287.jsonl` is synthetic, contains no real model invocation, and covers

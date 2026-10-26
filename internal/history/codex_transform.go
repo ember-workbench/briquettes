@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	codexTransformVersion = 2
+	codexTransformVersion = 3
 	codexThreadStarted    = "thread.started"
 	codexTurnStarted      = "turn.started"
 	codexTurnCompleted    = "turn.completed"
@@ -21,6 +21,7 @@ const (
 	codexItemCommand      = "command_execution"
 	codexItemFiles        = "file_change"
 	codexItemTool         = "mcp_tool_call"
+	codexItemCollab       = "collab_tool_call"
 	codexItemReasoning    = "reasoning"
 	codexItemSearch       = "web_search"
 	codexItemPlan         = "todo_list"
@@ -83,23 +84,27 @@ func (CodexTransformer) Transform(ctx context.Context, record Record, body []byt
 		return TransformResult{Events: []Event{event, {Type: UsageReported, Payload: payload}}}, nil
 	case codexItemStarted, codexItemUpdated, codexItemCompleted:
 		var item struct {
-			ID        string          `json:"id"`
-			Type      string          `json:"type"`
-			Text      string          `json:"text"`
-			Command   string          `json:"command"`
-			Output    string          `json:"aggregated_output"`
-			ExitCode  *int            `json:"exit_code"`
-			Status    string          `json:"status"`
-			Changes   []FileChange    `json:"changes"`
-			Server    string          `json:"server"`
-			Tool      string          `json:"tool"`
-			Arguments json.RawMessage `json:"arguments"`
-			Result    json.RawMessage `json:"result"`
-			Error     *ErrorPayload   `json:"error"`
-			Query     string          `json:"query"`
-			Queries   []string        `json:"queries"`
-			Items     []PlanEntry     `json:"items"`
-			Message   string          `json:"message"`
+			ID                string          `json:"id"`
+			Type              string          `json:"type"`
+			Text              string          `json:"text"`
+			Command           string          `json:"command"`
+			Output            string          `json:"aggregated_output"`
+			ExitCode          *int            `json:"exit_code"`
+			Status            string          `json:"status"`
+			Changes           []FileChange    `json:"changes"`
+			Server            string          `json:"server"`
+			Tool              string          `json:"tool"`
+			Arguments         json.RawMessage `json:"arguments"`
+			Result            json.RawMessage `json:"result"`
+			Error             *ErrorPayload   `json:"error"`
+			Query             string          `json:"query"`
+			Queries           []string        `json:"queries"`
+			Items             []PlanEntry     `json:"items"`
+			Message           string          `json:"message"`
+			Prompt            json.RawMessage `json:"prompt"`
+			SenderThreadID    string          `json:"sender_thread_id"`
+			ReceiverThreadIDs []string        `json:"receiver_thread_ids"`
+			AgentsStates      json.RawMessage `json:"agents_states"`
 		}
 		if err := json.Unmarshal(message.Item, &item); err != nil || item.ID == "" {
 			return TransformResult{}, fmt.Errorf("%w: malformed Codex item", ErrInvalid)
@@ -126,6 +131,16 @@ func (CodexTransformer) Transform(ctx context.Context, record Record, body []byt
 				}
 			}
 			event, err = itemEvent(normalizedTool, phase, ToolItem{ID: item.ID, Name: strings.Trim(strings.Join([]string{item.Server, item.Tool}, "/"), "/"), Input: item.Arguments, Output: output, IsError: failed, Status: item.Status})
+		case codexItemCollab:
+			input, marshalErr := json.Marshal(struct {
+				Prompt            json.RawMessage `json:"prompt,omitempty"`
+				SenderThreadID    string          `json:"sender_thread_id,omitempty"`
+				ReceiverThreadIDs []string        `json:"receiver_thread_ids,omitempty"`
+			}{item.Prompt, item.SenderThreadID, item.ReceiverThreadIDs})
+			if marshalErr != nil {
+				return TransformResult{}, marshalErr
+			}
+			event, err = itemEvent(normalizedTool, phase, ToolItem{ID: item.ID, Name: item.Tool, Input: input, Output: item.AgentsStates, IsError: item.Status == "failed", Status: item.Status})
 		case codexItemSearch:
 			query := item.Query
 			if query == "" {
