@@ -1,6 +1,5 @@
 import { sortedJobs, displayEventKey } from "./state.mjs";
 import { inspectedValue, visibleOutput } from "./output.mjs";
-import { repositoryPath } from "./routes.mjs";
 export { eventPresentation, decodeInline } from "./output.mjs";
 
 const outputViews = new WeakMap();
@@ -114,7 +113,6 @@ export function render(root, state, actions) {
   const repository=options.find(r=>r.id===state.repository);
   get("new-run").disabled=!repository || !repository.workflows.length;
   get("empty-new-run").disabled=get("new-run").disabled;
-  get("runs-link").href=repository?repositoryPath(repository.id):"/";
   get("crumb").textContent=repository?.id??"";
   get("intro").hidden=!state.jobId;
   get("output-panel").hidden=!state.jobId;

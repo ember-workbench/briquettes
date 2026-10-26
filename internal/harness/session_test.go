@@ -109,7 +109,7 @@ func TestCancelStopsProcessTree(t *testing.T) {
 	t.Fatal("child survived invocation cancellation")
 }
 
-func TestClaudeUsesRequestedSchemaAndFreshReadOnlySession(t *testing.T) {
+func TestClaudeUsesRequestedSchemaAndFreshReviewSession(t *testing.T) {
 	trace := filepath.Join(t.TempDir(), "args")
 	t.Setenv("ARG_TRACE", trace)
 	binary := script(t, `printf '%s\n' "$@" > "$ARG_TRACE"
@@ -126,7 +126,7 @@ printf '%s' '{"type":"result","is_error":false,"structured_output":{"summary":"r
 		t.Fatal(err)
 	}
 	args := string(data)
-	for _, want := range []string{"--json-schema", string(schema), "Read,Glob,Grep"} {
+	for _, want := range []string{"--json-schema", string(schema), "--tools\ndefault", "--permission-mode\nbypassPermissions"} {
 		if !strings.Contains(args, want) {
 			t.Fatalf("missing %q in %s", want, args)
 		}
@@ -134,7 +134,7 @@ printf '%s' '{"type":"result","is_error":false,"structured_output":{"summary":"r
 	if strings.Contains(args, "--no-session-persistence") {
 		t.Fatal("Claude session persistence is disabled")
 	}
-	if strings.Contains(args, "Write,Edit") || !strings.Contains(response, `"report":"details"`) {
+	if strings.Contains(args, "--allowedTools") || !strings.Contains(response, `"report":"details"`) {
 		t.Fatalf("%s %s", args, response)
 	}
 }

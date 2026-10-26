@@ -5,13 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/agentconfig"
 )
-
-const claudeMCPToolPrefix = "mcp__"
 
 type claudeHTTPServer struct {
 	Type    string            `json:"type"`
@@ -55,20 +51,13 @@ func writeClaudeJSON(path string, value any) error {
 	return nil
 }
 
-func claudeRuntimeArgs(request Request) ([]string, []string) {
+func claudeRuntimeArgs(request Request) []string {
 	if request.Runtime == nil {
-		return nil, nil
+		return nil
 	}
 	args := []string{"--setting-sources", "", "--settings", filepath.Join(request.SessionDir, claudeSettingsFile), "--strict-mcp-config", "--mcp-config", filepath.Join(request.SessionDir, claudeMCPFile)}
 	if request.Runtime.ReasoningEffort != "" {
 		args = append(args, "--effort", request.Runtime.ReasoningEffort)
 	}
-	tools := []string{}
-	for name, server := range request.Runtime.MCPServers {
-		for _, tool := range server.Tools {
-			tools = append(tools, strings.Join([]string{claudeMCPToolPrefix + name, tool}, "__"))
-		}
-	}
-	slices.Sort(tools)
-	return args, tools
+	return args
 }

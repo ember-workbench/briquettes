@@ -773,7 +773,6 @@ dialog pre {
 .primary { background:var(--accent); color:var(--bg); border-color:var(--accent); padding:9px 15px; font-weight:600; }
 .primary:hover { background:#c6baff; }
 .new-run { width:100%; margin:18px 0 8px; }
-.view-link { display:block; padding:9px 12px; color:var(--text); background:var(--raised); border-radius:7px; text-decoration:none; font-size:12px; }
 .empty-state { margin:auto; padding:40px 20px; text-align:center; max-width:480px; }
 .empty-state h1 { font-size:21px; }
 .empty-state p { color:var(--muted); margin:12px 0 22px; }

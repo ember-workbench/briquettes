@@ -139,22 +139,45 @@ Configured Claude attempts generate private settings and HTTP MCP JSON, select
 them explicitly with `--settings`, `--setting-sources ''`, `--mcp-config`, and
 `--strict-mcp-config`, and pass the frozen model/effort. The provider credential
 reference supplies `ANTHROPIC_AUTH_TOKEN`; `ANTHROPIC_API_KEY` is explicitly empty.
-Only selected MCP tools are allowed under `dontAsk`, alongside the existing
-built-in read/write policy (read-only reviews exclude Write/Edit). Empty MCP
-selection disables native/checkout MCP discovery. MCP bearer tokens exist only
+Worker `agent.claude` settings control built-in tool availability and permission
+mode. Defaults are `tools: [default]` and `permission_mode: bypassPermissions`,
+for both implementation and review, so native shell and subagent tools are
+available. `tools: []` disables built-ins; a named list selects built-ins. Supported
+permission modes are `bypassPermissions`, `dontAsk`, `acceptEdits`, `auto`, `manual`,
+and `plan`. Restrictive modes may deny tools or require interaction; the factory
+does not answer permission prompts. Review instructions express whether edits
+are appropriate; Claude's `ReadOnly` request does not enforce filesystem access.
+
+Worker `agent.codex` settings control `approval_policy` (`never`, `on-request`,
+`untrusted`), `sandbox_mode` (`danger-full-access`, `workspace-write`, `read-only`),
+and `multi_agent` (boolean). Defaults are `never`, `danger-full-access`, and `true`.
+They apply to both implementation and review, taking precedence over the legacy
+`CODEX_EXTERNAL_SANDBOX` setting and request role for configured executions.
+
+Only the matching harness block is accepted. Execution settings are worker-owned;
+steps cannot override them. Defaults and custom values are copied into frozen
+runtime snapshots, so edits affect new submissions while retries retain policy.
+Previously frozen runtimes without execution settings receive these defaults;
+legacy Codex invocations without a runtime keep their existing sandbox behavior.
+
+MCP selection registers the selected servers and records selected tool metadata.
+Codex additionally filters native MCP tools using `enabled_tools`. Claude bypass
+mode does not enforce a per-tool allowlist within a registered server. Gateway
+permission enforcement is separate planned work; this change does not implement
+it. Empty MCP selection disables native/checkout MCP discovery. MCP bearer tokens exist only
 in the private invocation files and are never part of frozen settings or history.
 
 Model/reasoning metadata is recorded per attempt, with tool/connection selection
 in the existing session-context artifact. Configuration placement alone does not
-hide it from the current agent shell. Approval and sandbox policy remain deployment
+hide it from the current agent shell. Approval and sandbox policy are worker-owned factory
 settings, independent of workflow model and MCP selection. Built-in filesystem and
 shell tools are not controlled by the MCP selection map.
 
 Existing catalogs without worker `agent` settings and previously frozen executions
 without `agent_settings` retain native/environment fallback behavior. Keep native
 mounts until old jobs depending on them have drained. The checked-in factory configuration defines Codex model/provider defaults and
-the coder's Trollee selection directly. Compose supplies credentials and sandbox
-policy; model IDs and provider URLs are edited in `factory.yaml`, rather than
+the coder's Trollee selection directly. Compose supplies credentials and the legacy Codex sandbox fallback; configured
+execution policy, model IDs and provider URLs are edited in `factory.yaml`, rather than
 `CODER_MODEL`, `REVIEWER_MODEL`, or `CODEX_BASE_URL` environment settings. Roll out a supporting application
 image and factory configuration together. The Claude/shared-payload rollout also
 requires migration 000004, which intentionally discards existing API history; see

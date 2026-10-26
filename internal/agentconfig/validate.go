@@ -102,6 +102,9 @@ func Resolve(w Worker, override *Settings, providers map[string]Provider, server
 	if w.Harness != HarnessCodex && w.Harness != HarnessClaude && w.Harness != HarnessMock {
 		return nil, fmt.Errorf("configured agent settings unsupported by harness %q", w.Harness)
 	}
+	if err := validateExecution(w.Harness, w.Claude, w.Codex); err != nil {
+		return nil, err
+	}
 	if err := w.Settings.Validate(); err != nil {
 		return nil, err
 	}
@@ -137,6 +140,14 @@ func Resolve(w Worker, override *Settings, providers map[string]Provider, server
 		return nil, err
 	}
 	r := &Runtime{Harness: w.Harness, Model: selected.Model, ReasoningEffort: selected.ReasoningEffort, Provider: provider, MCPServers: map[string]MCPServer{}}
+	if w.Harness == HarnessClaude {
+		policy := w.Claude.WithDefaults()
+		r.Claude = &policy
+	}
+	if w.Harness == HarnessCodex {
+		policy := w.Codex.WithDefaults()
+		r.Codex = &policy
+	}
 	for name, tools := range selected.Tools {
 		server := servers[name]
 		server.Tools = slices.Clone(tools)
@@ -170,6 +181,9 @@ func validateSelection(selected map[string][]string, servers map[string]MCPServe
 func (r Runtime) Validate() error {
 	if r.Harness != HarnessCodex && r.Harness != HarnessClaude && r.Harness != HarnessMock {
 		return fmt.Errorf("configured agent settings unsupported by harness %q", r.Harness)
+	}
+	if err := validateExecution(r.Harness, r.Claude, r.Codex); err != nil {
+		return err
 	}
 	if r.Harness == HarnessClaude {
 		switch r.ReasoningEffort {

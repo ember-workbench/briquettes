@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 )
 
 const (
@@ -23,18 +25,15 @@ type claudeResult struct {
 	StructuredOutput json.RawMessage `json:"structured_output"`
 }
 
-func (briquettes *Briquettes) runClaude(ctx context.Context, request Request, reviewing bool) (string, error) {
-	tools := "Read,Glob,Grep"
-	if !reviewing {
-		tools += ",Write,Edit"
+func (briquettes *Briquettes) runClaude(ctx context.Context, request Request) (string, error) {
+	var configured *agentconfig.ClaudeOptions
+	if request.Runtime != nil {
+		configured = request.Runtime.Claude
 	}
-	runtimeArgs, mcpTools := claudeRuntimeArgs(request)
-	allowed := tools
-	if len(mcpTools) > 0 {
-		allowed += "," + strings.Join(mcpTools, ",")
-	}
-	args := []string{"--print", "--output-format", "stream-json", "--verbose", "--permission-mode", "dontAsk", "--tools", tools, "--allowedTools", allowed}
-	args = append(args, runtimeArgs...)
+	policy := configured.WithDefaults()
+	args := []string{"--print", "--output-format", "stream-json", "--verbose", "--permission-mode", policy.PermissionMode, "--tools", strings.Join(policy.Tools, ",")}
+	args = append(args, claudeRuntimeArgs(request)...)
+
 	if len(request.ResultSchema) > 0 {
 		args = append(args, "--json-schema", string(request.ResultSchema))
 	}

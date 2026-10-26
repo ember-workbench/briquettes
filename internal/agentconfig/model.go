@@ -24,8 +24,10 @@ type Settings struct {
 
 type Worker struct {
 	Settings
-	Harness  string `json:"harness"`
-	Provider string `json:"provider"`
+	Harness  string         `json:"harness"`
+	Provider string         `json:"provider"`
+	Claude   *ClaudeOptions `json:"claude,omitempty"`
+	Codex    *CodexOptions  `json:"codex,omitempty"`
 }
 
 type Provider struct {
@@ -47,4 +49,6 @@ type Runtime struct {
 	ReasoningEffort string               `json:"reasoning_effort,omitempty"`
 	Provider        Provider             `json:"provider"`
 	MCPServers      map[string]MCPServer `json:"mcp_servers"`
+	Claude          *ClaudeOptions       `json:"claude,omitempty"`
+	Codex           *CodexOptions        `json:"codex,omitempty"`
 }

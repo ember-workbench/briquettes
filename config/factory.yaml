@@ -48,6 +48,10 @@ workers:
       provider: codex
       model: gpt-6.1-sol
       reasoning_effort: medium
+      codex:
+        approval_policy: never
+        sandbox_mode: danger-full-access
+        multi_agent: true
       tools:
         trollee:
           - ListIssues
@@ -62,6 +66,10 @@ workers:
       provider: codex
       model: gpt-6.1-sol
       reasoning_effort: medium
+      codex:
+        approval_policy: never
+        sandbox_mode: danger-full-access
+        multi_agent: true
     queue: factory-v1-reviewer
     revision: "1"
     workspace_owner: reviewer

@@ -66,6 +66,9 @@ func writeRuntimeConfig(dir string, runtime *agentconfig.Runtime) error {
 	}
 	field("model_provider", codexProviderID)
 	field("web_search", "disabled")
+	policy := runtime.Codex.WithDefaults()
+	fmt.Fprintln(&b, "\n[features]")
+	field(codexMultiAgentFeature, *policy.MultiAgent)
 	fmt.Fprintf(&b, "\n[model_providers.%s]\n", codexProviderID)
 	field("name", "Factory provider")
 	field("base_url", strings.TrimRight(runtime.Provider.URL, "/"))

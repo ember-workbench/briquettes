@@ -396,6 +396,41 @@ fallbacks for executions without frozen settings; `AGENT_PASS_ENV` permits extra
 environment variables.
 Each invocation receives a fresh native session home.
 
+Native execution settings are configured per worker in `factory.yaml`, separately
+from the existing MCP `agent.tools` map. For example:
+
+```yaml
+workers:
+  coder:
+    agent:
+      harness: codex
+      provider: codex
+      model: gpt-6.1-sol
+      codex:
+        approval_policy: never
+        sandbox_mode: danger-full-access
+        multi_agent: true
+  reviewer:
+    agent:
+      harness: claude
+      provider: claude
+      model: glm-5.3
+      claude:
+        tools: [default]
+        permission_mode: bypassPermissions
+```
+
+These are the defaults when the matching block is omitted. Implementation and
+review both have normal built-in tools and delegation available. A Claude tool
+list can select named built-ins; `tools: []` disables them. Use Codex
+`sandbox_mode: read-only` when filesystem read-only enforcement is required.
+Claude review instructions do not impose a filesystem sandbox. Settings are
+validated at startup and frozen per execution; workflow steps cannot override
+execution policy. Full access relies on the worker/container boundary. Claude
+bypass mode also bypasses per-tool MCP approvals: gateway authorization is a
+separate concern. See the [configuration contract](docs/workflow-contract.md)
+for supported values, compatibility and precedence.
+
 Templates use `with.instructions.value` for default inline instructions. A named
 repository workflow can replace these under `instructions.<step-id>`; omitted
 steps keep their defaults. Only existing agent steps accept replacements. New

@@ -107,7 +107,7 @@ func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewin
 	}
 
 	if briquettes.config.Backend == BackendClaude {
-		return briquettes.runClaude(ctx, request, reviewing)
+		return briquettes.runClaude(ctx, request)
 	}
 	return briquettes.runCodex(ctx, request, reviewing)
 }

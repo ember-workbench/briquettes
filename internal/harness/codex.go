@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/ember-workbench/briquettes/internal/agentconfig"
 )
 
 const (
@@ -14,9 +16,10 @@ const (
 	codexTempPattern           = "factory-codex-"
 	codexAnswerFile            = "answer.json"
 	codexSchemaFile            = "review-schema.json"
-	codexSandboxFullAccess     = "danger-full-access"
-	codexSandboxReadOnly       = "read-only"
-	codexSandboxWorkspaceWrite = "workspace-write"
+	codexSandboxFullAccess     = agentconfig.CodexSandboxFullAccess
+	codexSandboxReadOnly       = agentconfig.CodexSandboxReadOnly
+	codexSandboxWorkspaceWrite = agentconfig.CodexSandboxWorkspaceWrite
+	codexMultiAgentFeature     = "multi_agent"
 	codexProviderID            = "factory_gateway"
 	codexProviderPrefix        = "model_providers." + codexProviderID + "."
 )
@@ -31,13 +34,28 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 	defer os.RemoveAll(scratch)
 
 	answerPath := filepath.Join(scratch, codexAnswerFile)
+	approval := agentconfig.CodexApprovalNever
+	sandbox := briquettes.codexSandbox(reviewing)
+	if request.Runtime != nil {
+		policy := request.Runtime.Codex.WithDefaults()
+		approval, sandbox = policy.ApprovalPolicy, policy.SandboxMode
+	}
 	args := []string{
-		"-a", "never",
+		"-a", approval,
 		"exec",
 		"--json",
 		"--color", "never",
-		"--sandbox", briquettes.codexSandbox(reviewing),
+		"--sandbox", sandbox,
 		"--output-last-message", answerPath,
+	}
+	if request.Runtime != nil {
+		policy := request.Runtime.Codex.WithDefaults()
+		featureFlag := "--disable"
+		if *policy.MultiAgent {
+			featureFlag = "--enable"
+		}
+		// Explicit CLI selection wins over configuration in a trusted checkout.
+		args = append(args, featureFlag, codexMultiAgentFeature)
 	}
 	args = append(args, briquettes.codexProviderArgs()...)
 

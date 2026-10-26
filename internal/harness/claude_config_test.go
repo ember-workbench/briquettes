@@ -58,7 +58,9 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done"}'
 			require.Contains(t, string(args), "--strict-mcp-config")
 			require.Contains(t, string(args), "--model\nglm-5.3")
 			require.Contains(t, string(args), "--effort\nhigh")
-			require.NotContains(t, string(args), "Write,Edit")
+			require.Contains(t, string(args), "--tools\ndefault\n")
+			require.Contains(t, string(args), "--permission-mode\nbypassPermissions\n")
+			require.NotContains(t, string(args), "--allowedTools")
 			data, err := os.ReadFile(filepath.Join(session, ".claude/mcp.json"))
 			require.NoError(t, err)
 			var config struct {
@@ -71,7 +73,6 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done"}'
 			} else {
 				require.Len(t, config.Servers, 1)
 				require.JSONEq(t, `{"type":"http","url":"https://frozen.example/mcp","headers":{"Authorization":"Bearer mcp-secret"}}`, string(config.Servers["trollee"]))
-				require.Contains(t, string(args), "mcp__trollee__ListIssues")
 			}
 			stat, err := os.Stat(filepath.Join(session, ".claude/mcp.json"))
 			require.NoError(t, err)
