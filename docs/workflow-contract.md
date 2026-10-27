@@ -374,6 +374,14 @@ An agent retry verifies the prepared checkout without fetching or replacing its
 edits. Workers exchange published Git references rather than local paths.
 Durable storage and fencing are deployment responsibilities.
 
+Implementation and review prompts explain that the checkout and branch are
+already prepared: agents work on the current branch and leave changes uncommitted.
+They must not commit, push, open pull requests, create or switch branches
+or worktrees, reset, rebase, or merge the checkout. These Git constraints override
+repository guidance about starting new work; other repository guidance still
+applies. This context is supplied independently of configurable step instructions
+and does not apply to report prompts.
+
 Agents receive a fresh native session for each invocation. New templates use
 inline `with.instructions.value` text; named repository workflows can replace that
 text for individual agent steps. Instructions are resolved before execution and

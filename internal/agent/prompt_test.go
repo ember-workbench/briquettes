@@ -53,3 +53,21 @@ func TestPromptIndependentOfOrchestrationAttempts(t *testing.T) {
 		})
 	}
 }
+
+func TestPromptExplainsPreparedGitContext(t *testing.T) {
+	for _, contract := range []string{"implementation", "review"} {
+		t.Run(contract, func(t *testing.T) {
+			prompt := BuildPrompt(AgentContext{Instructions: "Follow AGENTS.md."}, InvocationContext{ResultContract: contract})
+			require.Contains(t, prompt, "Work on the current branch in the supplied workspace.")
+			require.Contains(t, prompt, "Do not create or switch branches or worktrees, or reset, rebase, or merge the checkout.")
+			require.Contains(t, prompt, "Leave your changes uncommitted. Do not commit, push, or open pull requests.")
+			require.Contains(t, prompt, "These Git instructions take precedence over repository guidance about starting new work; follow the remaining repository guidance.")
+			require.NotContains(t, prompt, "worker")
+			require.NotContains(t, prompt, "factory")
+			require.NotContains(t, prompt, "workflow")
+			require.Contains(t, prompt, "Follow AGENTS.md.")
+		})
+	}
+	prompt := BuildPrompt(AgentContext{}, InvocationContext{ResultContract: "report"})
+	require.NotContains(t, prompt, "Work on the current branch")
+}

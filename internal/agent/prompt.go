@@ -10,7 +10,8 @@ import (
 )
 
 // BuildPrompt describes the response fields and presents the supplied task inputs.
-// Behavioral instructions come from the workflow and its instruction files.
+// Task instructions come from the workflow and its instruction files; prepared
+// checkout constraints describe the execution context for code visits.
 func BuildPrompt(input AgentContext, runtime InvocationContext) string {
 	var b strings.Builder
 	fmt.Fprint(&b, "Response format:\n")
@@ -25,6 +26,9 @@ func BuildPrompt(input AgentContext, runtime InvocationContext) string {
 		fmt.Fprint(&b, "Put the nonblank report content in report.\n")
 	}
 	fmt.Fprintln(&b)
+	if runtime.ResultContract == harness.ResultImplementation || runtime.ResultContract == harness.ResultReview {
+		fmt.Fprint(&b, "Git context:\nThe checkout and working branch are already prepared for this task. Work on the current branch in the supplied workspace.\nDo not create or switch branches or worktrees, or reset, rebase, or merge the checkout.\nLeave your changes uncommitted. Do not commit, push, or open pull requests.\nThese Git instructions take precedence over repository guidance about starting new work; follow the remaining repository guidance.\n\n")
+	}
 	for _, file := range runtime.InstructionFiles {
 		fmt.Fprintf(&b, "Project instruction file (%s):\n%s\n\n", file.Path, file.Content)
 	}
