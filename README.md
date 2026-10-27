@@ -204,8 +204,8 @@ curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost
 REST submission and the UI Run action require no authentication for now.
 Submission returns 202 after Temporal accepts it. Status exposes
 `execution_progress` while running and `execution_result` after completion.
-Exhausted revision visits, exhausted operational retries, and explicit agent
-`blocked`/`failed` responses fail the execution. An explicit `end:<outcome>` route
+Exhausted revision visits and exhausted operational retries fail the execution.
+An explicit `end:<outcome>` route
 still completes normally. Each history entry contains its typed exported results.
 Artifacts download through `/api/jobs/<job_id>/artifacts/<artifact_id>`.
 

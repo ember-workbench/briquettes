@@ -12,9 +12,7 @@
     "code": {
       "type": "string",
       "enum": [
-        "completed",
-        "blocked",
-        "failed"
+        "completed"
       ]
     }
   },

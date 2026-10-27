@@ -158,14 +158,12 @@ when it approves without edits. In this example, CI therefore certifies the inpu
 to review, not the final review commit. The graph ends on approval without another
 CI inspection or automatic merge; an additional gate is a workflow design choice.
 
-An agent can explicitly return `code: blocked` or `code: failed` with its reason
-in `summary`. The activity returns a non-retryable error without saving a failure
-receipt, and the workflow fails rather than automatically invoking the agent
-again. Successful responses still use receipts for recovery. No commit/push or
-partial report publication follows an agent failure. Operational errors use the
-activity retry policy and fail the execution if recovery is exhausted. Review
-rejection (`changes_requested`) remains a normal revision outcome until a visit
-bound is reached.
+Implementation and report agents return `completed`; reviewers return `approved`
+or `changes_requested` with actionable feedback. Successful responses use receipts
+for recovery. Invalid responses and operational errors use the activity retry
+policy and fail the execution if recovery is exhausted. Review rejection
+(`changes_requested`) remains a normal revision outcome until a visit bound is
+reached.
 
 Each new workspace-owning step visit creates its own directory. Preparation,
 agent execution, commit, and push are private activities of one logical code

@@ -296,27 +296,18 @@ are available through bindings. Optional inputs are listed separately.
 | `github.ci.inspect` | `candidate` | — | `pending`, `passed`, `failed` | `candidate`, `checks`, `feedback` |
 
 `result_contract` must be a literal `implementation`, `review`, or `report`.
-Agent JSON responses may include an explicit `code`: `completed` for implementation
-and report, `approved` or `changes_requested` for review, or `blocked`/`failed`
-for any contract. Legacy responses without a code retain their existing behavior;
-review can still supply `approved`, but conflicting normal codes/verdicts are
-rejected. Unknown codes and malformed responses are activity errors.
+Agent JSON responses require an explicit `code`: `completed` for implementation
+and report, or `approved` or `changes_requested` for review. The code is the sole
+review decision. Missing or unknown codes and malformed responses are activity
+errors subject to the configured retry policy.
 
-`blocked` means required access, evidence, tools, or human intervention prevents
-completion; `failed` reports inability to complete the task. Both require a
-nonblank summary within the existing summary limit. The model-facing schemas
-require all fields for strict structured output: failures use empty strings for
-unused commit title, feedback, or report, and a null review verdict. These fields
-carry no success requirement on failure. The decoder also accepts older/minimal
-answers and successful receipts. The activity returns non-retryable `AgentFailure`
-with the code and summary in error details, without saving either an accepted-answer
-or completion receipt. A later manual retry of the same invocation runs the agent
-again, so fixing access or another blocker can change the result. This stops
-automatic retries of an explicit failure; operational failures keep their existing
-retry policies. Successful responses retain their receipt-based recovery.
-Failure codes are not graph outcomes and need no YAML routes. Implementation/review
-stop before commit/push, report does not publish partial content, and previously
-published commits and existing PRs remain available for manual intervention.
+All responses require a nonblank summary within the existing summary limit. The
+model-facing schemas require every field for strict structured output.
+Implementation and review require a valid commit title;
+review rejection requires actionable feedback, and report requires nonblank
+content. Successful responses retain their receipt-based recovery. Operational
+failures keep their existing retry policies, and exhausted retries or revision
+visits fail the execution.
 
 Implementation and review complete through checkout → agent → commit → push.
 Each phase retries independently on the selected worker, using one visit

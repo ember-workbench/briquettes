@@ -38,13 +38,12 @@ func (a *Activities) Review(ctx context.Context, input AgentReviewInput) (AgentR
 	if found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil {
 		return result, err
 	} else if found {
-		return result, agentResultError(result.Outcome, result.Summary)
+		return result, nil
 	}
 
 	var answer struct {
-		Code        string `json:"code,omitempty"`
+		Code        string `json:"code"`
 		Summary     string `json:"summary"`
-		Approved    *bool  `json:"approved"`
 		Feedback    string `json:"feedback"`
 		CommitTitle string `json:"commit_title"`
 	}
@@ -64,21 +63,10 @@ func (a *Activities) Review(ctx context.Context, input AgentReviewInput) (AgentR
 			if err := validateSummary(answer.Summary); err != nil {
 				return err
 			}
-			legacyCode := ""
-			if answer.Approved != nil {
-				legacyCode = OutcomeChangesRequested
-				if *answer.Approved {
-					legacyCode = OutcomeApproved
-				}
-			}
-			outcome, err := resolveResponseCode(answer.Code, legacyCode, OutcomeApproved, OutcomeChangesRequested)
-			if err != nil {
+			if err := validateResponseCode(answer.Code, OutcomeApproved, OutcomeChangesRequested); err != nil {
 				return err
 			}
-			if err := agentResultError(outcome, answer.Summary); err != nil {
-				return err
-			}
-			if (legacyCode != "" && legacyCode != outcome) || (outcome == OutcomeChangesRequested && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > ReviewFeedbackLimit || gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
+			if (answer.Code == OutcomeChangesRequested && strings.TrimSpace(answer.Feedback) == "") || len(answer.Feedback) > ReviewFeedbackLimit || gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
 				return fmt.Errorf("invalid review decision, commit title or feedback")
 			}
 			return accepted.SaveReceipt(ctx, input.Invocation, digest, answer)
@@ -87,21 +75,10 @@ func (a *Activities) Review(ctx context.Context, input AgentReviewInput) (AgentR
 			return result, err
 		}
 	}
-	legacyCode := ""
-	if answer.Approved != nil {
-		legacyCode = OutcomeChangesRequested
-		if *answer.Approved {
-			legacyCode = OutcomeApproved
-		}
-	}
-	outcome, err := resolveResponseCode(answer.Code, legacyCode, OutcomeApproved, OutcomeChangesRequested)
-	if err != nil {
+	if err := validateResponseCode(answer.Code, OutcomeApproved, OutcomeChangesRequested); err != nil {
 		return result, err
 	}
-	result = AgentReviewResult{Outcome: outcome, Summary: answer.Summary, Feedback: answer.Feedback, CommitTitle: answer.CommitTitle}
-	if err := agentResultError(result.Outcome, result.Summary); err != nil {
-		return result, err
-	}
+	result = AgentReviewResult{Outcome: answer.Code, Summary: answer.Summary, Feedback: answer.Feedback, CommitTitle: answer.CommitTitle}
 	if err := a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result); err != nil {
 		return result, err
 	}

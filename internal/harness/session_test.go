@@ -150,9 +150,19 @@ func TestStructuredMockResponses(t *testing.T) {
 		if err := json.Unmarshal([]byte(answer), &result); err != nil {
 			t.Fatal("mock did not satisfy structured response", contract, answer)
 		}
-		key := map[string]string{"implementation": "commit_title", "review": "approved", "report": "report"}[contract]
+		key := map[string]string{"implementation": "commit_title", "review": "feedback", "report": "report"}[contract]
 		if len(result[key]) == 0 {
 			t.Fatal("missing mock output", contract, key)
+		}
+		wantCode := `"completed"`
+		if contract == "review" {
+			wantCode = `"approved"`
+		}
+		if string(result["code"]) != wantCode {
+			t.Fatalf("mock %s code = %s, want %s", contract, result["code"], wantCode)
+		}
+		if _, found := result["approved"]; found {
+			t.Fatal("mock returned removed approved field", contract)
 		}
 	}
 }

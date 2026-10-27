@@ -65,7 +65,7 @@ func (f *fakeHarness) Run(_ context.Context, r harness.Request) (string, error) 
 	if f.response != "" {
 		return f.response, nil
 	}
-	return `{"summary":"implemented","commit_title":"fix: task"}`, nil
+	return `{"code":"completed","summary":"implemented","commit_title":"fix: task"}`, nil
 }
 
 func agentFixture(t *testing.T) (*Activities, *fakeHarness, ImplementationInput) {
@@ -135,7 +135,7 @@ func TestNewAgentVisitUsesFreshWorkspace(t *testing.T) {
 
 func TestReportDoesNotRequireGit(t *testing.T) {
 	a, fake, input := agentFixture(t)
-	fake.response = `{"summary":"triaged","report":"investigation details"}`
+	fake.response = `{"code":"completed","summary":"triaged","report":"investigation details"}`
 	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	report.ResultContract = "report"
 	result, err := a.Report(context.Background(), report)
@@ -154,7 +154,7 @@ func TestAgentRejectsWrongModeAndMessage(t *testing.T) {
 		t.Fatal("wrong mode accepted")
 	}
 	input.ResultContract = "implementation"
-	for _, response := range []string{`{"summary":"done"}`, `{"summary":"done","commit_message":"fix: old"}`, `{"summary":"done","commit_title":"fix: one\ntwo"}`} {
+	for _, response := range []string{`{"code":"completed","summary":"done"}`, `{"code":"completed","summary":"done","commit_message":"fix: old"}`, `{"code":"completed","summary":"done","commit_title":"fix: one\ntwo"}`} {
 		fake.response = response
 		if _, err := a.Implement(context.Background(), input); err == nil {
 			t.Fatal("invalid commit title accepted", response)
@@ -165,7 +165,7 @@ func TestAgentRejectsWrongModeAndMessage(t *testing.T) {
 func TestReviewDoesNotPrepareMissingCheckout(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	a.Checkouts = &gitops.Client{}
-	fake.response = `{"commit_title":"fix: review","summary":"reviewed","approved":true}`
+	fake.response = `{"code":"approved","commit_title":"fix: review","summary":"reviewed"}`
 	review := AgentReviewInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	review.ResultContract = "review"
 	review.Candidate = &gitops.CandidateRef{Commit: "candidate"}
@@ -209,13 +209,13 @@ func TestReviewValidatesDecisionAndCandidateChecks(t *testing.T) {
 		t.Fatal("mismatched CI accepted")
 	}
 	review.Checks.CandidateCommit = review.Candidate.Commit
-	for _, response := range []string{`{"commit_title":"fix: review","summary":"reviewed","approved":false,"feedback":""}`, `{"summary":"reviewed","feedback":"fix"}`, `{"summary":"reviewed","approved":true,"commit_message":"fix: old"}`, `{"summary":"reviewed","approved":true,"commit_title":"fix: one\ntwo"}`, `not json`} {
+	for _, response := range []string{`{"code":"changes_requested","commit_title":"fix: review","summary":"reviewed","feedback":""}`, `{"code":"approved","summary":"reviewed","commit_message":"fix: old"}`, `{"code":"approved","summary":"reviewed","commit_title":"fix: one\ntwo"}`, `not json`} {
 		fake.response = response
 		if _, err := a.Review(context.Background(), review); err == nil {
 			t.Fatal("invalid decision accepted", response)
 		}
 	}
-	fake.response = `{"commit_title":"fix: review","summary":"reviewed","approved":false,"feedback":"fix correctness"}`
+	fake.response = `{"code":"changes_requested","commit_title":"fix: review","summary":"reviewed","feedback":"fix correctness"}`
 	out, err := a.Review(context.Background(), review)
 	if err != nil || out.Outcome != "changes_requested" {
 		t.Fatal(out, err)
@@ -250,7 +250,7 @@ func (h *notesHarness) Run(_ context.Context, r harness.Request) (string, error)
 	if h.calls == 1 {
 		return "", errors.New("interrupted review")
 	}
-	return `{"commit_title":"fix: review","summary":"reviewed","approved":true,"feedback":""}`, nil
+	return `{"code":"approved","commit_title":"fix: review","summary":"reviewed","feedback":""}`, nil
 }
 func TestReviewPreservesNotesAcrossRetryAndCandidateReplacement(t *testing.T) {
 	a, _, review, checkout, remote := reviewFixture(t)
@@ -351,7 +351,7 @@ func (h *editingReviewHarness) Run(_ context.Context, request harness.Request) (
 	if data, err := os.ReadFile(file); err != nil || string(data) != "reviewer change" {
 		return "", errors.New("partial reviewer edits lost")
 	}
-	return `{"summary":"fixed finding","approved":false,"feedback":"finish follow-up","commit_title":"fix: review finding"}`, nil
+	return `{"code":"changes_requested","summary":"fixed finding","feedback":"finish follow-up","commit_title":"fix: review finding"}`, nil
 }
 
 func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
@@ -410,7 +410,7 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 
 func TestReportVisitsHaveFreshDirectories(t *testing.T) {
 	a, fake, input := agentFixture(t)
-	fake.response = `{"summary":"done","report":"details"}`
+	fake.response = `{"code":"completed","summary":"done","report":"details"}`
 	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	report.ResultContract = "report"
 	_, err := a.Report(context.Background(), report)

@@ -37,3 +37,19 @@ func TestBuildPromptTaskDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestPromptIndependentOfOrchestrationAttempts(t *testing.T) {
+	for _, contract := range []string{"implementation", "review", "report"} {
+		t.Run(contract, func(t *testing.T) {
+			input := AgentContext{TaskTitle: "Fix login", Feedback: "Handle expired sessions"}
+			runtime := InvocationContext{Workspace: "/workspace", Notes: "/workspace/notes.md", ResultContract: contract, Visit: 1, Attempt: 1}
+			first := BuildPrompt(input, runtime)
+			runtime.Visit = 3
+			runtime.Attempt = 2
+			require.Equal(t, first, BuildPrompt(input, runtime), "orchestration counters must not affect task instructions")
+			require.Contains(t, first, "/workspace")
+			require.Contains(t, first, "/workspace/notes.md")
+			require.Contains(t, first, "Handle expired sessions")
+		})
+	}
+}

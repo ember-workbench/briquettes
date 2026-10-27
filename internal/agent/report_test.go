@@ -30,7 +30,7 @@ func TestReportRecoversAcceptedContent(t *testing.T) { testReportRecovery(t, tru
 func TestReportLostUploadResponse(t *testing.T)      { testReportRecovery(t, false, true) }
 func testReportRecovery(t *testing.T, offline, loseReply bool) {
 	a, fake, input := agentFixture(t)
-	fake.response = `{"summary":"accepted","report":"exact markdown\n9007199254740993"}`
+	fake.response = `{"code":"completed","summary":"accepted","report":"exact markdown\n9007199254740993"}`
 	remote, err := artifact.New(t.TempDir())
 	require.NoError(t, err)
 	publisher := &reportPublisher{store: remote, offline: offline, loseReply: loseReply}
@@ -80,7 +80,7 @@ func (s *failingCompletion) SaveReceipt(ctx context.Context, inv execution.Invoc
 }
 func TestReportReceiptFailureAfterUploadDoesNotRepeatModel(t *testing.T) {
 	a, fake, input := agentFixture(t)
-	fake.response = `{"summary":"accepted","report":"markdown"}`
+	fake.response = `{"code":"completed","summary":"accepted","report":"markdown"}`
 	receipts := &failingCompletion{ReceiptStore: a.Receipts, fail: true}
 	a.Receipts = receipts
 	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}

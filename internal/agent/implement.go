@@ -29,7 +29,7 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 	if found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil {
 		return result, err
 	} else if found {
-		return result, agentResultError(result.Outcome, result.Summary)
+		return result, nil
 	}
 	// Preserve answer acceptance independently of the completion receipt store.
 	accepted, err := artifact.New(filepath.Join(lease.Dir(), acceptedImplementationsDirectory))
@@ -37,7 +37,7 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 		return result, err
 	}
 	var answer struct {
-		Code        string `json:"code,omitempty"`
+		Code        string `json:"code"`
 		Summary     string `json:"summary"`
 		CommitTitle string `json:"commit_title"`
 	}
@@ -50,14 +50,10 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 			if err := decodeResponse(response, &answer); err != nil {
 				return err
 			}
-			code, err := resolveResponseCode(answer.Code, OutcomeCompleted, OutcomeCompleted)
-			if err != nil {
+			if err := validateResponseCode(answer.Code, OutcomeCompleted); err != nil {
 				return err
 			}
 			if err := validateSummary(answer.Summary); err != nil {
-				return err
-			}
-			if err := agentResultError(code, answer.Summary); err != nil {
 				return err
 			}
 			if gitops.ValidateCommitTitle(answer.CommitTitle) != nil {
@@ -69,14 +65,10 @@ func (a *Activities) Implement(ctx context.Context, input ImplementationInput) (
 			return result, err
 		}
 	}
-	code, err := resolveResponseCode(answer.Code, OutcomeCompleted, OutcomeCompleted)
-	if err != nil {
+	if err := validateResponseCode(answer.Code, OutcomeCompleted); err != nil {
 		return result, err
 	}
-	result = ImplementationResult{Outcome: code, Summary: answer.Summary, CommitTitle: answer.CommitTitle}
-	if err := agentResultError(result.Outcome, result.Summary); err != nil {
-		return result, err
-	}
+	result = ImplementationResult{Outcome: answer.Code, Summary: answer.Summary, CommitTitle: answer.CommitTitle}
 	if err := a.Receipts.SaveReceipt(ctx, input.Invocation, digest, result); err != nil {
 		return result, err
 	}

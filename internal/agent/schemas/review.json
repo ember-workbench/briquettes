@@ -6,12 +6,6 @@
       "minLength": 1,
       "maxLength": 16384
     },
-    "approved": {
-      "type": [
-        "boolean",
-        "null"
-      ]
-    },
     "feedback": {
       "type": "string"
     },
@@ -22,16 +16,13 @@
       "type": "string",
       "enum": [
         "approved",
-        "changes_requested",
-        "blocked",
-        "failed"
+        "changes_requested"
       ]
     }
   },
   "additionalProperties": false,
   "required": [
     "summary",
-    "approved",
     "feedback",
     "commit_title",
     "code"

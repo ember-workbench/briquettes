@@ -14,7 +14,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 )
 
-func failureFixture(t *testing.T, contract string) (*Activities, *fakeHarness, func() (string, error), func() bool) {
+func responseFixture(t *testing.T, contract string) (*Activities, *fakeHarness, func() (string, error), func() bool) {
 	t.Helper()
 	ctx := context.Background()
 	var a *Activities
@@ -51,51 +51,43 @@ func failureFixture(t *testing.T, contract string) (*Activities, *fakeHarness, f
 	return a, fake, call, receipt
 }
 
-func TestAgentFailureDoesNotSaveReceiptAndManualRetryRunsAgent(t *testing.T) {
+func TestAgentRejectsInvalidCodesWithoutSavingReceipts(t *testing.T) {
 	for _, contract := range []string{"implementation", "review", "report"} {
-		for _, code := range []string{"blocked", "failed"} {
+		for _, code := range []string{"blocked", "failed", "", "missing"} {
 			t.Run(contract+"/"+code, func(t *testing.T) {
-				a, fake, call, receipt := failureFixture(t, contract)
-				// A failure must not depend on completion receipt storage being writable.
-				receipts := &failingCompletion{ReceiptStore: a.Receipts, fail: true}
-				a.Receipts = receipts
-				fake.response = fmt.Sprintf(`{"code":%q,"summary":"GitHub access is unavailable"}`, code)
-				_, err := call()
-				var app *temporal.ApplicationError
-				require.ErrorAs(t, err, &app)
-				require.Equal(t, "AgentFailure", app.Type())
-				require.True(t, app.NonRetryable())
-				var details FailureDetails
-				require.NoError(t, app.Details(&details))
-				require.Equal(t, code, details.Code)
-				require.Equal(t, "GitHub access is unavailable", details.Summary)
-				require.False(t, receipt(), "failure must not create a completion receipt")
-				receipts.fail = false
-				// Once access is fixed, retrying the exact same invocation must run again.
-				success := "completed"
+				_, fake, call, receipt := responseFixture(t, contract)
+				answer := map[string]any{"code": code, "summary": "Local checks unavailable", "commit_title": "fix: task"}
 				switch contract {
-				case "implementation":
-					fake.response = `{"code":"completed","summary":"Access fixed","commit_title":"fix: task"}`
 				case "review":
-					success = "approved"
-					fake.response = `{"code":"approved","summary":"Access fixed","feedback":"","commit_title":"fix: review"}`
+					answer["feedback"] = "Fix the handler"
 				case "report":
-					fake.response = `{"code":"completed","summary":"Access fixed","report":"Findings"}`
+					delete(answer, "commit_title")
+					answer["report"] = "Findings"
 				}
-				outcome, err := call()
+				if code == "missing" {
+					delete(answer, "code")
+					code = ""
+				}
+				response, err := json.Marshal(answer)
 				require.NoError(t, err)
-				require.Equal(t, success, outcome)
-				require.Len(t, fake.requests, 2, "neither an accepted-answer nor completion receipt may cache failure")
-				require.True(t, receipt(), "successful retry still saves a receipt")
-				_, err = call()
-				require.NoError(t, err)
-				require.Len(t, fake.requests, 2, "successful result recovery must still avoid repeating agent work")
+				fake.response = string(response)
+				for range 2 {
+					_, err = call()
+					require.ErrorContains(t, err, fmt.Sprintf("invalid agent response code %q", code))
+					var app *temporal.ApplicationError
+					if temporal.IsApplicationError(err) {
+						require.ErrorAs(t, err, &app)
+						require.False(t, app.NonRetryable())
+					}
+					require.False(t, receipt(), "invalid responses must not create a completion receipt")
+				}
+				require.Len(t, fake.requests, 2, "invalid responses must not create an accepted-answer receipt")
 			})
 		}
 	}
 }
 
-func TestReviewCodeReplacesVerdictWithoutChangingRevisionOutcome(t *testing.T) {
+func TestReviewCodeAloneDeterminesRevisionOutcome(t *testing.T) {
 	for _, code := range []string{"approved", "changes_requested"} {
 		t.Run(code, func(t *testing.T) {
 			a, fake, input, _, _ := reviewFixture(t)
@@ -107,22 +99,24 @@ func TestReviewCodeReplacesVerdictWithoutChangingRevisionOutcome(t *testing.T) {
 	}
 }
 
-func TestReviewRejectsCodeConflictingWithVerdict(t *testing.T) {
-	a, fake, input, _, _ := reviewFixture(t)
-	fake.response = `{"code":"approved","approved":false,"summary":"Reviewed","feedback":"Fix the bug","commit_title":"fix: review"}`
-	_, err := a.Review(context.Background(), input)
-	require.Error(t, err)
+func TestReviewRejectsRemovedApprovedField(t *testing.T) {
+	for _, approved := range []bool{true, false} {
+		a, fake, input, _, _ := reviewFixture(t)
+		fake.response = fmt.Sprintf(`{"code":"approved","approved":%t,"summary":"Reviewed","feedback":"","commit_title":"fix: review"}`, approved)
+		_, err := a.Review(context.Background(), input)
+		require.ErrorContains(t, err, `unknown field "approved"`)
+	}
 }
 
-func TestAgentRejectsInvalidFailureResponseWithoutSavingReceipt(t *testing.T) {
+func TestAgentRejectsMalformedResponseWithoutSavingReceipt(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	report.ResultContract = "report"
 	for _, response := range []string{
 		`{"code":"unknown","summary":"reason","report":"details"}`,
-		`{"code":"blocked","summary":" "}`,
-		`{"code":"blocked"}`,
-		`{"code":"blocked","summary":"reason","unexpected":true}`,
+		`{"code":"completed","summary":" ","report":"Findings"}`,
+		`{"code":"completed","report":"Findings"}`,
+		`{"code":"completed","summary":"reason","report":"Findings","unexpected":true}`,
 	} {
 		fake.response = response
 		_, err := a.Report(context.Background(), report)
@@ -130,7 +124,7 @@ func TestAgentRejectsInvalidFailureResponseWithoutSavingReceipt(t *testing.T) {
 		var app *temporal.ApplicationError
 		if temporal.IsApplicationError(err) {
 			require.ErrorAs(t, err, &app)
-			require.False(t, app.NonRetryable(), "malformed responses must not become accepted failures")
+			require.False(t, app.NonRetryable(), "malformed responses must remain retryable")
 		}
 		digest, err := artifact.InputDigest(report)
 		require.NoError(t, err)
@@ -141,7 +135,7 @@ func TestAgentRejectsInvalidFailureResponseWithoutSavingReceipt(t *testing.T) {
 	}
 }
 
-func TestBlockedReportDoesNotPublishContent(t *testing.T) {
+func TestInvalidReportCodeDoesNotPublishContent(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	fake.response = `{"code":"blocked","summary":"Need human assistance","report":"partial content"}`
 	storeRoot := t.TempDir()
@@ -151,8 +145,7 @@ func TestBlockedReportDoesNotPublishContent(t *testing.T) {
 	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	report.ResultContract = "report"
 	_, err = a.Report(context.Background(), report)
-	var app *temporal.ApplicationError
-	require.ErrorAs(t, err, &app)
+	require.ErrorContains(t, err, `invalid agent response code "blocked"`)
 	_, err = os.Stat(filepath.Join(storeRoot, report.JobID, "objects"))
-	require.True(t, os.IsNotExist(err), "blocked reports must not publish partial content")
+	require.True(t, os.IsNotExist(err), "invalid reports must not publish partial content")
 }

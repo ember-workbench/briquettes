@@ -71,7 +71,7 @@ func TestActivityPassesRuntimeToHarnessAndCapture(t *testing.T) {
 	input.Runtime = &agentconfig.Runtime{Harness: "codex", Model: "frozen", ReasoningEffort: "high", Provider: agentconfig.Provider{URL: "https://gateway.example/v1", APIKeyEnv: "MODEL_KEY"}, MCPServers: map[string]agentconfig.MCPServer{"trollee": {URL: "https://gateway.example/mcp", Tools: []string{"ListIssues"}}}}
 	report := ReportInput{Invocation: input.Invocation, AgentContext: input.AgentContext}
 	report.ResultContract = "report"
-	fake.response = `{"summary":"done","report":"findings"}`
+	fake.response = `{"code":"completed","summary":"done","report":"findings"}`
 	_, err = a.Report(context.Background(), report)
 	require.NoError(t, err)
 	require.Len(t, fake.requests, 1)

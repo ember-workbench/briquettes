@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/harness"
@@ -38,6 +39,21 @@ func decodeResponse(text string, out any) error {
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
 		return fmt.Errorf("agent returned multiple JSON values")
+	}
+	return nil
+}
+
+// validateResponseCode rejects codes outside the selected contract.
+func validateResponseCode(code string, allowed ...string) error {
+	if !slices.Contains(allowed, code) {
+		return fmt.Errorf("invalid agent response code %q", code)
+	}
+	return nil
+}
+
+func validateSummary(summary string) error {
+	if strings.TrimSpace(summary) == "" || len(summary) > SummaryLimit {
+		return fmt.Errorf("agent needs a nonblank summary within %d bytes", SummaryLimit)
 	}
 	return nil
 }

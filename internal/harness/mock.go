@@ -8,6 +8,11 @@ import (
 	"path/filepath"
 )
 
+const (
+	mockCompletedCode = "completed"
+	mockApprovedCode  = "approved"
+)
+
 // The mock changes only the harness invocation. Temporal, filesystem snapshots,
 // acceptance checks, review decisions, and the revision loop still execute.
 //
@@ -28,23 +33,25 @@ func runStructuredMock(request Request) (string, error) {
 			return "", err
 		}
 		data, err := json.Marshal(struct {
+			Code        string `json:"code"`
 			Summary     string `json:"summary"`
 			CommitTitle string `json:"commit_title"`
-		}{"Implemented the fixture task", "fix: implement slugify requirements"})
+		}{mockCompletedCode, "Implemented the fixture task", "fix: implement slugify requirements"})
 		return string(data), err
 	case ResultReview:
 		data, err := json.Marshal(struct {
+			Code        string `json:"code"`
 			Summary     string `json:"summary"`
-			Approved    bool   `json:"approved"`
 			Feedback    string `json:"feedback"`
 			CommitTitle string `json:"commit_title"`
-		}{"Reviewed the candidate", true, "Mock review approved the candidate after CI.", "fix: address review findings"})
+		}{mockApprovedCode, "Reviewed the candidate", "Mock review approved the candidate after CI.", "fix: address review findings"})
 		return string(data), err
 	case ResultReport:
 		data, err := json.Marshal(struct {
+			Code    string `json:"code"`
 			Summary string `json:"summary"`
 			Report  string `json:"report"`
-		}{"Investigation completed", "Mock investigation report from explicit task context."})
+		}{mockCompletedCode, "Investigation completed", "Mock investigation report from explicit task context."})
 		return string(data), err
 	default:
 		return "", fmt.Errorf("unsupported mock result contract %s", request.ResultContract)

@@ -27,7 +27,7 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 	if found, err := a.Receipts.LoadReceipt(ctx, input.Invocation, digest, &result); err != nil {
 		return result, err
 	} else if found {
-		return result, agentResultError(result.Outcome, result.Summary)
+		return result, nil
 	}
 
 	if a.Publisher == nil {
@@ -38,7 +38,7 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 		return result, err
 	}
 	var answer struct {
-		Code    string `json:"code,omitempty"`
+		Code    string `json:"code"`
 		Summary string `json:"summary"`
 		Report  string `json:"report"`
 	}
@@ -51,14 +51,10 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 			if err := decodeResponse(response, &answer); err != nil {
 				return err
 			}
-			code, err := resolveResponseCode(answer.Code, OutcomeCompleted, OutcomeCompleted)
-			if err != nil {
+			if err := validateResponseCode(answer.Code, OutcomeCompleted); err != nil {
 				return err
 			}
 			if err := validateSummary(answer.Summary); err != nil {
-				return err
-			}
-			if err := agentResultError(code, answer.Summary); err != nil {
 				return err
 			}
 			if strings.TrimSpace(answer.Report) == "" {
@@ -70,13 +66,8 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 			return result, err
 		}
 	}
-	code, err := resolveResponseCode(answer.Code, OutcomeCompleted, OutcomeCompleted)
-	if err != nil {
+	if err := validateResponseCode(answer.Code, OutcomeCompleted); err != nil {
 		return result, err
-	}
-	if isFailureCode(code) {
-		result = ReportResult{Outcome: code, Summary: answer.Summary}
-		return result, agentResultError(result.Outcome, result.Summary)
 	}
 	ref, err := a.Publisher.Put(ctx, input.JobID, reportMediaType, strings.NewReader(answer.Report))
 	if err != nil {

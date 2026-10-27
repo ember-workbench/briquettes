@@ -71,14 +71,14 @@ func TestCodeVisitsPublishReviewerChangesIntoFreshCoder(t *testing.T) {
 				require.True(t, os.IsNotExist(err))
 			}
 			require.NoError(t, os.WriteFile(filepath.Join(r.Repo, "code.txt"), []byte("implementation"), 0600))
-			return `{"summary":"implemented","commit_title":"fix: implementation"}`, nil
+			return `{"code":"completed","summary":"implemented","commit_title":"fix: implementation"}`, nil
 		case "review":
 			reviewCalls++
 			if reviewCalls == 1 {
 				require.NoError(t, os.WriteFile(filepath.Join(r.Repo, "review.txt"), []byte("reviewer change"), 0600))
-				return `{"summary":"fixed review finding","approved":false,"feedback":"finish follow-up","commit_title":"fix: review"}`, nil
+				return `{"code":"changes_requested","summary":"fixed review finding","feedback":"finish follow-up","commit_title":"fix: review"}`, nil
 			}
-			return `{"summary":"approved","approved":true,"feedback":"","commit_title":"review: approved"}`, nil
+			return `{"code":"approved","summary":"approved","feedback":"","commit_title":"review: approved"}`, nil
 		default:
 			return "", errors.New("unexpected agent mode")
 		}

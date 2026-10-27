@@ -40,7 +40,6 @@ func TestImplementationLoadsArbitraryInstructionFilesInOrderOnRetry(t *testing.T
 	require.NotContains(t, retry, "shared project guidance")
 	require.Contains(t, retry, input.Instructions)
 	require.Contains(t, retry, input.TaskTitle)
-	require.Contains(t, retry, "Execution protocol:")
 }
 
 func TestReviewLoadsInstructionsFromCandidateCheckout(t *testing.T) {
@@ -69,7 +68,7 @@ func TestReviewLoadsInstructionsFromCandidateCheckout(t *testing.T) {
 	review.Workspace = nextWorkspace
 	review.Candidate = &next
 	review.InstructionFiles = []string{".midnight/workflows/software-change/review-guide.txt"}
-	fake.response = `{"commit_title":"fix: review","summary":"reviewed","approved":true}`
+	fake.response = `{"code":"approved","commit_title":"fix: review","summary":"reviewed"}`
 	_, err = a.Review(context.Background(), review)
 	require.NoError(t, err)
 	require.Len(t, fake.requests, 1)
