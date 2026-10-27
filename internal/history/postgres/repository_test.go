@@ -49,57 +49,44 @@ func testDatabase(t *testing.T) (*pgxpool.Pool, string) {
 }
 
 func source(id string) history.Record {
-	return history.Record{EnvelopeVersion: 1, ID: id, Correlation: history.Correlation{JobID: "job"}, Source: "worker", Format: "output.chunk", FormatVersion: "1", CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 123, time.UTC), Sequence: 1, Body: history.InlineBody([]byte{0xff, 0, 10, 0x80})}
+	return history.Record{EnvelopeVersion: 1, ID: id, Correlation: history.Correlation{RunID: "job"}, Source: "worker", Format: "output.chunk", FormatVersion: "1", CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 123, time.UTC), Sequence: 1, Body: history.InlineBody([]byte{0xff, 0, 10, 0x80})}
 }
 
-func TestInitialMigrationsPreserveExistingEvidence(t *testing.T) {
+func TestRunMigrationResetsHistoryAndKeepsCursor(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
-	require.Error(t, migrations.CheckSchema(ctx, pool))
+	require.NoError(t, migrations.Run(ctx, dsn, 4))
+	_, err := pool.Exec(ctx, "INSERT INTO jobs(id,recorded_cursor) VALUES('old-run',19)")
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, "UPDATE history_publication SET value=19 WHERE singleton")
+	require.NoError(t, err)
 	require.NoError(t, migrations.Run(ctx, dsn, 1))
-	repo := New(pool)
-	record := source("first")
-	record.ExecutionID = history.ExecutionID("namespace", "job", "run")
-	record.Provider = &history.ProviderReference{Namespace: "namespace", WorkflowID: "job", RunID: "run"}
-	require.NoError(t, repo.Ingest(ctx, []history.Record{record}))
-	require.NoError(t, repo.Publish(ctx, "first", 0, 1, "processed", "", history.TransformResult{Events: []history.Event{{Type: "example", Payload: json.RawMessage(`{"preserved":true}`)}}}))
-	_, err := pool.Exec(ctx, `INSERT INTO collector_executions(execution_id,job_id,namespace,run_id,last_event_id) VALUES(@execution_id,@job_id,@namespace,@run_id,@last_event_id)`, pgx.StrictNamedArgs{"execution_id": record.ExecutionID, "job_id": "job", "namespace": "namespace", "run_id": "run", "last_event_id": 17})
-	require.NoError(t, err)
-	require.NoError(t, migrations.Run(ctx, dsn, 2))
-	require.Error(t, migrations.CheckSchema(ctx, pool), "version 3 predates the explicit history reset")
-	before, err := repo.Record(ctx, "job", "first")
-	require.NoError(t, err)
-	require.Equal(t, []byte{0xff, 0, 10, 0x80}, *before.Record.Body.Inline)
-	require.Equal(t, "processed", before.Processing.Status)
+	require.NoError(t, migrations.CheckSchema(ctx, pool))
+	var count, cursor int
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM runs").Scan(&count))
+	require.Zero(t, count)
+	require.NoError(t, pool.QueryRow(ctx, "SELECT value FROM history_publication WHERE singleton").Scan(&cursor))
+	require.Equal(t, 19, cursor)
 	require.NoError(t, migrations.Run(ctx, dsn, -1))
-	require.Error(t, migrations.CheckSchema(ctx, pool))
-	require.NoError(t, migrations.Run(ctx, dsn, 1))
-	after, err := repo.Record(ctx, "job", "first")
-	require.NoError(t, err)
-	require.Equal(t, before, after)
-	page, err := repo.Events(ctx, history.Filter{JobID: "job", IncludeRaw: true, Limit: 100})
-	require.NoError(t, err)
-	require.Len(t, page.Items, 1)
-	var checkpoint int64
-	require.NoError(t, pool.QueryRow(ctx, "SELECT last_event_id FROM collector_executions").Scan(&checkpoint))
-	require.Equal(t, int64(17), checkpoint)
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM jobs").Scan(&count))
+	require.Zero(t, count)
 }
 
 func TestReprocessingSelectsOneGeneration(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	require.NoError(t, repo.Ingest(ctx, []history.Record{source("record")}))
 	require.NoError(t, repo.Publish(ctx, "record", 0, 1, "processed", "", history.TransformResult{Events: []history.Event{{Type: "usage", Payload: json.RawMessage(`{"input_tokens":10}`)}}}))
 	require.NoError(t, repo.Reprocess(ctx, "record"))
 	require.NoError(t, repo.Publish(ctx, "record", 1, 2, "processed", "", history.TransformResult{Events: []history.Event{{Type: "usage", Payload: json.RawMessage(`{"input_tokens":20}`)}}}))
-	page, err := repo.Events(ctx, history.Filter{JobID: "job", Limit: 100})
+	page, err := repo.Events(ctx, history.Filter{RunID: "job", Limit: 100})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	require.JSONEq(t, `{"input_tokens":20}`, string(page.Items[0].Payload))
 	require.NoError(t, repo.Publish(ctx, "record", 2, 3, "failed", "bad parser", history.TransformResult{}))
-	retained, err := repo.Events(ctx, history.Filter{JobID: "job", Limit: 100})
+	retained, err := repo.Events(ctx, history.Filter{RunID: "job", Limit: 100})
 	require.NoError(t, err)
 	require.Equal(t, page.Items, retained.Items)
 	detail, err := repo.Record(ctx, "job", "record")
@@ -122,7 +109,7 @@ func TestIngestIsAtomicIdempotentAndPreservesBytes(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	original := source("original")
 	require.NoError(t, repo.Ingest(ctx, []history.Record{original}))
 	require.NoError(t, repo.Ingest(ctx, []history.Record{original, original}))
@@ -145,7 +132,7 @@ func TestPublicationSerializesCommitOrder(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	require.NoError(t, repo.Ingest(ctx, []history.Record{source("one"), source("two")}))
 	first, err := pool.Begin(ctx)
 	require.NoError(t, err)
@@ -165,12 +152,12 @@ func TestPublicationSerializesCommitOrder(t *testing.T) {
 	}
 	require.NoError(t, first.Commit(ctx))
 	require.NoError(t, <-done)
-	page, err := repo.Events(ctx, history.Filter{JobID: "job", IncludeRaw: true, Limit: 100})
+	page, err := repo.Events(ctx, history.Filter{RunID: "job", IncludeRaw: true, Limit: 100})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	require.Equal(t, "two", page.Items[0].SourceRecordID)
 	require.NotEqual(t, "0", page.NextCursor)
-	empty, err := repo.Events(ctx, history.Filter{JobID: "job", IncludeRaw: true, After: parseCursor(t, page.NextCursor), Limit: 100})
+	empty, err := repo.Events(ctx, history.Filter{RunID: "job", IncludeRaw: true, After: parseCursor(t, page.NextCursor), Limit: 100})
 	require.NoError(t, err)
 	require.Empty(t, empty.Items)
 }

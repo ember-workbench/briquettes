@@ -206,7 +206,7 @@ func (s *Session) markDegraded(err error) {
 	s.degraded = true
 	s.diagnostic = err.Error()
 	if changed {
-		slog.ErrorContext(s.ctx, "agent history capture degraded", "job_id", s.correlation.JobID, "session_id", s.correlation.SessionID, "error", err)
+		slog.ErrorContext(s.ctx, "agent history capture degraded", "run_id", s.correlation.RunID, "session_id", s.correlation.SessionID, "error", err)
 	}
 }
 

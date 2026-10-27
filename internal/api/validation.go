@@ -21,12 +21,12 @@ const (
 	requestBodyLimit    = 1 << 20
 	jsonMediaType       = "application/json"
 	contentTypeHeader   = "Content-Type"
-	jobsPath            = wire.JobsPath
+	runsPath            = wire.RunsPath
 	serviceInfoPath     = wire.ServiceInfoPath
 	schemaMaxItemsField = "maxItems"
 )
 
-func newRESTHandler(jobs Jobs, config Config) http.Handler {
+func newRESTHandler(runs Runs, config Config) http.Handler {
 	spec, err := wire.GetSpec()
 	if err != nil {
 		panic(fmt.Errorf("load embedded REST contract: %w", err))
@@ -50,7 +50,7 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 		ErrorHandlerWithOpts: func(ctx context.Context, err error, w http.ResponseWriter, r *http.Request, _ requestvalidator.ErrorHandlerOpts) {
 			status := http.StatusBadRequest
 			var schemaErr *openapi3.SchemaError
-			if r.URL.Path == historyIngestPath && errors.As(err, &schemaErr) && schemaErr.SchemaField == schemaMaxItemsField {
+			if r.URL.Path == eventsPath && errors.As(err, &schemaErr) && schemaErr.SchemaField == schemaMaxItemsField {
 				status = http.StatusRequestEntityTooLarge
 			}
 			writeError(ctx, w, status, fmt.Errorf("invalid request: %w", err))
@@ -81,7 +81,7 @@ func newRESTHandler(jobs Jobs, config Config) http.Handler {
 			}
 		})
 	}
-	strict := wire.NewStrictHandlerWithOptions(&restServer{jobs: jobs, config: config}, nil, wire.StrictHTTPServerOptions{
+	strict := wire.NewStrictHandlerWithOptions(&restServer{runs: runs, config: config}, nil, wire.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			writeError(r.Context(), w, http.StatusBadRequest, err)
 		},
@@ -120,12 +120,12 @@ func requestCompatibility(next http.Handler) http.Handler {
 			next.ServeHTTP(w, request)
 			return
 		}
-		if r.Method != http.MethodPost || (r.URL.Path != jobsPath && r.URL.Path != historyIngestPath) {
+		if r.Method != http.MethodPost || (r.URL.Path != runsPath && r.URL.Path != eventsPath) {
 			next.ServeHTTP(w, r)
 			return
 		}
 		limit := int64(requestBodyLimit)
-		if r.URL.Path == historyIngestPath {
+		if r.URL.Path == eventsPath {
 			limit = history.HTTPBodyLimit
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
@@ -133,7 +133,7 @@ func requestCompatibility(next http.Handler) http.Handler {
 		if err := decoder.Decode(&body); err != nil {
 			status := http.StatusBadRequest
 			var tooLarge *http.MaxBytesError
-			if r.URL.Path == historyIngestPath && errors.As(err, &tooLarge) {
+			if r.URL.Path == eventsPath && errors.As(err, &tooLarge) {
 				status = http.StatusRequestEntityTooLarge
 			}
 			writeError(r.Context(), w, status, err)
@@ -142,14 +142,14 @@ func requestCompatibility(next http.Handler) http.Handler {
 		if err := decoder.Decode(new(any)); err != io.EOF {
 			status := http.StatusBadRequest
 			var tooLarge *http.MaxBytesError
-			if r.URL.Path == historyIngestPath && errors.As(err, &tooLarge) {
+			if r.URL.Path == eventsPath && errors.As(err, &tooLarge) {
 				status = http.StatusRequestEntityTooLarge
 			}
 			writeError(r.Context(), w, status, fmt.Errorf("expected one JSON value"))
 			return
 		}
 		request := r.Clone(r.Context())
-		if r.URL.Path == jobsPath {
+		if r.URL.Path == runsPath {
 			request.Header.Set(contentTypeHeader, jsonMediaType)
 		}
 		request.Body = io.NopCloser(bytes.NewReader(body))

@@ -10,16 +10,23 @@ import (
 
 type QueryRepository interface {
 	Repositories(context.Context, RepositoryFilter) (RepositoryPage, error)
-	Job(ctx context.Context, id string) (Job, error)
-	Jobs(ctx context.Context, filter JobFilter) (JobPage, error)
-	History(ctx context.Context, id string) (JobHistory, error)
+	Run(ctx context.Context, id string) (Run, error)
+	Runs(ctx context.Context, filter RunFilter) (RunPage, error)
+	History(ctx context.Context, id string) (RunHistory, error)
 	Events(ctx context.Context, filter Filter) (EventPage, error)
-	Record(ctx context.Context, jobID, recordID string) (SourceDetail, error)
+	Record(ctx context.Context, runID, recordID string) (SourceDetail, error)
 }
 
 type Queries struct{ repository QueryRepository }
 
 func NewQueries(repository QueryRepository) *Queries { return &Queries{repository: repository} }
+
+func (s *Queries) Run(ctx context.Context, id string) (Run, error) {
+	if !execution.ValidID(id) {
+		return Run{}, fmt.Errorf("%w: invalid run ID", ErrInvalid)
+	}
+	return s.repository.Run(ctx, id)
+}
 
 func ParseCursor(value string) (int64, error) {
 	if value == "" {
@@ -42,27 +49,27 @@ func pageLimit(limit int) (int, error) {
 	return limit, nil
 }
 
-func (s *Queries) Jobs(ctx context.Context, filter JobFilter) (JobPage, error) {
+func (s *Queries) Runs(ctx context.Context, filter RunFilter) (RunPage, error) {
 	limit, err := pageLimit(filter.Limit)
 	if err != nil {
-		return JobPage{}, err
+		return RunPage{}, err
 	}
 	filter.Limit = limit
 	if filter.After < 0 {
-		return JobPage{}, fmt.Errorf("%w: negative cursor", ErrInvalid)
+		return RunPage{}, fmt.Errorf("%w: negative cursor", ErrInvalid)
 	}
-	return s.repository.Jobs(ctx, filter)
+	return s.repository.Runs(ctx, filter)
 }
 
-func (s *Queries) History(ctx context.Context, id string) (JobHistory, error) {
+func (s *Queries) History(ctx context.Context, id string) (RunHistory, error) {
 	if !execution.ValidID(id) {
-		return JobHistory{}, fmt.Errorf("%w: job identity", ErrInvalid)
+		return RunHistory{}, fmt.Errorf("%w: job identity", ErrInvalid)
 	}
 	return s.repository.History(ctx, id)
 }
 
 func (s *Queries) Events(ctx context.Context, filter Filter) (EventPage, error) {
-	if !execution.ValidID(filter.JobID) {
+	if !execution.ValidID(filter.RunID) {
 		return EventPage{}, fmt.Errorf("%w: job identity", ErrInvalid)
 	}
 	for _, id := range []string{filter.SessionID, filter.AttemptID} {
@@ -78,15 +85,15 @@ func (s *Queries) Events(ctx context.Context, filter Filter) (EventPage, error) 
 	if filter.After < 0 {
 		return EventPage{}, fmt.Errorf("%w: negative cursor", ErrInvalid)
 	}
-	if _, err := s.repository.Job(ctx, filter.JobID); err != nil {
+	if _, err := s.repository.Run(ctx, filter.RunID); err != nil {
 		return EventPage{}, err
 	}
 	return s.repository.Events(ctx, filter)
 }
 
-func (s *Queries) Record(ctx context.Context, jobID, id string) (SourceDetail, error) {
-	if !execution.ValidID(jobID) || !execution.ValidID(id) {
+func (s *Queries) Record(ctx context.Context, runID, id string) (SourceDetail, error) {
+	if !execution.ValidID(runID) || !execution.ValidID(id) {
 		return SourceDetail{}, fmt.Errorf("%w: source identity", ErrInvalid)
 	}
-	return s.repository.Record(ctx, jobID, id)
+	return s.repository.Record(ctx, runID, id)
 }

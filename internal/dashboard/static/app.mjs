@@ -1,10 +1,10 @@
 import {
   createState,
   validCursor,
-  selectJob,
+  selectRun,
   applyEvent,
   displayEventKey,
-  mergeJobs,
+  mergeRuns,
   isCurrent,
   jumpToTop,
   REFRESH_INTERVAL_MS,
@@ -17,7 +17,7 @@ import { render, renderStructured, outputFollowLabel } from "./render.mjs";
 import { capturePosition, restorePosition, createReadingPositions, bindDialogViewport } from "./viewport.mjs";
 import { installPullRefresh, atRefreshTop } from "./refresh.mjs";
 import { inlineBytes, sourcePresentation, visibleOutput } from "./output.mjs";
-import { repositoryPath, runPath, parseRoute, loadRunPages, newestJob } from "./routes.mjs";
+import { repositoryPath, runPath, parseRoute, loadRunPages, newestRun } from "./routes.mjs";
 import { validateInputs, SubmissionAttempt } from "./submission.mjs";
 
 const state = createState(),
@@ -27,7 +27,7 @@ bindDialogViewport(window.visualViewport, root.documentElement.style);
 const RECONNECT_DELAY_MS = 3000;
 const OUTPUT_PAGE_SIZE = 500;
 const API_BASE_PATH = "/api";
-const JOBS_PATH = API_BASE_PATH + "/jobs";
+const RUNS_PATH = API_BASE_PATH + "/runs";
 const REPOSITORIES_PATH = API_BASE_PATH + "/repositories";
 let selectionController = new AbortController(),
   discoveryController = new AbortController();
@@ -46,7 +46,7 @@ function clearSourceDownload() {
   }
   get("source-download").hidden = true;
 }
-const actions = { selectJob: navigate, selectAgentTab, inspectSource };
+const actions = { selectRun: navigate, selectAgentTab, inspectSource };
 const follower = createOutputFollower(state, get("output-scroll"));
 let positionedOutput = false, loadingOutput = false, readingPosition = null;
 let pendingOutput = null, outputController = new AbortController(), liveDuringLoad = null;
@@ -60,8 +60,8 @@ function rememberPosition() {
   if (loadingOutput) return;
   if (!state.follow) readingPosition = capturePosition(get("output-scroll"), get("entries"));
   const value = { follow: state.follow, position: readingPosition, newMessages: state.newMessages };
-  if (state.selectedAgentTab) tabMemory.setReading(state.repository, state.jobId, state.selectedAgentTab, value);
-  else positions.set(state.repository, state.jobId, value);
+  if (state.selectedAgentTab) tabMemory.setReading(state.repository, state.runId, state.selectedAgentTab, value);
+  else positions.set(state.repository, state.runId, value);
 }
 let paintFrame = null;
 const paint = () => {
@@ -78,7 +78,7 @@ const paint = () => {
     if (changed) positionedOutput = true;
   });
 };
-const jobPath = () => JOBS_PATH + "/" + encodeURIComponent(state.jobId);
+const jobPath = () => RUNS_PATH + "/" + encodeURIComponent(state.runId);
 
 async function request(path, signal) {
   const response = await fetch(path, {
@@ -120,8 +120,8 @@ function selectAgentTab(id, force = false) {
   if (!tab || (!force && id === state.selectedAgentTab)) return;
   rememberPosition();
   state.selectedAgentTab = id;
-  tabMemory.select(state.repository, state.jobId, id);
-  const saved = tabMemory.reading(state.repository, state.jobId, id);
+  tabMemory.select(state.repository, state.runId, id);
+  const saved = tabMemory.reading(state.repository, state.runId, id);
   outputController.abort(); outputController = new AbortController();
   state.outputRevision++; pendingOutput = null; liveDuringLoad = null;
   outputScopeSignature = scopeSignature(tab);
@@ -136,7 +136,7 @@ function selectAgentTab(id, force = false) {
 function syncAgentTabs() {
   state.agentTabs = buildAgentTabs(state.history);
   if (!state.agentTabs.length) return;
-  const preferred = state.selectedAgentTab ?? tabMemory.selected(state.repository, state.jobId);
+  const preferred = state.selectedAgentTab ?? tabMemory.selected(state.repository, state.runId);
   const tab = state.agentTabs.find(item => item.id === preferred) ?? state.agentTabs[0];
   if (state.selectedAgentTab !== tab.id || outputScopeSignature !== scopeSignature(tab))
     selectAgentTab(tab.id, true);
@@ -164,19 +164,19 @@ async function discover() {
     if(repository && !state.repositories.some(r=>r.id===repository)) {
       state.discoveryMessage="Repository is not configured.";
       state.repository=repository;
-    } else if(repository) navigate(repository,route?.jobID||"","replace");
+    } else if(repository) navigate(repository,route?.runID||"","replace");
   } catch(error) {
     if(error.name!=="AbortError")state.discoveryMessage="Repository configuration "+error.message;
   } finally {discovering=false;paint();}
 }
 
-async function jobPage(start,revision,signal) {
+async function runPage(start,revision,signal) {
   const repository=state.repositories.find(r=>r.id===state.repository);
   if(!repository)return {items:[],next_cursor:""};
-  const params=new URLSearchParams({limit:String(PAGE_SIZE),cursor:start,repository:repository.url});
-  const page=await request(JOBS_PATH+"?"+params,signal);
+  const params=new URLSearchParams({limit:String(PAGE_SIZE),cursor:start,repository:repository.id});
+  const page=await request(RUNS_PATH+"?"+params,signal);
   if(!isCurrent(state,revision))throw new DOMException("Selection changed","AbortError");
-  mergeJobs(state,page.items);
+  mergeRuns(state,page.items);
   return page;
 }
 
@@ -190,17 +190,17 @@ function refresh() {
 async function refreshData() {
   const revision = state.revision,
     signal = selectionController.signal,
-    path = state.jobId ? jobPath() : null;
+    path = state.runId ? jobPath() : null;
   const work = [];
   if (state.repository)
     work.push(
       (async () => {
         try {
           state.listLoading=true;paint();
-          await loadRunPages(start=>jobPage(start,revision,signal));
+          await loadRunPages(start=>runPage(start,revision,signal));
           if(!isCurrent(state,revision))return;
           state.listLoading=false;
-          state.listMessage=state.jobs.size?"":"No runs yet.";
+          state.listMessage=state.runs.size?"":"No runs yet.";
         } catch (error) {
           if (isCurrent(state, revision) && error.name !== "AbortError")
             state.listMessage = error.message;
@@ -220,7 +220,7 @@ async function refreshData() {
           }
         } catch (error) {
           if (isCurrent(state, revision) && error.name !== "AbortError")
-            state.statusError = "Live Temporal status " + error.message;
+            state.statusError = "Run status " + error.message;
         }
       })(),
     );
@@ -232,7 +232,7 @@ async function refreshData() {
             state.history = history;
             state.historyObservedAt = new Date().toISOString();
             state.historyError = "";
-            mergeJobs(state, [history.job]);
+            mergeRuns(state, [history.run]);
             syncAgentTabs();
           }
         } catch (error) {
@@ -246,9 +246,9 @@ async function refreshData() {
   if (isCurrent(state, revision) && pendingOutput?.revision === revision)
     await pendingOutput.promise;
   if (isCurrent(state, revision)) {
-    if(!state.jobId && !state.listMessage && state.jobs.size) {
-      const latest=newestJob(state.jobs.values());
-      if(latest){navigate(state.repository,latest.id,"replace");return;}
+    if(!state.runId && !state.listMessage && state.runs.size) {
+      const latest=newestRun(state.runs.values());
+      if(latest){navigate(state.repository,latest.run_id,"replace");return;}
     }
     paint();
   }
@@ -281,7 +281,7 @@ async function loadOutputData(revision, outputRevision, initial) {
         if (cursor) params.set("cursor", cursor);
         const page = await request(path + "/events?" + params, signal);
         if (!current()) return;
-        const events = page.items.filter(event => event.job_id === state.jobId && (!tab || eventMatchesTab(event, tab)));
+        const events = page.items.filter(event => event.run_id === state.runId && (!tab || eventMatchesTab(event, tab)));
         snapshot.cursor = maxCursor(snapshot.cursor, mergeOutputWindow(snapshot, events));
         if (!tab) state.cursor = maxCursor(state.cursor, page.next_cursor);
         if (page.items.length < OUTPUT_PAGE_SIZE) break;
@@ -335,7 +335,7 @@ function applyLiveOutput(event) {
 }
 
 function connect(revision) {
-  if (!isCurrent(state, revision) || !state.jobId || selectionController.signal.aborted) return;
+  if (!isCurrent(state, revision) || !state.runId || selectionController.signal.aborted) return;
   clearTimeout(reconnectTimer);
   stream?.close();
   const params = new URLSearchParams({ include_raw: "true" });
@@ -353,7 +353,7 @@ function connect(revision) {
     if (!isCurrent(state, revision) || stream !== current) return;
     try {
       const event = JSON.parse(message.data);
-      if (event.job_id !== state.jobId) return;
+      if (event.run_id !== state.runId) return;
       if (!validCursor(event.cursor)) throw new Error("Invalid event cursor");
       state.cursor = maxCursor(state.cursor, event.cursor);
       const tab = selectedTab();
@@ -378,10 +378,10 @@ function connect(revision) {
   };
 }
 
-function navigate(repository, jobId, updateURL = "push") {
-  if (repository === state.repository && jobId === state.jobId) return;
+function navigate(repository, runId, updateURL = "push") {
+  if (repository === state.repository && runId === state.runId) return;
   rememberPosition();
-  const saved = positions.get(repository, jobId);
+  const saved = positions.get(repository, runId);
   const changedRepository = repository !== state.repository;
   selectionController.abort();
   selectionController = new AbortController();
@@ -395,23 +395,23 @@ function navigate(repository, jobId, updateURL = "push") {
   get("source-dialog").close();
   follower.reset();
   positionedOutput = false;
-  const revision = selectJob(state, repository, jobId);
+  const revision = selectRun(state, repository, runId);
   refreshing = null;
   state.follow = saved?.follow ?? true;
   state.newMessages = saved?.newMessages ?? 0;
   readingPosition = saved?.position ?? null;
   seenOutput = new Set();
-  loadingOutput = !!jobId;
+  loadingOutput = !!runId;
   if (changedRepository) {
     state.listMessage="";
     state.listLoading=true;
   }
   if(updateURL!==false && repository) {
-    const path=jobId?runPath(repository,jobId):repositoryPath(repository);
+    const path=runId?runPath(repository,runId):repositoryPath(repository);
     if(location.pathname!==path)history[updateURL==="replace"?"replaceState":"pushState"](null,"",path);
   }
   paint();
-  if (jobId) void loadOutput(revision);
+  if (runId) void loadOutput(revision);
   void refresh();
 }
 
@@ -566,9 +566,9 @@ get("run-form").onsubmit=async event=>{
     if(!accepted)return;
     get("run-dialog").close();
     if(state.repository===session.repository.id) {
-      mergeJobs(state,[{id:accepted.job_id,repository:session.repository.url,workflow:workflow.id,state:"running",started_at:new Date().toISOString()}]);
-      navigate(session.repository.id,accepted.job_id);
-    } else {state.discoveryMessage="Run "+accepted.job_id+" started for "+session.repository.id+".";paint();}
+      mergeRuns(state,[{run_id:accepted.run_id,plan_id:accepted.plan_id,repository:session.repository.id,workflow:workflow.id,state:"running",started_at:new Date().toISOString()}]);
+      navigate(session.repository.id,accepted.run_id);
+    } else {state.discoveryMessage="Run "+accepted.run_id+" started for "+session.repository.id+".";paint();}
   } catch(error) {if(runSession===session)get("run-error").textContent=error.message;}
   finally {
     if(runSession===session){get("submit-run").disabled=false;get("submit-run").textContent="Start run →";for(const id of ["close-run","cancel-run","workflow-select"])get(id).disabled=false;}
@@ -636,7 +636,7 @@ get("source-dialog").addEventListener("close", () => {
 });
 window.addEventListener("popstate", () => {
   const route=parseRoute(location.pathname);
-  if(route)navigate(route.repositoryID,route.jobID,false);
+  if(route)navigate(route.repositoryID,route.runID,false);
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) {
@@ -668,8 +668,8 @@ window.addEventListener("pageshow", (event) => {
     selectionController = new AbortController();
     outputController = new AbortController(); pendingOutput = null;
     discoveryController = new AbortController();
-    if (loadingOutput && state.jobId) void loadOutput(state.revision);
-    else if (state.jobId) connect(state.revision);
+    if (loadingOutput && state.runId) void loadOutput(state.revision);
+    else if (state.runId) connect(state.revision);
     void refresh();
   }
 });

@@ -4,11 +4,11 @@ package factoryapi
 // operation paths are owned by the OpenAPI contract and include BasePath.
 const (
 	BasePath           = "/api"
-	JobsPath           = BasePath + "/jobs"
+	RunsPath           = BasePath + "/runs"
 	RepositoriesPath   = BasePath + "/repositories"
 	ServiceInfoPath    = BasePath + "/service-info"
 	HealthPath         = BasePath + "/health"
 	A2APath            = BasePath + "/a2a"
-	HistoryIngestPath  = BasePath + "/internal/history/records"
-	ArtifactUploadPath = BasePath + "/internal/jobs/{id}/artifacts"
+	EventsPath         = BasePath + "/events"
+	ArtifactUploadPath = BasePath + "/runs/{id}/artifacts"
 )

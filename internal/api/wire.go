@@ -5,10 +5,10 @@ import (
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
-func fromWireRequest(input wire.JobRequest) Request {
+func fromWireRequest(input wire.RunRequest) Request {
 	result := Request{RepositoryID: input.Repository, Workflow: input.Workflow}
-	if input.JobId != nil {
-		result.ID = *input.JobId
+	if input.RunId != nil {
+		result.ID = *input.RunId
 	}
 	if input.Inputs != nil {
 		result.Inputs = make(map[string]string, len(input.Inputs))
@@ -23,11 +23,11 @@ func fromWireRequest(input wire.JobRequest) Request {
 }
 
 func toWireSubmission(input Submission) wire.Submission {
-	return wire.Submission{JobId: input.JobID, StatusUrl: input.StatusURL}
+	return wire.Submission{RunId: input.RunID, PlanId: input.PlanID, StatusUrl: input.StatusURL}
 }
 
-func toWireStatus(input Status) wire.JobStatus {
-	result := wire.JobStatus{JobId: input.ID, State: input.State}
+func toWireStatus(input Status) wire.Run {
+	result := toWireRecordedRun(input)
 	if input.Error != "" {
 		result.Error = &input.Error
 	}
@@ -51,7 +51,7 @@ func toWireResult(input execution.Result) wire.ExecutionResult {
 	for i, visit := range input.History {
 		inv := visit.Invocation
 		history[i] = wire.VisitResult{
-			Invocation: wire.Invocation{JobId: inv.JobID, StepId: inv.StepID, Visit: inv.Visit, WorkerId: inv.WorkerID, WorkerRevision: inv.WorkerRevision, WorkflowDigest: inv.WorkflowDigest},
+			Invocation: wire.Invocation{RunId: inv.RunID, StepId: inv.StepID, Visit: inv.Visit, WorkerId: inv.WorkerID, WorkerRevision: inv.WorkerRevision, WorkflowDigest: inv.WorkflowDigest},
 			Result:     wire.StepResult{Outcome: visit.Result.Outcome},
 		}
 		if visit.Result.Exports != nil {

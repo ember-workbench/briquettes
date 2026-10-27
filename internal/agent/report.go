@@ -69,7 +69,7 @@ func (a *Activities) Report(ctx context.Context, input ReportInput) (ReportResul
 	if err := validateResponseCode(answer.Code, OutcomeCompleted); err != nil {
 		return result, err
 	}
-	ref, err := a.Publisher.Put(ctx, input.JobID, reportMediaType, strings.NewReader(answer.Report))
+	ref, err := a.Publisher.Put(ctx, input.RunID, reportMediaType, strings.NewReader(answer.Report))
 	if err != nil {
 		return result, err
 	}

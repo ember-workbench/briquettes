@@ -9,7 +9,7 @@ import (
 
 func TestClaudeCaptureLabelsAndPreservesOriginal(t *testing.T) {
 	records := &recordCollector{}
-	session, err := NewFactory(records, history.Model{Backend: "claude", CLIVersion: "2.1.287"}).Begin(context.Background(), SessionInput{Correlation: history.Correlation{JobID: "job"}, Directory: t.TempDir()})
+	session, err := NewFactory(records, history.Model{Backend: "claude", CLIVersion: "2.1.287"}).Begin(context.Background(), SessionInput{Correlation: history.Correlation{RunID: "job"}, Directory: t.TempDir()})
 	require.NoError(t, err)
 	raw := []byte("{\"type\":\"assistant\",\"extra\":9007199254740993}\n")
 	session.Output("stdout", raw[:11])

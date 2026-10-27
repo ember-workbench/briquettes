@@ -2,13 +2,16 @@
 
 For a fresh deployment, use the checked-in Compose definitions or equivalent
 isolated storage in the deployment platform. The checked-in SQL migrations are service schema lineage;
-their filenames and history tables remain unchanged.
+applied migrations remain immutable. Migration 000005 resets old application
+execution/history data and introduces required plan linkage; see the
+[rollout instructions](../execution-history.md#fresh-history-rollout) before
+upgrading or restoring an older backup.
 
 The API owns three distinct persistence responsibilities:
 
-- `DATABASE_URL` selects the API service PostgreSQL database. History is one
-  consumer. API startup validates the service schema; `migrate` applies ordered
-  service migrations explicitly. Current unqualified tables use `public`.
+- `DATABASE_URL` selects the API service PostgreSQL database. Plans, runs, and
+  history share this required database. API startup validates the service schema;
+  `migrate` applies ordered service migrations explicitly. Current unqualified tables use `public`.
 - `ARTIFACT_DIR` on the API contains immutable uploaded originals and reports.
   PostgreSQL stores references for bodies above 4 MiB. Keep database and artifact
   backups consistent so referenced bytes remain retrievable.
@@ -39,8 +42,8 @@ API artifact-volume loss loses content even if database references remain.
 
 Validate backups by restoring into an isolated environment, applying any pending
 service migrations, downloading a report through
-`/api/jobs/{id}/artifacts/{artifact-id}`, and resolving an original through
-`/api/jobs/{id}/source-records/{record-id}`. Test invocation recovery against matching
+`/api/runs/{id}/artifacts/{artifact-id}`, and resolving an original through
+`/api/runs/{id}/source-records/{record-id}`. Test invocation recovery against matching
 receipt identities and inputs. Do not infer hardware power-loss guarantees from
 process restart tests.
 

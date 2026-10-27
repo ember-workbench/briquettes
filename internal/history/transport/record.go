@@ -2,6 +2,8 @@
 package transport
 
 import (
+	"encoding/json"
+	"fmt"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/history"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
@@ -27,7 +29,7 @@ func optionalInt(value int) *int64 {
 	n := int64(value)
 	return &n
 }
-func FromRecord(input wire.SourceRecord) history.Record {
+func FromRecord(input wire.SourceRecord) (history.Record, error) {
 	result := history.Record{
 		EnvelopeVersion: int(input.EnvelopeVersion),
 		ID:              input.Id,
@@ -38,7 +40,7 @@ func FromRecord(input wire.SourceRecord) history.Record {
 		Sequence:        input.Sequence,
 		Stream:          string(valueOf(input.Stream)),
 		Correlation: history.Correlation{
-			JobID:          input.JobId,
+			RunID:          input.RunId,
 			ExecutionID:    valueOf(input.ExecutionId),
 			AttemptID:      valueOf(input.AttemptId),
 			SessionID:      valueOf(input.SessionId),
@@ -55,37 +57,24 @@ func FromRecord(input wire.SourceRecord) history.Record {
 		a := input.Body.Artifact
 		result.Body.Artifact = &artifact.Ref{ID: a.Id, Digest: a.Digest, MediaType: a.MediaType}
 	}
+
 	if input.Provider != nil {
-		p := input.Provider
-		result.Provider = &history.ProviderReference{
-			Namespace:  valueOf(p.Namespace),
-			WorkflowID: valueOf(p.WorkflowId),
-			RunID:      valueOf(p.RunId),
-			ActivityID: valueOf(p.ActivityId),
-			Attempt:    int(valueOf(p.Attempt)),
-			EventID:    valueOf(p.EventId),
+		var provider history.ProviderReference
+		if err := json.Unmarshal(*input.Provider, &provider); err != nil {
+			return result, fmt.Errorf("%w: invalid source diagnostics: %v", history.ErrInvalid, err)
 		}
+		result.Provider = &provider
 	}
-	return result
+	return result, nil
 }
 
-func ToProvider(input *history.ProviderReference) *wire.ProviderReference {
+func ToProvider(input *history.ProviderReference) *wire.SourceDiagnostics {
 	if input == nil {
 		return nil
 	}
-	var eventID *int64
-	if input.EventID != 0 {
-		value := input.EventID
-		eventID = &value
-	}
-	return &wire.ProviderReference{
-		Namespace:  optionalString(input.Namespace),
-		WorkflowId: optionalString(input.WorkflowID),
-		RunId:      optionalString(input.RunID),
-		ActivityId: optionalString(input.ActivityID),
-		Attempt:    optionalInt(input.Attempt),
-		EventId:    eventID,
-	}
+	data, _ := json.Marshal(input) // This struct contains only strings and integers.
+	value := wire.SourceDiagnostics(data)
+	return &value
 }
 
 func ToRecord(input history.Record) wire.SourceRecord {
@@ -97,7 +86,7 @@ func ToRecord(input history.Record) wire.SourceRecord {
 		FormatVersion:   input.FormatVersion,
 		CapturedAt:      input.CapturedAt,
 		Sequence:        input.Sequence,
-		JobId:           input.JobID,
+		RunId:           input.RunID,
 		ExecutionId:     optionalString(input.ExecutionID),
 		AttemptId:       optionalString(input.AttemptID),
 		SessionId:       optionalString(input.SessionID),

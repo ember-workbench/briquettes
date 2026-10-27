@@ -49,7 +49,7 @@ func artifactUploadBody(next http.Handler) http.Handler {
 }
 func (s *restServer) UploadArtifact(ctx context.Context, request wire.UploadArtifactRequestObject) (wire.UploadArtifactResponseObject, error) {
 	if !execution.ValidID(request.Id) {
-		return historyFailure{http.StatusBadRequest, "invalid artifact job ID"}, nil
+		return historyFailure{http.StatusBadRequest, "invalid artifact run ID"}, nil
 	}
 	if s.config.Artifacts == nil {
 		return historyFailure{http.StatusServiceUnavailable, "artifact storage unavailable"}, nil

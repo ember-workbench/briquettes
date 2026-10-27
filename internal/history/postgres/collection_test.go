@@ -14,13 +14,13 @@ func TestCollectionCommitsOriginalsAndCheckpointAtomically(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	start, err := repo.CaptureStart(ctx)
 	require.NoError(t, err)
 	again, err := repo.CaptureStart(ctx)
 	require.NoError(t, err)
 	require.Equal(t, start, again)
-	execution := history.Execution{ID: history.ExecutionID("namespace", "job", "run"), JobID: "job", State: "running", CollectionStatus: "collecting", Provider: history.ProviderReference{Namespace: "namespace", WorkflowID: "job", RunID: "run"}}
+	execution := history.Execution{ID: history.ExecutionID("namespace", "job", "run"), RunID: "job", State: "running", CollectionStatus: "collecting", Provider: history.ProviderReference{Namespace: "namespace", WorkflowID: "job", RunID: "run"}}
 	require.NoError(t, repo.TrackExecution(ctx, execution))
 	require.NoError(t, repo.TrackExecution(ctx, execution))
 	tracked, err := repo.Collections(ctx, nil, 16)
@@ -65,12 +65,12 @@ func TestTransformDerivedActivityIdentityAppearsInTimeline(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	record := source("scheduler")
 	require.NoError(t, repo.Ingest(ctx, []history.Record{record}))
 	event := history.Event{Correlation: history.Correlation{AttemptID: "derived-attempt", StepID: "implement", Visit: 2, WorkerID: "coder"}, Type: "activity.completed", Payload: []byte(`{}`)}
 	require.NoError(t, repo.Publish(ctx, "scheduler", 0, 1, "processed", "", history.TransformResult{Events: []history.Event{event}}))
-	page, err := repo.Events(ctx, history.Filter{JobID: "job", AttemptID: "derived-attempt", IncludeRaw: true, Limit: 100})
+	page, err := repo.Events(ctx, history.Filter{RunID: "job", AttemptID: "derived-attempt", IncludeRaw: true, Limit: 100})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	require.Equal(t, "implement", page.Items[0].StepID)
@@ -81,7 +81,7 @@ func TestSchedulerProjectionOrderSurvivesReprocessingEarlierSource(t *testing.T)
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	start := source("start")
 	start.ExecutionID = history.ExecutionID("ns", "job", "run")
 	end := start
@@ -89,13 +89,13 @@ func TestSchedulerProjectionOrderSurvivesReprocessingEarlierSource(t *testing.T)
 	end.Sequence = 10
 	require.NoError(t, repo.Ingest(ctx, []history.Record{start, end}))
 	at := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	initial := history.TransformResult{Projection: history.Projection{Job: &history.Job{ID: "job", State: "running"}, Execution: &history.Execution{ID: start.ExecutionID, JobID: "job", State: "running", CollectionStatus: "collecting"}, Order: &history.ProjectionOrder{Sequence: 1, ExecutionStartedAt: at}}}
-	closed := history.TransformResult{Projection: history.Projection{Job: &history.Job{ID: "job", State: "failed"}, Execution: &history.Execution{ID: start.ExecutionID, JobID: "job", State: "failed", CollectionStatus: "collecting"}, Order: &history.ProjectionOrder{Sequence: 10, ExecutionStartedAt: at}}}
+	initial := history.TransformResult{Projection: history.Projection{Run: &history.Run{ID: "job", State: "running"}, Execution: &history.Execution{ID: start.ExecutionID, RunID: "job", State: "running", CollectionStatus: "collecting"}, Order: &history.ProjectionOrder{Sequence: 1, ExecutionStartedAt: at}}}
+	closed := history.TransformResult{Projection: history.Projection{Run: &history.Run{ID: "job", State: "failed"}, Execution: &history.Execution{ID: start.ExecutionID, RunID: "job", State: "failed", CollectionStatus: "collecting"}, Order: &history.ProjectionOrder{Sequence: 10, ExecutionStartedAt: at}}}
 	require.NoError(t, repo.Publish(ctx, "start", 0, 1, "processed", "", initial))
 	require.NoError(t, repo.Publish(ctx, "end", 0, 1, "processed", "", closed))
 	require.NoError(t, repo.Publish(ctx, "start", 1, 2, "processed", "", initial))
 	view, err := repo.History(ctx, "job")
 	require.NoError(t, err)
-	require.Equal(t, "failed", view.Job.State)
+	require.Equal(t, "failed", view.Run.State)
 	require.Equal(t, "failed", view.Executions[0].State)
 }

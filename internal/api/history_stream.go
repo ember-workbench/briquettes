@@ -29,7 +29,7 @@ type historyStream struct {
 	initial history.EventPage
 }
 
-func (s historyStream) VisitStreamJobEventsResponse(w http.ResponseWriter) error {
+func (s historyStream) VisitStreamRunEventsResponse(w http.ResponseWriter) error {
 	controller := http.NewResponseController(w)
 	if err := controller.SetWriteDeadline(time.Now().Add(history.StreamWriteTimeout)); err != nil {
 		return err

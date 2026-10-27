@@ -1,4 +1,4 @@
-const JOBS_PATH="/api/jobs";
+const RUNS_PATH="/api/runs";
 const MAX_INPUT_BYTES=16*1024;
 function validBranch(value) {
   if(!value || value==="HEAD" || value.startsWith("-") || value.startsWith("/") || value.endsWith("/") || value.endsWith(".") || value.includes("..") || value.includes("@{") || value.includes("//"))return false;
@@ -6,9 +6,9 @@ function validBranch(value) {
   return !value.split("/").some(part=>part.startsWith(".")||part.endsWith(".lock"));
 }
 
-export function submissionBody(repositoryID,workflowID,values,jobID) {
+export function submissionBody(repositoryID,workflowID,values,runID) {
   const body={repository:repositoryID,workflow:workflowID,inputs:{...values}};
-  if(jobID)body.job_id=jobID;
+  if(runID)body.run_id=runID;
   return body;
 }
 export function validateInputs(declarations,values) {
@@ -26,8 +26,8 @@ export function validateInputs(declarations,values) {
   }
   return null;
 }
-export async function submitRun({fetchImpl=fetch,signal,repositoryID,workflowID,values,jobID}) {
-  const response=await fetchImpl(JOBS_PATH,{method:"POST",signal,credentials:"omit",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(submissionBody(repositoryID,workflowID,values,jobID))});
+export async function submitRun({fetchImpl=fetch,signal,repositoryID,workflowID,values,runID}) {
+  const response=await fetchImpl(RUNS_PATH,{method:"POST",signal,credentials:"omit",headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(submissionBody(repositoryID,workflowID,values,runID))});
   let body;
   try{body=await response.json();}catch{throw new Error(`HTTP ${response.status}: invalid server response`);}
   if(!response.ok)throw new Error(body.error||`HTTP ${response.status}`);
@@ -36,13 +36,13 @@ export async function submitRun({fetchImpl=fetch,signal,repositoryID,workflowID,
 
 // Retain acceptance identity across retries, while guarding concurrent clicks.
 export class SubmissionAttempt {
-  constructor(createID=()=>crypto.randomUUID()) {this.createID=createID;this.pending=false;this.fingerprint=null;this.jobID=null;}
+  constructor(createID=()=>crypto.randomUUID()) {this.createID=createID;this.pending=false;this.fingerprint=null;this.runID=null;}
   async submit(options) {
     if(this.pending)return null;
     const fingerprint=JSON.stringify([options.repositoryID,options.workflowID,options.values]);
-    if(this.fingerprint!==fingerprint){this.jobID=this.createID();this.fingerprint=fingerprint;}
+    if(this.fingerprint!==fingerprint){this.runID=this.createID();this.fingerprint=fingerprint;}
     this.pending=true;
-    try{return await submitRun({...options,jobID:this.jobID});}
+    try{return await submitRun({...options,runID:this.runID});}
     finally{this.pending=false;}
   }
 }

@@ -6,7 +6,7 @@ const BOTTOM_TOLERANCE_PX = 4;
 export function createState() {
   return {
     repository: "",
-    jobId: "",
+    runId: "",
     revision: 0,
     agentTabs: [],
     selectedAgentTab: null,
@@ -17,7 +17,7 @@ export function createState() {
     events: new Map(),
     cursor: "",
     omitted: 0,
-    jobs: new Map(),
+    runs: new Map(),
     eventsVersion: 0,
     history: null,
     status: null,
@@ -33,15 +33,15 @@ export function createState() {
     repositoryCursor: "",
     discoveryMessage: "Loading repositories…",
     listMessage: "",
-    hasMoreJobs: false,
+    hasMoreRuns: false,
   };
 }
-export function selectJob(state, repository, jobId) {
-  if (state.repository === repository && state.jobId === jobId) return state.revision;
-  if (state.repository !== repository) state.jobs.clear();
+export function selectRun(state, repository, runId) {
+  if (state.repository === repository && state.runId === runId) return state.revision;
+  if (state.repository !== repository) state.runs.clear();
   Object.assign(state, {
     repository,
-    jobId,
+    runId,
     revision: state.revision + 1,
     agentTabs: [],
     selectedAgentTab: null,
@@ -57,7 +57,7 @@ export function selectJob(state, repository, jobId) {
     status: null,
     statusError: "",
     historyError: "",
-    connection: jobId ? "Connecting…" : "No run selected",
+    connection: runId ? "Connecting…" : "No run selected",
     eventError: "",
     follow: true,
     newMessages: 0,
@@ -130,15 +130,15 @@ export function displayEvents(state) {
         : 0,
   );
 }
-export function mergeJobs(state, jobs) {
-  for (const job of jobs)
-    state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job });
+export function mergeRuns(state, runs) {
+  for (const job of runs)
+    state.runs.set(job.run_id, { ...state.runs.get(job.run_id), ...job });
 }
-export function sortedJobs(state) {
-  return [...state.jobs.values()].sort(
+export function sortedRuns(state) {
+  return [...state.runs.values()].sort(
     (a, b) =>
       Number(b.state === "running") - Number(a.state === "running") ||
       (Date.parse(b.started_at) || 0) - (Date.parse(a.started_at) || 0) ||
-      a.id.localeCompare(b.id),
+      a.run_id.localeCompare(b.run_id),
   );
 }

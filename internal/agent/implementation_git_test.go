@@ -84,7 +84,7 @@ func TestImplementationLostCompletionDoesNotRepeatAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(root, "artifacts", input.JobID, "receipts", input.StepID, "1.json")); err != nil {
+	if err := os.Remove(filepath.Join(root, "artifacts", input.RunID, "receipts", input.StepID, "1.json")); err != nil {
 		t.Fatal(err)
 	}
 	harness.fail = true
@@ -114,7 +114,7 @@ func TestImplementationDoesNotArchiveIgnoredDependencies(t *testing.T) {
 	if _, err := a.Implement(context.Background(), input); err != nil {
 		t.Fatal("ignored dependencies should never be archived:", err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "artifacts", input.JobID, "objects")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "artifacts", input.RunID, "objects")); !os.IsNotExist(err) {
 		t.Fatal("implementation created file artifacts", err)
 	}
 }

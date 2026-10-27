@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Element} from './dom-test-helper.mjs';
 
-const event=(id,cursor,session,step='implement',visit=1,text=id)=>({id,cursor:String(cursor),generation:1,job_id:'job',execution_id:'execution',worker_id:step==='review'?'reviewer':'coder',step_id:step,visit,session_id:session,source:'codex',type:'message.completed',payload:{item:{id,text}}});
+const event=(id,cursor,session,step='implement',visit=1,text=id)=>({id,cursor:String(cursor),generation:1,run_id:'job',execution_id:'execution',worker_id:step==='review'?'reviewer':'coder',step_id:step,visit,session_id:session,source:'codex',type:'message.completed',payload:{item:{id,text}}});
 
 test('agent visit tabs load scoped history, group retries, isolate streams and restore selection',async t=>{
  const html=readFileSync(new URL('./static/index.html',import.meta.url),'utf8');
@@ -19,15 +19,16 @@ test('agent visit tabs load scoped history, group retries, isolate streams and r
  const urlHistory={pushState(_s,_t,path){location.pathname=path;},replaceState(...args){this.pushState(...args);}};
  const stored=new Map(),storage={getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)};
  const visits=[{execution_id:'execution',step_id:'implement',visit:1,worker_id:'coder',result:{outcome:'completed',exports:{}}},{execution_id:'execution',step_id:'checks',visit:1,worker_id:'github'},{execution_id:'execution',step_id:'implement',visit:2,worker_id:'coder'},{execution_id:'execution',step_id:'review',visit:1,worker_id:'reviewer'}];
+ visits.forEach(v=>{v.operation=v.step_id==='checks'?'github.ci.inspect':'agent.run';v.state=v.result?'completed':'running';});
  const sessions=[{id:'first',execution_id:'execution',step_id:'implement',visit:1,worker_id:'coder',state:'failed'},{id:'retry',execution_id:'execution',step_id:'implement',visit:1,worker_id:'coder',state:'accepted'},{id:'second',execution_id:'execution',step_id:'implement',visit:2,worker_id:'coder',state:'running'},{id:'review',execution_id:'execution',step_id:'review',visit:1,worker_id:'reviewer',state:'running'}];
- const job={id:'job',state:'running',workflow:'change',accepted_snapshot:{inputs:{task_title:'Task'},definition:{steps:[{id:'implement',operation:'agent.run'},{id:'checks',operation:'github.ci.inspect'},{id:'review',operation:'agent.run'}]}}};
+ const job={run_id:'job',state:'running',workflow:'change',accepted_snapshot:{inputs:{task_title:'Task'},definition:{steps:[{id:'implement',operation:'agent.run'},{id:'checks',operation:'github.ci.inspect'},{id:'review',operation:'agent.run'}]}}};
  const events=[event('first-output',1,'first'),event('retry-output',2,'retry'),event('second-output',3,'second','implement',2),...Array.from({length:2100},(_,i)=>event('review-'+i,i+4,'review','review',1))];
  const queries=[];let delayed=null;
  const fetch=async(path)=>{
   const url=new URL(path,'http://localhost');let body;
   if(url.pathname==='/api/repositories')body={items:[{id:'repo',url:'https://github.com/example/repo.git',workflows:['change']}],next_cursor:''};
-  else if(url.pathname==='/api/jobs')body={items:[job,{...job,id:'other'}],next_cursor:''};
-  else if(url.pathname.endsWith('/history'))body=url.pathname.includes('/job/')?{job,visits,sessions,executions:[{id:'execution',state:'running'}]}:{job:{...job,id:'other'},visits:[],sessions:[],executions:[]};
+  else if(url.pathname==='/api/runs')body={items:[job,{...job,run_id:'other'}],next_cursor:''};
+  else if(url.pathname.endsWith('/history'))body=url.pathname.includes('/job/')?{run:job,visits,sessions,executions:[{run_id:'execution',state:'running'}]}:{run:{...job,run_id:'other'},visits:[],sessions:[],executions:[]};
   else if(url.pathname.endsWith('/events')){
    queries.push(url);
    const session=url.searchParams.get('session_id');
@@ -37,7 +38,7 @@ test('agent visit tabs load scoped history, group retries, isolate streams and r
    const filtered=available.filter(e=>(!session||e.session_id===session)&&BigInt(e.cursor)>after);
    const items=filtered.slice(0,limit);
    body={items,next_cursor:items.at(-1)?.cursor||String(after)};
-  }else body={job_id:url.pathname.split('/').at(-1),state:'running'};
+  }else body={run_id:url.pathname.split('/').at(-1),state:'running'};
   return new Response(JSON.stringify(body),{status:200,headers:{'Content-Type':'application/json'}});
  };
  const replacements={document,location,history:urlHistory,fetch,window:{sessionStorage:storage,addEventListener:(n,f)=>listeners[n]=f},matchMedia:()=>({matches:false}),Option:class extends Element{constructor(text,value){super('option');this.textContent=text;this.value=value;}},EventSource:class{static CLOSED=2;constructor(url){this.url=url;this.listeners={};streams.push(this);}addEventListener(n,f){this.listeners[n]=f;}close(){}},requestAnimationFrame:fn=>{frames.set(++frameID,fn);return frameID;},cancelAnimationFrame:id=>frames.delete(id),ResizeObserver:class{observe(){}},setInterval:()=>0};

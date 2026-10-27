@@ -2,72 +2,85 @@ openapi: 3.1.0
 info:
   title: Briquettes REST API
   version: 1.0.0
-  description: |
-    Draft contract for the existing REST API. Review before adopting generated
-    handlers. Submission resolves a deployment-configured workflow; workflow inputs
-    and business outcomes are not a fixed demo-specific schema.
-
-    A2A JSON-RPC at /api/a2a and the /.well-known/agent-card.json discovery resource
-    are provided by the A2A SDK and are outside this REST contract.
+  description: Run configured repository workflows and read application run state,
+    history and output. A2A JSON-RPC and agent discovery are provided by the SDK outside
+    this REST contract.
 servers:
-  - url: /
+- url: "/"
 security:
-  - APIBearer: []
+- APIBearer: []
 tags:
-  - name: Service
-  - name: Jobs
-  - name: Artifacts
+- name: Repositories
+- name: Workflows
+- name: Runs
+- name: Artifacts
+- name: Service
+- name: Diagnostics
+- name: Events
 paths:
-  /api/repositories:
+  "/api/repositories":
     get:
       security: []
       operationId: ListRepositories
-      tags: [History]
+      tags:
+      - Repositories
       parameters:
-        - name: cursor
-          in: query
-          schema: {type: string, maxLength: 4096}
-        - name: limit
-          in: query
-          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          maxLength: 4096
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
       responses:
         '200':
-          description: Configured repositories in lexical ID order, including repositories with no executions; an empty cursor marks the final page.
+          description: Configured repositories in lexical ID order, including repositories
+            with no executions; an empty cursor marks the final page.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RepositoryPage'
+                "$ref": "#/components/schemas/RepositoryPage"
         '400':
-          $ref: '#/components/responses/InvalidRequest'
+          "$ref": "#/components/responses/InvalidRequest"
         '503':
-          $ref: '#/components/responses/HistoryUnavailable'
-  /api/repositories/{repository_id}/workflows:
+          "$ref": "#/components/responses/HistoryUnavailable"
+  "/api/repositories/{repository_id}/workflows":
     get:
       security: []
       operationId: ListRepositoryWorkflows
-      tags: [Jobs]
+      tags:
+      - Workflows
       parameters:
-        - name: repository_id
-          in: path
-          required: true
-          schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,80}$'}
+      - name: repository_id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,80}$"
       responses:
         '200':
           description: Enabled workflows and user-supplied input declarations.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/WorkflowPage'}
+              schema:
+                "$ref": "#/components/schemas/WorkflowPage"
         '400':
-          $ref: '#/components/responses/InvalidRequest'
+          "$ref": "#/components/responses/InvalidRequest"
         '404':
-          $ref: '#/components/responses/JobNotFound'
+          "$ref": "#/components/responses/RunNotFound"
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
-  /api/service-info:
+          "$ref": "#/components/responses/ServiceUnavailable"
+  "/api/service-info":
     get:
       security: []
       operationId: GetServiceInfo
-      tags: [Service]
+      tags:
+      - Service
       summary: Describe the service endpoints
       responses:
         '200':
@@ -75,40 +88,44 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ServiceInfo'
-  /api/health:
+                "$ref": "#/components/schemas/ServiceInfo"
+  "/api/health":
     get:
       security: []
       operationId: GetHealth
-      tags: [Service]
-      summary: Check the Temporal connection
-      description: Uses the existing three-second health deadline.
+      tags:
+      - Service
+      summary: Check service readiness
+      description: Checks the execution backend using a bounded deadline.
       responses:
         '200':
-          description: Temporal is reachable
+          description: Service is ready
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Health'
-              example: {ok: true}
+                "$ref": "#/components/schemas/Health"
+              example:
+                ok: true
         '503':
-          description: Temporal is unavailable
+          description: Service is unavailable
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Health'
-              example: {ok: false}
-  /api/jobs:
+                "$ref": "#/components/schemas/Health"
+              example:
+                ok: false
+  "/api/runs":
     post:
       security: []
-      operationId: SubmitJob
-      tags: [Jobs]
+      operationId: SubmitRun
+      tags:
+      - Runs
       summary: Submit a configured repository workflow
       description: |
-        Returns after Temporal accepts the execution, not when work completes.
-        An omitted or empty job_id is generated by the API. Reusing an ID
+        Returns after the execution backend accepts the run, not when work completes.
+        An omitted or empty run_id is generated by the API. Reusing an ID
         acknowledges the first accepted execution without replacing its inputs.
-        Temporal retention bounds that deduplication window.
+        Execution history retention bounds that deduplication window.
 
         The body is limited to 1048576 bytes and must contain one JSON object.
         Unknown root properties are rejected. For existing-client compatibility,
@@ -122,9 +139,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/JobRequest'
+              "$ref": "#/components/schemas/RunRequest"
             example:
-              job_id: change-142
+              run_id: change-142
               repository: project
               workflow: software-change
               inputs:
@@ -136,61 +153,64 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Submission'
+                "$ref": "#/components/schemas/Submission"
         '400':
-          $ref: '#/components/responses/InvalidRequest'
-        '500':
-          $ref: '#/components/responses/OperationalError'
-    "get":
-      security: []
-      "operationId": "ListJobs"
-      "tags":
-        - "History"
-      "parameters":
-        - "name": "cursor"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-            "pattern": "^[0-9]+$"
-        - "name": "limit"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "integer"
-            "minimum": 1
-            "maximum": 500
-            "default": 100
-        - "name": "repository"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-        - "name": "status"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-      "responses":
-        "200":
-          "description": "JobPage"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/JobPage"
-        "400":
           "$ref": "#/components/responses/InvalidRequest"
-        "404":
-          "$ref": "#/components/responses/JobNotFound"
-        "503":
-          "$ref": "#/components/responses/HistoryUnavailable"
-  /api/jobs/{id}:
-    parameters:
-      - $ref: '#/components/parameters/JobID'
+        '500':
+          "$ref": "#/components/responses/OperationalError"
+        '409':
+          "$ref": "#/components/responses/RunConflict"
     get:
       security: []
-      operationId: GetJob
-      tags: [Jobs]
+      operationId: ListRuns
+      tags:
+      - Runs
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: "^[0-9]+$"
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+      - name: repository
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: RunPage
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RunPage"
+        '400':
+          "$ref": "#/components/responses/InvalidRequest"
+        '404':
+          "$ref": "#/components/responses/RunNotFound"
+        '503':
+          "$ref": "#/components/responses/HistoryUnavailable"
+  "/api/runs/{id}":
+    parameters:
+    - "$ref": "#/components/parameters/RunID"
+    get:
+      security: []
+      operationId: GetRun
+      tags:
+      - Runs
       summary: Read execution status and results
       description: |
         Running jobs include a progress projection. Completed jobs include their
@@ -199,59 +219,61 @@ paths:
         existing endpoint.
       responses:
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          "$ref": "#/components/responses/ServiceUnavailable"
         '200':
           description: Current job status
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JobStatus'
+                "$ref": "#/components/schemas/Run"
         '400':
-          $ref: '#/components/responses/InvalidRequest'
+          "$ref": "#/components/responses/InvalidRequest"
         '404':
-          $ref: '#/components/responses/JobNotFound'
+          "$ref": "#/components/responses/RunNotFound"
         '500':
-          $ref: '#/components/responses/OperationalError'
-  /api/jobs/{id}/cancel:
+          "$ref": "#/components/responses/OperationalError"
+  "/api/runs/{id}/cancel":
     parameters:
-      - $ref: '#/components/parameters/JobID'
+    - "$ref": "#/components/parameters/RunID"
     post:
-      operationId: CancelJob
-      tags: [Jobs]
+      operationId: CancelRun
+      tags:
+      - Runs
       summary: Request cooperative cancellation
       description: Acceptance does not mean that cancellation has completed.
       responses:
         '401':
-          $ref: '#/components/responses/APIUnauthorized'
+          "$ref": "#/components/responses/APIUnauthorized"
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          "$ref": "#/components/responses/ServiceUnavailable"
         '202':
           description: Cancellation requested
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Cancellation'
+                "$ref": "#/components/schemas/Cancellation"
         '400':
-          $ref: '#/components/responses/InvalidRequest'
+          "$ref": "#/components/responses/InvalidRequest"
         '404':
-          $ref: '#/components/responses/JobNotFound'
+          "$ref": "#/components/responses/RunNotFound"
         '500':
-          $ref: '#/components/responses/OperationalError'
-  /api/jobs/{id}/artifacts/{file}:
+          "$ref": "#/components/responses/OperationalError"
+  "/api/runs/{id}/artifacts/{file}":
     parameters:
-      - $ref: '#/components/parameters/JobID'
-      - name: file
-        in: path
-        required: true
-        description: |
-          Opaque 64-character lowercase hexadecimal artifact ID. Invalid IDs,
-          absent objects and references belonging to another job return 404.
-        schema:
-          type: string
+    - "$ref": "#/components/parameters/RunID"
+    - name: file
+      in: path
+      required: true
+      description: |
+        Opaque 64-character lowercase hexadecimal artifact ID. Invalid IDs,
+        absent objects and references belonging to another job return 404.
+      schema:
+        type: string
     get:
       security: []
       operationId: DownloadArtifact
-      tags: [Artifacts]
+      tags:
+      - Artifacts
       summary: Stream a job artifact
       description: |
         Verifies stored metadata and digest before returning bytes. Uses the
@@ -259,7 +281,7 @@ paths:
         stream the response rather than buffer an unbounded body.
       responses:
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          "$ref": "#/components/responses/ServiceUnavailable"
         '200':
           description: Artifact bytes with their stored media type
           headers:
@@ -268,7 +290,7 @@ paths:
               schema:
                 type: string
           content:
-            '*/*':
+            "*/*":
               schema:
                 type: string
                 format: binary
@@ -278,30 +300,33 @@ paths:
             text/plain:
               schema:
                 type: string
-              example: "404 page not found\n"
+              example: '404 page not found
+
+'
         '500':
-          $ref: '#/components/responses/OperationalError'
-  /api/internal/jobs/{id}/artifacts:
+          "$ref": "#/components/responses/OperationalError"
+  "/api/runs/{id}/artifacts":
     parameters:
-      - $ref: '#/components/parameters/JobID'
+    - "$ref": "#/components/parameters/RunID"
     post:
       operationId: UploadArtifact
-      tags: [Artifacts]
+      tags:
+      - Artifacts
       description: |
         Stream at most 64 MiB into API-owned durable storage before acknowledgement.
         Accepts application/json, application/x-ndjson, text/markdown and
         application/octet-stream. Identity includes the supplied content type.
         Repeating identical bytes and media type returns the identical reference.
       parameters:
-        - name: Content-Type
-          in: header
-          required: true
-          schema:
-            type: string
+      - name: Content-Type
+        in: header
+        required: true
+        schema:
+          type: string
       requestBody:
         required: true
         content:
-          '*/*':
+          "*/*":
             schema:
               type: string
               format: binary
@@ -311,225 +336,234 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ArtifactReference'
+                "$ref": "#/components/schemas/ArtifactReference"
         '400':
-          $ref: '#/components/responses/InvalidRequest'
+          "$ref": "#/components/responses/InvalidRequest"
         '401':
-          $ref: '#/components/responses/APIUnauthorized'
+          "$ref": "#/components/responses/APIUnauthorized"
         '413':
-          $ref: '#/components/responses/HistoryTooLarge'
+          "$ref": "#/components/responses/HistoryTooLarge"
         '415':
           description: Unsupported content type
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                "$ref": "#/components/schemas/Error"
         '500':
-          $ref: '#/components/responses/OperationalError'
+          "$ref": "#/components/responses/OperationalError"
         '503':
-          $ref: '#/components/responses/HistoryUnavailable'
-  "/api/internal/history/records":
-    "post":
-      "operationId": "IngestHistoryRecords"
-      "tags":
-        - "History"
-      "description": "Commit immutable original records before acknowledgement. Maximum 128 records / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents."
-      "requestBody":
-        "required": true
-        "content":
-          "application/json":
-            "schema":
-              "$ref": "#/components/schemas/RecordBatch"
-      "responses":
-        "200":
-          "description": "IngestionReceipt"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/IngestionReceipt"
-        "400":
+          "$ref": "#/components/responses/HistoryUnavailable"
+  "/api/events":
+    post:
+      operationId: IngestEvents
+      tags:
+      - Events
+      description: Accept captured events durably before acknowledgement. Maximum
+        128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body.
+        Equal IDs require equal contents.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/EventBatch"
+      responses:
+        '200':
+          description: EventReceipt
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/EventReceipt"
+        '400':
           "$ref": "#/components/responses/InvalidRequest"
-        "401":
+        '401':
           "$ref": "#/components/responses/APIUnauthorized"
-        "409":
+        '409':
           "$ref": "#/components/responses/HistoryConflict"
-        "413":
+        '413':
           "$ref": "#/components/responses/HistoryTooLarge"
-        "503":
+        '503':
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/api/jobs/{id}/history":
-    "get":
+      summary: Accept a batch of captured events
+  "/api/runs/{id}/history":
+    get:
       security: []
-      "operationId": "GetJobHistory"
-      "tags":
-        - "History"
-      "parameters":
-        - "$ref": "#/components/parameters/JobID"
-      "responses":
-        "200":
-          "description": "JobHistory"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/JobHistory"
-        "400":
+      operationId: GetRunHistory
+      tags:
+      - Runs
+      parameters:
+      - "$ref": "#/components/parameters/RunID"
+      responses:
+        '200':
+          description: RunHistory
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RunHistory"
+        '400':
           "$ref": "#/components/responses/InvalidRequest"
-        "404":
-          "$ref": "#/components/responses/JobNotFound"
-        "503":
+        '404':
+          "$ref": "#/components/responses/RunNotFound"
+        '503':
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/api/jobs/{id}/events":
-    "get":
+      summary: Read recorded step visits, attempts and agent sessions
+  "/api/runs/{id}/events":
+    get:
       security: []
-      "operationId": "GetJobEvents"
-      "tags":
-        - "History"
-      "parameters":
-        - "$ref": "#/components/parameters/JobID"
-        - "name": "cursor"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-            "pattern": "^[0-9]+$"
-        - "name": "limit"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "integer"
-            "minimum": 1
-            "maximum": 500
-            "default": 100
-        - "name": "session_id"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-        - "name": "attempt_id"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-        - "name": "source"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-        - "name": "type"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-        - "name": "include_raw"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "boolean"
-            "default": false
-      "responses":
-        "200":
-          "description": "EventPage"
-          "content":
-            "application/json":
-              "schema":
+      operationId: GetRunEvents
+      tags:
+      - Runs
+      parameters:
+      - "$ref": "#/components/parameters/RunID"
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: "^[0-9]+$"
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 100
+      - name: session_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: attempt_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: source
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: include_raw
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        '200':
+          description: EventPage
+          content:
+            application/json:
+              schema:
                 "$ref": "#/components/schemas/EventPage"
-        "400":
+        '400':
           "$ref": "#/components/responses/InvalidRequest"
-        "404":
-          "$ref": "#/components/responses/JobNotFound"
-        "503":
+        '404':
+          "$ref": "#/components/responses/RunNotFound"
+        '503':
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/api/jobs/{id}/source-records/{record}":
-    "get":
+      summary: Read a page of recorded output and timeline events
+  "/api/runs/{id}/source-records/{record}":
+    get:
       security: []
-      "operationId": "GetSourceRecord"
-      "tags":
-        - "History"
-      "parameters":
-        - "$ref": "#/components/parameters/JobID"
-        - "name": "record"
-          "in": "path"
-          "required": true
-          "schema":
-            "type": "string"
-      "responses":
-        "200":
-          "description": "SourceRecordDetail"
-          "content":
-            "application/json":
-              "schema":
+      operationId: GetSourceRecord
+      tags:
+      - Diagnostics
+      parameters:
+      - "$ref": "#/components/parameters/RunID"
+      - name: record
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: SourceRecordDetail
+          content:
+            application/json:
+              schema:
                 "$ref": "#/components/schemas/SourceRecordDetail"
-        "400":
+        '400':
           "$ref": "#/components/responses/InvalidRequest"
-        "404":
-          "$ref": "#/components/responses/JobNotFound"
-        "503":
+        '404':
+          "$ref": "#/components/responses/RunNotFound"
+        '503':
           "$ref": "#/components/responses/HistoryUnavailable"
-  "/api/jobs/{id}/events/stream":
-    "get":
+  "/api/runs/{id}/events/stream":
+    get:
       security: []
-      "operationId": "StreamJobEvents"
-      "tags":
-        - "History"
-      "description": "SSE frames use id: <persisted cursor>, event: history, and data: <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event."
-      "parameters":
-        - "$ref": "#/components/parameters/JobID"
-        - "name": "cursor"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-            "pattern": "^[0-9]+$"
-        - "name": "Last-Event-ID"
-          "in": "header"
-          "required": false
-          "schema":
-            "type": "string"
-            "pattern": "^[0-9]+$"
-        - "name": "session_id"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-        - "name": "attempt_id"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-        - "name": "source"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-        - "name": "type"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "string"
-        - "name": "include_raw"
-          "in": "query"
-          "required": false
-          "schema":
-            "type": "boolean"
-            "default": false
-      "responses":
-        "200":
-          "description": "Resumable committed event stream; each data frame is HistoryEvent."
-          "content":
-            "text/event-stream":
-              "schema":
-                "type": "string"
-          "x-event-schema":
+      operationId: StreamRunEvents
+      tags:
+      - Runs
+      description: 'SSE frames use id: <persisted cursor>, event: history, and data:
+        <HistoryEvent JSON>. Resume strictly after Last-Event-ID (or cursor when header
+        absent). Heartbeat comments every 15 seconds. Slow readers disconnect and
+        resume from their last event.'
+      parameters:
+      - "$ref": "#/components/parameters/RunID"
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: "^[0-9]+$"
+      - name: Last-Event-ID
+        in: header
+        required: false
+        schema:
+          type: string
+          pattern: "^[0-9]+$"
+      - name: session_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: attempt_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: source
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: include_raw
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        '200':
+          description: Resumable committed event stream; each data frame is HistoryEvent.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+          x-event-schema:
             "$ref": "#/components/schemas/HistoryEvent"
-        "400":
+        '400':
           "$ref": "#/components/responses/InvalidRequest"
-        "404":
-          "$ref": "#/components/responses/JobNotFound"
-        "503":
+        '404':
+          "$ref": "#/components/responses/RunNotFound"
+        '503':
           "$ref": "#/components/responses/HistoryUnavailable"
+      summary: Stream committed output and timeline events with cursor resume
 components:
   parameters:
-    JobID:
+    RunID:
       name: id
       in: path
       required: true
@@ -545,99 +579,120 @@ components:
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
-    JobNotFound:
+            "$ref": "#/components/schemas/Error"
+    RunNotFound:
       description: Job is absent from retained execution history
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            "$ref": "#/components/schemas/Error"
     OperationalError:
       description: An operation could not be completed
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            "$ref": "#/components/schemas/Error"
     ServiceUnavailable:
       description: API authentication is unconfigured or the service is unavailable
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
-    "APIUnauthorized":
-      "description": "Missing or invalid API credential"
-      "content":
-        "application/json":
-          "schema":
             "$ref": "#/components/schemas/Error"
-      "headers":
-        "WWW-Authenticate":
-          "description": "Bearer credential challenge."
-          "schema":
-            "type": "string"
-    "HistoryConflict":
-      "description": "An existing source ID has different immutable contents"
-      "content":
-        "application/json":
-          "schema":
+    APIUnauthorized:
+      description: Missing or invalid API credential
+      content:
+        application/json:
+          schema:
             "$ref": "#/components/schemas/Error"
-    "HistoryTooLarge":
-      "description": "History request or decoded batch exceeds a limit"
-      "content":
-        "application/json":
-          "schema":
+      headers:
+        WWW-Authenticate:
+          description: Bearer credential challenge.
+          schema:
+            type: string
+    HistoryConflict:
+      description: An existing source ID has different immutable contents
+      content:
+        application/json:
+          schema:
             "$ref": "#/components/schemas/Error"
-    "HistoryUnavailable":
-      "description": "History is disabled, unavailable, or its database operation failed"
-      "content":
-        "application/json":
-          "schema":
+    HistoryTooLarge:
+      description: History request or decoded batch exceeds a limit
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+    HistoryUnavailable:
+      description: History is disabled, unavailable, or its database operation failed
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+    RunConflict:
+      description: Run ID already belongs to a different saved plan; choose a new
+        ID.
+      content:
+        application/json:
+          schema:
             "$ref": "#/components/schemas/Error"
   schemas:
     ServiceInfo:
       type: object
       additionalProperties: false
-      required: [service, submit, a2a, temporal_ui]
+      required:
+      - service
+      - submit
+      - a2a
       properties:
         service:
           type: string
           example: software-factory
         submit:
           type: string
-          example: POST /api/jobs
+          example: POST /api/runs
         a2a:
           type: string
           example: POST /api/a2a
-        temporal_ui:
-          type: string
-          example: http://localhost:8233
     Health:
       type: object
       additionalProperties: false
-      required: [ok]
+      required:
+      - ok
       properties:
         ok:
           type: boolean
     Error:
       type: object
       additionalProperties: false
-      required: [error]
+      required:
+      - error
       properties:
         error:
           type: string
           description: Human-readable diagnostic; exact wording is not stable.
-    JobRequest:
+        run_id:
+          type: string
+        plan_id:
+          type: string
+        status_url:
+          type: string
+    RunRequest:
       type: object
       additionalProperties: false
-      required: [repository, workflow, inputs]
+      required:
+      - repository
+      - workflow
+      - inputs
       properties:
         repository:
           type: string
-          pattern: '^[A-Za-z0-9_-]{1,80}$'
+          pattern: "^[A-Za-z0-9_-]{1,80}$"
           description: Stable configured repository ID.
-        job_id:
-          type: [string, 'null']
-          description: Optional; an omitted, null or empty value requests a generated ID.
+        run_id:
+          type:
+          - string
+          - 'null'
+          description: Optional; an omitted, null or empty value requests a generated
+            ID.
         workflow:
           type: string
           description: ID of the configured workflow to resolve.
@@ -649,47 +704,83 @@ components:
             Each value is limited to 16384 UTF-8 bytes by application validation.
             Legacy null values are decoded as empty strings.
           additionalProperties:
-            type: [string, 'null']
+            type:
+            - string
+            - 'null'
     Submission:
       type: object
       additionalProperties: false
-      required: [job_id, status_url]
+      required:
+      - run_id
+      - status_url
+      - plan_id
       properties:
-        job_id:
+        run_id:
           type: string
         status_url:
           type: string
-          example: /api/jobs/change-142
+          example: "/api/runs/change-142"
+        plan_id:
+          type: string
     Cancellation:
       type: object
       additionalProperties: false
-      required: [job_id, cancel_requested]
+      required:
+      - run_id
+      - cancel_requested
       properties:
-        job_id:
+        run_id:
           type: string
         cancel_requested:
           type: boolean
-    JobStatus:
+    Run:
       type: object
       additionalProperties: false
-      required: [job_id, state]
       properties:
-        job_id:
+        repository:
+          type: string
+        workflow:
           type: string
         state:
           type: string
-          description: Lowercase execution state; distinct from the workflow's business outcome.
-          example: running
+        recorded_cursor:
+          type: string
+          description: Last persisted history cursor, when available.
+        started_at:
+          type: string
+          format: date-time
+        closed_at:
+          type: string
+          format: date-time
+        accepted_snapshot:
+          "$ref": "#/components/schemas/JSONValue"
+        run_id:
+          type: string
         error:
           type: string
-        execution_result:
-          $ref: '#/components/schemas/ExecutionResult'
         execution_progress:
-          $ref: '#/components/schemas/ExecutionProgress'
+          "$ref": "#/components/schemas/ExecutionProgress"
+        execution_result:
+          "$ref": "#/components/schemas/ExecutionResult"
+        plan_id:
+          type: string
+        submitted_at:
+          type: string
+          format: date-time
+      required:
+      - run_id
+      - state
+      - plan_id
     ExecutionProgress:
       type: object
       additionalProperties: false
-      required: [workflow, digest, step, worker, visit, stage]
+      required:
+      - workflow
+      - digest
+      - step
+      - worker
+      - visit
+      - stage
       properties:
         workflow:
           type: string
@@ -704,34 +795,50 @@ components:
           description: Zero while queued; positive for an entered step visit.
         stage:
           type: string
-          enum: [queued, running, failed, completed]
+          enum:
+          - queued
+          - running
+          - failed
+          - completed
     ExecutionResult:
       type: object
       additionalProperties: false
-      required: [outcome, history]
+      required:
+      - outcome
+      - history
       properties:
         outcome:
           type: string
           description: Business outcome from the selected workflow.
         history:
-          type: [array, 'null']
+          type:
+          - array
+          - 'null'
           items:
-            $ref: '#/components/schemas/VisitResult'
+            "$ref": "#/components/schemas/VisitResult"
     VisitResult:
       type: object
       additionalProperties: false
-      required: [invocation, result]
+      required:
+      - invocation
+      - result
       properties:
         invocation:
-          $ref: '#/components/schemas/Invocation'
+          "$ref": "#/components/schemas/Invocation"
         result:
-          $ref: '#/components/schemas/StepResult'
+          "$ref": "#/components/schemas/StepResult"
     Invocation:
       type: object
       additionalProperties: false
-      required: [job_id, step_id, visit, worker_id, worker_revision, workflow_digest]
+      required:
+      - run_id
+      - step_id
+      - visit
+      - worker_id
+      - worker_revision
+      - workflow_digest
       properties:
-        job_id:
+        run_id:
           type: string
         step_id:
           type: string
@@ -746,654 +853,666 @@ components:
     StepResult:
       type: object
       additionalProperties: false
-      required: [outcome, exports]
+      required:
+      - outcome
+      - exports
       properties:
         outcome:
           type: string
         exports:
-          type: [object, 'null']
+          type:
+          - object
+          - 'null'
           description: Operation-defined exports, preserving arbitrary JSON values.
           additionalProperties:
-            $ref: '#/components/schemas/JSONValue'
+            "$ref": "#/components/schemas/JSONValue"
     JSONValue:
-      description: Any JSON value; preserve original numeric precision in generated Go types.
+      description: Any JSON value; preserve original numeric precision in generated
+        Go types.
       x-go-type: json.RawMessage
-    "SourceBody":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "size":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 0
-        "inline":
-          "type": "string"
-          "format": "byte"
-          "description": "Exact original bytes, base64-encoded. At most 4 MiB decoded; larger bodies require an uploaded artifact reference."
-        "artifact":
-          "$ref": "#/components/schemas/ArtifactReference"
-      "required":
-        - "size"
-      "oneOf":
-        - "required":
-            - "inline"
-          "not":
-            "required":
-              - "artifact"
-        - "required":
-            - "artifact"
-          "not":
-            "required":
-              - "inline"
-    "ArtifactReference":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "id":
-          "type": "string"
-        "digest":
-          "type": "string"
-        "media_type":
-          "type": "string"
-      "required":
-        - "id"
-        - "digest"
-        - "media_type"
-    "ProviderReference":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "namespace":
-          "type": "string"
-        "workflow_id":
-          "type": "string"
-        "run_id":
-          "type": "string"
-        "activity_id":
-          "type": "string"
-        "attempt":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 1
-        "event_id":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 1
-      "required": []
-    "SourceRecord":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "job_id":
-          "type": "string"
-        "execution_id":
-          "type": "string"
-        "attempt_id":
-          "type": "string"
-        "session_id":
-          "type": "string"
-        "step_id":
-          "type": "string"
-        "visit":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 1
-        "worker_id":
-          "type": "string"
-        "worker_revision":
-          "type": "string"
-          "maxLength": 512
-        "trace_id":
-          "type": "string"
-          "maxLength": 512
-        "span_id":
-          "type": "string"
-          "maxLength": 512
-        "id":
-          "type": "string"
-        "source":
-          "type": "string"
-          "enum":
-            - "worker"
-            - "codex"
-            - "claude"
-            - "scheduler"
-        "format":
-          "type": "string"
-        "format_version":
-          "type": "string"
-        "captured_at":
-          "type": "string"
-          "format": "date-time"
-        "sequence":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 1
-        "stream":
-          "type": "string"
-          "enum":
-            - "stdout"
-            - "stderr"
-        "provider":
-          "$ref": "#/components/schemas/ProviderReference"
-        "body":
-          "$ref": "#/components/schemas/SourceBody"
-        "envelope_version":
-          "type": "integer"
-          "enum":
-            - 1
-          "x-enum-varnames":
-            - "SourceEnvelopeVersion1"
-      "required":
-        - "envelope_version"
-        - "id"
-        - "source"
-        - "format"
-        - "format_version"
-        - "job_id"
-        - "captured_at"
-        - "sequence"
-        - "body"
-    "RecordBatch":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "records":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/SourceRecord"
-          "minItems": 1
-          "maxItems": 128
-      "required":
-        - "records"
-    "IngestionReceipt":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "record_ids":
-          "type": "array"
-          "items":
-            "type": "string"
-      "required":
-        - "record_ids"
-    "SourceProcessing":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "status":
-          "type": "string"
-          "enum":
-            - "pending"
-            - "processed"
-            - "failed"
-            - "unsupported"
-        "transform_version":
-          "type": "integer"
-          "format": "int64"
-        "generation":
-          "type": "integer"
-          "format": "int64"
-        "diagnostic":
-          "type": "string"
-      "required":
-        - "status"
-        - "transform_version"
-        - "generation"
-    "SourceRecordDetail":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "record":
-          "$ref": "#/components/schemas/SourceRecord"
-        "processing":
-          "$ref": "#/components/schemas/SourceProcessing"
-      "required":
-        - "record"
-        - "processing"
-    "HistoryEvent":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "job_id":
-          "type": "string"
-        "execution_id":
-          "type": "string"
-        "attempt_id":
-          "type": "string"
-        "session_id":
-          "type": "string"
-        "step_id":
-          "type": "string"
-        "visit":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 1
-        "worker_id":
-          "type": "string"
-        "worker_revision":
-          "type": "string"
-        "trace_id":
-          "type": "string"
-        "span_id":
-          "type": "string"
-        "cursor":
-          "type": "string"
-          "pattern": "^[0-9]+$"
-        "id":
-          "type": "string"
-        "source_record_id":
-          "type": "string"
-        "source":
-          "type": "string"
-        "type":
-          "type": "string"
-        "occurred_at":
-          "type": "string"
-          "format": "date-time"
-        "received_at":
-          "type": "string"
-          "format": "date-time"
-        "payload":
-          "$ref": "#/components/schemas/JSONValue"
-        "raw_output":
-          "type": "boolean"
-        "source_sequence":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 1
-        "generation":
-          "type": "integer"
-          "minimum": 1
-        "transform_version":
-          "type": "integer"
-          "minimum": 1
-      "required":
-        - "cursor"
-        - "id"
-        - "source_record_id"
-        - "job_id"
-        - "source"
-        - "type"
-        - "received_at"
-        - "payload"
-        - "raw_output"
-        - "source_sequence"
-        - "generation"
-        - "transform_version"
-    "EventPage":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "items":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/HistoryEvent"
-        "next_cursor":
-          "type": "string"
-          "description": "Resume strictly after this persisted publication cursor."
-      "required":
-        - "items"
-        - "next_cursor"
-    RepositoryPage:
+    SourceBody:
       type: object
       additionalProperties: false
-      required: [items, next_cursor]
+      properties:
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+        inline:
+          type: string
+          format: byte
+          description: Exact original bytes, base64-encoded. At most 4 MiB decoded;
+            larger bodies require an uploaded artifact reference.
+        artifact:
+          "$ref": "#/components/schemas/ArtifactReference"
+      required:
+      - size
+      oneOf:
+      - required:
+        - inline
+        not:
+          required:
+          - artifact
+      - required:
+        - artifact
+        not:
+          required:
+          - inline
+    ArtifactReference:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        digest:
+          type: string
+        media_type:
+          type: string
+      required:
+      - id
+      - digest
+      - media_type
+    SourceRecord:
+      type: object
+      additionalProperties: false
+      properties:
+        run_id:
+          type: string
+        execution_id:
+          type: string
+        attempt_id:
+          type: string
+        session_id:
+          type: string
+        step_id:
+          type: string
+        visit:
+          type: integer
+          format: int64
+          minimum: 1
+        worker_id:
+          type: string
+        worker_revision:
+          type: string
+          maxLength: 512
+        trace_id:
+          type: string
+          maxLength: 512
+        span_id:
+          type: string
+          maxLength: 512
+        id:
+          type: string
+        source:
+          type: string
+          enum:
+          - worker
+          - codex
+          - claude
+          - scheduler
+        format:
+          type: string
+        format_version:
+          type: string
+        captured_at:
+          type: string
+          format: date-time
+        sequence:
+          type: integer
+          format: int64
+          minimum: 1
+        stream:
+          type: string
+          enum:
+          - stdout
+          - stderr
+        provider:
+          "$ref": "#/components/schemas/SourceDiagnostics"
+        body:
+          "$ref": "#/components/schemas/SourceBody"
+        envelope_version:
+          type: integer
+          enum:
+          - 1
+          x-enum-varnames:
+          - SourceEnvelopeVersion1
+      required:
+      - envelope_version
+      - id
+      - source
+      - format
+      - format_version
+      - run_id
+      - captured_at
+      - sequence
+      - body
+    EventBatch:
+      type: object
+      additionalProperties: false
+      properties:
+        events:
+          type: array
+          items:
+            "$ref": "#/components/schemas/SourceRecord"
+          minItems: 1
+          maxItems: 128
+      required:
+      - events
+    EventReceipt:
+      type: object
+      additionalProperties: false
+      properties:
+        event_ids:
+          type: array
+          items:
+            type: string
+      required:
+      - event_ids
+    SourceProcessing:
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum:
+          - pending
+          - processed
+          - failed
+          - unsupported
+        transform_version:
+          type: integer
+          format: int64
+        generation:
+          type: integer
+          format: int64
+        diagnostic:
+          type: string
+      required:
+      - status
+      - transform_version
+      - generation
+    SourceRecordDetail:
+      type: object
+      additionalProperties: false
+      properties:
+        record:
+          "$ref": "#/components/schemas/SourceRecord"
+        processing:
+          "$ref": "#/components/schemas/SourceProcessing"
+      required:
+      - record
+      - processing
+    HistoryEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        run_id:
+          type: string
+        execution_id:
+          type: string
+        attempt_id:
+          type: string
+        session_id:
+          type: string
+        step_id:
+          type: string
+        visit:
+          type: integer
+          format: int64
+          minimum: 1
+        worker_id:
+          type: string
+        worker_revision:
+          type: string
+        trace_id:
+          type: string
+        span_id:
+          type: string
+        cursor:
+          type: string
+          pattern: "^[0-9]+$"
+        id:
+          type: string
+        source_record_id:
+          type: string
+        source:
+          type: string
+        type:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        received_at:
+          type: string
+          format: date-time
+        payload:
+          "$ref": "#/components/schemas/JSONValue"
+        raw_output:
+          type: boolean
+        source_sequence:
+          type: integer
+          format: int64
+          minimum: 1
+        generation:
+          type: integer
+          minimum: 1
+        transform_version:
+          type: integer
+          minimum: 1
+      required:
+      - cursor
+      - id
+      - source_record_id
+      - run_id
+      - source
+      - type
+      - received_at
+      - payload
+      - raw_output
+      - source_sequence
+      - generation
+      - transform_version
+    EventPage:
+      type: object
+      additionalProperties: false
       properties:
         items:
           type: array
-          items: {$ref: '#/components/schemas/ConfiguredRepository'}
-        next_cursor: {type: string}
+          items:
+            "$ref": "#/components/schemas/HistoryEvent"
+        next_cursor:
+          type: string
+          description: Resume strictly after this persisted publication cursor.
+      required:
+      - items
+      - next_cursor
+    RepositoryPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/ConfiguredRepository"
+        next_cursor:
+          type: string
     ConfiguredRepository:
       type: object
       additionalProperties: false
-      required: [id, url, base_branch, workflows]
+      required:
+      - id
+      - url
+      - base_branch
+      - workflows
       properties:
-        id: {type: string}
-        url: {type: string}
-        base_branch: {type: string}
-        workflows: {type: array, items: {type: string}}
+        id:
+          type: string
+        url:
+          type: string
+        base_branch:
+          type: string
+        workflows:
+          type: array
+          items:
+            type: string
     WorkflowPage:
       type: object
       additionalProperties: false
-      required: [items]
+      required:
+      - items
       properties:
-        items: {type: array, items: {$ref: '#/components/schemas/ConfiguredWorkflow'}}
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/ConfiguredWorkflow"
     ConfiguredWorkflow:
       type: object
       additionalProperties: false
-      required: [id, template, inputs]
+      required:
+      - id
+      - template
+      - inputs
       properties:
-        id: {type: string}
-        template: {type: string}
+        id:
+          type: string
+        template:
+          type: string
         description:
           type: string
           maxLength: 4096
-          description: Plain-text workflow purpose and selection guidance; informational metadata, not instructions or permissions.
+          description: Plain-text workflow purpose and selection guidance; informational
+            metadata, not instructions or permissions.
         inputs:
           type: object
-          additionalProperties: {$ref: '#/components/schemas/WorkflowInput'}
+          additionalProperties:
+            "$ref": "#/components/schemas/WorkflowInput"
     WorkflowInput:
       type: object
       additionalProperties: false
-      required: [type, required]
+      required:
+      - type
+      - required
       properties:
-        type: {type: string}
-        required: {type: boolean}
-        default: {type: string}
+        type:
+          type: string
+        required:
+          type: boolean
+        default:
+          type: string
         description:
           type: string
           maxLength: 4096
-          description: Plain-text help for supplying this input; informational metadata, not instructions or permissions.
-    "RecordedJob":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "id":
-          "type": "string"
-        "repository":
-          "type": "string"
-        "workflow":
-          "type": "string"
-        "state":
-          "type": "string"
-        "recorded_cursor":
-          "type": "string"
+          description: Plain-text help for supplying this input; informational metadata,
+            not instructions or permissions.
+    RunPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Run"
+        next_cursor:
+          type: string
+      required:
+      - items
+      - next_cursor
+    HistoryExecution:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        run_id:
+          type: string
+        state:
+          type: string
         started_at:
           type: string
           format: date-time
         closed_at:
           type: string
           format: date-time
-        "accepted_snapshot":
+        collection_status:
+          type: string
+          enum:
+          - collecting
+          - complete
+          - unavailable
+        collection_error:
+          type: string
+        pending_operations:
+          type: array
+          description: Most recently observed progress for pending workflow operations;
+            omitted when unavailable.
+          items:
+            "$ref": "#/components/schemas/PendingOperation"
+      required:
+      - id
+      - run_id
+      - state
+      - collection_status
+    HistoryVisit:
+      type: object
+      additionalProperties: false
+      properties:
+        execution_id:
+          type: string
+        step_id:
+          type: string
+        visit:
+          type: integer
+          format: int64
+        worker_id:
+          type: string
+        worker_revision:
+          type: string
+        result:
           "$ref": "#/components/schemas/JSONValue"
-      "required":
-        - "id"
-        - "state"
-        - "recorded_cursor"
-    "JobPage":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "items":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/RecordedJob"
-        "next_cursor":
-          "type": "string"
-      "required":
-        - "items"
-        - "next_cursor"
-    "HistoryExecution":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "id":
-          "type": "string"
-        "job_id":
-          "type": "string"
-        "state":
-          "type": "string"
-        "provider":
-          "$ref": "#/components/schemas/ProviderReference"
-        "started_at":
-          "type": "string"
-          "format": "date-time"
-        "closed_at":
-          "type": "string"
-          "format": "date-time"
-        "collection_status":
-          "type": "string"
-          "enum":
-            - "collecting"
-            - "complete"
-            - "unavailable"
-        "collection_error":
-          "type": "string"
-        "pending_activities":
-          "type": "array"
-          "description": "Most recently observed pending activity metadata. These are snapshots, not durable activity lifecycle events or complete retry history."
-          "items":
-            "$ref": "#/components/schemas/PendingActivitySnapshot"
-      "required":
-        - "id"
-        - "job_id"
-        - "state"
-        - "collection_status"
-    "HistoryVisit":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "execution_id":
-          "type": "string"
-        "step_id":
-          "type": "string"
-        "visit":
-          "type": "integer"
-          "format": "int64"
-        "worker_id":
-          "type": "string"
-        "worker_revision":
-          "type": "string"
-        "result":
+        operation:
+          type: string
+        state:
+          type: string
+      required:
+      - execution_id
+      - step_id
+      - visit
+      - worker_id
+      - operation
+      - state
+    HistoryAttempt:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        execution_id:
+          type: string
+        step_id:
+          type: string
+        visit:
+          type: integer
+          format: int64
+        worker_id:
+          type: string
+        attempt:
+          type: integer
+          format: int64
+        state:
+          type: string
+        worker_observed:
+          type: boolean
+          description: Worker capture independently identifies an attempt; execution
+            completion is a separate observed fact.
+        details:
           "$ref": "#/components/schemas/JSONValue"
-      "required":
-        - "execution_id"
-        - "step_id"
-        - "visit"
-        - "worker_id"
-    "HistoryAttempt":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "id":
-          "type": "string"
-        "execution_id":
-          "type": "string"
-        "step_id":
-          "type": "string"
-        "visit":
-          "type": "integer"
-          "format": "int64"
-        "worker_id":
-          "type": "string"
-        "activity_id":
-          "type": "string"
-        "activity_type":
-          "type": "string"
-        "attempt":
-          "type": "integer"
-          "format": "int64"
-        "state":
-          "type": "string"
-        "worker_observed":
-          "type": "boolean"
-          "description": "Worker capture identifies this attempt; activity completion remains a separate scheduler fact."
-        "details":
-          "$ref": "#/components/schemas/JSONValue"
-      "required":
-        - "id"
-        - "execution_id"
-        - "activity_id"
-        - "attempt"
-        - "state"
-        - "worker_observed"
-    "TokenUsage":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "known":
-          "type": "boolean"
-        "complete":
-          "type": "boolean"
-        "input_tokens":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 0
-        "cached_input_tokens":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 0
-        "output_tokens":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 0
-        "cache_write_input_tokens":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 0
-        "reasoning_output_tokens":
-          "type": "integer"
-          "format": "int64"
-          "minimum": 0
-      "required":
-        - "known"
-        - "complete"
-    "SessionModel":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "backend":
-          "type": "string"
-        "cli_version":
-          "type": "string"
-        "selection_policy":
-          "type": "string"
-          "enum":
-            - "explicit"
-            - "default"
-            - "unknown"
-        "requested_model":
-          "type": "string"
-        "reported_model":
-          "type": "string"
-        "reported_source":
-          "type": "string"
-        "reasoning_effort":
-          "type": "string"
-        "provider":
-          "type": "string"
-      "required":
-        - "backend"
-        - "cli_version"
-        - "selection_policy"
-    "AgentSession":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "id":
-          "type": "string"
-        "job_id":
-          "type": "string"
-        "execution_id":
-          "type": "string"
-        "attempt_id":
-          "type": "string"
-        "step_id":
-          "type": "string"
-        "visit":
-          "type": "integer"
-          "format": "int64"
-        "worker_id":
-          "type": "string"
-        "state":
-          "type": "string"
-        "model":
+        operation:
+          type: string
+        phase:
+          type: string
+      required:
+      - id
+      - execution_id
+      - attempt
+      - state
+      - worker_observed
+    TokenUsage:
+      type: object
+      additionalProperties: false
+      properties:
+        known:
+          type: boolean
+        complete:
+          type: boolean
+        input_tokens:
+          type: integer
+          format: int64
+          minimum: 0
+        cached_input_tokens:
+          type: integer
+          format: int64
+          minimum: 0
+        output_tokens:
+          type: integer
+          format: int64
+          minimum: 0
+        cache_write_input_tokens:
+          type: integer
+          format: int64
+          minimum: 0
+        reasoning_output_tokens:
+          type: integer
+          format: int64
+          minimum: 0
+      required:
+      - known
+      - complete
+    SessionModel:
+      type: object
+      additionalProperties: false
+      properties:
+        backend:
+          type: string
+        cli_version:
+          type: string
+        selection_policy:
+          type: string
+          enum:
+          - explicit
+          - default
+          - unknown
+        requested_model:
+          type: string
+        reported_model:
+          type: string
+        reported_source:
+          type: string
+        reasoning_effort:
+          type: string
+        provider:
+          type: string
+      required:
+      - backend
+      - cli_version
+      - selection_policy
+    AgentSession:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        run_id:
+          type: string
+        execution_id:
+          type: string
+        attempt_id:
+          type: string
+        step_id:
+          type: string
+        visit:
+          type: integer
+          format: int64
+        worker_id:
+          type: string
+        state:
+          type: string
+        model:
           "$ref": "#/components/schemas/SessionModel"
-        "usage":
+        usage:
           "$ref": "#/components/schemas/TokenUsage"
-        "capture_complete":
-          "type": "boolean"
-        "diagnostic":
-          "type": "string"
-        "worker_revision":
-          "type": "string"
-      "required":
-        - "id"
-        - "job_id"
-        - "state"
-        - "model"
-        - "usage"
-        - "capture_complete"
-    "ProcessingSummary":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "pending":
-          "type": "integer"
-          "format": "int64"
-        "failed":
-          "type": "integer"
-          "format": "int64"
-        "unsupported":
-          "type": "integer"
-          "format": "int64"
-        "processed":
-          "type": "integer"
-          "format": "int64"
-      "required":
-        - "pending"
-        - "failed"
-        - "unsupported"
-        - "processed"
-    "JobHistory":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "job":
-          "$ref": "#/components/schemas/RecordedJob"
-        "executions":
-          "type": "array"
-          "items":
+        capture_complete:
+          type: boolean
+        diagnostic:
+          type: string
+        worker_revision:
+          type: string
+      required:
+      - id
+      - run_id
+      - state
+      - model
+      - usage
+      - capture_complete
+    ProcessingSummary:
+      type: object
+      additionalProperties: false
+      properties:
+        pending:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+        unsupported:
+          type: integer
+          format: int64
+        processed:
+          type: integer
+          format: int64
+      required:
+      - pending
+      - failed
+      - unsupported
+      - processed
+    RunHistory:
+      type: object
+      additionalProperties: false
+      properties:
+        executions:
+          type: array
+          items:
             "$ref": "#/components/schemas/HistoryExecution"
-        "visits":
-          "type": "array"
-          "items":
+        visits:
+          type: array
+          items:
             "$ref": "#/components/schemas/HistoryVisit"
-        "attempts":
-          "type": "array"
-          "items":
+        attempts:
+          type: array
+          items:
             "$ref": "#/components/schemas/HistoryAttempt"
-        "sessions":
-          "type": "array"
-          "items":
+        sessions:
+          type: array
+          items:
             "$ref": "#/components/schemas/AgentSession"
-        "processing":
+        processing:
           "$ref": "#/components/schemas/ProcessingSummary"
-      "required":
-        - "job"
-        - "executions"
-        - "visits"
-        - "attempts"
-        - "sessions"
-        - "processing"
-    "PendingActivitySnapshot":
-      "type": "object"
-      "additionalProperties": false
-      "required":
-        - "activity_id"
-        - "activity_type"
-        - "state"
-        - "attempt"
-        - "observed_at"
-      "properties":
-        "activity_id":
-          "type": "string"
-        "activity_type":
-          "type": "string"
-        "state":
-          "type": "string"
-        "attempt":
-          "type": "integer"
-          "format": "int64"
-        "observed_at":
-          "type": "string"
-          "format": "date-time"
-        "last_heartbeat_at":
-          "type": "string"
-          "format": "date-time"
-        "last_failure":
-          "$ref": "#/components/schemas/JSONValue"
-  "securitySchemes":
-    "APIBearer":
-      "type": "http"
-      "scheme": "bearer"
+        run:
+          "$ref": "#/components/schemas/Run"
+      required:
+      - run
+      - executions
+      - visits
+      - attempts
+      - sessions
+      - processing
+    SourceDiagnostics:
+      type: object
+      description: Opaque original-source diagnostic metadata. Not used by application
+        clients to determine run state.
+      additionalProperties: true
+      x-go-type: json.RawMessage
+    PendingOperation:
+      type: object
+      additionalProperties: false
+      required:
+      - step_id
+      - visit
+      - operation
+      - state
+      - attempt
+      - observed_at
+      properties:
+        step_id:
+          type: string
+        visit:
+          type: integer
+          format: int64
+          minimum: 1
+        operation:
+          type: string
+        phase:
+          type: string
+        state:
+          type: string
+          enum:
+          - queued
+          - running
+          - cancel_requested
+          - unknown
+        attempt:
+          type: integer
+          format: int64
+          minimum: 0
+        observed_at:
+          type: string
+          format: date-time
+        last_heartbeat_at:
+          type: string
+          format: date-time
+  securitySchemes:
+    APIBearer:
+      type: http
+      scheme: bearer

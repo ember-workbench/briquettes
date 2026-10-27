@@ -58,7 +58,7 @@ func configuredExecution(t *testing.T) definition.Execution {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return definition.Execution{JobID: "job", Request: definition.RequestContext{Workflow: d.Name}, Digest: "digest", Definition: d, Inputs: map[string]string{"repository": "https://github.com/a/b.git", "base_branch": "main", "working_branch": "factory/job", "task_title": "fix"}, Workers: map[string]definition.WorkerDescriptor{
+	return definition.Execution{RunID: "job", Request: definition.RequestContext{Workflow: d.Name}, Digest: "digest", Definition: d, Inputs: map[string]string{"repository": "https://github.com/a/b.git", "base_branch": "main", "working_branch": "factory/job", "task_title": "fix"}, Workers: map[string]definition.WorkerDescriptor{
 		"coder": {ID: "coder", Queue: "coder", Revision: "1", WorkspaceOwner: "coder"}, "reviewer": {ID: "reviewer", Queue: "reviewer", Revision: "1", WorkspaceOwner: "reviewer"}, "github": {ID: "github", Queue: "github", Revision: "1"},
 	}}
 }

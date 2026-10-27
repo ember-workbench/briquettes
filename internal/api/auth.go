@@ -40,7 +40,7 @@ func authorization(config Config) func(http.Handler) http.Handler {
 }
 
 func publicRequest(r *http.Request) bool {
-	if r.Method == http.MethodPost && r.URL.Path == jobsPath && (r.URL.RawPath == "" || r.URL.RawPath == r.URL.Path) {
+	if r.Method == http.MethodPost && r.URL.Path == runsPath && (r.URL.RawPath == "" || r.URL.RawPath == r.URL.Path) {
 		return true
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -50,20 +50,20 @@ func publicRequest(r *http.Request) bool {
 	if r.URL.RawPath != "" && r.URL.RawPath != r.URL.Path {
 		return false
 	}
-	if r.URL.Path == openAPIPath || r.URL.Path == serviceInfoPath || r.URL.Path == wire.HealthPath || r.URL.Path == legacyHealthPath || r.URL.Path == a2asrv.WellKnownAgentCardPath || dashboard.PublicPath(r.URL.Path) {
+	if r.URL.Path == openAPIPath || r.URL.Path == serviceInfoPath || r.URL.Path == wire.HealthPath || r.URL.Path == a2asrv.WellKnownAgentCardPath || dashboard.PublicPath(r.URL.Path) {
 		return true
 	}
 	if !strings.HasPrefix(r.URL.Path, wire.BasePath+"/") {
 		return false
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, wire.BasePath), "/")
-	if r.URL.Path == wire.RepositoriesPath || r.URL.Path == jobsPath {
+	if r.URL.Path == wire.RepositoriesPath || r.URL.Path == runsPath {
 		return true
 	}
 	if len(parts) == 4 && parts[1] == "repositories" && execution.ValidID(parts[2]) && parts[3] == "workflows" {
 		return true
 	}
-	if len(parts) < 3 || parts[1] != "jobs" || !execution.ValidID(parts[2]) {
+	if len(parts) < 3 || parts[1] != "runs" || !execution.ValidID(parts[2]) {
 		return false
 	}
 	if len(parts) == 3 {

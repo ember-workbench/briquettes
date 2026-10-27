@@ -23,11 +23,11 @@ func TestSenderRetainsOutagesAndPartialAcknowledgements(t *testing.T) {
 	}
 	status := 503
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/api/internal/history/records", r.URL.Path)
+		require.Equal(t, "/api/events", r.URL.Path)
 		require.Equal(t, "Bearer test-secret", r.Header.Get("Authorization"))
 		w.WriteHeader(status)
 		if status == 200 {
-			_, _ = w.Write([]byte(`{"record_ids":["one"]}`))
+			_, _ = w.Write([]byte(`{"event_ids":["one"]}`))
 		}
 	}))
 	defer server.Close()
@@ -53,15 +53,15 @@ func TestSenderRetriesTheSameRecordAfterCommitWithoutReceipt(t *testing.T) {
 	require.NoError(t, box.Append(ctx, outboxRecord("one", 1)))
 	var received []wire.SourceRecord
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var batch wire.RecordBatch
+		var batch wire.EventBatch
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&batch))
-		require.Len(t, batch.Records, 1)
-		received = append(received, batch.Records[0])
+		require.Len(t, batch.Events, 1)
+		received = append(received, batch.Events[0])
 		if len(received) == 1 {
 			w.WriteHeader(503)
 			return
 		}
-		_, _ = w.Write([]byte(`{"record_ids":["one"]}`))
+		_, _ = w.Write([]byte(`{"event_ids":["one"]}`))
 	}))
 	defer server.Close()
 	client, err := factoryclient.New(server.URL, "secret")
@@ -87,20 +87,20 @@ func TestSenderIsolatesRejectedRecordsAndReplaysLostAcknowledgement(t *testing.T
 	}
 	committed := map[string]int{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var batch wire.IngestHistoryRecordsJSONRequestBody
+		var batch wire.IngestEventsJSONRequestBody
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&batch))
-		for _, record := range batch.Records {
+		for _, record := range batch.Events {
 			if record.Id == "bad" {
 				w.WriteHeader(409)
 				return
 			}
 		}
-		ids := make([]string, 0, len(batch.Records))
-		for _, record := range batch.Records {
+		ids := make([]string, 0, len(batch.Events))
+		for _, record := range batch.Events {
 			committed[record.Id]++
 			ids = append(ids, record.Id)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"record_ids": ids})
+		_ = json.NewEncoder(w).Encode(map[string]any{"event_ids": ids})
 	}))
 	defer server.Close()
 	client, err := factoryclient.New(server.URL, "secret")

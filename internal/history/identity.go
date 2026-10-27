@@ -21,16 +21,16 @@ func identity(parts ...string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func ExecutionID(namespace, jobID, runID string) string {
-	return identity(executionIdentityVersion, namespace, jobID, runID)
+func ExecutionID(namespace, runID, providerRunID string) string {
+	return identity(executionIdentityVersion, namespace, runID, providerRunID)
 }
 
-func AttemptID(namespace, jobID, runID, activityID string, attempt int) string {
-	return identity(attemptIdentityVersion, namespace, jobID, runID, activityID, strconv.Itoa(attempt))
+func AttemptID(namespace, runID, providerRunID, activityID string, attempt int) string {
+	return identity(attemptIdentityVersion, namespace, runID, providerRunID, activityID, strconv.Itoa(attempt))
 }
 
-func SchedulerRecordID(namespace, jobID, runID string, eventID int64) string {
-	return identity(schedulerRecordIdentityVersion, namespace, jobID, runID, strconv.FormatInt(eventID, 10))
+func SchedulerRecordID(namespace, runID, providerRunID string, eventID int64) string {
+	return identity(schedulerRecordIdentityVersion, namespace, runID, providerRunID, strconv.FormatInt(eventID, 10))
 }
 
 func SessionRecordID(sessionID string, sequence int64) string {

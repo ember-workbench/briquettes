@@ -7,18 +7,18 @@ import "regexp"
 const IDLengthLimit = 80
 
 var (
-	jobIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+	runIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 )
 
 // ValidID reports whether an identifier is safe for job and workspace addressing.
 func ValidID(id string) bool {
-	return len(id) <= IDLengthLimit && jobIDPattern.MatchString(id)
+	return len(id) <= IDLengthLimit && runIDPattern.MatchString(id)
 }
 
 // Invocation identifies a logical step visit across retries. An activity attempt
 // is deliberately absent: retrying must address the same receipts and Git intent.
 type Invocation struct {
-	JobID          string `json:"job_id"`
+	RunID          string `json:"run_id"`
 	StepID         string `json:"step_id"`
 	Visit          int    `json:"visit"`
 	WorkerID       string `json:"worker_id"`

@@ -19,8 +19,9 @@ import (
 )
 
 type providerStub struct {
-	list func(context.Context, *service.ListWorkflowExecutionsRequest) (*service.ListWorkflowExecutionsResponse, error)
-	get  func(context.Context, *service.GetWorkflowExecutionHistoryRequest) (*service.GetWorkflowExecutionHistoryResponse, error)
+	describe func(context.Context, *service.DescribeWorkflowExecutionRequest) (*service.DescribeWorkflowExecutionResponse, error)
+	list     func(context.Context, *service.ListWorkflowExecutionsRequest) (*service.ListWorkflowExecutionsResponse, error)
+	get      func(context.Context, *service.GetWorkflowExecutionHistoryRequest) (*service.GetWorkflowExecutionHistoryResponse, error)
 }
 
 func (p providerStub) ListWorkflowExecutions(ctx context.Context, r *service.ListWorkflowExecutionsRequest, _ ...grpc.CallOption) (*service.ListWorkflowExecutionsResponse, error) {
@@ -29,8 +30,22 @@ func (p providerStub) ListWorkflowExecutions(ctx context.Context, r *service.Lis
 func (p providerStub) GetWorkflowExecutionHistory(ctx context.Context, r *service.GetWorkflowExecutionHistoryRequest, _ ...grpc.CallOption) (*service.GetWorkflowExecutionHistoryResponse, error) {
 	return p.get(ctx, r)
 }
-func (p providerStub) DescribeWorkflowExecution(context.Context, *service.DescribeWorkflowExecutionRequest, ...grpc.CallOption) (*service.DescribeWorkflowExecutionResponse, error) {
+func (p providerStub) DescribeWorkflowExecution(ctx context.Context, request *service.DescribeWorkflowExecutionRequest, _ ...grpc.CallOption) (*service.DescribeWorkflowExecutionResponse, error) {
+	if p.describe != nil {
+		return p.describe(ctx, request)
+	}
 	return &service.DescribeWorkflowExecutionResponse{}, nil
+}
+
+func TestSnapshotUsesProviderExecutionIdentity(t *testing.T) {
+	provider := providerStub{describe: func(_ context.Context, request *service.DescribeWorkflowExecutionRequest) (*service.DescribeWorkflowExecutionResponse, error) {
+		require.Equal(t, "app-run", request.Execution.WorkflowId)
+		require.Equal(t, "provider-execution", request.Execution.RunId)
+		return &service.DescribeWorkflowExecutionResponse{}, nil
+	}}
+	collector, err := NewCollector(provider, &collectionMemory{}, nil, "ns")
+	require.NoError(t, err)
+	require.NoError(t, collector.snapshot(context.Background(), &history.CollectionCheckpoint{Namespace: "ns", RunID: "app-run", ProviderRunID: "provider-execution"}))
 }
 
 type collectionMemory struct {
@@ -77,7 +92,7 @@ func TestCollectorReportsExpiredHistoryAndRetainsValidPrefixBeforeGap(t *testing
 			}}
 			collector, err := NewCollector(provider, repository, nil, "ns")
 			require.NoError(t, err)
-			err = collector.collect(context.Background(), history.CollectionCheckpoint{ExecutionID: history.ExecutionID("ns", "job", "run"), JobID: "job", Namespace: "ns", RunID: "run", Status: "collecting"})
+			err = collector.collect(context.Background(), history.CollectionCheckpoint{ExecutionID: history.ExecutionID("ns", "job", "run"), RunID: "job", Namespace: "ns", ProviderRunID: "run", Status: "collecting"})
 			require.Error(t, err)
 			require.Len(t, repository.checkpoints, 1)
 			require.NotEmpty(t, repository.checkpoints[0].Diagnostic)
@@ -96,7 +111,7 @@ func TestCollectorPaginatesVisibilityAndResumesDuplicateHistoryPages(t *testing.
 	calls := 0
 	provider := providerStub{list: func(_ context.Context, r *service.ListWorkflowExecutionsRequest) (*service.ListWorkflowExecutionsResponse, error) {
 		require.Contains(t, r.Query, "FactoryWorkflowV1")
-		require.Contains(t, r.Query, "CloseTime")
+		require.NotContains(t, r.Query, "CloseTime")
 		require.Contains(t, r.Query, "2026-10-20")
 		calls++
 		response := &service.ListWorkflowExecutionsResponse{Executions: []*workflowpb.WorkflowExecutionInfo{{Execution: &commonpb.WorkflowExecution{WorkflowId: "job", RunId: "run"}}}}
@@ -117,7 +132,7 @@ func TestCollectorPaginatesVisibilityAndResumesDuplicateHistoryPages(t *testing.
 	start, _ := repository.CaptureStart(context.Background())
 	require.NoError(t, collector.discover(context.Background(), start))
 	require.Equal(t, 2, calls)
-	checkpoint := history.CollectionCheckpoint{ExecutionID: history.ExecutionID("ns", "job", "run"), JobID: "job", Namespace: "ns", RunID: "run", Status: "collecting"}
+	checkpoint := history.CollectionCheckpoint{ExecutionID: history.ExecutionID("ns", "job", "run"), RunID: "job", Namespace: "ns", ProviderRunID: "run", Status: "collecting"}
 	require.NoError(t, collector.collect(context.Background(), checkpoint))
 	require.Len(t, repository.records, 2)
 	checkpoint = repository.checkpoints[len(repository.checkpoints)-1]
@@ -153,7 +168,7 @@ func TestCollectorCancelsLongPollAndBoundsRequests(t *testing.T) {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			_ = collector.collect(ctx, history.CollectionCheckpoint{ExecutionID: "execution", JobID: "job", Namespace: "ns", RunID: "run", Status: "collecting"})
+			_ = collector.collect(ctx, history.CollectionCheckpoint{ExecutionID: "execution", RunID: "job", Namespace: "ns", ProviderRunID: "run", Status: "collecting"})
 		}()
 	}
 	for range 16 {

@@ -41,7 +41,7 @@ func (p *deliveryProbe) Ingest(ctx context.Context, records []history.Record) ([
 	var ids []string
 	for _, record := range records {
 		if record.Body.Artifact != nil {
-			reader, err := p.store.Open(ctx, record.JobID, *record.Body.Artifact)
+			reader, err := p.store.Open(ctx, record.RunID, *record.Body.Artifact)
 			if err != nil {
 				return nil, err
 			}

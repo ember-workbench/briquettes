@@ -24,15 +24,15 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
     const url=new URL(path,"http://localhost");let body;
     if(url.pathname==="/api/repositories")body={items:[{id:"homelab",url:"https://github.com/example/homelab.git",base_branch:"main",workflows:["maintenance"]},{id:"empty",url:"https://github.com/example/empty.git",base_branch:"main",workflows:["maintenance"]}],next_cursor:""};
     else if(url.pathname.endsWith("/workflows"))body={items:[{id:"maintenance",template:"software-change",description:"Choose for <script>changes</script>\n第二行",inputs:{task_title:{type:"string",required:true},task_description:{type:"string",required:false},working_branch:{type:"git_branch",required:true},custom_context:{type:"string",required:false,default:"example",description:"<img src=x onerror=alert(1)>\nProvide useful context. 第二行"}}}]};
-    else if(url.pathname==="/api/jobs"&&options.method==="POST"){submitted=JSON.parse(options.body);body={job_id:submitted.job_id,status_url:"/api/jobs/"+submitted.job_id};}
-    else if(url.pathname==="/api/jobs"){
-      const cursor=url.searchParams.get("cursor");pages.push(cursor);
-      const items=url.searchParams.get("repository").includes("/empty.git")?[]:cursor==="0"?[{id:"old",accepted_snapshot:{inputs:{task:"Old task"}},workflow:"maintenance",state:"completed",started_at:"2026-10-20T00:00:00Z"}]:cursor==="1"?[{id:"new",accepted_snapshot:{inputs:{task_title:"New title",task_description:"Long description"}},workflow:"maintenance",state:"completed",started_at:"2026-10-23T00:00:00Z"}]:[];
+    else if(url.pathname==="/api/runs"&&options.method==="POST"){submitted=JSON.parse(options.body);body={run_id:submitted.run_id,status_url:"/api/runs/"+submitted.run_id};}
+    else if(url.pathname==="/api/runs"){
+      const cursor=url.searchParams.get("cursor");pages.push(cursor);assert.ok(["homelab","empty"].includes(url.searchParams.get("repository")),"listing uses configured repository IDs");
+      const items=url.searchParams.get("repository")==="empty"?[]:cursor==="0"?[{run_id:"old",accepted_snapshot:{inputs:{task:"Old task"}},workflow:"maintenance",state:"completed",started_at:"2026-10-20T00:00:00Z"}]:cursor==="1"?[{run_id:"new",accepted_snapshot:{inputs:{task_title:"New title",task_description:"Long description"}},workflow:"maintenance",state:"completed",started_at:"2026-10-23T00:00:00Z"}]:[];
       body={items,next_cursor:cursor==="0"?"1":"2"};
     } else if(url.pathname.endsWith("/events")){
       outputRequests.push(url.pathname);
       if(outputDelay?.path===url.pathname)await outputDelay.promise;
-      const records=url.pathname.includes("/new/")?savedEvents:url.pathname.includes("/old/")?Array.from({length:625},(_,i)=>({id:"old-"+i,cursor:String(i+1),generation:1,job_id:"old",source:"codex",type:"message.completed",payload:{item:{text:"Old message "+i}}})):[];
+      const records=url.pathname.includes("/new/")?savedEvents:url.pathname.includes("/old/")?Array.from({length:625},(_,i)=>({id:"old-"+i,cursor:String(i+1),generation:1,run_id:"old",source:"codex",type:"message.completed",payload:{item:{text:"Old message "+i}}})):[];
       const items=records.filter(e=>BigInt(e.cursor)>BigInt(url.searchParams.get("cursor")||0)).slice(0,Number(url.searchParams.get("limit")));
       if(url.pathname.includes("/old/")) {
         flushFrames();
@@ -40,8 +40,8 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
       }
       body={items,next_cursor:items.at(-1)?.cursor||url.searchParams.get("cursor")||"0"};
     }
-    else if(url.pathname.endsWith("/history"))body={job:{id:url.pathname.split("/")[3],workflow:"maintenance",state:"completed"},executions:[],visits:[],attempts:[],sessions:[]};
-    else body={job_id:url.pathname.split("/").at(-1),state:"completed"};
+    else if(url.pathname.endsWith("/history"))body={run:{run_id:url.pathname.split("/")[3],workflow:"maintenance",state:"completed"},executions:[],visits:[],attempts:[],sessions:[]};
+    else body={run_id:url.pathname.split("/").at(-1),state:"completed"};
     return new Response(JSON.stringify(body),{status:200,headers:{"Content-Type":"application/json"}});
   };
   const replacements={matchMedia:()=>({matches:false}),document,location,history,fetch,window:{addEventListener:(name,fn)=>listeners[name]=fn},Option:class extends Element{constructor(text,value){super("option");this.textContent=text;this.value=value;}},EventSource:class{static CLOSED=2;constructor(){this.listeners={};streams.push(this);}addEventListener(name,fn){this.listeners[name]=fn;}close(){}},requestAnimationFrame:fn=>{frames.set(++nextFrame,fn);return nextFrame;},cancelAnimationFrame:id=>frames.delete(id),ResizeObserver:class{constructor(fn){this.fn=fn;this.targets=[];observers.push(this);}observe(target){this.targets.push(target);}},setInterval:()=>0};
@@ -54,7 +54,7 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   const feed=streams.at(-1);
   const deliver=feed.listeners.history;
   feed.listeners.history=message=>{savedEvents.push(JSON.parse(message.data));deliver(message);};
-  for(let i=1;i<=100;i++)feed.listeners.history({data:JSON.stringify({id:"event-"+i,cursor:String(i),generation:1,job_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+i,text:"Message "+i}}})});
+  for(let i=1;i<=100;i++)feed.listeners.history({data:JSON.stringify({id:"event-"+i,cursor:String(i),generation:1,run_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+i,text:"Message "+i}}})});
   assert.equal(nodes.get("entries").children.filter(n=>n.tagName==="ARTICLE").length,0,"burst waits for the next paint frame");
   assert.equal(frames.size,1,"one frame handles the entire burst");
   flushFrames();
@@ -62,7 +62,7 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   const scroll=nodes.get("output-scroll");
   assert.equal(scroll.scrollTop,700,"first replay positions directly at latest");
   scroll.scrollHeight=1200;
-  const emit=(id)=>feed.listeners.history({data:JSON.stringify({id:"event-"+id,cursor:String(id),generation:1,job_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+id,text:"Message "+id}}})});
+  const emit=(id)=>feed.listeners.history({data:JSON.stringify({id:"event-"+id,cursor:String(id),generation:1,run_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+id,text:"Message "+id}}})});
   emit(101);flushFrames(0);flushFrames(0);flushFrames(100);
   assert(scroll.scrollTop>700 && scroll.scrollTop<900,"new output scrolls gradually");
   scroll.listeners.scroll();assert.equal(nodes.get("follow-state").textContent,"End of recorded output");
@@ -88,7 +88,7 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   assert.equal(requests,beforeRequests);assert.equal(streams.length,beforeStreams);
   assert.equal(scroll.scrollTop,250);assert.equal(eventDetails.open,true);
   emit(104);emit(104);
-  feed.listeners.history({data:JSON.stringify({id:"lifecycle",cursor:"105",generation:1,job_id:"new",source:"codex",type:"turn.started",payload:{}})});
+  feed.listeners.history({data:JSON.stringify({id:"lifecycle",cursor:"105",generation:1,run_id:"new",source:"codex",type:"turn.started",payload:{}})});
   flushFrames();assert.match(nodes.get("jump").textContent,/^1 new messages/);assert.equal(scroll.scrollTop,250);
   const main=nodes.get("dashboard-view"),touch=y=>({target:main,touches:[{clientX:0,clientY:y}],cancelable:true,preventDefault(){}});
   main.listeners.touchstart(touch(0));main.listeners.touchmove(touch(100));
@@ -97,7 +97,7 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   assert.equal(scroll.scrollTop,250,"refresh preserves paused reading position");
   assert.equal(eventDetails.open,true);assert.equal(nodes.get("refresh-feedback").hidden,true);
   location.pathname="/repositories/homelab/runs/old";listeners.popstate();await settle();
-  deliver({data:JSON.stringify({id:"stale",cursor:"106",generation:1,job_id:"new",source:"codex",type:"message.completed",payload:{item:{text:"Stale"}}})});await settle();
+  deliver({data:JSON.stringify({id:"stale",cursor:"106",generation:1,run_id:"new",source:"codex",type:"message.completed",payload:{item:{text:"Stale"}}})});await settle();
   assert.equal(nodes.get("entries").children.filter(n=>n.tagName==="ARTICLE").length,625,"old stream cannot contaminate selection");
   location.pathname="/repositories/homelab/runs/new";listeners.popstate();await settle();
   assert.equal(scroll.scrollTop,250,"back navigation restores the paused run");
@@ -122,12 +122,13 @@ test("dashboard selects the newest paged run, handles empty repositories, and su
   assert.equal(fields.find(f=>f.name==="task_title").getAttribute("aria-describedby"),undefined);
   fields[1].value="First line\n第二行";
   await nodes.get("run-form").onsubmit({preventDefault(){}});await settle();
+  assert.equal(nodes.get("runs").children[0].children[1].children[0].textContent,submitted.run_id,"new entry uses the application run ID");
   assert.equal(submitted.inputs.task_description,"First line\n第二行");assert.equal(submitted.repository,"empty");assert.equal(submitted.workflow,"maintenance");assert.equal(submitted.inputs.task_title,"Fix it");assert.equal(nodes.get("run-dialog").open,false);assert(location.pathname.startsWith("/repositories/empty/runs/"));
   // A gesture joins the selection's pending output request, including its failure.
-  const delayOutput = jobId => {
+  const delayOutput = runId => {
     let resolve, reject;
     const promise = new Promise((done, fail) => { resolve=done;reject=fail; });
-    outputDelay={path:`/api/jobs/${jobId}/events`,promise};
+    outputDelay={path:`/api/runs/${runId}/events`,promise};
     return {resolve,reject};
   };
   const pull = () => {

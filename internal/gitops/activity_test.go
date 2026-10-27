@@ -45,7 +45,7 @@ func fixture(t *testing.T) (*Activities, string) {
 	return a, remote
 }
 func invocation(step string) execution.Invocation {
-	inv := execution.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
+	inv := execution.Invocation{RunID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
 	phase := ""
 	switch step {
 	case "commit":

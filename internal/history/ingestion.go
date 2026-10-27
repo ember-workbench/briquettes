@@ -77,7 +77,7 @@ func (s *Ingestor) verifyArtifact(ctx context.Context, record Record) (resultErr
 	if s.bodies == nil {
 		return fmt.Errorf("history artifact storage unavailable")
 	}
-	reader, err := s.bodies.Open(ctx, record.JobID, *record.Body.Artifact)
+	reader, err := s.bodies.Open(ctx, record.RunID, *record.Body.Artifact)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, artifact.ErrIntegrity) {
 			return fmt.Errorf("%w: referenced artifact unavailable: %w", ErrInvalid, err)

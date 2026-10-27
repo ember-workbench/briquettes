@@ -35,20 +35,20 @@ func guard[I invocationInput, O any](descriptor definition.WorkerDescriptor, lif
 			ctx = owned
 		}
 		inv := input.GetInvocation()
-		if inv.WorkerID != descriptor.ID || inv.WorkerRevision != descriptor.Revision || !execution.ValidID(inv.JobID) || !execution.ValidID(inv.StepID) || inv.Visit < 1 || inv.Visit > definition.MaxStepVisits || inv.WorkflowDigest == "" {
+		if inv.WorkerID != descriptor.ID || inv.WorkerRevision != descriptor.Revision || !execution.ValidID(inv.RunID) || !execution.ValidID(inv.StepID) || inv.Visit < 1 || inv.Visit > definition.MaxStepVisits || inv.WorkflowDigest == "" {
 			var zero O
 			return zero, temporal.NewNonRetryableApplicationError("worker identity, revision or invocation mismatch", "InvalidWorkerInvocation", nil)
 		}
 		ctx = logging.NewContext(ctx,
-			slog.String(logging.JobID, inv.JobID), slog.String(logging.StepID, inv.StepID),
+			slog.String(logging.RunID, inv.RunID), slog.String(logging.StepID, inv.StepID),
 			slog.Int(logging.Visit, inv.Visit), slog.String(logging.WorkerID, inv.WorkerID),
 			slog.String(logging.WorkerRevision, inv.WorkerRevision), slog.String(logging.WorkflowDigest, inv.WorkflowDigest))
 		if activity.IsActivity(ctx) {
 			info := activity.GetInfo(ctx)
 			logging.Enrich(ctx, slog.String(logging.ActivityID, info.ActivityID), slog.String(logging.ActivityType, info.ActivityType.Name),
 				slog.String(logging.SchedulerRunID, info.WorkflowExecution.RunID), slog.Int(logging.Attempt, int(info.Attempt)),
-				slog.String(logging.ExecutionID, history.ExecutionID(info.WorkflowNamespace, inv.JobID, info.WorkflowExecution.RunID)),
-				slog.String(logging.AttemptID, history.AttemptID(info.WorkflowNamespace, inv.JobID, info.WorkflowExecution.RunID, info.ActivityID, int(info.Attempt))))
+				slog.String(logging.ExecutionID, history.ExecutionID(info.WorkflowNamespace, inv.RunID, info.WorkflowExecution.RunID)),
+				slog.String(logging.AttemptID, history.AttemptID(info.WorkflowNamespace, inv.RunID, info.WorkflowExecution.RunID, info.ActivityID, int(info.Attempt))))
 		}
 		started := time.Now()
 		slog.InfoContext(ctx, "activity started")

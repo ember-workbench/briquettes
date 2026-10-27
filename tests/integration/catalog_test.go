@@ -26,13 +26,13 @@ func TestConfiguredRepositoryWithoutExecutions(t *testing.T) {
 		}
 	}
 	require.True(t, found, "configuration must expose repositories before their first execution")
-	response, err = http.Get(base + "/api/jobs?repository=https%3A%2F%2Fgithub.com%2Fexample%2Funused.git")
+	response, err = http.Get(base + "/api/runs?repository=https%3A%2F%2Fgithub.com%2Fexample%2Funused.git")
 	require.NoError(t, err)
-	var jobs wire.JobPage
+	var jobs wire.RunPage
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&jobs))
 	response.Body.Close()
 	require.Empty(t, jobs.Items)
-	response, err = http.Post(base+"/api/internal/history/records", "application/json", nil)
+	response, err = http.Post(base+"/api/events", "application/json", nil)
 	require.NoError(t, err)
 	response.Body.Close()
 	require.Equal(t, http.StatusUnauthorized, response.StatusCode, "history intake stays protected")

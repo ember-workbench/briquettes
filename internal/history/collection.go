@@ -18,10 +18,10 @@ type ActivitySnapshot struct {
 // CollectionCheckpoint tracks provider pagination independently of transform
 // progress. Records and the advanced checkpoint must commit together.
 type CollectionCheckpoint struct {
-	ExecutionID, JobID, Namespace, RunID string
-	LastEventID                          int64
-	NextPage                             []byte
-	Status                               string
-	Diagnostic                           string
-	PendingActivities                    []ActivitySnapshot
+	ExecutionID, RunID, Namespace, ProviderRunID string
+	LastEventID                                  int64
+	NextPage                                     []byte
+	Status                                       string
+	Diagnostic                                   string
+	PendingActivities                            []ActivitySnapshot
 }

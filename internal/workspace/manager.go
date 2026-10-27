@@ -43,7 +43,7 @@ func (m *Manager) Owner() string { return m.owner }
 // Existing files are retained; an established but missing checkout is an error,
 // not permission to silently recreate lost work.
 func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
-	if !execution.ValidID(id.JobID) || id.OwnerID != m.owner || !execution.ValidID(id.StepID) || id.Visit < 1 {
+	if !execution.ValidID(id.RunID) || id.OwnerID != m.owner || !execution.ValidID(id.StepID) || id.Visit < 1 {
 		return nil, fmt.Errorf("workspace identity does not match worker owner")
 	}
 	dir := visitDirectory(m.root, id)

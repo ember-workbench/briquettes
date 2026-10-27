@@ -15,7 +15,7 @@ import (
 )
 
 func TestDashboardAppIdentity(t *testing.T) {
-	handler := NewHandler(&restJobs{}, Config{Token: "configured-token"})
+	handler := NewHandler(&restRuns{}, Config{Token: "configured-token"})
 	for _, path := range []string{"/", "/dashboard", "/repositories/homelab", "/repositories/homelab/runs/change-1"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
@@ -87,7 +87,7 @@ func TestDashboardAppIdentity(t *testing.T) {
 
 func TestPublicDashboardAppAssets(t *testing.T) {
 	for _, token := range []string{"", "configured-token"} {
-		handler := NewHandler(&restJobs{}, Config{Token: token})
+		handler := NewHandler(&restRuns{}, Config{Token: token})
 		for _, asset := range []struct {
 			name, media string
 			size        int
@@ -138,7 +138,7 @@ func TestPublicDashboardAppAssets(t *testing.T) {
 }
 
 func TestDashboardAssetRegistrationDoesNotBroadenPublicAccess(t *testing.T) {
-	handler := NewHandler(&restJobs{}, Config{Token: "configured-token"})
+	handler := NewHandler(&restRuns{}, Config{Token: "configured-token"})
 	for _, path := range []string{"/dashboard/icons/missing.png", "/dashboard/manifest.json/extra", "/dashboard/static/favicon.svg"} {
 		require.False(t, publicRequest(httptest.NewRequest("GET", path, nil)), path)
 		response := httptest.NewRecorder()

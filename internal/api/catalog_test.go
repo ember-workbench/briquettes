@@ -11,8 +11,8 @@ import (
 )
 
 func TestCatalogAvailableWithoutExecutionHistory(t *testing.T) {
-	jobs, _ := configuredJobs(t)
-	handler := NewHandler(jobs, Config{Catalog: jobs.Catalog})
+	runs, _ := configuredRuns(t)
+	handler := NewHandler(runs, Config{Catalog: runs.Catalog})
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/repositories", nil))
 	require.Equal(t, 200, w.Code, w.Body.String())
@@ -67,9 +67,9 @@ func TestCatalogAvailableWithoutExecutionHistory(t *testing.T) {
 
 func TestConfiguredSubmissionNeedsNoCredential(t *testing.T) {
 	for _, token := range []string{"", "secret"} {
-		jobs, capture := configuredJobs(t)
+		runs, capture := configuredRuns(t)
 		w := httptest.NewRecorder()
-		NewHandler(jobs, Config{Token: token, Catalog: jobs.Catalog}).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/jobs", strings.NewReader(`{"repository":"project","workflow":"software-change","inputs":{"task_title":"fix","working_branch":"fix/task"}}`)))
+		NewHandler(runs, Config{Token: token, Catalog: runs.Catalog}).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/runs", strings.NewReader(`{"repository":"project","workflow":"software-change","inputs":{"task_title":"fix","working_branch":"fix/task"}}`)))
 		require.Equal(t, 202, w.Code, w.Body.String())
 		require.Len(t, capture.executions, 1)
 	}

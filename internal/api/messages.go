@@ -6,41 +6,37 @@ import (
 	"encoding/hex"
 	"errors"
 
-	"github.com/ember-workbench/briquettes/internal/execution"
+	"github.com/ember-workbench/briquettes/internal/history"
 )
 
 var (
-	// ErrInvalidJob identifies a submission that fails request or workflow validation.
-	ErrInvalidJob = errors.New("invalid job")
-	// ErrJobNotFound identifies a job absent from retained Temporal history.
-	ErrJobNotFound = errors.New("job not found")
+	ErrRunConflict = errors.New("run ID belongs to another plan")
+	// ErrInvalidRun identifies a submission that fails request or workflow validation.
+	ErrInvalidRun = errors.New("invalid job")
+	// ErrRunNotFound identifies a run absent from retained Temporal history.
+	ErrRunNotFound = errors.New("job not found")
 )
 
 // Request locates a repository workflow and supplies only its declared inputs.
 type Request struct {
 	RepositoryID string            `json:"repository"`
-	ID           string            `json:"job_id,omitempty"`
+	ID           string            `json:"run_id,omitempty"`
 	Workflow     string            `json:"workflow,omitempty"`
 	Inputs       map[string]string `json:"inputs,omitempty"`
 }
 
 // Status exposes persisted execution state, progress, and any final result.
-type Status struct {
-	ID                string              `json:"job_id"`
-	State             string              `json:"state"`
-	Error             string              `json:"error,omitempty"`
-	ExecutionResult   *execution.Result   `json:"execution_result,omitempty"`
-	ExecutionProgress *execution.Progress `json:"execution_progress,omitempty"`
-}
+type Status = history.Run
 
 // Submission acknowledges durable acceptance, not completion of the job.
 type Submission struct {
-	JobID     string `json:"job_id"`
+	RunID     string `json:"run_id"`
+	PlanID    string `json:"plan_id"`
 	StatusURL string `json:"status_url"`
 }
 
-// newJobID generates the same bounded ID format accepted by both transports.
-func newJobID() (string, error) {
+// newRunID generates the same bounded ID format accepted by both transports.
+func newRunID() (string, error) {
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return "", err
@@ -48,12 +44,12 @@ func newJobID() (string, error) {
 	return hex.EncodeToString(id[:]), nil
 }
 
-// Job states are separate from step outcomes and workflow progress stages.
+// Run states are separate from step outcomes and workflow progress stages.
 const (
-	JobStateRunning    = "running"
-	JobStateCompleted  = "completed"
-	JobStateFailed     = "failed"
-	JobStateTimedOut   = "timedout"
-	JobStateCanceled   = "canceled"
-	JobStateTerminated = "terminated"
+	RunStateRunning    = "running"
+	RunStateCompleted  = "completed"
+	RunStateFailed     = "failed"
+	RunStateTimedOut   = "timed_out"
+	RunStateCanceled   = "canceled"
+	RunStateTerminated = "terminated"
 )

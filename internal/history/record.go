@@ -12,7 +12,7 @@ import (
 const EnvelopeVersion = 1
 
 type Correlation struct {
-	JobID          string `json:"job_id"`
+	RunID          string `json:"run_id"`
 	ExecutionID    string `json:"execution_id,omitempty"`
 	AttemptID      string `json:"attempt_id,omitempty"`
 	SessionID      string `json:"session_id,omitempty"`
@@ -64,7 +64,7 @@ func (r Record) Validate() error {
 	if r.EnvelopeVersion != EnvelopeVersion {
 		return fmt.Errorf("%w: unsupported envelope version", ErrInvalid)
 	}
-	if !execution.ValidID(r.ID) || !execution.ValidID(r.JobID) || r.CapturedAt.IsZero() || r.Sequence < 1 || r.Format == "" || len(r.Format) > FormatNameLimit || r.FormatVersion == "" || len(r.FormatVersion) > FormatVersionLimit {
+	if !execution.ValidID(r.ID) || !execution.ValidID(r.RunID) || r.CapturedAt.IsZero() || r.Sequence < 1 || r.Format == "" || len(r.Format) > FormatNameLimit || r.FormatVersion == "" || len(r.FormatVersion) > FormatVersionLimit {
 		return fmt.Errorf("%w: identity, timestamp, sequence or format", ErrInvalid)
 	}
 	if r.Source != SourceWorker && r.Source != SourceCodex && r.Source != SourceClaude && r.Source != SourceScheduler {
@@ -103,13 +103,13 @@ func (r Record) Validate() error {
 		if len(p.Namespace) > ProviderReferenceLimit || len(p.WorkflowID) > ProviderReferenceLimit || len(p.RunID) > ProviderReferenceLimit || len(p.ActivityID) > ProviderReferenceLimit || p.Attempt < 0 || p.EventID < 0 {
 			return fmt.Errorf("%w: provider reference", ErrInvalid)
 		}
-		if p.RunID != "" && r.ExecutionID != ExecutionID(p.Namespace, r.JobID, p.RunID) {
+		if p.RunID != "" && r.ExecutionID != ExecutionID(p.Namespace, r.RunID, p.RunID) {
 			return fmt.Errorf("%w: provider execution mismatch", ErrInvalid)
 		}
-		if p.WorkflowID != "" && p.WorkflowID != r.JobID {
+		if p.WorkflowID != "" && p.WorkflowID != r.RunID {
 			return fmt.Errorf("%w: provider job mismatch", ErrInvalid)
 		}
-		if p.ActivityID != "" && p.Attempt > 0 && r.AttemptID != AttemptID(p.Namespace, r.JobID, p.RunID, p.ActivityID, p.Attempt) {
+		if p.ActivityID != "" && p.Attempt > 0 && r.AttemptID != AttemptID(p.Namespace, r.RunID, p.RunID, p.ActivityID, p.Attempt) {
 			return fmt.Errorf("%w: provider attempt mismatch", ErrInvalid)
 		}
 	}
@@ -145,7 +145,7 @@ type Event struct {
 }
 
 type Filter struct {
-	JobID, SessionID, AttemptID, Source, Type string
+	RunID, SessionID, AttemptID, Source, Type string
 	IncludeRaw                                bool
 	After                                     int64
 	Limit                                     int
@@ -154,28 +154,33 @@ type EventPage struct {
 	Items      []Event `json:"items"`
 	NextCursor string  `json:"next_cursor"`
 }
-type JobFilter struct {
+type RunFilter struct {
 	Repository, Status string
 	After              int64
 	Limit              int
 }
-type Job struct {
-	StartedAt        *time.Time      `json:"started_at,omitempty"`
-	ClosedAt         *time.Time      `json:"closed_at,omitempty"`
-	ID               string          `json:"id"`
-	Repository       string          `json:"repository,omitempty"`
-	Workflow         string          `json:"workflow,omitempty"`
-	State            string          `json:"state"`
-	RecordedCursor   string          `json:"recorded_cursor"`
-	AcceptedSnapshot json.RawMessage `json:"accepted_snapshot,omitempty"`
+type Run struct {
+	PlanID            string              `json:"plan_id"`
+	SubmittedAt       *time.Time          `json:"submitted_at,omitempty"`
+	Error             string              `json:"error,omitempty"`
+	ExecutionResult   *execution.Result   `json:"execution_result,omitempty"`
+	ExecutionProgress *execution.Progress `json:"execution_progress,omitempty"`
+	StartedAt         *time.Time          `json:"started_at,omitempty"`
+	ClosedAt          *time.Time          `json:"closed_at,omitempty"`
+	ID                string              `json:"run_id"`
+	Repository        string              `json:"repository,omitempty"`
+	Workflow          string              `json:"workflow,omitempty"`
+	State             string              `json:"state"`
+	RecordedCursor    string              `json:"recorded_cursor"`
+	AcceptedSnapshot  json.RawMessage     `json:"accepted_snapshot,omitempty"`
 }
-type JobPage struct {
-	Items      []Job  `json:"items"`
+type RunPage struct {
+	Items      []Run  `json:"items"`
 	NextCursor string `json:"next_cursor"`
 }
 type Execution struct {
 	ID                string              `json:"id"`
-	JobID             string              `json:"job_id"`
+	RunID             string              `json:"run_id"`
 	State             string              `json:"state"`
 	Provider          ProviderReference   `json:"provider"`
 	StartedAt         *time.Time          `json:"started_at,omitempty"`
@@ -185,6 +190,8 @@ type Execution struct {
 	PendingActivities *[]ActivitySnapshot `json:"pending_activities,omitempty"`
 }
 type Visit struct {
+	Operation      string          `json:"operation"`
+	State          string          `json:"state"`
 	ExecutionID    string          `json:"execution_id"`
 	StepID         string          `json:"step_id"`
 	Visit          int             `json:"visit"`
@@ -193,6 +200,8 @@ type Visit struct {
 	Result         json.RawMessage `json:"result,omitempty"`
 }
 type Attempt struct {
+	Operation      string          `json:"operation,omitempty"`
+	Phase          string          `json:"phase,omitempty"`
 	WorkerObserved bool            `json:"worker_observed,omitempty"`
 	ID             string          `json:"id"`
 	ExecutionID    string          `json:"execution_id"`
@@ -239,8 +248,8 @@ type ProcessingSummary struct {
 	Unsupported int64 `json:"unsupported"`
 	Processed   int64 `json:"processed"`
 }
-type JobHistory struct {
-	Job        Job               `json:"job"`
+type RunHistory struct {
+	Run        Run               `json:"run"`
 	Executions []Execution       `json:"executions"`
 	Visits     []Visit           `json:"visits"`
 	Attempts   []Attempt         `json:"attempts"`
@@ -250,7 +259,7 @@ type JobHistory struct {
 
 // Projection changes are computed by transforms; repositories only persist them.
 type Projection struct {
-	Job       *Job
+	Run       *Run
 	Execution *Execution
 	Visit     *Visit
 	Attempt   *Attempt

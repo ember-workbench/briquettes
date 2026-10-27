@@ -14,7 +14,7 @@ import (
 
 func (c *Collector) snapshot(ctx context.Context, checkpoint *history.CollectionCheckpoint) error {
 	response, err := providerRequest(ctx, c, func(ctx context.Context) (*service.DescribeWorkflowExecutionResponse, error) {
-		return c.provider.DescribeWorkflowExecution(ctx, &service.DescribeWorkflowExecutionRequest{Namespace: checkpoint.Namespace, Execution: &commonpb.WorkflowExecution{WorkflowId: checkpoint.JobID, RunId: checkpoint.RunID}}, grpc.MaxCallRecvMsgSize(ProviderResponseLimit))
+		return c.provider.DescribeWorkflowExecution(ctx, &service.DescribeWorkflowExecutionRequest{Namespace: checkpoint.Namespace, Execution: &commonpb.WorkflowExecution{WorkflowId: checkpoint.RunID, RunId: checkpoint.ProviderRunID}}, grpc.MaxCallRecvMsgSize(ProviderResponseLimit))
 	})
 	if err != nil {
 		return err

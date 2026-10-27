@@ -74,7 +74,7 @@ func agentFixture(t *testing.T) (*Activities, *fakeHarness, ImplementationInput)
 	store, _ := artifact.New(t.TempDir())
 	fake := &fakeHarness{}
 	a := &Activities{Harness: fake, Workspaces: manager, Receipts: store, Publisher: store}
-	input := ImplementationInput{Invocation: execution.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "flow"}, AgentContext: AgentContext{Instructions: "Implement", TaskTitle: "fix slugify", IssueURL: "https://trollee.example/issues/123", ResultContract: "implementation"}}
+	input := ImplementationInput{Invocation: execution.Invocation{RunID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "flow"}, AgentContext: AgentContext{Instructions: "Implement", TaskTitle: "fix slugify", IssueURL: "https://trollee.example/issues/123", ResultContract: "implementation"}}
 	return a, fake, input
 }
 
@@ -309,7 +309,7 @@ func TestReviewRejectsMissingOrWrongCheckout(t *testing.T) {
 			case "dirty":
 				require.NoError(t, os.WriteFile(filepath.Join(path, "code.txt"), []byte("tampered"), 0600))
 			case "wrong_job":
-				review.Workspace.JobID = "other"
+				review.Workspace.RunID = "other"
 			case "wrong_owner":
 				review.Workspace.OwnerID = "coder"
 			}

@@ -4,13 +4,13 @@ import { submissionBody, submitRun, validateInputs, SubmissionAttempt } from "./
 
 test("submission uses configured IDs and preserves a stable attempt ID", async () => {
   const values={task_title:"fix",working_branch:"fix/task"};
-  assert.deepEqual(submissionBody("homelab","maintenance",values,"job-1"),{repository:"homelab",workflow:"maintenance",inputs:values,job_id:"job-1"});
+  assert.deepEqual(submissionBody("homelab","maintenance",values,"job-1"),{repository:"homelab",workflow:"maintenance",inputs:values,run_id:"job-1"});
   let sent;
-  const accepted=await submitRun({repositoryID:"homelab",workflowID:"maintenance",values,jobID:"job-1",fetchImpl:async(path,options)=>{
-    assert.equal(path,"/api/jobs");assert.equal(options.method,"POST");assert.equal(options.headers.Authorization,undefined);sent=JSON.parse(options.body);
-    return {ok:true,json:async()=>({job_id:"job-1",status_url:"/api/jobs/job-1"})};
+  const accepted=await submitRun({repositoryID:"homelab",workflowID:"maintenance",values,runID:"job-1",fetchImpl:async(path,options)=>{
+    assert.equal(path,"/api/runs");assert.equal(options.method,"POST");assert.equal(options.headers.Authorization,undefined);sent=JSON.parse(options.body);
+    return {ok:true,json:async()=>({run_id:"job-1",status_url:"/api/runs/job-1"})};
   }});
-  assert.equal(sent.repository,"homelab");assert.equal(accepted.job_id,"job-1");
+  assert.equal(sent.repository,"homelab");assert.equal(accepted.run_id,"job-1");
 });
 
 test("validation checks workflow-declared fields and types", () => {
@@ -33,14 +33,14 @@ test("an in-flight submission is not duplicated and lost-response retries reuse 
   const attempt=new SubmissionAttempt(()=>"stable-id");
   const ids=[];let release;
   const options={repositoryID:"homelab",workflowID:"maintenance",values:{task_title:"fix"},fetchImpl:async(_path,request)=>{
-    ids.push(JSON.parse(request.body).job_id);
+    ids.push(JSON.parse(request.body).run_id);
     await new Promise(resolve=>release=resolve);
     throw new Error("response lost");
   }};
   const pending=attempt.submit(options);
   assert.equal(await attempt.submit(options),null);
   release();await assert.rejects(pending,/response lost/);
-  const result=attempt.submit({...options,fetchImpl:async(_path,request)=>{ids.push(JSON.parse(request.body).job_id);return {ok:true,json:async()=>({job_id:"stable-id"})}}});
-  assert.equal((await result).job_id,"stable-id");
+  const result=attempt.submit({...options,fetchImpl:async(_path,request)=>{ids.push(JSON.parse(request.body).run_id);return {ok:true,json:async()=>({run_id:"stable-id"})}}});
+  assert.equal((await result).run_id,"stable-id");
   assert.deepEqual(ids,["stable-id","stable-id"]);
 });

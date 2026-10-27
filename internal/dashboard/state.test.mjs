@@ -2,10 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createState,
-  selectJob,
+  selectRun,
   applyEvent,
-  mergeJobs,
-  sortedJobs,
+  mergeRuns,
+  sortedRuns,
   displayEvents,
   isCurrent,
   isAtBottom,
@@ -32,14 +32,14 @@ const event = (id, cursor, extra = {}) => ({
 
 test("jump to top pauses following without resetting saved output or selection", () => {
   const state = createState();
-  selectJob(state, "repo", "job");
+  selectRun(state, "repo", "job");
   applyEvent(state, event("first", "1"));
   const revision = state.revision;
   const scroll = { scrollTop: 800 };
   jumpToTop(state, scroll);
   assert.equal(scroll.scrollTop, 0);
   assert.equal(state.follow, false);
-  assert.equal(state.jobId, "job");
+  assert.equal(state.runId, "job");
   assert.equal(state.revision, revision);
   assert.equal(state.cursor, "1");
   applyEvent(state, event("second", "2"));
@@ -99,7 +99,7 @@ test("terminal workflow progress does not style its last visit as active", () =>
 
 test("resume cursor remains exact; duplicates and superseded generations do not repeat output", () => {
   const s = createState();
-  selectJob(s, "repo", "job");
+  selectRun(s, "repo", "job");
   applyEvent(s, event("a", "9007199254740993"));
   applyEvent(s, event("a", "9007199254740993"));
   assert.equal(s.cursor, "9007199254740993");
@@ -148,37 +148,37 @@ test("retained events and their bookkeeping are bounded", () => {
   assert.equal(s.omitted, 1);
   assert.equal(s.events.has("1"), false);
 });
-test("selection invalidates stale callbacks and clears output but preserves same-repository jobs", () => {
+test("selection invalidates stale callbacks and clears output but preserves same-repository runs", () => {
   const s = createState();
-  selectJob(s, "repo", "old");
+  selectRun(s, "repo", "old");
   const revision = s.revision;
-  mergeJobs(s, [{ id: "old" }]);
+  mergeRuns(s, [{ id: "old" }]);
   applyEvent(s, event("a", "1"));
-  selectJob(s, "repo", "new");
+  selectRun(s, "repo", "new");
   assert.equal(isCurrent(s, revision), false);
   assert.equal(s.events.size, 0);
   assert.equal(s.cursor, "");
-  assert.equal(s.jobs.size, 1);
-  selectJob(s, "other", "new");
-  assert.equal(s.jobs.size, 0);
+  assert.equal(s.runs.size, 1);
+  selectRun(s, "other", "new");
+  assert.equal(s.runs.size, 0);
 });
 test("run list replaces changed states, puts running first, sorts dates and breaks ties by ID", () => {
   const s = createState();
-  mergeJobs(s, [
-    { id: "z", state: "completed" },
-    { id: "b", state: "completed", started_at: "2026-10-20T00:00:00Z" },
-    { id: "a", state: "completed", started_at: "2026-10-20T00:00:00Z" },
-    { id: "old", state: "running", started_at: "2026-10-19T00:00:00Z" },
+  mergeRuns(s, [
+    {run_id: "z", state: "completed" },
+    {run_id: "b", state: "completed", started_at: "2026-10-20T00:00:00Z" },
+    {run_id: "a", state: "completed", started_at: "2026-10-20T00:00:00Z" },
+    {run_id: "old", state: "running", started_at: "2026-10-19T00:00:00Z" },
   ]);
   assert.deepEqual(
-    sortedJobs(s).map((j) => j.id),
+    sortedRuns(s).map((j) => j.run_id),
     ["old", "a", "b", "z"],
   );
-  mergeJobs(s, [
-    { id: "old", state: "completed", started_at: "2026-10-19T00:00:00Z" },
+  mergeRuns(s, [
+    {run_id: "old", state: "completed", started_at: "2026-10-19T00:00:00Z" },
   ]);
   assert.deepEqual(
-    sortedJobs(s).map((j) => j.id),
+    sortedRuns(s).map((j) => j.run_id),
     ["a", "b", "old", "z"],
   );
 });
@@ -414,9 +414,9 @@ test("oversized captured agent output and prompts remain inspectable in the feed
 
 test('partial history updates preserve previously loaded run metadata', () => {
   const state = createState();
-  mergeJobs(state, [{id:'run',state:'running',started_at:'2026-10-25T12:00:00Z',accepted_snapshot:{inputs:{task_title:'Configure agents'}}}]);
-  mergeJobs(state, [{id:'run',state:'completed'}]);
-  assert.equal(state.jobs.get('run').state,'completed');
-  assert.equal(state.jobs.get('run').accepted_snapshot.inputs.task_title,'Configure agents');
-  assert.equal(state.jobs.get('run').started_at,'2026-10-25T12:00:00Z');
+  mergeRuns(state, [{run_id:'run',state:'running',started_at:'2026-10-25T12:00:00Z',accepted_snapshot:{inputs:{task_title:'Configure agents'}}}]);
+  mergeRuns(state, [{run_id:'run',state:'completed'}]);
+  assert.equal(state.runs.get('run').state,'completed');
+  assert.equal(state.runs.get('run').accepted_snapshot.inputs.task_title,'Configure agents');
+  assert.equal(state.runs.get('run').started_at,'2026-10-25T12:00:00Z');
 });

@@ -29,7 +29,7 @@ func TestCodeVisitPhaseRetries(t *testing.T) {
 				env := suite.NewTestWorkflowEnvironment()
 				calls := []string{}
 				counts := map[string]int{}
-				inv := execution.Invocation{JobID: "job", StepID: "any-step", Visit: 1, WorkerID: "worker"}
+				inv := execution.Invocation{RunID: "job", StepID: "any-step", Visit: 1, WorkerID: "worker"}
 				id := workspace.For(inv, "files")
 				source := gitops.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "base", Commit: "source", WorkingBranch: "feature"}
 				published := source

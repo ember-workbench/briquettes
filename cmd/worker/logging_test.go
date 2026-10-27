@@ -27,13 +27,13 @@ func TestActivityLogsInheritInvocationAndAttempt(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestActivityEnvironment()
 	env.RegisterActivity(fn)
-	_, err := env.ExecuteActivity(fn, githubci.Input{Invocation: execution.Invocation{JobID: "job-1", StepID: "checks", Visit: 2, WorkerID: "github", WorkerRevision: "1", WorkflowDigest: "snapshot"}})
+	_, err := env.ExecuteActivity(fn, githubci.Input{Invocation: execution.Invocation{RunID: "job-1", StepID: "checks", Visit: 2, WorkerID: "github", WorkerRevision: "1", WorkflowDigest: "snapshot"}})
 	require.NoError(t, err)
 	decoder := json.NewDecoder(&output)
 	for range 3 {
 		var record map[string]any
 		require.NoError(t, decoder.Decode(&record))
-		require.Equal(t, "job-1", record["job_id"])
+		require.Equal(t, "job-1", record["run_id"])
 		require.Equal(t, "checks", record["step_id"])
 		require.Equal(t, float64(2), record["visit"])
 		require.Equal(t, "github", record["worker_id"])

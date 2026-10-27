@@ -56,7 +56,7 @@ func TestReceiptInputIdentityAndPartialWrite(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	s, _ := artifact.New(root)
-	inv := execution.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
+	inv := execution.Invocation{RunID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
 	var result agent.ImplementationResult
 	found, err := s.LoadReceipt(ctx, inv, "input", &result)
 	if err != nil || found {

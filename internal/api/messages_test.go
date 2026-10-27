@@ -17,7 +17,7 @@ func TestJobRootContainsOnlyIdentityWorkflowAndInputs(t *testing.T) {
 	if len(fields) != 4 {
 		t.Fatalf("unexpected request root fields: %s", data)
 	}
-	for _, key := range []string{"repository", "job_id", "workflow", "inputs"} {
+	for _, key := range []string{"repository", "run_id", "workflow", "inputs"} {
 		if _, ok := fields[key]; !ok {
 			t.Fatal("missing root field", key)
 		}

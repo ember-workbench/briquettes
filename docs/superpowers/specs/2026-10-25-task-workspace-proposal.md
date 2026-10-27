@@ -1,5 +1,9 @@
 # Repository task workspace proposal
 
+Terminology superseded on 2026-10-27: the saved workflow/input preparation is a
+**plan**. Initial persistence is covered by the run API cleanup; the draft editing
+and workspace UI described below remain unimplemented future work.
+
 Status: discussion proposal, preserved for later consideration. Implementation
 has not been authorized. Date: 2026-10-25. Implementation context: `e7a2aa9`.
 

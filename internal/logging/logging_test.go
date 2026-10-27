@@ -16,7 +16,7 @@ func TestEnrichmentPreservesCancellationAndDeadline(t *testing.T) {
 	deadline := time.Now().Add(time.Minute)
 	parent, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	ctx := Enrich(parent, slog.String(JobID, "job"))
+	ctx := Enrich(parent, slog.String(RunID, "job"))
 	child := NewContext(ctx, slog.String(StepID, "implement"))
 	actual, ok := child.Deadline()
 	require.True(t, ok)
@@ -36,7 +36,7 @@ func TestScopeEnrichmentReachesParentAndChildLogs(t *testing.T) {
 	ctx := NewContext(context.Background(), slog.String(RequestID, "request-1"))
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
-	Enrich(child, slog.String(JobID, "job-1"))
+	Enrich(child, slog.String(RunID, "job-1"))
 	logger.InfoContext(ctx, "request completed")
 	logger.InfoContext(child, "job submitted")
 	decoder := json.NewDecoder(&output)
@@ -44,7 +44,7 @@ func TestScopeEnrichmentReachesParentAndChildLogs(t *testing.T) {
 		var record map[string]any
 		require.NoError(t, decoder.Decode(&record))
 		require.Equal(t, "request-1", record["request_id"])
-		require.Equal(t, "job-1", record["job_id"])
+		require.Equal(t, "job-1", record["run_id"])
 		require.Equal(t, "api", record["service"])
 	}
 }
@@ -52,8 +52,8 @@ func TestScopeEnrichmentReachesParentAndChildLogs(t *testing.T) {
 func TestNewScopeDoesNotLeakIntoAnotherLifecycle(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(NewHandler(slog.NewJSONHandler(&output, nil)))
-	parent := NewContext(context.Background(), slog.String(JobID, "parent"))
-	child := NewContext(parent, slog.String(JobID, "child"))
+	parent := NewContext(context.Background(), slog.String(RunID, "parent"))
+	child := NewContext(parent, slog.String(RunID, "child"))
 	Enrich(child, slog.String(StepID, "implement"))
 	logger.InfoContext(parent, "parent")
 	logger.InfoContext(child, "child")
@@ -61,21 +61,21 @@ func TestNewScopeDoesNotLeakIntoAnotherLifecycle(t *testing.T) {
 	decoder := json.NewDecoder(&output)
 	var record map[string]any
 	require.NoError(t, decoder.Decode(&record))
-	require.Equal(t, "parent", record["job_id"])
+	require.Equal(t, "parent", record["run_id"])
 	require.NotContains(t, record, "step_id")
 	record = nil
 	require.NoError(t, decoder.Decode(&record))
-	require.Equal(t, "child", record["job_id"])
+	require.Equal(t, "child", record["run_id"])
 	require.Equal(t, "implement", record["step_id"])
 	record = nil
 	require.NoError(t, decoder.Decode(&record))
-	require.NotContains(t, record, "job_id")
+	require.NotContains(t, record, "run_id")
 }
 
 func TestScopeSupportsConcurrentEnrichmentAndLogging(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(NewHandler(slog.NewJSONHandler(&output, nil)))
-	ctx := NewContext(context.Background(), slog.String(JobID, "job"))
+	ctx := NewContext(context.Background(), slog.String(RunID, "job"))
 	var workers sync.WaitGroup
 	for range 10 {
 		workers.Go(func() {
@@ -88,7 +88,7 @@ func TestScopeSupportsConcurrentEnrichmentAndLogging(t *testing.T) {
 	for range 10 {
 		var record map[string]any
 		require.NoError(t, decoder.Decode(&record))
-		require.Equal(t, "job", record["job_id"])
+		require.Equal(t, "job", record["run_id"])
 		require.Equal(t, float64(2), record["attempt"])
 	}
 }

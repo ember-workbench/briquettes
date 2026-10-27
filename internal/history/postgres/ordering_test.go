@@ -18,7 +18,7 @@ func TestHistoryOrdersLegacyEvidenceByExecutionJourney(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	start := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	type fixture struct {
 		record history.Record
@@ -45,7 +45,7 @@ func TestHistoryOrdersLegacyEvidenceByExecutionJourney(t *testing.T) {
 				fixtures = append(fixtures, fixture{record, history.TransformResult{
 					Events: []history.Event{{Correlation: history.Correlation{StepID: visit.StepID, Visit: visit.Visit}, Type: "activity.started", Payload: payload}},
 					Projection: history.Projection{
-						Execution: &history.Execution{ID: executionID, JobID: "job", State: "running", StartedAt: &startedAt},
+						Execution: &history.Execution{ID: executionID, RunID: "job", State: "running", StartedAt: &startedAt},
 						Visit:     &visit,
 						Attempt:   &history.Attempt{ID: fmt.Sprintf("%s-%02d-%02d", executionID, 99-index, 99-attempt), ExecutionID: executionID, StepID: visit.StepID, Visit: visit.Visit, ActivityID: activityID, Attempt: attempt},
 						Order:     &history.ProjectionOrder{Sequence: sequence, ExecutionStartedAt: startedAt},
@@ -109,14 +109,14 @@ func TestHistoryOrdersCompletedVisitsWithoutActivityEvidence(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	record := source("completed")
 	record.Source, record.ExecutionID, record.Sequence = "scheduler", "run", 100
 	require.NoError(t, repo.Ingest(ctx, []history.Record{record}))
 	visits := []history.Visit{{ExecutionID: "run", StepID: "implement", Visit: 9, Result: json.RawMessage(`{"kept":true}`)}, {ExecutionID: "run", StepID: "checks", Visit: 9}, {ExecutionID: "run", StepID: "implement", Visit: 10}}
 	require.NoError(t, repo.Publish(ctx, record.ID, 0, 1, "processed", "", history.TransformResult{
 		Events:     []history.Event{{Type: "execution.completed", Payload: json.RawMessage(`{"result":{"history":[{"invocation":{"step_id":"implement","visit":9}},{"invocation":{"step_id":"checks","visit":9}},{"invocation":{"step_id":"implement","visit":10}}]}}`)}},
-		Projection: history.Projection{Execution: &history.Execution{ID: "run", JobID: "job", State: "completed"}, Visits: visits, Order: &history.ProjectionOrder{Sequence: 100}},
+		Projection: history.Projection{Execution: &history.Execution{ID: "run", RunID: "job", State: "completed"}, Visits: visits, Order: &history.ProjectionOrder{Sequence: 100}},
 	}))
 	view, err := repo.History(ctx, "job")
 	require.NoError(t, err)

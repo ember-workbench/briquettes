@@ -1,6 +1,8 @@
 package history
 
 const (
+	StateWaiting          = "waiting"
+	StateQueued           = "queued"
 	StateUnknown          = "unknown"
 	StateRunning          = "running"
 	StateCompleted        = "completed"

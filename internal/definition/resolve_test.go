@@ -81,8 +81,8 @@ func TestIncomingFeedback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := operations.BindingState{Workflow: e.Request.Workflow, Inputs: e.Inputs, Outputs: map[string]execution.StepResult{"checkout-coder": {Exports: map[string]json.RawMessage{"workspace": json.RawMessage(`{"job_id":"job","owner_id":"coder"}`)}}}}
-	_, input, err := operations.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, execution.Invocation{JobID: "job"}, state)
+	state := operations.BindingState{Workflow: e.Request.Workflow, Inputs: e.Inputs, Outputs: map[string]execution.StepResult{"checkout-coder": {Exports: map[string]json.RawMessage{"workspace": json.RawMessage(`{"run_id":"job","owner_id":"coder"}`)}}}}
+	_, input, err := operations.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, execution.Invocation{RunID: "job"}, state)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestIncomingFeedback(t *testing.T) {
 		t.Fatal(first)
 	}
 	state.Incoming = execution.StepResult{Outcome: "failed", Exports: map[string]json.RawMessage{"feedback": json.RawMessage(`"test failed: see CI run"`)}}
-	_, input, err = operations.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, execution.Invocation{JobID: "job"}, state)
+	_, input, err = operations.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, execution.Invocation{RunID: "job"}, state)
 	if err != nil {
 		t.Fatal(err)
 	}

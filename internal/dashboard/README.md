@@ -2,7 +2,7 @@
 
 The dashboard is served entirely from Go-embedded assets. Installation adds a
 standalone entry point at `/`, including when installed from a run page. Normal
-repository selection and `/repositories/{repository}/runs/{job}` navigation remain
+repository selection and `/repositories/{repository}/runs/{run}` navigation remain
 available. Installation does not provide offline support or a service worker.
 
 ## Artwork and generation

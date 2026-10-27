@@ -1,7 +1,7 @@
 # Configurable software factory
 
 A small Go application for serial, YAML-defined workflows on Temporal. HTTP and
-A2A submit jobs; ordinary activities handle Git and GitHub CI; selected steps run
+A2A submit runs; ordinary activities handle Git and GitHub CI; selected steps run
 Codex or Claude with workflow-defined instructions.
 
 ![Briquettes dashboard showing repository runs, workflow activity, and recorded agent output](docs/images/dashboard.png)
@@ -12,6 +12,34 @@ Codex or Claude with workflow-defined instructions.
 ![New workflow run dialog with workflow selection, task instructions, and a working branch](docs/images/new-workflow-run.png)
 
 </details>
+
+## Workflow, plan, and run
+
+A workflow defines the process. Every submission saves a plan containing the
+selected repository/workflow and supplied inputs, then starts a run with frozen
+resolved configuration and inputs. Plans are stored now; editing and plan
+navigation are future work. A plan can be referenced by multiple runs.
+
+POST `/api/runs` returns `run_id`, `plan_id`, and `status_url` after execution
+acceptance. Reusing a run ID recovers that saved submission, including after a
+lost response; it does not create another plan or run. If start cannot be
+confirmed, the error includes those identities for an explicit same-ID retry.
+Saved-but-not-started work is not automatically dispatched on API restart.
+A run ID retained by the execution engine for another plan returns 409; choose a
+new ID. A reset must never attach a fresh plan to an old execution.
+
+Run lists show recorded state. Detail composes current execution observations
+with retained facts in the backend. SSE continues delivering recorded/live
+output, not a new stream of run-state notifications. Submission requires
+`DATABASE_URL`; plan persistence does not depend on history capture authentication.
+
+Migration **000005 intentionally clears old application execution/history data**
+because old runs have no plans. Stop old producers and drain/discard pending old
+history intake before applying it through the migration command. It requires a
+plan foreign key for every new run and resets collector discovery. It does not
+wipe Temporal persistence or reset migration tracking/event cursor counters.
+A down migration restores schema, not discarded history. No compatibility aliases
+or old-data backfill are provided.
 
 ## Run locally with Docker Compose
 
@@ -168,7 +196,7 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 ## Submit over HTTP or A2A
 
 Cancellation, worker ingestion/uploads and `/api/a2a` require
-`Authorization: Bearer <API_SERVICE_TOKEN>`. Repository/job lists, job status,
+`Authorization: Bearer <API_SERVICE_TOKEN>`. Repository/run lists, run status,
 history, events/SSE, original source records and artifact downloads are public
 GET/HEAD reads, alongside `/api/health`, `/api/service-info`, agent discovery and the dashboard at `/`.
 Anyone able to reach these routes can read prompts, output and artifacts.
@@ -187,8 +215,8 @@ host shell. Export the same configured token before using host clients:
 
 ```sh
 export API_SERVICE_TOKEN=local-development-api # replace if configured differently
-curl -fsS http://localhost:8000/api/jobs -H 'Content-Type: application/json' -d '{
-  "job_id": "change-1",
+curl -fsS http://localhost:8000/api/runs -H 'Content-Type: application/json' -d '{
+  "run_id": "change-1",
   "repository": "homelab",
   "workflow": "maintenance",
   "inputs": {
@@ -197,8 +225,8 @@ curl -fsS http://localhost:8000/api/jobs -H 'Content-Type: application/json' -d 
     "issue_url": "https://trollee.example/issues/123"
   }
 }'
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/api/jobs/change-1
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/api/jobs/change-1/cancel
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/api/runs/change-1
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/api/runs/change-1/cancel
 ```
 
 REST submission and the UI Run action require no authentication for now.
@@ -207,16 +235,17 @@ Submission returns 202 after Temporal accepts it. Status exposes
 Exhausted revision visits and exhausted operational retries fail the execution.
 An explicit `end:<outcome>` route
 still completes normally. Each history entry contains its typed exported results.
-Artifacts download through `/api/jobs/<job_id>/artifacts/<artifact_id>`.
+Artifacts download through `/api/runs/<run_id>/artifacts/<artifact_id>`.
 
-Reusing a job ID addresses the first accepted execution, even if the new body
-differs. Temporal's history retention bounds this deduplication window.
+Reusing a saved run ID returns its original plan and frozen execution snapshot,
+even if the new body differs. An uncertain start can be retried with that same ID;
+an ID retained by Temporal for a different plan returns 409.
 
 The A2A agent card is at `/.well-known/agent-card.json`. A2A 0.3 supports
 `message/send`, `tasks/get`, and `tasks/cancel`, asynchronously. Supply
 `metadata.factory.repository`, `metadata.factory.workflow`, and `metadata.factory.inputs` in `message/send`.
 Inputs are explicit in both transports; message text does not populate `task_title`.
-Reusing a `messageId` produces the same job ID. Result metadata contains the same
+Reusing a `messageId` produces the same run ID. Result metadata contains the same
 factory status as HTTP.
 
 ## REST contract and Go client
@@ -251,19 +280,19 @@ client, err := factoryapi.NewClient("http://localhost:8000",
 if err != nil {
     return err
 }
-response, err := client.GetJob(ctx, "change-1")
+response, err := client.GetRun(ctx, "change-1")
 if err != nil {
     return err
 }
 defer response.Body.Close()
-// Check response.StatusCode before decoding into factoryapi.JobStatus.
+// Check response.StatusCode before decoding into factoryapi.Run.
 ```
 
 The raw client operations return an HTTP response whose body the caller owns.
 For artifacts, use `DownloadArtifact`, check the status, stream `response.Body`
 to its destination with `io.Copy`, and close it on every path. Convenience
 `WithResponses` methods buffer bodies, so prefer raw operations for downloads or
-when applying response-size limits. This contract covers the existing job API;
+when applying response-size limits. This contract covers the run API;
 execution-history reads are public; ingestion still requires the service credential.
 
 The REST API and A2A transport use `/api/*`; configure clients and workers with
@@ -283,16 +312,16 @@ pages load. Runs stay in the left sidebar, with saved/live output on the right.
 Repositories with no runs remain selectable and show an empty state. New run in
 the sidebar or empty state opens the same workflow-selection dialog, whose fields
 come from the selected workflow template's input declarations. Repository and
-execution URLs use `/repositories/<id>/runs[/<job-id>]` and support refresh and
+execution URLs use `/repositories/<id>/runs[/<run-id>]` and support refresh and
 browser back/forward navigation. Desktop navigation and output scroll independently. Scrolling up pauses
 following; **Jump to latest** resumes it. The displayed window retains 2,000
 events and explicitly labels omitted earlier entries. **Jump to top** scrolls to
 the first retained entry and pauses following without reloading output.
 
-The workflow timeline shows observed steps/visits and activity attempts, including
+The workflow timeline shows observed steps/visits and operation attempts, including
 repeated visits. It does not draw future configured steps. Expand an execution to
-inspect activity state and timestamped pending snapshots. Live status and stored
-history refresh every five seconds while visible. Collection, processing and
+inspect operation state and the most recently observed pending operations. Live
+status and stored history refresh every five seconds while visible. Collection, processing and
 capture warnings remain visible when evidence is incomplete.
 
 Codex messages, command results, file changes and tool events appear when the
@@ -301,7 +330,7 @@ token-by-token text. Claude messages and tool calls/results use the same normali
 payload contract and dashboard rendering. The dashboard submits workflows without an embedded credential. Keep `DATABASE_URL` and `API_TOKEN`
 configured on the service so history collection starts, and keep workers' service
 credentials configured for publication. Run history pages are loaded and sorted
-in the browser; running jobs are listed first, while default selection uses the
+in the browser; running runs are listed first, while default selection uses the
 newest start time regardless of state.
 
 Agent output is split into chronological visit tabs such as `implement-1` and
@@ -314,7 +343,7 @@ the execution journey. Recorded visits use original scheduler chronology; see
 ## Configuration and responsibility boundaries
 
 The request root contains configured `repository` and repository-local `workflow`
-IDs, optional `job_id`, and `inputs`. The API resolves the named workflow's
+IDs, optional `run_id`, and `inputs`. The API resolves the named workflow's
 `template`, replaces any configured agent-step instructions, and injects the
 repository URL and base branch. Callers cannot override those two values. The
 workflow validates required fields, types, defaults, and unknown inputs before
@@ -371,7 +400,7 @@ Credentials, sandbox policy, and storage remain deployment-owned.
 
 Configured agent settings support Codex, Claude and the mock harness. The worker's
 `AGENT_BACKEND` must match its configured harness, except that mock workers can
-execute configured jobs without external calls. Changing only `CODER_BACKEND` or `REVIEWER_BACKEND`
+execute configured runs without external calls. Changing only `CODER_BACKEND` or `REVIEWER_BACKEND`
 in `.env` does not switch a worker configured with `agent.harness: codex` to Claude.
 
 The factory catalog names the existing provider `codex` and adds `claude` at
@@ -437,8 +466,8 @@ steps keep their defaults. Only existing agent steps accept replacements. New
 catalog definitions reject `instruction_files`; legacy accepted executions retain
 their existing instruction-file behavior for recovery.
 
-A workspace is identified by `(job_id, owner_id, step_id, visit)`. Its path is
-`WORKSPACE_ROOT/jobs/<job>/<owner>/visits/<hash>/workspace`, where `<hash>` is
+A workspace is identified by `(run_id, owner_id, step_id, visit)`. Its path is
+`WORKSPACE_ROOT/runs/<run>/<owner>/visits/<hash>/workspace`, where `<hash>` is
 16 hexadecimal characters derived from the full identity. `identity.json` stores
 the full identity so mismatches fail. Each new configured step visit gets a fresh
 directory; retries of the same visit retain partial files, dependencies, and
@@ -555,7 +584,7 @@ workers do not receive database credentials.
 `API_TOKEN` authenticates the service independently of the database. Without a
 configured token the API serves public viewing, health/discovery and the dashboard,
 while protected operations fail closed with 503 and history stays disabled.
-Without `DATABASE_URL`, stateless job and artifact operations remain available.
+`DATABASE_URL` is required for the API; all submitted runs have saved plans.
 A configured service database is
 always schema-checked; history starts only when both the pool and token exist.
 
@@ -568,19 +597,19 @@ API, orchestrator, and worker processes write JSON logs to stdout using
 `log/slog`; Temporal SDK logs use the same logger. Container log scraping can
 send these records to Loki.
 
-Each HTTP request has its own `request_id`. Once known, validated `job_id` and
+Each HTTP request has its own `request_id`. Once known, validated `run_id` and
 `workflow` fields enrich downstream context-aware logs and the request completion
-record. Job IDs are assigned before configuration resolution. Activity logs
-carry `job_id`, `step_id`, `visit`, `worker_id`, `worker_revision`, and
+record. Run IDs are assigned before configuration resolution. Activity logs
+carry `run_id`, `step_id`, `visit`, `worker_id`, `worker_revision`, and
 `workflow_digest`, plus `activity_id`, `activity_type`, `scheduler_run_id` and
 `attempt` from Temporal. Activity failures preserve the original error for retry
 classification. These scopes are rebuilt at process boundaries from explicit
-job/invocation data. Workflow code uses Temporal's replay-aware logger.
+run/invocation data. Workflow code uses Temporal's replay-aware logger.
 
 Process stdout/stderr reach their matching container streams independently of
 history capture, including Claude. JSON log entries carry base64 bytes in at most
-16 KiB input chunks, stream identity, byte offset and available job/session
-correlation. Codex and mock originals, supplied context, final answers and
+16 KiB input chunks, stream identity, byte offset and available run/session
+correlation. Codex, Claude, and mock originals, supplied context, final answers and
 acceptance outcomes reach the API through authenticated HTTP. See [execution history](docs/execution-history.md)
 for storage, live queries, configuration, migrations and operational limits.
 
@@ -644,7 +673,7 @@ on failure. Reproduce the integration job locally with
 
 ### Upgrading task and agent contracts
 
-Drain running jobs before upgrading API, orchestrator, workers, CLI, and workflow
+Drain running runs before upgrading API, orchestrator, workers, CLI, and workflow
 configuration together. Submissions now use `task_title` and optional
 `task_description`; code agents return `commit_title`. Legacy submission aliases
 and replay/resumption of old in-flight executions are not supported by this

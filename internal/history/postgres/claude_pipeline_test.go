@@ -27,7 +27,7 @@ import (
 type httpCaptureAppender struct{ client *wire.ClientWithResponses }
 
 func (a httpCaptureAppender) Append(ctx context.Context, r history.Record) error {
-	response, err := a.client.IngestHistoryRecordsWithResponse(ctx, wire.RecordBatch{Records: []wire.SourceRecord{transport.ToRecord(r)}})
+	response, err := a.client.IngestEventsWithResponse(ctx, wire.EventBatch{Events: []wire.SourceRecord{transport.ToRecord(r)}})
 	if err != nil {
 		return err
 	}
@@ -49,7 +49,7 @@ func TestClaudeCLIThroughGeneratedIngestionAndProcessor(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	store, err := artifact.New(t.TempDir())
 	require.NoError(t, err)
 	server := httptest.NewServer(api.NewHandler(nil, api.Config{Token: "synthetic", Artifacts: store, History: &api.HistoryConfig{Ingestor: history.NewIngestor(repo, store), Queries: history.NewQueries(repo)}}))
@@ -63,7 +63,7 @@ func TestClaudeCLIThroughGeneratedIngestionAndProcessor(t *testing.T) {
 	require.NoError(t, err)
 	binary := filepath.Join(t.TempDir(), "claude-fixture")
 	require.NoError(t, os.WriteFile(binary, append([]byte("#!/bin/sh\ncat <<'FIXTURE'\n"), append(fixture, []byte("FIXTURE\n")...)...), 0700))
-	session, err := capture.NewFactory(httpCaptureAppender{client}, history.Model{Backend: "claude", CLIVersion: "2.1.287", RequestedModel: "glm-5.3", SelectionPolicy: "explicit"}).Begin(ctx, capture.SessionInput{Correlation: history.Correlation{JobID: "job"}, Directory: t.TempDir(), Prompt: "read the file", Schema: json.RawMessage(`{"type":"object"}`)})
+	session, err := capture.NewFactory(httpCaptureAppender{client}, history.Model{Backend: "claude", CLIVersion: "2.1.287", RequestedModel: "glm-5.3", SelectionPolicy: "explicit"}).Begin(ctx, capture.SessionInput{Correlation: history.Correlation{RunID: "job"}, Directory: t.TempDir(), Prompt: "read the file", Schema: json.RawMessage(`{"type":"object"}`)})
 	require.NoError(t, err)
 	briquettes, err := harness.New(harness.Config{Backend: "claude", Command: binary, APIKey: "synthetic", KeyVariable: "ANTHROPIC_API_KEY"})
 	require.NoError(t, err)
@@ -87,7 +87,7 @@ func TestClaudeCLIThroughGeneratedIngestionAndProcessor(t *testing.T) {
 	require.Equal(t, "accepted", detail.Sessions[0].State)
 	require.True(t, detail.Sessions[0].CaptureComplete)
 	require.Equal(t, int64(250), *detail.Sessions[0].Usage.InputTokens)
-	events, err := repo.Events(ctx, history.Filter{JobID: "job", Limit: 100})
+	events, err := repo.Events(ctx, history.Filter{RunID: "job", Limit: 100})
 	require.NoError(t, err)
 	var original []byte
 	for _, event := range events.Items {

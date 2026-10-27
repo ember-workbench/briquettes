@@ -14,7 +14,7 @@ func (s *restServer) ListRepositoryWorkflows(ctx context.Context, request wire.L
 	}
 	r, ok := s.config.Catalog.Repository(request.RepositoryId)
 	if !ok {
-		return wire.ListRepositoryWorkflows404JSONResponse{JobNotFoundJSONResponse: wire.JobNotFoundJSONResponse{Error: "repository not configured"}}, nil
+		return wire.ListRepositoryWorkflows404JSONResponse{RunNotFoundJSONResponse: wire.RunNotFoundJSONResponse{Error: "repository not configured"}}, nil
 	}
 	result := wire.ListRepositoryWorkflows200JSONResponse{Items: []wire.ConfiguredWorkflow{}}
 	ids := make([]string, 0, len(r.Workflows))

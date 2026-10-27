@@ -42,8 +42,8 @@ func TestAPIStartsWithServiceDatabaseWithoutHistory(t *testing.T) {
 	require.NotEqual(t, original, strings.TrimSpace(compose(t, "ps", "-q", "api")))
 	waitHealthy()
 	compose(t, "exec", "-T", "api", "sh", "-c", `test -n "$DATABASE_URL" && test -z "$API_TOKEN"`)
-	response, err := apiGet(base + "/api/jobs/database-only-probe/history")
+	response, err := apiGet(base + "/api/runs/database-only-probe/history")
 	require.NoError(t, err)
 	defer response.Body.Close()
-	require.Equal(t, http.StatusServiceUnavailable, response.StatusCode, "history stays disabled while the API service database remains configured")
+	require.Equal(t, http.StatusNotFound, response.StatusCode, "stored run reads remain available independently of history capture")
 }

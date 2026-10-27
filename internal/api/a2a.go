@@ -25,26 +25,27 @@ import (
 // The SDK owns wire parsing, JSON-RPC dispatch, serialization, and protocol errors.
 type a2aHandler struct {
 	unsupportedA2AMethods
-	jobs Jobs
+	runs Runs
 }
 
 var _ a2asrv.RequestHandler = (*a2aHandler)(nil)
 
 // OnSendMessage submits explicit factory metadata as an asynchronous job.
 func (handler *a2aHandler) OnSendMessage(ctx context.Context, params *a2a.MessageSendParams) (a2a.SendMessageResult, error) {
-	job, err := jobFromMessage(params)
+	job, err := runFromMessage(params)
 	if err != nil {
 		return nil, err
 	}
-	ctx = jobLogContext(ctx, job.ID)
+	ctx = runLogContext(ctx, job.ID)
 	ctx = logging.Enrich(ctx, slog.String(logging.Workflow, job.Workflow))
-	submission, err := handler.jobs.Submit(ctx, job)
+	submission, err := handler.runs.Submit(ctx, job)
 	if err != nil {
 		return nil, a2aError(err)
 	}
 	return taskFromStatus(Status{
-		ID:                submission.JobID,
-		State:             JobStateRunning,
+		ID:                submission.RunID,
+		PlanID:            submission.PlanID,
+		State:             RunStateRunning,
 		ExecutionProgress: &execution.Progress{Stage: execution.ProgressStageQueued},
 	})
 }
@@ -54,8 +55,8 @@ func (handler *a2aHandler) OnGetTask(ctx context.Context, params *a2a.TaskQueryP
 	if params == nil {
 		return nil, a2a.ErrInvalidParams
 	}
-	ctx = jobLogContext(ctx, string(params.ID))
-	status, err := handler.jobs.Status(ctx, string(params.ID))
+	ctx = runLogContext(ctx, string(params.ID))
+	status, err := handler.runs.Status(ctx, string(params.ID))
 	if err != nil {
 		return nil, a2aError(err)
 	}
@@ -68,15 +69,15 @@ func (handler *a2aHandler) OnCancelTask(ctx context.Context, params *a2a.TaskIDP
 		return nil, a2a.ErrInvalidParams
 	}
 	id := string(params.ID)
-	ctx = jobLogContext(ctx, id)
-	status, err := handler.jobs.Status(ctx, id)
+	ctx = runLogContext(ctx, id)
+	status, err := handler.runs.Status(ctx, id)
 	if err != nil {
 		return nil, a2aError(err)
 	}
-	if status.State != JobStateRunning {
+	if status.State != RunStateRunning {
 		return nil, a2a.ErrTaskNotCancelable
 	}
-	if err := handler.jobs.Cancel(ctx, id); err != nil {
+	if err := handler.runs.Cancel(ctx, id); err != nil {
 		return nil, a2aError(err)
 	}
 	// Temporal cancellation is cooperative. Return the observed state, not a
@@ -84,7 +85,7 @@ func (handler *a2aHandler) OnCancelTask(ctx context.Context, params *a2a.TaskIDP
 	return taskFromStatus(status)
 }
 
-func jobFromMessage(params *a2a.MessageSendParams) (Request, error) {
+func runFromMessage(params *a2a.MessageSendParams) (Request, error) {
 	if params == nil || params.Message == nil || params.Message.ID == "" || params.Message.Role != a2a.MessageRoleUser {
 		return Request{}, fmt.Errorf("a user message with messageId is required: %w", a2a.ErrInvalidParams)
 	}
@@ -143,11 +144,11 @@ func taskFromStatus(status Status) (*a2a.Task, error) {
 
 func taskState(state string) a2a.TaskState {
 	switch state {
-	case JobStateCompleted:
+	case RunStateCompleted:
 		return a2a.TaskStateCompleted
-	case JobStateFailed, JobStateTimedOut:
+	case RunStateFailed, RunStateTimedOut:
 		return a2a.TaskStateFailed
-	case JobStateCanceled, JobStateTerminated:
+	case RunStateCanceled, RunStateTerminated:
 		return a2a.TaskStateCanceled
 	default:
 		return a2a.TaskStateWorking
@@ -155,10 +156,15 @@ func taskState(state string) a2a.TaskState {
 }
 
 func a2aError(err error) error {
+	var saved *SubmissionError
+	if errors.As(err, &saved) {
+		return a2a.NewError(a2a.ErrInternalError, saved.Error()).WithDetails(map[string]any{"run_id": saved.Submission.RunID, "plan_id": saved.Submission.PlanID, "status_url": saved.Submission.StatusURL})
+	}
+
 	switch {
-	case errors.Is(err, ErrInvalidJob):
+	case errors.Is(err, ErrInvalidRun), errors.Is(err, ErrRunConflict):
 		return fmt.Errorf("%v: %w", err, a2a.ErrInvalidParams)
-	case errors.Is(err, ErrJobNotFound):
+	case errors.Is(err, ErrRunNotFound):
 		return a2a.ErrTaskNotFound
 	default:
 		return fmt.Errorf("%v: %w", err, a2a.ErrInternalError)

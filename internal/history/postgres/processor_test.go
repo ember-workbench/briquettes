@@ -18,7 +18,7 @@ func TestOversizedSemanticBodyRemainsDownloadable(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	store, err := artifact.New(t.TempDir())
 	require.NoError(t, err)
 	content := strings.Repeat("x", 16777217)
@@ -50,7 +50,7 @@ func TestLargeNormalizedPayloadReferencesUnchangedOriginal(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	payload, err := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]string{"id": "message", "type": "agent_message", "text": strings.Repeat("message ", 16000)}})
 	require.NoError(t, err)
 	record := source("large")
@@ -62,7 +62,7 @@ func TestLargeNormalizedPayloadReferencesUnchangedOriginal(t *testing.T) {
 	processor := history.NewProcessor(repo, nil, map[string]history.Transformer{"codex": history.CodexTransformer{}})
 	_, err = processor.ProcessNext(ctx)
 	require.NoError(t, err)
-	page, err := repo.Events(ctx, history.Filter{JobID: "job", Limit: 100})
+	page, err := repo.Events(ctx, history.Filter{RunID: "job", Limit: 100})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	require.JSONEq(t, `{"source_record_id":"large"}`, string(page.Items[0].Payload))
@@ -75,7 +75,7 @@ func TestProcessorRetainsUnknownAndMalformedOriginals(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	processor := history.NewProcessor(repo, nil, map[string]history.Transformer{"codex": history.CodexTransformer{}})
 	for i, tc := range []struct{ id, body, state string }{{"unknown", `{"type":"future.event"}`, "unsupported"}, {"malformed", `{"type":`, "failed"}} {
 		record := source(tc.id)
@@ -99,7 +99,7 @@ func TestMalformedWorkerMetadataIsFailedRatherThanRetriedForever(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	record := source("malformed-worker")
 	record.SessionID = "session"
 	record.Format = "session.started"
@@ -121,7 +121,7 @@ func TestProcessorRebuildsSessionInSourceOrderDuringReprocessing(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	repo := New(pool)
+	repo := testRepository(t, pool)
 	processor := history.NewProcessor(repo, nil, map[string]history.Transformer{"worker": history.WorkerTransformer{}, "codex": history.CodexTransformer{}})
 	inputs := []struct{ id, format, body string }{
 		{"started", "session.started", `{"model":{"backend":"codex","cli_version":"0.162.1","selection_policy":"default"}}`},
@@ -159,7 +159,7 @@ func TestProcessorRebuildsSessionInSourceOrderDuringReprocessing(t *testing.T) {
 	after, err := repo.History(ctx, "job")
 	require.NoError(t, err)
 	require.Equal(t, before.Sessions, after.Sessions)
-	page, err := repo.Events(ctx, history.Filter{JobID: "job", Limit: 100})
+	page, err := repo.Events(ctx, history.Filter{RunID: "job", Limit: 100})
 	require.NoError(t, err)
 	require.Len(t, page.Items, 5)
 	var usage struct {
@@ -187,7 +187,7 @@ func TestReprocessingRemovesUsageFromSessionSummary(t *testing.T) {
 			pool, dsn := testDatabase(t)
 			ctx := context.Background()
 			require.NoError(t, migrations.Run(ctx, dsn, 0))
-			repo := New(pool)
+			repo := testRepository(t, pool)
 			started := source("started")
 			started.SessionID = "session"
 			started.Format = "session.started"
@@ -219,7 +219,7 @@ func TestReprocessingRemovesUsageFromSessionSummary(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, after.Sessions[0].Usage.Known)
 			require.Nil(t, after.Sessions[0].Usage.InputTokens)
-			page, err := repo.Events(ctx, history.Filter{JobID: "job", Type: "usage.reported", Limit: 100})
+			page, err := repo.Events(ctx, history.Filter{RunID: "job", Type: "usage.reported", Limit: 100})
 			require.NoError(t, err)
 			require.Empty(t, page.Items)
 		})
@@ -232,7 +232,7 @@ func TestWorkerObservedRetriesReconcileWithFinalSchedulerAttempt(t *testing.T) {
 			pool, dsn := testDatabase(t)
 			ctx := context.Background()
 			require.NoError(t, migrations.Run(ctx, dsn, 0))
-			repo := New(pool)
+			repo := testRepository(t, pool)
 			executionID := history.ExecutionID("ns", "job", "run")
 			scheduler := source("scheduler-final")
 			scheduler.ExecutionID = executionID

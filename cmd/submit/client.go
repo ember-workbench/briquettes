@@ -26,14 +26,14 @@ const (
 	httpsScheme           = "https"
 )
 
-type jobClient struct {
+type runClient struct {
 	baseURL string
 	http    *http.Client
 	a2a     a2aclient.Transport
 	rest    *wire.Client
 }
 
-func newJobClient(baseURL string, useA2A bool) (*jobClient, error) {
+func newRunClient(baseURL string, useA2A bool) (*runClient, error) {
 	parsed, err := url.Parse(baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse factory URL: %w", err)
@@ -41,7 +41,7 @@ func newJobClient(baseURL string, useA2A bool) (*jobClient, error) {
 	if (parsed.Scheme != httpScheme && parsed.Scheme != httpsScheme) || parsed.Host == "" || parsed.User != nil {
 		return nil, fmt.Errorf("factory URL must be an absolute HTTP or HTTPS URL")
 	}
-	client := &jobClient{
+	client := &runClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		http:    &http.Client{Timeout: submissionHTTPTimeout, Transport: credentialTransport{origin: parsed, token: os.Getenv(apiauth.EnvServiceToken)}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
 	}
@@ -56,9 +56,9 @@ func newJobClient(baseURL string, useA2A bool) (*jobClient, error) {
 	return client, nil
 }
 
-func (client *jobClient) submit(ctx context.Context, job factoryapi.Request) (factoryapi.Submission, error) {
+func (client *runClient) submit(ctx context.Context, job factoryapi.Request) (factoryapi.Submission, error) {
 	if client.a2a == nil {
-		response, err := client.rest.SubmitJob(ctx, toWireRequest(job))
+		response, err := client.rest.SubmitRun(ctx, toWireRequest(job))
 		if err != nil {
 			return factoryapi.Submission{}, err
 		}
@@ -70,7 +70,7 @@ func (client *jobClient) submit(ctx context.Context, job factoryapi.Request) (fa
 		if err := json.NewDecoder(response.Body).Decode(&submission); err != nil {
 			return factoryapi.Submission{}, err
 		}
-		return factoryapi.Submission{JobID: submission.JobId, StatusURL: submission.StatusUrl}, nil
+		return factoryapi.Submission{RunID: submission.RunId, PlanID: submission.PlanId, StatusURL: submission.StatusUrl}, nil
 	}
 
 	text := job.Inputs[operations.FieldTaskTitle]
@@ -95,13 +95,13 @@ func (client *jobClient) submit(ctx context.Context, job factoryapi.Request) (fa
 	if !ok {
 		return factoryapi.Submission{}, fmt.Errorf("expected an A2A task, got %T", result)
 	}
-	return factoryapi.Submission{JobID: string(task.ID), StatusURL: wire.JobsPath + "/" + string(task.ID)}, nil
+	return factoryapi.Submission{RunID: string(task.ID), StatusURL: wire.RunsPath + "/" + string(task.ID)}, nil
 }
 
-func (client *jobClient) status(ctx context.Context, id string) (factoryapi.Status, error) {
+func (client *runClient) status(ctx context.Context, id string) (factoryapi.Status, error) {
 	var status factoryapi.Status
 	if client.a2a == nil {
-		response, err := client.rest.GetJob(ctx, id)
+		response, err := client.rest.GetRun(ctx, id)
 		if err != nil {
 			return status, err
 		}
@@ -109,7 +109,7 @@ func (client *jobClient) status(ctx context.Context, id string) (factoryapi.Stat
 		if err := checkRESTResponse(response, http.StatusOK); err != nil {
 			return status, err
 		}
-		var body wire.JobStatus
+		var body wire.Run
 		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 			return status, err
 		}

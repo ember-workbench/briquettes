@@ -68,6 +68,10 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 	client, err := wire.NewClientWithResponses(base, wire.WithRequestEditorFn(authorizeAPIRequest))
 	require.NoError(t, err)
 	job := fmt.Sprintf("isolation-%d", time.Now().UnixNano())
+	submitted, err := client.SubmitRunWithResponse(ctx, wire.RunRequest{RunId: &job, Repository: "project", Workflow: "report-recovery", Inputs: map[string]*string{"task_title": stringPointer("Capture isolation fixture")}})
+	require.NoError(t, err)
+	require.NotNil(t, submitted.JSON202)
+
 	box, err := capture.OpenOutbox(t.TempDir(), 128<<20)
 	require.NoError(t, err)
 	defer box.Close()
@@ -77,7 +81,7 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 		original := append(prefix, bytes.Repeat([]byte("x"), size-len(prefix)-len(suffix))...)
 		original = append(original, suffix...)
 		id := fmt.Sprintf("%s-record-%d", job, index)
-		record := history.Record{EnvelopeVersion: 1, ID: id, Correlation: history.Correlation{JobID: job, SessionID: "session"}, Source: history.SourceCodex, Format: history.CodexJSONL, FormatVersion: history.CodexVersion, CapturedAt: time.Now().UTC(), Sequence: int64(index + 1)}
+		record := history.Record{EnvelopeVersion: 1, ID: id, Correlation: history.Correlation{RunID: job, SessionID: "session"}, Source: history.SourceCodex, Format: history.CodexJSONL, FormatVersion: history.CodexVersion, CapturedAt: time.Now().UTC(), Sequence: int64(index + 1)}
 		require.NoError(t, box.AppendContent(ctx, record, "application/x-ndjson", bytes.NewReader(original), int64(size)))
 		sender, err := capture.NewSender(box, publisher)
 		require.NoError(t, err)
@@ -108,7 +112,7 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 		}, 30*time.Second, 100*time.Millisecond)
 	}
 	cursor := "0"
-	page, err := client.GetJobEventsWithResponse(ctx, job, &wire.GetJobEventsParams{Cursor: &cursor})
+	page, err := client.GetRunEventsWithResponse(ctx, job, &wire.GetRunEventsParams{Cursor: &cursor, Source: stringPointer("codex"), SessionId: stringPointer("session")})
 	require.NoError(t, err)
 	require.NotNil(t, page.JSON200)
 	require.Len(t, page.JSON200.Items, 4)
@@ -131,7 +135,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	request := factoryapi.Request{RepositoryID: "project", ID: job, Workflow: "report-recovery", Inputs: map[string]string{"task_title": "investigate accepted-report recovery"}}
 	data, err := json.Marshal(request)
 	require.NoError(t, err)
-	response, err := apiPost(base+"/api/jobs", "application/json", bytes.NewReader(data))
+	response, err := apiPost(base+"/api/runs", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
 	body, err := io.ReadAll(response.Body)
 	response.Body.Close()
@@ -139,7 +143,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, response.StatusCode, string(body))
 	compose(t, "stop", "api")
 	compose(t, "start", "coder")
-	probe := `const fs=require('fs'),path=require('path');const root=path.join('/workspaces/jobs',process.argv[1]);let accepted=[];function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())walk(file);else if(file.includes('/accepted-reports/')&&entry.name.endsWith('.json'))accepted.push(file)}}if(fs.existsSync(root))walk(root);if(accepted.length!==1)process.exit(1);const saved=JSON.parse(fs.readFileSync(accepted[0]));if(saved.invocation.job_id!==process.argv[1]||!saved.result.report)process.exit(2);process.stdout.write(accepted[0]);`
+	probe := `const fs=require('fs'),path=require('path');const root=path.join('/workspaces/runs',process.argv[1]);let accepted=[];function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())walk(file);else if(file.includes('/accepted-reports/')&&entry.name.endsWith('.json'))accepted.push(file)}}if(fs.existsSync(root))walk(root);if(accepted.length!==1)process.exit(1);const saved=JSON.parse(fs.readFileSync(accepted[0]));if(saved.invocation.run_id!==process.argv[1]||!saved.result.report)process.exit(2);process.stdout.write(accepted[0]);`
 	var acceptedPath string
 	require.Eventually(t, func() bool {
 		out, err := exec.Command("docker", composeArgs("exec", "-T", "coder", "node", "-e", probe, job)...).CombinedOutput()
@@ -156,7 +160,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	compose(t, "start", "api")
 	var status factoryapi.Status
 	require.Eventually(t, func() bool {
-		response, err := apiGet(base + "/api/jobs/" + job)
+		response, err := apiGet(base + "/api/runs/" + job)
 		if err != nil {
 			return false
 		}
@@ -168,7 +172,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	require.Len(t, status.ExecutionResult.History, 1)
 	var ref artifact.Ref
 	require.NoError(t, json.Unmarshal(status.ExecutionResult.History[0].Result.Exports["report"], &ref))
-	response, err = apiGet(base + "/api/jobs/" + job + "/artifacts/" + ref.ID)
+	response, err = apiGet(base + "/api/runs/" + job + "/artifacts/" + ref.ID)
 	require.NoError(t, err)
 	require.Equal(t, 200, response.StatusCode)
 	downloaded, err := io.ReadAll(response.Body)
@@ -178,13 +182,15 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	client, err := wire.NewClientWithResponses(base, wire.WithRequestEditorFn(authorizeAPIRequest))
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		response, err := client.GetJobHistoryWithResponse(ctx, job)
+		response, err := client.GetRunHistoryWithResponse(ctx, job)
 		return err == nil && response.JSON200 != nil && len(response.JSON200.Sessions) == 1 && response.JSON200.Processing.Pending == 0
 	}, 30*time.Second, 100*time.Millisecond, "publication retry after worker replacement must not create another model session")
-	view, err := client.GetJobHistoryWithResponse(ctx, job)
+	view, err := client.GetRunHistoryWithResponse(ctx, job)
 	require.NoError(t, err)
 	require.NotNil(t, view.JSON200)
 	require.Len(t, view.JSON200.Sessions, 1)
 	require.Equal(t, "accepted", view.JSON200.Sessions[0].State)
 	require.True(t, view.JSON200.Sessions[0].CaptureComplete)
 }
+
+func stringPointer(value string) *string { return &value }

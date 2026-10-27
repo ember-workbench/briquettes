@@ -109,7 +109,7 @@ func (c *Collector) Run(ctx context.Context) error {
 				go func(checkpoint history.CollectionCheckpoint) {
 					defer group.Done()
 					if err := c.collect(ctx, checkpoint); err != nil && ctx.Err() == nil {
-						slog.WarnContext(ctx, "execution history collection deferred", "job_id", checkpoint.JobID, "execution_id", checkpoint.ExecutionID, "error", err)
+						slog.WarnContext(ctx, "execution history collection deferred", "run_id", checkpoint.RunID, "execution_id", checkpoint.ExecutionID, "error", err)
 						_ = pause(ctx, CollectionRetryInterval)
 					}
 					completed <- checkpoint.ExecutionID
@@ -143,7 +143,7 @@ func (c *Collector) discoveryLoop(ctx context.Context) {
 func (c *Collector) discover(ctx context.Context, start time.Time) error {
 	// CloseTime includes executions open at enablement that finish before the
 	// first eventually-consistent visibility scan observes them.
-	query := fmt.Sprintf("WorkflowType = '%s' AND (StartTime >= '%s' OR CloseTime >= '%s' OR ExecutionStatus = 'Running')", orchestrator.WorkflowName, start.UTC().Format(time.RFC3339Nano), start.UTC().Format(time.RFC3339Nano))
+	query := fmt.Sprintf("WorkflowType = '%s' AND StartTime >= '%s'", orchestrator.WorkflowName, start.UTC().Format(time.RFC3339Nano))
 	var token []byte
 	for {
 		response, err := providerRequest(ctx, c, func(ctx context.Context) (*service.ListWorkflowExecutionsResponse, error) {
@@ -165,13 +165,16 @@ func (c *Collector) discover(ctx context.Context, start time.Time) error {
 			}
 			execution := history.Execution{
 				ID:               history.ExecutionID(c.namespace, ref.WorkflowId, ref.RunId),
-				JobID:            ref.WorkflowId,
+				RunID:            ref.WorkflowId,
 				Provider:         history.ProviderReference{Namespace: c.namespace, WorkflowID: ref.WorkflowId, RunID: ref.RunId},
 				State:            history.StateUnknown,
 				StartedAt:        providerTime(info.StartTime),
 				CollectionStatus: history.CollectionCollecting,
 			}
 			if err := c.repository.TrackExecution(ctx, execution); err != nil {
+				if errors.Is(err, history.ErrNotFound) {
+					continue
+				}
 				return err
 			}
 		}
@@ -190,7 +193,7 @@ func (c *Collector) collect(ctx context.Context, checkpoint history.CollectionCh
 	response, err := providerRequest(ctx, c, func(ctx context.Context) (*service.GetWorkflowExecutionHistoryResponse, error) {
 		return c.provider.GetWorkflowExecutionHistory(ctx, &service.GetWorkflowExecutionHistoryRequest{
 			Namespace:              checkpoint.Namespace,
-			Execution:              &commonpb.WorkflowExecution{WorkflowId: checkpoint.JobID, RunId: checkpoint.RunID},
+			Execution:              &commonpb.WorkflowExecution{WorkflowId: checkpoint.RunID, RunId: checkpoint.ProviderRunID},
 			MaximumPageSize:        ProviderPageSize,
 			NextPageToken:          checkpoint.NextPage,
 			WaitNewEvent:           true,
@@ -289,7 +292,7 @@ func (c *Collector) source(ctx context.Context, checkpoint history.CollectionChe
 		if c.bodies == nil {
 			return history.Record{}, fmt.Errorf("history artifact store unavailable")
 		}
-		ref, err := c.bodies.Put(ctx, checkpoint.JobID, providerEventMediaType, bytes.NewReader(data))
+		ref, err := c.bodies.Put(ctx, checkpoint.RunID, providerEventMediaType, bytes.NewReader(data))
 		if err != nil {
 			return history.Record{}, err
 		}
@@ -297,8 +300,8 @@ func (c *Collector) source(ctx context.Context, checkpoint history.CollectionChe
 	}
 	return history.Record{
 		EnvelopeVersion: history.EnvelopeVersion,
-		Correlation:     history.Correlation{JobID: checkpoint.JobID, ExecutionID: checkpoint.ExecutionID},
-		ID:              history.SchedulerRecordID(checkpoint.Namespace, checkpoint.JobID, checkpoint.RunID, event.EventId),
+		Correlation:     history.Correlation{RunID: checkpoint.RunID, ExecutionID: checkpoint.ExecutionID},
+		ID:              history.SchedulerRecordID(checkpoint.Namespace, checkpoint.RunID, checkpoint.ProviderRunID, event.EventId),
 		Source:          history.SourceScheduler,
 		Format:          SourceFormat,
 		FormatVersion:   SourceVersion,
@@ -306,8 +309,8 @@ func (c *Collector) source(ctx context.Context, checkpoint history.CollectionChe
 		Sequence:        event.EventId,
 		Provider: &history.ProviderReference{
 			Namespace:  checkpoint.Namespace,
-			WorkflowID: checkpoint.JobID,
-			RunID:      checkpoint.RunID,
+			WorkflowID: checkpoint.RunID,
+			RunID:      checkpoint.ProviderRunID,
 			EventID:    event.EventId,
 		},
 		Body: body,

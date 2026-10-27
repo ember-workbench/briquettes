@@ -25,6 +25,7 @@ import (
 	workflowpb "go.temporal.io/api/workflow/v1"
 	workflowservice "go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/converter"
 	"gopkg.in/yaml.v3"
 	"path/filepath"
 )
@@ -34,10 +35,12 @@ type captureTemporal struct {
 	executions   map[string]definition.Execution
 	options      client.StartWorkflowOptions
 	workflowType string
+	planIDs      map[string]string
 }
 
-func (c *captureTemporal) DescribeWorkflowExecution(context.Context, string, string) (*workflowservice.DescribeWorkflowExecutionResponse, error) {
-	return &workflowservice.DescribeWorkflowExecutionResponse{WorkflowExecutionInfo: &workflowpb.WorkflowExecutionInfo{Type: &commonpb.WorkflowType{Name: c.workflowType}, Status: enumspb.WORKFLOW_EXECUTION_STATUS_COMPLETED}}, nil
+func (c *captureTemporal) DescribeWorkflowExecution(_ context.Context, id string, _ string) (*workflowservice.DescribeWorkflowExecutionResponse, error) {
+	payload, _ := converter.GetDefaultDataConverter().ToPayload(c.planIDs[id])
+	return &workflowservice.DescribeWorkflowExecutionResponse{WorkflowExecutionInfo: &workflowpb.WorkflowExecutionInfo{Memo: &commonpb.Memo{Fields: map[string]*commonpb.Payload{runPlanMemoKey: payload}}, Type: &commonpb.WorkflowType{Name: c.workflowType}, Status: enumspb.WORKFLOW_EXECUTION_STATUS_COMPLETED}}, nil
 }
 func (c *captureTemporal) GetWorkflow(context.Context, string, string) client.WorkflowRun {
 	return fixedRun{}
@@ -60,10 +63,14 @@ func (c *captureTemporal) ExecuteWorkflow(_ context.Context, options client.Star
 		return nil, &serviceerror.WorkflowExecutionAlreadyStarted{Message: "already started"}
 	}
 	c.executions[options.ID] = e
+	if c.planIDs == nil {
+		c.planIDs = map[string]string{}
+	}
+	c.planIDs[options.ID], _ = options.Memo[runPlanMemoKey].(string)
 	return nil, nil
 }
 
-func configuredJobs(t *testing.T) (*TemporalJobs, *captureTemporal) {
+func configuredRuns(t *testing.T) (*RunService, *captureTemporal) {
 	t.Helper()
 	root := t.TempDir()
 	main, err := os.ReadFile("../../config/factory.yaml")
@@ -112,7 +119,7 @@ func configuredJobs(t *testing.T) (*TemporalJobs, *captureTemporal) {
 	catalog, err := definition.LoadCatalog(filepath.Join(root, "factory.yaml"), root)
 	require.NoError(t, err)
 	temporal := &captureTemporal{}
-	return &TemporalJobs{Client: temporal, Catalog: catalog}, temporal
+	return &RunService{Client: temporal, Catalog: catalog, Repository: &submissionMemory{}}, temporal
 }
 func configuredJob(id, name string, inputs map[string]string) Request {
 	if inputs == nil {
@@ -129,23 +136,23 @@ func configuredInputs() map[string]string {
 }
 
 func TestTransportInputParity(t *testing.T) {
-	jobs, capture := configuredJobs(t)
+	runs, capture := configuredRuns(t)
 	job := configuredJob("http-job", "software-change", configuredInputs())
 	body, _ := json.Marshal(job)
-	request := httptest.NewRequest(http.MethodPost, "/api/jobs", bytes.NewReader(body))
+	request := httptest.NewRequest(http.MethodPost, "/api/runs", bytes.NewReader(body))
 	response := httptest.NewRecorder()
-	authenticatedTestHandler(jobs, Config{}).ServeHTTP(response, request)
+	authenticatedTestHandler(runs, Config{}).ServeHTTP(response, request)
 	if response.Code != http.StatusAccepted {
 		t.Fatal(response.Code, response.Body.String())
 	}
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: "ignored because task input exists"})
 	message.ID = "a2a-message"
-	translated, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "project", "workflow": "software-change", "inputs": configuredInputs()}}})
+	translated, err := runFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "project", "workflow": "software-change", "inputs": configuredInputs()}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	translated.ID = "http-job-2"
-	if _, err := jobs.Submit(context.Background(), translated); err != nil {
+	if _, err := runs.Submit(context.Background(), translated); err != nil {
 		t.Fatal(err)
 	}
 	a, b := capture.executions["http-job"], capture.executions["http-job-2"]
@@ -160,15 +167,15 @@ func TestTransportInputParity(t *testing.T) {
 }
 
 func TestConfiguredDuplicatePreservesFirstSubmission(t *testing.T) {
-	jobs, capture := configuredJobs(t)
+	runs, capture := configuredRuns(t)
 	job := configuredJob("job", "software-change", configuredInputs())
-	if _, err := jobs.Submit(context.Background(), job); err != nil {
+	if _, err := runs.Submit(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
 	first, err := json.Marshal(capture.executions["job"])
 	require.NoError(t, err)
 	job.Inputs["task_title"] = "different"
-	if _, err := jobs.Submit(context.Background(), job); err != nil {
+	if _, err := runs.Submit(context.Background(), job); err != nil {
 		t.Fatal(err)
 	}
 	after, err := json.Marshal(capture.executions["job"])
@@ -182,8 +189,8 @@ func TestConfiguredDuplicatePreservesFirstSubmission(t *testing.T) {
 }
 
 func TestGenericWorkflowDoesNotManufactureTask(t *testing.T) {
-	jobs, capture := configuredJobs(t)
-	_, err := jobs.Submit(context.Background(), configuredJob("report-job", "custom-report", map[string]string{"issue_url": "https://trollee.example/issues/123"}))
+	runs, capture := configuredRuns(t)
+	_, err := runs.Submit(context.Background(), configuredJob("report-job", "custom-report", map[string]string{"issue_url": "https://trollee.example/issues/123"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,37 +200,37 @@ func TestGenericWorkflowDoesNotManufactureTask(t *testing.T) {
 }
 
 func TestConfiguredStatus(t *testing.T) {
-	jobs, _ := configuredJobs(t)
-	status, err := jobs.Status(context.Background(), "job")
+	runs, _ := configuredRuns(t)
+	status, err := runs.Status(context.Background(), "job")
 	if err != nil || status.ExecutionResult == nil || status.ExecutionResult.Outcome != "reported" {
 		t.Fatal(status, err)
 	}
 }
 
 func TestDurableArtifactDownload(t *testing.T) {
-	jobs, _ := configuredJobs(t)
+	runs, _ := configuredRuns(t)
 	store, _ := artifact.New(t.TempDir())
 	ref, err := store.Put(context.Background(), "job", "text/plain", strings.NewReader("durable report"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := authenticatedTestHandler(jobs, Config{Artifacts: store})
+	handler := authenticatedTestHandler(runs, Config{Artifacts: store})
 	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/jobs/job/artifacts/"+ref.ID, nil))
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/runs/job/artifacts/"+ref.ID, nil))
 	if response.Code != 200 || response.Body.String() != "durable report" {
 		t.Fatal(response.Code, response.Body.String())
 	}
 	response = httptest.NewRecorder()
-	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/jobs/other/artifacts/"+ref.ID, nil))
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/runs/other/artifacts/"+ref.ID, nil))
 	if response.Code != 404 {
 		t.Fatal("cross-job download", response.Code)
 	}
 }
 
 func TestJobOuterDeadlineIsDeploymentOwned(t *testing.T) {
-	jobs, capture := configuredJobs(t)
-	jobs.ExecutionTimeout = 72 * time.Hour
-	if _, err := jobs.Submit(context.Background(), configuredJob("long", "software-change", configuredInputs())); err != nil {
+	runs, capture := configuredRuns(t)
+	runs.ExecutionTimeout = 72 * time.Hour
+	if _, err := runs.Submit(context.Background(), configuredJob("long", "software-change", configuredInputs())); err != nil {
 		t.Fatal(err)
 	}
 	if capture.options.WorkflowExecutionTimeout != 72*time.Hour {
@@ -234,7 +241,7 @@ func TestJobOuterDeadlineIsDeploymentOwned(t *testing.T) {
 func TestA2AInputsWithoutText(t *testing.T) {
 	message := a2a.NewMessage(a2a.MessageRoleUser)
 	message.ID = "inputs-only"
-	job, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "project", "workflow": "software-change", "inputs": configuredInputs()}}})
+	job, err := runFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "project", "workflow": "software-change", "inputs": configuredInputs()}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,8 +251,8 @@ func TestA2AInputsWithoutText(t *testing.T) {
 }
 
 func TestConfiguredSubmissionDoesNotInventDemoTask(t *testing.T) {
-	jobs, _ := configuredJobs(t)
-	if _, err := jobs.prepareSubmission(context.Background(), configuredJob("missing-task", "report-fixture", nil)); err == nil {
+	runs, _ := configuredRuns(t)
+	if _, err := runs.prepareSubmission(context.Background(), configuredJob("missing-task", "report-fixture", nil)); err == nil {
 		t.Fatal("invented task")
 	}
 
@@ -253,11 +260,11 @@ func TestConfiguredSubmissionDoesNotInventDemoTask(t *testing.T) {
 
 func TestHTTPRejectsRemovedPoCFields(t *testing.T) {
 	for _, field := range []string{`"task_title":"fix"`, `"max_rounds":2`, `"repository":"https://github.com/a/b.git"`, `"base_branch":"main"`, `"working_branch":"feature"`} {
-		jobs, _ := configuredJobs(t)
+		runs, _ := configuredRuns(t)
 		inputs, _ := json.Marshal(configuredInputs())
-		body := fmt.Sprintf(`{"job_id":"job","inputs":%s,%s}`, inputs, field)
+		body := fmt.Sprintf(`{"run_id":"job","inputs":%s,%s}`, inputs, field)
 		response := httptest.NewRecorder()
-		authenticatedTestHandler(jobs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/jobs", strings.NewReader(body)))
+		authenticatedTestHandler(runs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/runs", strings.NewReader(body)))
 		if response.Code != http.StatusBadRequest {
 			t.Errorf("removed PoC field accepted: %s, %d", field, response.Code)
 		}
@@ -265,35 +272,35 @@ func TestHTTPRejectsRemovedPoCFields(t *testing.T) {
 }
 
 func TestSubmissionRejectsUnknownRepositoryOrWorkflow(t *testing.T) {
-	jobs, capture := configuredJobs(t)
+	runs, capture := configuredRuns(t)
 	for _, job := range []Request{
 		{ID: "invalid"},
 		{ID: "invalid", RepositoryID: "missing", Workflow: "software-change", Inputs: configuredInputs()},
 		{ID: "invalid", RepositoryID: "project", Workflow: "missing", Inputs: configuredInputs()},
 	} {
-		_, err := jobs.Submit(context.Background(), job)
-		require.ErrorIs(t, err, ErrInvalidJob)
+		_, err := runs.Submit(context.Background(), job)
+		require.ErrorIs(t, err, ErrInvalidRun)
 	}
 	require.Empty(t, capture.executions)
 }
 func TestA2ATextDoesNotSupplyDeclaredTask(t *testing.T) {
-	jobs, _ := configuredJobs(t)
+	runs, _ := configuredRuns(t)
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: "must not become task"})
 	message.ID = "missing-task"
-	job, err := jobFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "project", "workflow": "software-change", "inputs": map[string]string{}}}})
+	job, err := runFromMessage(&a2a.MessageSendParams{Message: message, Metadata: map[string]any{"factory": map[string]any{"repository": "project", "workflow": "software-change", "inputs": map[string]string{}}}})
 	require.NoError(t, err)
-	_, err = jobs.Submit(context.Background(), job)
-	require.ErrorIs(t, err, ErrInvalidJob)
+	_, err = runs.Submit(context.Background(), job)
+	require.ErrorIs(t, err, ErrInvalidRun)
 }
 
 func TestSoftwareWorkflowRequiresBranchInput(t *testing.T) {
 	for _, branch := range []string{"feature/task", "", "--bad"} {
-		jobs, _ := configuredJobs(t)
+		runs, _ := configuredRuns(t)
 		inputs := configuredInputs()
 		inputs["working_branch"] = branch
 		data, _ := json.Marshal(Request{RepositoryID: "project", ID: "branch-test", Workflow: "software-change", Inputs: inputs})
 		response := httptest.NewRecorder()
-		authenticatedTestHandler(jobs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/jobs", bytes.NewReader(data)))
+		authenticatedTestHandler(runs, Config{}).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/runs", bytes.NewReader(data)))
 		if branch == "feature/task" {
 			require.Equal(t, http.StatusAccepted, response.Code, response.Body.String())
 		} else {

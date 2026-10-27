@@ -15,7 +15,7 @@ import (
 const (
 	historyUnavailableMessage = "execution history is not configured"
 	historyFailureMessage     = "execution history is unavailable"
-	historyIngestPath         = wire.HistoryIngestPath
+	eventsPath                = wire.EventsPath
 )
 
 // HistoryConfig supplies the application services at the HTTP composition seam.
@@ -24,22 +24,26 @@ type HistoryConfig struct {
 	Queries  *history.Queries
 }
 
-func (s *restServer) IngestHistoryRecords(ctx context.Context, request wire.IngestHistoryRecordsRequestObject) (wire.IngestHistoryRecordsResponseObject, error) {
+func (s *restServer) IngestEvents(ctx context.Context, request wire.IngestEventsRequestObject) (wire.IngestEventsResponseObject, error) {
 	if s.config.History == nil || s.config.History.Ingestor == nil {
 		return unavailableHistory(), nil
 	}
-	records := make([]history.Record, len(request.Body.Records))
-	for i, record := range request.Body.Records {
-		records[i] = transport.FromRecord(record)
+	records := make([]history.Record, len(request.Body.Events))
+	for i, record := range request.Body.Events {
+		decoded, err := transport.FromRecord(record)
+		if err != nil {
+			return historyFailureFor(ctx, err), nil
+		}
+		records[i] = decoded
 	}
 	ids, err := s.config.History.Ingestor.Ingest(ctx, records)
 	if err != nil {
 		return historyFailureFor(ctx, err), nil
 	}
-	return wire.IngestHistoryRecords200JSONResponse{RecordIds: ids}, nil
+	return wire.IngestEvents200JSONResponse{EventIds: ids}, nil
 }
 
-func (s *restServer) ListJobs(ctx context.Context, request wire.ListJobsRequestObject) (wire.ListJobsResponseObject, error) {
+func (s *restServer) ListRuns(ctx context.Context, request wire.ListRunsRequestObject) (wire.ListRunsResponseObject, error) {
 	if s.config.History == nil || s.config.History.Queries == nil {
 		return unavailableHistory(), nil
 	}
@@ -47,39 +51,39 @@ func (s *restServer) ListJobs(ctx context.Context, request wire.ListJobsRequestO
 	if err != nil {
 		return historyFailureFor(ctx, err), nil
 	}
-	page, err := s.config.History.Queries.Jobs(ctx, history.JobFilter{After: cursor, Limit: valueOf(request.Params.Limit), Repository: valueOf(request.Params.Repository), Status: valueOf(request.Params.Status)})
+	page, err := s.config.History.Queries.Runs(ctx, history.RunFilter{After: cursor, Limit: valueOf(request.Params.Limit), Repository: valueOf(request.Params.Repository), Status: valueOf(request.Params.Status)})
 	if err != nil {
 		return historyFailureFor(ctx, err), nil
 	}
-	result := wire.JobPage{Items: make([]wire.RecordedJob, len(page.Items)), NextCursor: page.NextCursor}
+	result := wire.RunPage{Items: make([]wire.Run, len(page.Items)), NextCursor: page.NextCursor}
 	for i, job := range page.Items {
-		result.Items[i] = toWireJob(job)
+		result.Items[i] = toWireStatus(job)
 	}
-	return wire.ListJobs200JSONResponse(result), nil
+	return wire.ListRuns200JSONResponse(result), nil
 }
 
-func (s *restServer) GetJobEvents(ctx context.Context, request wire.GetJobEventsRequestObject) (wire.GetJobEventsResponseObject, error) {
+func (s *restServer) GetRunEvents(ctx context.Context, request wire.GetRunEventsRequestObject) (wire.GetRunEventsResponseObject, error) {
 	if s.config.History == nil || s.config.History.Queries == nil {
 		return unavailableHistory(), nil
 	}
-	ctx = jobLogContext(ctx, request.Id)
+	ctx = runLogContext(ctx, request.Id)
 	cursor, err := history.ParseCursor(valueOf(request.Params.Cursor))
 	if err != nil {
 		return historyFailureFor(ctx, err), nil
 	}
-	filter := history.Filter{JobID: request.Id, After: cursor, Limit: valueOf(request.Params.Limit), SessionID: valueOf(request.Params.SessionId), AttemptID: valueOf(request.Params.AttemptId), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
+	filter := history.Filter{RunID: request.Id, After: cursor, Limit: valueOf(request.Params.Limit), SessionID: valueOf(request.Params.SessionId), AttemptID: valueOf(request.Params.AttemptId), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
 	page, err := s.config.History.Queries.Events(ctx, filter)
 	if err != nil {
 		return historyFailureFor(ctx, err), nil
 	}
-	return wire.GetJobEvents200JSONResponse(toWireEventPage(page)), nil
+	return wire.GetRunEvents200JSONResponse(toWireEventPage(page)), nil
 }
 
-func (s *restServer) StreamJobEvents(ctx context.Context, request wire.StreamJobEventsRequestObject) (wire.StreamJobEventsResponseObject, error) {
+func (s *restServer) StreamRunEvents(ctx context.Context, request wire.StreamRunEventsRequestObject) (wire.StreamRunEventsResponseObject, error) {
 	if s.config.History == nil || s.config.History.Queries == nil {
 		return unavailableHistory(), nil
 	}
-	ctx = jobLogContext(ctx, request.Id)
+	ctx = runLogContext(ctx, request.Id)
 	cursor := valueOf(request.Params.Cursor)
 	if request.Params.LastEventID != nil {
 		cursor = *request.Params.LastEventID
@@ -88,7 +92,7 @@ func (s *restServer) StreamJobEvents(ctx context.Context, request wire.StreamJob
 	if err != nil {
 		return historyFailureFor(ctx, err), nil
 	}
-	filter := history.Filter{JobID: request.Id, After: after, Limit: history.DefaultPageSize, SessionID: valueOf(request.Params.SessionId), AttemptID: valueOf(request.Params.AttemptId), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
+	filter := history.Filter{RunID: request.Id, After: after, Limit: history.DefaultPageSize, SessionID: valueOf(request.Params.SessionId), AttemptID: valueOf(request.Params.AttemptId), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
 	page, err := s.config.History.Queries.Events(ctx, filter)
 	if err != nil {
 		return historyFailureFor(ctx, err), nil
@@ -96,23 +100,29 @@ func (s *restServer) StreamJobEvents(ctx context.Context, request wire.StreamJob
 	return historyStream{ctx: ctx, queries: s.config.History.Queries, filter: filter, initial: page}, nil
 }
 
-func (s *restServer) GetJobHistory(ctx context.Context, request wire.GetJobHistoryRequestObject) (wire.GetJobHistoryResponseObject, error) {
+func (s *restServer) GetRunHistory(ctx context.Context, request wire.GetRunHistoryRequestObject) (wire.GetRunHistoryResponseObject, error) {
 	if s.config.History == nil || s.config.History.Queries == nil {
 		return unavailableHistory(), nil
 	}
-	ctx = jobLogContext(ctx, request.Id)
+	ctx = runLogContext(ctx, request.Id)
 	result, err := s.config.History.Queries.History(ctx, request.Id)
 	if err != nil {
 		return historyFailureFor(ctx, err), nil
 	}
-	return wire.GetJobHistory200JSONResponse(toWireHistory(result)), nil
+	if s.runs != nil {
+		if current, err := s.runs.Status(ctx, request.Id); err == nil && current.ID != "" {
+			result.Run = current
+		}
+	}
+	presentRunHistory(&result)
+	return wire.GetRunHistory200JSONResponse(toWireHistory(result)), nil
 }
 
 func (s *restServer) GetSourceRecord(ctx context.Context, request wire.GetSourceRecordRequestObject) (wire.GetSourceRecordResponseObject, error) {
 	if s.config.History == nil || s.config.History.Queries == nil {
 		return unavailableHistory(), nil
 	}
-	ctx = jobLogContext(ctx, request.Id)
+	ctx = runLogContext(ctx, request.Id)
 	result, err := s.config.History.Queries.Record(ctx, request.Id, request.Record)
 	if err != nil {
 		return historyFailureFor(ctx, err), nil
@@ -148,11 +158,11 @@ func (f historyFailure) write(w http.ResponseWriter) error {
 	w.WriteHeader(f.status)
 	return json.NewEncoder(w).Encode(wire.Error{Error: f.message})
 }
-func (f historyFailure) VisitIngestHistoryRecordsResponse(w http.ResponseWriter) error {
+func (f historyFailure) VisitIngestEventsResponse(w http.ResponseWriter) error {
 	return f.write(w)
 }
-func (f historyFailure) VisitListJobsResponse(w http.ResponseWriter) error        { return f.write(w) }
-func (f historyFailure) VisitGetJobEventsResponse(w http.ResponseWriter) error    { return f.write(w) }
-func (f historyFailure) VisitStreamJobEventsResponse(w http.ResponseWriter) error { return f.write(w) }
-func (f historyFailure) VisitGetJobHistoryResponse(w http.ResponseWriter) error   { return f.write(w) }
+func (f historyFailure) VisitListRunsResponse(w http.ResponseWriter) error        { return f.write(w) }
+func (f historyFailure) VisitGetRunEventsResponse(w http.ResponseWriter) error    { return f.write(w) }
+func (f historyFailure) VisitStreamRunEventsResponse(w http.ResponseWriter) error { return f.write(w) }
+func (f historyFailure) VisitGetRunHistoryResponse(w http.ResponseWriter) error   { return f.write(w) }
 func (f historyFailure) VisitGetSourceRecordResponse(w http.ResponseWriter) error { return f.write(w) }

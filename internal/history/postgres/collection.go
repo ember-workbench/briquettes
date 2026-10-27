@@ -19,7 +19,7 @@ func (r *Repository) CaptureStart(ctx context.Context) (time.Time, error) {
 }
 
 func (r *Repository) TrackExecution(ctx context.Context, execution history.Execution) error {
-	if execution.ID != history.ExecutionID(execution.Provider.Namespace, execution.JobID, execution.Provider.RunID) {
+	if execution.ID != history.ExecutionID(execution.Provider.Namespace, execution.RunID, execution.Provider.RunID) {
 		return history.ErrInvalid
 	}
 	tx, err := r.pool.Begin(ctx)
@@ -27,23 +27,23 @@ func (r *Repository) TrackExecution(ctx context.Context, execution history.Execu
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if err := ensureJob(ctx, tx, execution.JobID); err != nil {
+	if err := requireRun(ctx, tx, execution.RunID); err != nil {
 		return err
 	}
 	body, err := encode(execution)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO executions(id,job_id,body) VALUES(@id,@job_id,@body) ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"id": execution.ID, "job_id": execution.JobID, "body": body})
+	_, err = tx.Exec(ctx, `INSERT INTO executions(id,run_id,body) VALUES(@id,@run_id,@body) ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{"id": execution.ID, "run_id": execution.RunID, "body": body})
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO collector_executions(execution_id,job_id,namespace,run_id,state) VALUES(@id,@job_id,@namespace,@run_id,@state) ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{
-		"id":        execution.ID,
-		"job_id":    execution.JobID,
-		"namespace": execution.Provider.Namespace,
-		"run_id":    execution.Provider.RunID,
-		"state":     history.CollectionCollecting,
+	_, err = tx.Exec(ctx, `INSERT INTO collector_executions(execution_id,run_id,namespace,provider_run_id,state) VALUES(@id,@run_id,@namespace,@provider_run_id,@state) ON CONFLICT DO NOTHING`, pgx.StrictNamedArgs{
+		"id":              execution.ID,
+		"run_id":          execution.RunID,
+		"namespace":       execution.Provider.Namespace,
+		"provider_run_id": execution.Provider.RunID,
+		"state":           history.CollectionCollecting,
 	})
 	if err != nil {
 		return err
@@ -55,7 +55,7 @@ func (r *Repository) Collections(ctx context.Context, exclude []string, limit in
 	if exclude == nil {
 		exclude = []string{}
 	}
-	rows, err := r.pool.Query(ctx, `SELECT execution_id,job_id,namespace,run_id,last_event_id,next_page,state,collection_error FROM collector_executions
+	rows, err := r.pool.Query(ctx, `SELECT execution_id,run_id,namespace,provider_run_id,last_event_id,next_page,state,collection_error FROM collector_executions
  WHERE state=@state AND NOT(execution_id=ANY(@excluded)) ORDER BY updated_at,execution_id LIMIT @limit`, pgx.StrictNamedArgs{"state": history.CollectionCollecting, "excluded": exclude, "limit": limit})
 	if err != nil {
 		return nil, err
@@ -64,7 +64,7 @@ func (r *Repository) Collections(ctx context.Context, exclude []string, limit in
 	var result []history.CollectionCheckpoint
 	for rows.Next() {
 		var c history.CollectionCheckpoint
-		if err := rows.Scan(&c.ExecutionID, &c.JobID, &c.Namespace, &c.RunID, &c.LastEventID, &c.NextPage, &c.Status, &c.Diagnostic); err != nil {
+		if err := rows.Scan(&c.ExecutionID, &c.RunID, &c.Namespace, &c.ProviderRunID, &c.LastEventID, &c.NextPage, &c.Status, &c.Diagnostic); err != nil {
 			return nil, err
 		}
 		result = append(result, c)
@@ -90,7 +90,7 @@ func (r *Repository) CommitCollection(ctx context.Context, expectedLastID int64,
 		return fmt.Errorf("%w: collection checkpoint regressed", history.ErrInvalid)
 	}
 	for _, record := range records {
-		if record.JobID != checkpoint.JobID || record.ExecutionID != checkpoint.ExecutionID {
+		if record.RunID != checkpoint.RunID || record.ExecutionID != checkpoint.ExecutionID {
 			return history.ErrInvalid
 		}
 	}

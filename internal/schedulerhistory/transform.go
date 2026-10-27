@@ -88,8 +88,8 @@ func (t *Transformer) Transform(ctx context.Context, record history.Record, body
 			orderTime = *startedAt
 		}
 		projection.Order = &history.ProjectionOrder{Sequence: event.EventId, ExecutionStartedAt: orderTime}
-		projection.Job = &history.Job{
-			ID:               record.JobID,
+		projection.Run = &history.Run{
+			ID:               record.RunID,
 			Repository:       snapshot.Inputs[operations.FieldRepository],
 			Workflow:         snapshot.Request.Workflow,
 			State:            state,
@@ -97,7 +97,7 @@ func (t *Transformer) Transform(ctx context.Context, record history.Record, body
 		}
 		projection.Execution = &history.Execution{
 			ID:               record.ExecutionID,
-			JobID:            record.JobID,
+			RunID:            record.RunID,
 			Provider:         executionProvider(record),
 			State:            state,
 			StartedAt:        startedAt,
@@ -199,7 +199,7 @@ func (t *Transformer) Transform(ctx context.Context, record history.Record, body
 				projection.Visit.Result = facts.Result
 			}
 			if attempt > 0 {
-				correlation.AttemptID = history.AttemptID(ref.Namespace, record.JobID, ref.RunID, ref.ActivityID, attempt)
+				correlation.AttemptID = history.AttemptID(ref.Namespace, record.RunID, ref.RunID, ref.ActivityID, attempt)
 				projection.Attempt = &history.Attempt{
 					ID:           correlation.AttemptID,
 					ExecutionID:  record.ExecutionID,
@@ -242,8 +242,8 @@ func (t *Transformer) original(ctx context.Context, record history.Record, event
 		return nil, fmt.Errorf("%w: missing provider event reference", history.ErrInvalid)
 	}
 	p := record.Provider
-	id := history.SchedulerRecordID(p.Namespace, record.JobID, p.RunID, eventID)
-	detail, err := t.records.Record(ctx, record.JobID, id)
+	id := history.SchedulerRecordID(p.Namespace, record.RunID, p.RunID, eventID)
+	detail, err := t.records.Record(ctx, record.RunID, id)
 	if errors.Is(err, history.ErrNotFound) {
 		return nil, fmt.Errorf("%w: referenced event %d unavailable", history.ErrInvalid, eventID)
 	}
@@ -276,7 +276,7 @@ func (t *Transformer) accepted(record history.Record, event *historypb.HistoryEv
 	if err := t.decode(event.GetWorkflowExecutionStartedEventAttributes().GetInput(), &snapshot); err != nil {
 		return snapshot, err
 	}
-	if snapshot.JobID != record.JobID {
+	if snapshot.RunID != record.RunID {
 		return snapshot, fmt.Errorf("%w: accepted job mismatch", history.ErrInvalid)
 	}
 	return snapshot, nil

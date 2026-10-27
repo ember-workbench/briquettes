@@ -2,20 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Element} from './dom-test-helper.mjs';
-import {createState,selectJob,applyEvent} from './static/state.mjs';
-import {render} from './static/render.mjs';
+import {createState,selectRun,applyEvent} from './static/state.mjs';
+import {render,visitPresentation} from './static/render.mjs';
 import {capturePosition,restorePosition,createReadingPositions} from './static/viewport.mjs';
 
 const html=readFileSync(new URL('./static/index.html',import.meta.url),'utf8');
 function fixture(){
   const nodes=new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],new Element()]));
   const doc={querySelector:s=>nodes.get(s.slice(1)),createElement:tag=>new Element(tag),createDocumentFragment:()=>new Element('fragment')};
-  const state=createState();selectJob(state,'example','job-1');
+  const state=createState();selectRun(state,'example','job-1');
   const paint=()=>render(doc,state,{});
   const entries=nodes.get('entries');
   return {state,paint,entries,activity:nodes.get("activity"),statusBadge:nodes.get("status"),title:nodes.get("title"),metadata:nodes.get("metadata"),pipeline:nodes.get("pipeline"),warnings:nodes.get("history-warnings"),workflowPanel:nodes.get("workflow-panel"),followState:nodes.get("follow-state")};
 }
-const event=(id,cursor,step='code')=>({id,cursor:String(cursor),generation:1,job_id:'job-1',session_id:'session-1',execution_id:'execution-1',source_sequence:cursor,step_id:step,visit:1,source:'codex',type:'command.completed',payload:{item:{id,command:'git status',output:'saved output'}}});
+const event=(id,cursor,step='code')=>({id,cursor:String(cursor),generation:1,run_id:'job-1',session_id:'session-1',execution_id:'execution-1',source_sequence:cursor,step_id:step,visit:1,source:'codex',type:'command.completed',payload:{item:{id,command:'git status',output:'saved output'}}});
 
 test('appending output preserves existing entries and expanded details',()=>{
  const {state,paint,entries}=fixture();applyEvent(state,event('one',1));paint();
@@ -61,8 +61,8 @@ test('paused command anchors survive phase replacement during live output, refre
   const positions=createReadingPositions();
   positions.set('example','job-1',{follow:state.follow,position});
   if(mode==='return'){
-   selectJob(state,'example','job-2');paint();
-   selectJob(state,'example','job-1');
+   selectRun(state,'example','job-2');paint();
+   selectRun(state,'example','job-1');
    state.follow=positions.get('example','job-1').follow;
    applyEvent(state,earlier);applyEvent(state,started);
   }else if(mode==='refresh'){
@@ -88,7 +88,7 @@ test('eviction reconciles groups and selection clears old nodes',()=>{
  for(let i=2;i<=2001;i++)applyEvent(state,event('event-'+i,i,'new'));
  paint();assert.equal(entries.children.filter(n=>n.tagName==='ARTICLE').length,2000);
  assert.deepEqual(entries.children.filter(n=>n.className==='group-label').map(n=>n.textContent),['new · visit 1']);
- selectJob(state,'example','job-2');paint();assert.equal(entries.children.length,0);
+ selectRun(state,'example','job-2');paint();assert.equal(entries.children.length,0);
 });
 
 test('activity details show requested model and reasoning separately from provider reports',()=>{
@@ -119,24 +119,24 @@ test('selected runs reserve a silent status placeholder until status arrives',()
  assert.equal(statusBadge.textContent,'running');
  assert.equal(statusBadge.getAttribute('aria-hidden'),'false');
  assert.equal(statusBadge.className,'badge running');
- selectJob(state,'example','');paint();
+ selectRun(state,'example','');paint();
  assert.equal(statusBadge.hidden,true);
 });
 
 test('run heading uses the task title and leaves the ID in metadata',()=>{
  const {state,paint,title,metadata}=fixture();
- state.jobs.set('job-1',{id:'job-1',accepted_snapshot:{inputs:{task_title:'Configure agent settings'}}});
- state.history={job:{id:'job-1',state:'running'}};
+ state.runs.set('job-1',{run_id:'job-1',accepted_snapshot:{inputs:{task_title:'Configure agent settings'}}});
+ state.history={run:{run_id:'job-1',state:'running'}};
  paint();
  assert.equal(title.textContent,'Configure agent settings');
  assert.equal(metadata.children[0].textContent,'job-1');
- state.history.job.accepted_snapshot={inputs:{task_title:'Recorded title'}};paint();
+ state.status={...state.history.run,accepted_snapshot:{inputs:{task_title:'Recorded title'}}};paint();
  assert.equal(title.textContent,'Recorded title');
- state.history.job.accepted_snapshot={inputs:{task:'Legacy title'}};paint();
+ state.status.accepted_snapshot={inputs:{task:'Legacy title'}};paint();
  assert.equal(title.textContent,'Legacy title');
- state.jobs.clear();state.history=null;paint();
+ state.runs.clear();state.history=null;state.status=null;paint();
  assert.equal(title.textContent,'Workflow run');
- selectJob(state,'example','');paint();
+ selectRun(state,'example','');paint();
  assert.equal(title.textContent,'Your workflow activity, live.');
 });
 
@@ -193,4 +193,9 @@ test('follow status only describes live following for running runs',()=>{
  assert.equal(followState.textContent,'Following latest output');
  state.follow=false;paint();assert.equal(followState.textContent,'Auto-scroll paused');
  state.status=null;state.follow=true;paint();assert.equal(followState.textContent,'Waiting for output');
+});
+
+test('step icons use application state instead of truthy result objects',()=>{
+ assert.equal(visitPresentation(null,{step_id:'checks',visit:1,state:'failed',result:{outcome:'failed'}}).icon,'×');
+ assert.equal(visitPresentation(null,{step_id:'checks',visit:1,state:'completed'}).icon,'✓');
 });

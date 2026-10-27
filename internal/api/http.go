@@ -15,9 +15,9 @@ import (
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
-// Jobs is the application boundary used by both transports. The implementation
+// Runs is the application boundary used by both transports. The implementation
 // is backed by Temporal; the handlers don't need a Temporal client or SDK types.
-type Jobs interface {
+type Runs interface {
 	Submit(context.Context, Request) (Submission, error)
 	Status(context.Context, string) (Status, error)
 	Cancel(context.Context, string) error
@@ -32,11 +32,8 @@ type Config struct {
 	History   *HistoryConfig
 }
 
-// Retained for deployed Kubernetes probes during the application rollout.
-const legacyHealthPath = "/health"
-
 // NewHandler composes generated REST routing and the SDK-owned A2A protocol.
-func NewHandler(jobs Jobs, config Config) http.Handler {
+func NewHandler(runs Runs, config Config) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc(http.MethodGet+" "+openAPIPath, serveOpenAPI)
 	ui := dashboard.NewHandler()
@@ -45,12 +42,7 @@ func NewHandler(jobs Jobs, config Config) http.Handler {
 	mux.Handle(dashboard.Path+"/", ui)
 	mux.Handle(http.MethodGet+" "+dashboard.RepositoriesPath, ui)
 	mux.Handle(http.MethodGet+" "+dashboard.RepositoriesRootPath, ui)
-	probeREST := newRESTHandler(jobs, config)
-	mux.HandleFunc(http.MethodGet+" "+legacyHealthPath, func(w http.ResponseWriter, r *http.Request) {
-		request := r.Clone(r.Context())
-		request.URL.Path = wire.HealthPath
-		probeREST.ServeHTTP(w, request)
-	})
+	probeREST := newRESTHandler(runs, config)
 	card := a2asrv.NewStaticAgentCardHandler(agentCard(config.PublicURL))
 	mux.Handle(a2asrv.WellKnownAgentCardPath, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {
@@ -61,7 +53,7 @@ func NewHandler(jobs Jobs, config Config) http.Handler {
 		}
 		card.ServeHTTP(w, r)
 	}))
-	mux.Handle(http.MethodPost+" "+wire.A2APath, a2asrv.NewJSONRPCHandler(&a2aHandler{jobs: jobs}))
+	mux.Handle(http.MethodPost+" "+wire.A2APath, a2asrv.NewJSONRPCHandler(&a2aHandler{runs: runs}))
 	mux.Handle("/", probeREST)
 	return requestLogging(authorization(config)(mux))
 }

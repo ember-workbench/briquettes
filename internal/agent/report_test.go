@@ -46,7 +46,7 @@ func testReportRecovery(t *testing.T, offline, loseReply bool) {
 	result, err := a.Report(context.Background(), report)
 	require.NoError(t, err)
 	require.Len(t, fake.requests, 1)
-	reader, err := remote.Open(context.Background(), report.JobID, result.Report)
+	reader, err := remote.Open(context.Background(), report.RunID, result.Report)
 	require.NoError(t, err)
 	data, err := io.ReadAll(reader)
 	reader.Close()

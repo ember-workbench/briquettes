@@ -50,7 +50,7 @@ func (p *Processor) ProcessNext(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	record := detail.Record
-	ctx = logging.NewContext(ctx, slog.String(logging.JobID, record.JobID), slog.String("source_record_id", record.ID))
+	ctx = logging.NewContext(ctx, slog.String(logging.RunID, record.RunID), slog.String("source_record_id", record.ID))
 	result := TransformResult{}
 	version := 0
 	transformer, known := p.transforms[record.Source]

@@ -1,4 +1,4 @@
-import { sortedJobs, displayEventKey } from "./state.mjs";
+import { sortedRuns, displayEventKey } from "./state.mjs";
 import { inspectedValue, visibleOutput } from "./output.mjs";
 export { eventPresentation, decodeInline } from "./output.mjs";
 
@@ -9,7 +9,7 @@ const TERMINAL_RUN_STATES = new Set([
 
 export function outputFollowLabel(state) {
   if (state.omitted) return `${state.omitted} earlier events omitted · retained window only`;
-  const jobState = state.status?.state ?? state.history?.job?.state ?? state.jobs.get(state.jobId)?.state;
+  const jobState = state.status?.state ?? state.runs.get(state.runId)?.state;
   const tabState = state.agentTabs?.find(tab => tab.id === state.selectedAgentTab)?.state;
   const status = TERMINAL_RUN_STATES.has(jobState) ? jobState : tabState ?? jobState;
   if (TERMINAL_RUN_STATES.has(status)) return state.follow ? "End of recorded output" : "Browsing recorded output";
@@ -68,20 +68,11 @@ export function renderStructured(doc, value) {
   return build(value);
 }
 export function visitPresentation(progress, visit) {
-  const matches =
-    progress?.step === visit.step_id && progress?.visit === visit.visit;
-  const current =
-    matches && (progress.stage === "running" || progress.stage === "queued");
-  return {
-    current,
-    icon: current
-      ? "◉"
-      : matches && progress.stage === "failed"
-        ? "×"
-        : visit.result || (matches && progress.stage === "completed")
-          ? "✓"
-          : "○",
-  };
+  const matches = progress?.step === visit.step_id && progress?.visit === visit.visit;
+  const state = visit.state ?? (matches ? progress.stage : "waiting");
+  const current = state === "running" || state === "queued";
+  return {current, icon: current ? "◉" : state === "completed" ? "✓" :
+    ["failed", "canceled", "timed_out", "terminated"].includes(state) ? "×" : "○"};
 }
 export function render(root, state, actions) {
   const doc = root.ownerDocument ?? root;
@@ -114,28 +105,28 @@ export function render(root, state, actions) {
   get("new-run").disabled=!repository || !repository.workflows.length;
   get("empty-new-run").disabled=get("new-run").disabled;
   get("crumb").textContent=repository?.id??"";
-  get("intro").hidden=!state.jobId;
-  get("output-panel").hidden=!state.jobId;
-  get("details-bottom").hidden=!state.jobId;
-  get("empty-state").hidden=!!state.jobId;
+  get("intro").hidden=!state.runId;
+  get("output-panel").hidden=!state.runId;
+  get("details-bottom").hidden=!state.runId;
+  get("empty-state").hidden=!!state.runId;
   get("empty-title").textContent=state.listLoading?"Loading runs…":!repository?"Select a repository":state.listMessage && state.listMessage!=="No runs yet."?"Run history unavailable":"Ready for your first run.";
   get("empty-message").textContent=state.listLoading?"Finding the latest run for this repository.":!repository?state.discoveryMessage:state.listMessage && state.listMessage!=="No runs yet."?state.listMessage:"Choose a workflow and start a task. Its progress and output will appear here.";
   get("empty-new-run").hidden=!repository || state.listLoading;
   get("more-repositories").hidden = !state.repositoryCursor;
   get("discovery-message").textContent = state.discoveryMessage;
-  get("more-jobs").hidden = !state.hasMoreJobs;
+  get("more-runs").hidden = !state.hasMoreRuns;
   get("list-message").textContent = state.listMessage;
-  get("run-count").textContent = String(state.jobs.size).padStart(2, "0");
-  const jobs = sortedJobs(state),
-    jobKey = JSON.stringify([state.jobId, jobs]);
+  get("run-count").textContent = String(state.runs.size).padStart(2, "0");
+  const runs = sortedRuns(state),
+    jobKey = JSON.stringify([state.runId, runs]);
   if (get("runs").dataset.version !== jobKey) {
     const fragment = doc.createDocumentFragment();
-    for (const job of jobs) {
+    for (const job of runs) {
       const button = node("button", "run");
       button.type = "button";
-      button.setAttribute("aria-pressed", String(job.id === state.jobId));
+      button.setAttribute("aria-pressed", String(job.run_id === state.runId));
       const top = node("span", "run-top");
-      top.append(node("span", "run-id", job.id));
+      top.append(node("span", "run-id", job.run_id));
       const dot = node("span", "dot " + (job.state ?? "unknown"));
       dot.setAttribute("aria-label", job.state ?? "unknown");
       top.append(dot);
@@ -144,7 +135,7 @@ export function render(root, state, actions) {
         top,
         node("span", "run-time", `${job.state} · ${time(job.started_at)}`),
       );
-      button.onclick = () => actions.selectJob(state.repository, job.id);
+      button.onclick = () => actions.selectRun(state.repository, job.run_id);
       fragment.append(button);
     }
     get("runs").replaceChildren(fragment);
@@ -152,28 +143,28 @@ export function render(root, state, actions) {
   }
   const history = state.history,
     current = state.status,
-    recorded = history?.job ?? state.jobs.get(state.jobId);
+    recorded = current ?? state.runs.get(state.runId);
   const progress = current?.execution_progress;
   get("workflow").textContent =
     recorded?.workflow ??
     progress?.workflow ??
-    (state.jobId ? "Workflow run" : "Select a run");
+    (state.runId ? "Workflow run" : "Select a run");
   const taskInputs =
     recorded?.accepted_snapshot?.inputs ??
-    state.jobs.get(state.jobId)?.accepted_snapshot?.inputs ??
+    state.runs.get(state.runId)?.accepted_snapshot?.inputs ??
     {};
-  get("title").textContent = state.jobId
+  get("title").textContent = state.runId
     ? taskInputs.task_title || taskInputs.task || "Workflow run"
     : "Your workflow activity, live.";
-  const status = current?.state ?? recorded?.state;
-  get("status").hidden = !state.jobId;
+  const status = current?.state;
+  get("status").hidden = !state.runId;
   get("status").textContent = status || "Loading…";
   get("status").className = "badge " + (status || "loading");
   get("status").setAttribute("aria-hidden", String(!status));
   get("metadata").replaceChildren();
-  if (state.jobId) {
+  if (state.runId) {
     get("metadata").append(
-      node("code", "", state.jobId),
+      node("code", "", state.runId),
       node("span", "", state.repository),
       node("span", "", time(recorded?.started_at)),
     );
@@ -181,9 +172,9 @@ export function render(root, state, actions) {
   get("status-message").textContent = [state.statusError, state.historyError]
     .filter(Boolean)
     .join(" · ");
-  get("workflow-panel").hidden = !state.jobId;
+  get("workflow-panel").hidden = !state.runId;
   get("observed").textContent = history
-    ? "Observed execution · " + time(state.historyObservedAt)
+    ? "Recorded history loaded · " + time(state.historyObservedAt)
     : "Waiting for recorded state";
   const pipeline = get("pipeline");
   pipeline.replaceChildren();
@@ -265,7 +256,7 @@ export function render(root, state, actions) {
         node(
           "p",
           "",
-          `${attempt.activity_type ?? attempt.activity_id} · attempt ${attempt.attempt} · ${attempt.state}${attempt.worker_observed ? " · worker observed" : ""}`,
+          `${attempt.operation || attempt.step_id || "Operation"}${attempt.phase ? " / " + attempt.phase : ""} · attempt ${attempt.attempt} · ${attempt.state}${attempt.worker_observed ? " · worker observed" : ""}`,
         ),
       );
     for (const session of (history.sessions ?? []).filter(
@@ -283,12 +274,12 @@ export function render(root, state, actions) {
         labels.push(`Reported model: ${model.reported_model}`);
       detail.append(node("p", "", labels.join(" · ")));
     }
-    for (const pending of execution.pending_activities ?? [])
+    for (const pending of execution.pending_operations ?? [])
       detail.append(
         node(
           "p",
           "",
-          `${pending.activity_type} · attempt ${pending.attempt} · ${pending.state} · snapshot ${time(pending.observed_at)}`,
+          `${pending.operation}${pending.phase ? " / " + pending.phase : ""} · attempt ${pending.attempt} · ${pending.state} · snapshot ${time(pending.observed_at)}`,
         ),
       );
     activity.append(detail);
@@ -315,12 +306,12 @@ export function render(root, state, actions) {
       );
   }
   get("history-warnings").textContent = warnings.join(" · ");
-  get("collection").textContent = state.jobId
-    ? "Recorded history and observed Temporal state"
-    : "Recorded output and Temporal state";
+  get("collection").textContent = state.runId
+    ? "Recorded workflow activity"
+    : "Recorded workflow output";
   get("connection").textContent = state.connection;
-  get("jump-top").disabled = !state.jobId;
-  get("jump").hidden = state.follow || !state.jobId;
+  get("jump-top").disabled = !state.runId;
+  get("jump").hidden = state.follow || !state.runId;
   get("jump").textContent = `${state.newMessages ? state.newMessages + " new messages · " : ""}↓ Jump to latest`;
   get("follow-state").textContent = outputFollowLabel(state);
   const tabs = state.agentTabs ?? [];
@@ -373,7 +364,7 @@ export function render(root, state, actions) {
   const output = cached.output;
   get("output-message").textContent =
     state.eventError ||
-    (state.outputLoading ? "Loading saved output…" : !state.jobId
+    (state.outputLoading ? "Loading saved output…" : !state.runId
       ? "Choose a repository and run to view saved and live agent output."
       : output.length
         ? ""

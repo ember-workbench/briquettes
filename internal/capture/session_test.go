@@ -43,7 +43,7 @@ func TestSessionKeepsOnlySemanticHistory(t *testing.T) {
 	defer box.Close()
 	factory := NewFactory(box, history.Model{Backend: "codex", CLIVersion: "0.162.1", SelectionPolicy: "explicit", RequestedModel: "test-model"})
 	prompt := string(bytes.Repeat([]byte("prompt"), 900000))
-	session, err := factory.Begin(ctx, SessionInput{Correlation: history.Correlation{JobID: "job", WorkerID: "worker"}, Directory: root, Prompt: prompt, Schema: json.RawMessage(`{}`), Context: json.RawMessage(`{"unknown":9007199254740993}`)})
+	session, err := factory.Begin(ctx, SessionInput{Correlation: history.Correlation{RunID: "job", WorkerID: "worker"}, Directory: root, Prompt: prompt, Schema: json.RawMessage(`{}`), Context: json.RawMessage(`{"unknown":9007199254740993}`)})
 	require.NoError(t, err)
 	raw := append([]byte(`{"type":"future","unknown":9007199254740993,"tool_output":"`), bytes.Repeat([]byte("x"), 8<<20)...)
 	raw = append(raw, []byte("\"}\nmalformed\n{\"type\":\"partial\"}")...)
@@ -103,7 +103,7 @@ func TestSessionKeepsOnlySemanticHistory(t *testing.T) {
 func TestSessionFailsBeforeLaunchAndReportsRecoveredCaptureGaps(t *testing.T) {
 	records := &recordCollector{fail: true}
 	factory := NewFactory(records, history.Model{Backend: "mock"})
-	input := SessionInput{Correlation: history.Correlation{JobID: "job"}, Directory: t.TempDir(), Prompt: "task", Schema: json.RawMessage(`{}`)}
+	input := SessionInput{Correlation: history.Correlation{RunID: "job"}, Directory: t.TempDir(), Prompt: "task", Schema: json.RawMessage(`{}`)}
 	_, err := factory.Begin(context.Background(), input)
 	require.ErrorIs(t, err, ErrCapacity)
 	records.fail = false
@@ -131,7 +131,7 @@ func TestSessionFailsBeforeLaunchAndReportsRecoveredCaptureGaps(t *testing.T) {
 func TestSessionFlushesAfterActivityCancellation(t *testing.T) {
 	records := &recordCollector{}
 	ctx, cancel := context.WithCancel(context.Background())
-	session, err := NewFactory(records, history.Model{Backend: "mock"}).Begin(ctx, SessionInput{Correlation: history.Correlation{JobID: "job"}, Directory: t.TempDir(), Prompt: "task", Schema: json.RawMessage(`{}`)})
+	session, err := NewFactory(records, history.Model{Backend: "mock"}).Begin(ctx, SessionInput{Correlation: history.Correlation{RunID: "job"}, Directory: t.TempDir(), Prompt: "task", Schema: json.RawMessage(`{}`)})
 	require.NoError(t, err)
 	cancel()
 	session.Output("stdout", []byte("partial"))
@@ -144,7 +144,7 @@ func TestSessionFlushesAfterActivityCancellation(t *testing.T) {
 func TestOversizedFrameResumesAtNextLine(t *testing.T) {
 	records := &recordCollector{}
 	root := t.TempDir()
-	session, err := NewFactory(records, history.Model{Backend: "mock"}).Begin(context.Background(), SessionInput{Correlation: history.Correlation{JobID: "job"}, Directory: root, Prompt: "task", Schema: json.RawMessage(`{}`)})
+	session, err := NewFactory(records, history.Model{Backend: "mock"}).Begin(context.Background(), SessionInput{Correlation: history.Correlation{RunID: "job"}, Directory: root, Prompt: "task", Schema: json.RawMessage(`{}`)})
 	require.NoError(t, err)
 	chunk := bytes.Repeat([]byte("x"), 1<<20)
 	for range 66 {
@@ -179,7 +179,7 @@ func TestContainerOutputDuringDeliveryFailure(t *testing.T) {
 	box, err := OpenOutbox(filepath.Join(root, "outbox"), 1<<20)
 	require.NoError(t, err)
 	defer box.Close()
-	session, err := NewFactory(box, history.Model{Backend: "mock"}).Begin(context.Background(), SessionInput{Correlation: history.Correlation{JobID: "job"}, Directory: root, Prompt: "task", Schema: json.RawMessage(`{}`)})
+	session, err := NewFactory(box, history.Model{Backend: "mock"}).Begin(context.Background(), SessionInput{Correlation: history.Correlation{RunID: "job"}, Directory: root, Prompt: "task", Schema: json.RawMessage(`{}`)})
 	require.NoError(t, err)
 	box.capacity = box.used
 	briquettes, err := harness.New(harness.Config{Backend: "mock"})

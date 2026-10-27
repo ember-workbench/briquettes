@@ -17,6 +17,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/api"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/history"
+	"github.com/ember-workbench/briquettes/internal/history/postgres"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 
@@ -41,9 +43,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if pool != nil {
-		defer pool.Close()
+	if pool == nil {
+		return fmt.Errorf("DATABASE_URL is required")
 	}
+	defer pool.Close()
 	catalog, err := definition.LoadCatalog(setting(definition.EnvFactoryConfig, definition.DefaultFactoryConfig), setting(definition.EnvWorkflowTemplateDirectory, definition.DefaultWorkflowTemplateDir))
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)
@@ -52,9 +55,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	deadline, err := time.ParseDuration(setting("JOB_EXECUTION_TIMEOUT", api.DefaultExecutionTimeout.String()))
+	deadline, err := time.ParseDuration(setting("RUN_EXECUTION_TIMEOUT", api.DefaultExecutionTimeout.String()))
 	if err != nil || deadline <= 0 {
-		return fmt.Errorf("JOB_EXECUTION_TIMEOUT must be a positive duration")
+		return fmt.Errorf("RUN_EXECUTION_TIMEOUT must be a positive duration")
 	}
 	temporalOptions := temporalconfig.Options()
 	temporalClient, err := client.DialContext(ctx, temporalOptions)
@@ -74,19 +77,24 @@ func run() error {
 		defer historyBackend.Close()
 		historyTransport = historyBackend.transport
 	}
-	return serveHTTP(ctx, &api.TemporalJobs{Client: temporalClient, Catalog: catalog, ExecutionTimeout: deadline}, store, historyTransport, settings.apiToken)
+	repository := postgres.New(pool)
+	queries := history.NewQueries(repository)
+	if historyTransport == nil {
+		historyTransport = &api.HistoryConfig{Queries: queries}
+	}
+	return serveHTTP(ctx, &api.RunService{Client: temporalClient, Catalog: catalog, ExecutionTimeout: deadline, Repository: repository, Queries: queries}, store, historyTransport, settings.apiToken)
 }
 
-func serveHTTP(ctx context.Context, jobs *api.TemporalJobs, store *artifact.Store, historyConfig *api.HistoryConfig, token string) error {
+func serveHTTP(ctx context.Context, runs *api.RunService, store *artifact.Store, historyConfig *api.HistoryConfig, token string) error {
 	publicURL := os.Getenv("PUBLIC_URL")
 	if publicURL == "" {
 		publicURL = "http://localhost:8000"
 	}
 	server := &http.Server{
 		Addr: ":8000",
-		Handler: api.NewHandler(jobs, api.Config{
+		Handler: api.NewHandler(runs, api.Config{
 			Token:     token,
-			Catalog:   jobs.Catalog,
+			Catalog:   runs.Catalog,
 			PublicURL: publicURL,
 			Artifacts: store,
 			History:   historyConfig,

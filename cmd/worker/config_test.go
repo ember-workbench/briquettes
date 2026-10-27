@@ -79,11 +79,11 @@ func TestWorkerRejectsWrongInvocation(t *testing.T) {
 		calls++
 		return githubci.Result{Outcome: "pending"}, nil
 	})
-	_, err := fn(context.Background(), githubci.Input{Invocation: execution.Invocation{JobID: "job", StepID: "checks", Visit: 1, WorkerID: "coder", WorkerRevision: "1"}})
+	_, err := fn(context.Background(), githubci.Input{Invocation: execution.Invocation{RunID: "job", StepID: "checks", Visit: 1, WorkerID: "coder", WorkerRevision: "1"}})
 	if err == nil || calls != 0 {
 		t.Fatal("wrong-worker task executed")
 	}
-	_, err = fn(context.Background(), githubci.Input{Invocation: execution.Invocation{JobID: "job", StepID: "checks", Visit: 1, WorkerID: "github", WorkerRevision: "1", WorkflowDigest: "snapshot"}})
+	_, err = fn(context.Background(), githubci.Input{Invocation: execution.Invocation{RunID: "job", StepID: "checks", Visit: 1, WorkerID: "github", WorkerRevision: "1", WorkflowDigest: "snapshot"}})
 	if err != nil || calls != 1 {
 		t.Fatal("valid task rejected", err)
 	}
@@ -108,7 +108,7 @@ func TestWorkerPrivateReceipts(t *testing.T) {
 	t.Setenv("API_SERVICE_TOKEN", "")
 	c, err := loadConfig()
 	require.NoError(t, err)
-	inv := execution.Invocation{JobID: "job", StepID: "step", Visit: 1, WorkerID: "coder"}
+	inv := execution.Invocation{RunID: "job", StepID: "step", Visit: 1, WorkerID: "coder"}
 	require.NoError(t, c.Receipts.SaveReceipt(context.Background(), inv, "digest", map[string]string{"status": "done"}))
 	_, err = os.Stat(filepath.Join(root, "receipts", "coder", "job", "receipts", "step", "1.json"))
 	require.NoError(t, err)

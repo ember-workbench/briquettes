@@ -128,7 +128,7 @@ func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv exe
 	var observation *capture.Session
 	if a.Capture != nil {
 		correlation := history.Correlation{
-			JobID:          inv.JobID,
+			RunID:          inv.RunID,
 			StepID:         inv.StepID,
 			Visit:          inv.Visit,
 			WorkerID:       inv.WorkerID,
@@ -144,8 +144,8 @@ func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv exe
 				ActivityID: info.ActivityID,
 				Attempt:    int(info.Attempt),
 			}
-			correlation.ExecutionID = history.ExecutionID(provider.Namespace, inv.JobID, provider.RunID)
-			correlation.AttemptID = history.AttemptID(provider.Namespace, inv.JobID, provider.RunID, provider.ActivityID, provider.Attempt)
+			correlation.ExecutionID = history.ExecutionID(provider.Namespace, inv.RunID, provider.RunID)
+			correlation.AttemptID = history.AttemptID(provider.Namespace, inv.RunID, provider.RunID, provider.ActivityID, provider.Attempt)
 		}
 		supplied, err := json.Marshal(struct {
 			Input      AgentContext      `json:"input"`
@@ -170,7 +170,7 @@ func (a *Activities) invoke(ctx context.Context, lease *workspace.Lease, inv exe
 		ctx = logging.Enrich(ctx, slog.String(logging.ExecutionID, correlation.ExecutionID), slog.String(logging.AttemptID, correlation.AttemptID), slog.String(logging.SessionID, observation.ID()))
 		request.Observer = observation
 	}
-	ctx = logging.Enrich(ctx, slog.String(logging.JobID, inv.JobID), slog.String(logging.WorkerID, inv.WorkerID), slog.String(logging.StepID, inv.StepID), slog.Int(logging.Visit, inv.Visit))
+	ctx = logging.Enrich(ctx, slog.String(logging.RunID, inv.RunID), slog.String(logging.WorkerID, inv.WorkerID), slog.String(logging.StepID, inv.StepID), slog.Int(logging.Visit, inv.Visit))
 	request.Stdout = logging.NewStreamWriter(ctx, a.StdoutLogger, history.StreamStdout)
 	request.Stderr = logging.NewStreamWriter(ctx, a.StderrLogger, history.StreamStderr)
 	response, runErr := a.Harness.Run(ctx, request)

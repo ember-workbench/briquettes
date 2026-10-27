@@ -22,7 +22,7 @@ import (
 
 type recordedSources map[string]history.SourceDetail
 
-func (r recordedSources) Record(_ context.Context, jobID, id string) (history.SourceDetail, error) {
+func (r recordedSources) Record(_ context.Context, runID, id string) (history.SourceDetail, error) {
 	record, ok := r[id]
 	if !ok {
 		return record, history.ErrNotFound
@@ -35,17 +35,17 @@ func providerRecord(t *testing.T, event *historypb.HistoryEvent) history.Record 
 	event.EventTime = timestamppb.New(time.Date(2026, 10, 20, 12, 0, int(event.EventId), 0, time.UTC))
 	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(event)
 	require.NoError(t, err)
-	return history.Record{EnvelopeVersion: 1, ID: history.SchedulerRecordID("ns", "job", "run", event.EventId), Correlation: history.Correlation{JobID: "job", ExecutionID: history.ExecutionID("ns", "job", "run")}, Source: "scheduler", Format: "temporal.history", FormatVersion: "1", CapturedAt: event.EventTime.AsTime(), Sequence: event.EventId, Provider: &history.ProviderReference{Namespace: "ns", WorkflowID: "job", RunID: "run", EventID: event.EventId}, Body: history.InlineBody(data)}
+	return history.Record{EnvelopeVersion: 1, ID: history.SchedulerRecordID("ns", "job", "run", event.EventId), Correlation: history.Correlation{RunID: "job", ExecutionID: history.ExecutionID("ns", "job", "run")}, Source: "scheduler", Format: "temporal.history", FormatVersion: "1", CapturedAt: event.EventTime.AsTime(), Sequence: event.EventId, Provider: &history.ProviderReference{Namespace: "ns", WorkflowID: "job", RunID: "run", EventID: event.EventId}, Body: history.InlineBody(data)}
 }
 
 func TestTransformsAcceptedInputAndTypedActivityFacts(t *testing.T) {
 	ctx := context.Background()
 	dc := converter.GetDefaultDataConverter()
-	snapshot := definition.Execution{JobID: "job", Digest: "frozen", Definition: definition.Definition{Name: "code", Steps: []definition.Step{{ID: "implement", Worker: "coder"}}}, Inputs: map[string]string{"repository": "https://github.com/example/repo"}, Source: definition.WorkflowSource{Commit: "source-commit"}}
+	snapshot := definition.Execution{RunID: "job", Digest: "frozen", Definition: definition.Definition{Name: "code", Steps: []definition.Step{{ID: "implement", Worker: "coder"}}}, Inputs: map[string]string{"repository": "https://github.com/example/repo"}, Source: definition.WorkflowSource{Commit: "source-commit"}}
 	startInput, err := dc.ToPayloads(snapshot)
 	require.NoError(t, err)
 	start := providerRecord(t, &historypb.HistoryEvent{EventId: 1, EventType: enumspb.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, Attributes: &historypb.HistoryEvent_WorkflowExecutionStartedEventAttributes{WorkflowExecutionStartedEventAttributes: &historypb.WorkflowExecutionStartedEventAttributes{Input: startInput}}})
-	inv := execution.Invocation{JobID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "revision"}
+	inv := execution.Invocation{RunID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "revision"}
 	input, err := dc.ToPayloads(gitops.CheckoutInput{Invocation: workspace.PhaseInvocation(inv, "checkout"), Repository: "https://github.com/example/repo"})
 	require.NoError(t, err)
 	scheduled := providerRecord(t, &historypb.HistoryEvent{EventId: 2, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED, Attributes: &historypb.HistoryEvent_ActivityTaskScheduledEventAttributes{ActivityTaskScheduledEventAttributes: &historypb.ActivityTaskScheduledEventAttributes{ActivityId: "implement/1/checkout", ActivityType: &commonpb.ActivityType{Name: "CheckoutV1"}, Input: input}}})
@@ -60,8 +60,8 @@ func TestTransformsAcceptedInputAndTypedActivityFacts(t *testing.T) {
 	transform := NewTransformer(sources, nil)
 	initial, err := transform.Transform(ctx, start, *start.Body.Inline)
 	require.NoError(t, err)
-	require.Equal(t, "https://github.com/example/repo", initial.Projection.Job.Repository)
-	require.Contains(t, string(initial.Projection.Job.AcceptedSnapshot), "source-commit")
+	require.Equal(t, "https://github.com/example/repo", initial.Projection.Run.Repository)
+	require.Contains(t, string(initial.Projection.Run.AcceptedSnapshot), "source-commit")
 	result, err := transform.Transform(ctx, completed, *completed.Body.Inline)
 	require.NoError(t, err)
 	require.Len(t, result.Events, 1)

@@ -55,7 +55,7 @@ func (s *Sender) deliver(ctx context.Context, records []history.Record) error {
 		if !staged {
 			continue
 		}
-		ref, uploadErr := s.client.Put(ctx, record.JobID, record.Body.Artifact.MediaType, reader)
+		ref, uploadErr := s.client.Put(ctx, record.RunID, record.Body.Artifact.MediaType, reader)
 		err = errors.Join(uploadErr, reader.Close())
 		if err != nil {
 			return fmt.Errorf("upload queued content: %w", err)
@@ -88,7 +88,7 @@ func (s *Sender) deliver(ctx context.Context, records []history.Record) error {
 	status := responseError.StatusCode
 	if status == http.StatusBadRequest || status == http.StatusConflict || status == http.StatusRequestEntityTooLarge || status == http.StatusUnprocessableEntity {
 		if len(records) == 1 {
-			slog.ErrorContext(ctx, "history record quarantined", "record_id", records[0].ID, "job_id", records[0].JobID, "http_status", status)
+			slog.ErrorContext(ctx, "history record quarantined", "record_id", records[0].ID, "run_id", records[0].RunID, "http_status", status)
 			return s.outbox.Quarantine(ctx, records[0].ID)
 		}
 		middle := len(records) / 2

@@ -146,6 +146,6 @@ func TestInvalidReportCodeDoesNotPublishContent(t *testing.T) {
 	report.ResultContract = "report"
 	_, err = a.Report(context.Background(), report)
 	require.ErrorContains(t, err, `invalid agent response code "blocked"`)
-	_, err = os.Stat(filepath.Join(storeRoot, report.JobID, "objects"))
+	_, err = os.Stat(filepath.Join(storeRoot, report.RunID, "objects"))
 	require.True(t, os.IsNotExist(err), "invalid reports must not publish partial content")
 }

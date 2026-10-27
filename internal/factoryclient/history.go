@@ -12,11 +12,11 @@ import (
 func (c *Client) Ingest(ctx context.Context, records []history.Record) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, IngestTimeout)
 	defer cancel()
-	batch := wire.RecordBatch{Records: make([]wire.SourceRecord, len(records))}
+	batch := wire.EventBatch{Events: make([]wire.SourceRecord, len(records))}
 	for i, r := range records {
-		batch.Records[i] = transport.ToRecord(r)
+		batch.Events[i] = transport.ToRecord(r)
 	}
-	response, err := c.client.IngestHistoryRecords(ctx, batch)
+	response, err := c.client.IngestEvents(ctx, batch)
 	if err != nil {
 		return nil, fmt.Errorf("deliver history batch: %w", err)
 	}
@@ -24,9 +24,9 @@ func (c *Client) Ingest(ctx context.Context, records []history.Record) ([]string
 	if err != nil {
 		return nil, err
 	}
-	var receipt wire.IngestionReceipt
+	var receipt wire.EventReceipt
 	if err := json.Unmarshal(data, &receipt); err != nil {
 		return nil, fmt.Errorf("decode history receipt: %w", err)
 	}
-	return receipt.RecordIds, nil
+	return receipt.EventIds, nil
 }

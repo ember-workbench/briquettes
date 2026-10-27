@@ -40,7 +40,7 @@ func TestServiceSchemaCompatibility(t *testing.T) {
 		row  schemaRow
 		want string
 	}{
-		{"current", schemaRow{version: 4}, ""}, {"old", schemaRow{version: 3}, "service database schema incompatible"}, {"dirty", schemaRow{version: 4, dirty: true}, "dirty true"}, {"missing", schemaRow{err: pgx.ErrNoRows}, "run migrate"}, {"failure", schemaRow{err: failure}, "run migrate"},
+		{"current", schemaRow{version: 5}, ""}, {"old", schemaRow{version: 4}, "service database schema incompatible"}, {"dirty", schemaRow{version: 5, dirty: true}, "dirty true"}, {"missing", schemaRow{err: pgx.ErrNoRows}, "run migrate"}, {"failure", schemaRow{err: failure}, "run migrate"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			query := &schemaQuery{row: tc.row}

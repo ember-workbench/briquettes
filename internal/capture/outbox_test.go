@@ -12,7 +12,7 @@ import (
 )
 
 func outboxRecord(id string, sequence int64) history.Record {
-	return history.Record{EnvelopeVersion: 1, ID: id, Correlation: history.Correlation{JobID: "job"}, Source: "worker", Format: "output.chunk", FormatVersion: "1", CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), Sequence: sequence, Body: history.InlineBody([]byte("captured output"))}
+	return history.Record{EnvelopeVersion: 1, ID: id, Correlation: history.Correlation{RunID: "job"}, Source: "worker", Format: "output.chunk", FormatVersion: "1", CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), Sequence: sequence, Body: history.InlineBody([]byte("captured output"))}
 }
 
 func TestOutboxSurvivesRestartAndDeletesOnlyAcknowledgedRecords(t *testing.T) {

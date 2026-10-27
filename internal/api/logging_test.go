@@ -14,14 +14,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRequestLogsCarryGeneratedJobIDBeforeConfigurationResolution(t *testing.T) {
+func TestRequestLogsCarryGeneratedRunIDBeforeConfigurationResolution(t *testing.T) {
 	var output bytes.Buffer
 	previous := slog.Default()
 	slog.SetDefault(slog.New(logging.NewHandler(slog.NewJSONHandler(&output, nil))))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	jobs, _ := configuredJobs(t)
-	handler := authenticatedTestHandler(jobs, Config{})
-	request := httptest.NewRequest(http.MethodPost, "/api/jobs", strings.NewReader(`{"repository":"project","workflow":"triage","inputs":{}}`))
+	runs, _ := configuredRuns(t)
+	handler := authenticatedTestHandler(runs, Config{})
+	request := httptest.NewRequest(http.MethodPost, "/api/runs", strings.NewReader(`{"repository":"project","workflow":"triage","inputs":{}}`))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	require.Equal(t, 400, response.Code)
@@ -38,20 +38,20 @@ func TestRequestLogsCarryGeneratedJobIDBeforeConfigurationResolution(t *testing.
 		records = append(records, record)
 	}
 	require.Len(t, records, 4)
-	jobID, ok := records[0]["job_id"].(string)
+	runID, ok := records[0]["run_id"].(string)
 	require.True(t, ok)
-	require.NotEmpty(t, jobID)
+	require.NotEmpty(t, runID)
 	requestID := records[0]["request_id"]
 	require.NotEmpty(t, requestID)
 	for _, record := range records[:3] {
-		require.Equal(t, jobID, record["job_id"])
+		require.Equal(t, runID, record["run_id"])
 		require.Equal(t, requestID, record["request_id"])
 		require.Equal(t, "triage", record["workflow"])
 	}
 	require.Equal(t, "resolving workflow", records[0]["msg"])
 	require.Equal(t, float64(400), records[2]["status"])
 	require.Equal(t, "POST", records[2]["method"])
-	require.NotContains(t, records[3], "job_id")
+	require.NotContains(t, records[3], "run_id")
 	require.NotEqual(t, requestID, records[3]["request_id"])
 	require.Equal(t, float64(200), records[3]["status"])
 }

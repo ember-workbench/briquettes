@@ -16,7 +16,7 @@ const schedulerJourney = `WITH scheduler_events AS (
   SELECT e.body,r.source_sequence,e.event_type FROM execution_events e
   JOIN source_processing p ON p.record_id=e.record_id AND p.selected_generation=e.generation
   JOIN source_records r ON r.id=e.record_id
-  WHERE e.job_id=@job_id AND e.source=@scheduler
+  WHERE e.run_id=@run_id AND e.source=@scheduler
 ) `
 
 const orderedVisits = schedulerJourney + `, visit_events AS (
@@ -36,12 +36,12 @@ const orderedVisits = schedulerJourney + `, visit_events AS (
   GROUP BY e.body->>'execution_id',v.body->'invocation'->>'step_id',(v.body->'invocation'->>'visit')::int
 )
 SELECT v.body FROM step_visits v
-LEFT JOIN executions x ON x.id=v.body->>'execution_id' AND x.job_id=v.job_id
+LEFT JOIN executions x ON x.id=v.body->>'execution_id' AND x.run_id=v.run_id
 LEFT JOIN visit_events e ON e.execution_id=v.body->>'execution_id'
   AND e.step_id=v.body->>'step_id' AND e.visit=(v.body->>'visit')::int
 LEFT JOIN completed_visits c ON c.execution_id=v.body->>'execution_id'
   AND c.step_id=v.body->>'step_id' AND c.visit=(v.body->>'visit')::int
-WHERE v.job_id=@job_id
+WHERE v.run_id=@run_id
 ORDER BY (x.body->>'started_at')::timestamptz NULLS LAST,v.body->>'execution_id',
   c.position NULLS LAST,e.first_sequence NULLS LAST,(v.body->>'visit')::int,v.body->>'step_id',v.id`
 
@@ -53,9 +53,9 @@ const orderedAttempts = schedulerJourney + `, activity_events AS (
   GROUP BY body->>'execution_id',body->'payload'->'provider_reference'->>'activity_id'
 )
 SELECT a.body FROM activity_attempts a
-LEFT JOIN executions x ON x.id=a.body->>'execution_id' AND x.job_id=a.job_id
+LEFT JOIN executions x ON x.id=a.body->>'execution_id' AND x.run_id=a.run_id
 LEFT JOIN activity_events e ON e.execution_id=a.body->>'execution_id' AND e.activity_id=a.body->>'activity_id'
-WHERE a.job_id=@job_id
+WHERE a.run_id=@run_id
 ORDER BY (x.body->>'started_at')::timestamptz NULLS LAST,a.body->>'execution_id',
   e.first_sequence NULLS LAST,(a.body->>'visit')::int,a.body->>'step_id',a.body->>'activity_id',
   (a.body->>'attempt')::int,a.id`
@@ -69,11 +69,11 @@ func (r *Repository) Events(ctx context.Context, filter history.Filter) (history
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(ctx, `SELECT e.body FROM execution_events e
   JOIN source_processing p ON p.record_id=e.record_id AND p.selected_generation=e.generation
-  WHERE e.job_id=@job_id AND e.cursor>@after AND (@session_id='' OR e.session_id=@session_id)
+  WHERE e.run_id=@run_id AND e.cursor>@after AND (@session_id='' OR e.session_id=@session_id)
   AND (@attempt_id='' OR e.attempt_id=@attempt_id) AND (@source='' OR e.source=@source)
   AND (@event_type='' OR e.event_type=@event_type) AND (@include_raw OR NOT e.raw_output)
   ORDER BY e.cursor LIMIT @limit`, pgx.StrictNamedArgs{
-		"job_id":      filter.JobID,
+		"run_id":      filter.RunID,
 		"after":       filter.After,
 		"session_id":  filter.SessionID,
 		"attempt_id":  filter.AttemptID,
@@ -107,7 +107,7 @@ func (r *Repository) Events(ctx context.Context, filter history.Filter) (history
 		// Same repeatable-read snapshot: advancing over filtered records cannot skip
 		// an event committed between the page query and the high-water query.
 		var tip int64
-		if err := tx.QueryRow(ctx, "SELECT COALESCE(MAX(cursor),@after) FROM execution_events WHERE job_id=@job_id", pgx.StrictNamedArgs{"after": filter.After, "job_id": filter.JobID}).Scan(&tip); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT COALESCE(MAX(cursor),@after) FROM execution_events WHERE run_id=@run_id", pgx.StrictNamedArgs{"after": filter.After, "run_id": filter.RunID}).Scan(&tip); err != nil {
 			return page, err
 		}
 		if tip > filter.After {
@@ -117,19 +117,20 @@ func (r *Repository) Events(ctx context.Context, filter history.Filter) (history
 	return page, tx.Commit(ctx)
 }
 
-func (r *Repository) Job(ctx context.Context, id string) (history.Job, error) {
-	var job history.Job
+func (r *Repository) Run(ctx context.Context, id string) (history.Run, error) {
+	var job history.Run
 	var cursor int64
-	err := r.pool.QueryRow(ctx, recordedJobSelect+` WHERE j.id=@id`, pgx.StrictNamedArgs{"id": id}).Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot, &job.StartedAt, &job.ClosedAt)
+	err := r.pool.QueryRow(ctx, recordedRunSelect+` WHERE j.id=@id`, pgx.StrictNamedArgs{"id": id, "completed": schedulerhistory.ExecutionCompleted}).Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot, &job.StartedAt, &job.ClosedAt, &job.PlanID, &job.SubmittedAt, &job.ExecutionResult)
 	job.RecordedCursor = strconv.FormatInt(cursor, 10)
 	return job, translate(err)
 }
 
-func (r *Repository) Jobs(ctx context.Context, filter history.JobFilter) (history.JobPage, error) {
-	page := history.JobPage{Items: []history.Job{}, NextCursor: strconv.FormatInt(filter.After, 10)}
-	rows, err := r.pool.Query(ctx, recordedJobSelect+`
+func (r *Repository) Runs(ctx context.Context, filter history.RunFilter) (history.RunPage, error) {
+	page := history.RunPage{Items: []history.Run{}, NextCursor: strconv.FormatInt(filter.After, 10)}
+	rows, err := r.pool.Query(ctx, recordedRunSelect+`
   WHERE j.recorded_cursor>@after AND (@repository='' OR j.repository=@repository) AND (@status='' OR j.state=@status)
   ORDER BY j.recorded_cursor LIMIT @limit`, pgx.StrictNamedArgs{
+		"completed":  schedulerhistory.ExecutionCompleted,
 		"after":      filter.After,
 		"repository": filter.Repository,
 		"status":     filter.Status,
@@ -140,9 +141,9 @@ func (r *Repository) Jobs(ctx context.Context, filter history.JobFilter) (histor
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var job history.Job
+		var job history.Run
 		var cursor int64
-		if err := rows.Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot, &job.StartedAt, &job.ClosedAt); err != nil {
+		if err := rows.Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot, &job.StartedAt, &job.ClosedAt, &job.PlanID, &job.SubmittedAt, &job.ExecutionResult); err != nil {
 			return page, err
 		}
 		job.RecordedCursor = strconv.FormatInt(cursor, 10)
@@ -152,8 +153,8 @@ func (r *Repository) Jobs(ctx context.Context, filter history.JobFilter) (histor
 	return page, rows.Err()
 }
 
-func (r *Repository) History(ctx context.Context, id string) (history.JobHistory, error) {
-	result := history.JobHistory{
+func (r *Repository) History(ctx context.Context, id string) (history.RunHistory, error) {
+	result := history.RunHistory{
 		Executions: []history.Execution{},
 		Visits:     []history.Visit{},
 		Attempts:   []history.Attempt{},
@@ -164,20 +165,20 @@ func (r *Repository) History(ctx context.Context, id string) (history.JobHistory
 		return result, err
 	}
 	defer tx.Rollback(ctx)
-	var job history.Job
+	var job history.Run
 	var cursor int64
-	err = tx.QueryRow(ctx, recordedJobSelect+` WHERE j.id=@id`, pgx.StrictNamedArgs{"id": id}).Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot, &job.StartedAt, &job.ClosedAt)
+	err = tx.QueryRow(ctx, recordedRunSelect+` WHERE j.id=@id`, pgx.StrictNamedArgs{"id": id, "completed": schedulerhistory.ExecutionCompleted}).Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot, &job.StartedAt, &job.ClosedAt, &job.PlanID, &job.SubmittedAt, &job.ExecutionResult)
 	if err != nil {
 		return result, translate(err)
 	}
 	job.RecordedCursor = strconv.FormatInt(cursor, 10)
-	result.Job = job
+	result.Run = job
 	targets := []struct {
 		query  string
 		append func([]byte) error
 		args   pgx.StrictNamedArgs
 	}{
-		{"SELECT body FROM executions WHERE job_id=@job_id ORDER BY (body->>'started_at')::timestamptz NULLS LAST,id", func(body []byte) error {
+		{"SELECT body FROM executions WHERE run_id=@run_id ORDER BY (body->>'started_at')::timestamptz NULLS LAST,id", func(body []byte) error {
 			var v history.Execution
 			if err := json.Unmarshal(body, &v); err != nil {
 				return err
@@ -201,7 +202,7 @@ func (r *Repository) History(ctx context.Context, id string) (history.JobHistory
 			result.Attempts = append(result.Attempts, v)
 			return nil
 		}, pgx.StrictNamedArgs{"scheduler": history.SourceScheduler}},
-		{"SELECT body FROM agent_sessions WHERE job_id=@job_id ORDER BY id", func(body []byte) error {
+		{"SELECT body FROM agent_sessions WHERE run_id=@run_id ORDER BY id", func(body []byte) error {
 			var v history.Session
 			if err := json.Unmarshal(body, &v); err != nil {
 				return err
@@ -214,7 +215,7 @@ func (r *Repository) History(ctx context.Context, id string) (history.JobHistory
 		if target.args == nil {
 			target.args = pgx.StrictNamedArgs{}
 		}
-		target.args["job_id"] = id
+		target.args["run_id"] = id
 		rows, err := tx.Query(ctx, target.query, target.args)
 		if err != nil {
 			return result, err
@@ -237,12 +238,12 @@ func (r *Repository) History(ctx context.Context, id string) (history.JobHistory
 	}
 	err = tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE p.status=@pending),count(*) FILTER (WHERE p.status=@failed),
   count(*) FILTER (WHERE p.status=@unsupported),count(*) FILTER (WHERE p.status=@processed)
-  FROM source_processing p JOIN source_records r ON r.id=p.record_id WHERE r.job_id=@job_id`, pgx.StrictNamedArgs{
+  FROM source_processing p JOIN source_records r ON r.id=p.record_id WHERE r.run_id=@run_id`, pgx.StrictNamedArgs{
 		"pending":     history.ProcessingPending,
 		"failed":      history.ProcessingFailed,
 		"unsupported": history.ProcessingUnsupported,
 		"processed":   history.ProcessingProcessed,
-		"job_id":      id,
+		"run_id":      id,
 	}).Scan(&result.Processing.Pending, &result.Processing.Failed, &result.Processing.Unsupported, &result.Processing.Processed)
 	if err != nil {
 		return result, err

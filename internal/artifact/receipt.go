@@ -31,7 +31,7 @@ func InputDigest(input any) (string, error) {
 }
 
 func (s *Store) receiptPath(inv execution.Invocation) (string, error) {
-	dir, err := s.jobDir(inv.JobID)
+	dir, err := s.jobDir(inv.RunID)
 	if err != nil {
 		return "", err
 	}

@@ -25,20 +25,15 @@ func (r *Repository) Ingest(ctx context.Context, records []history.Record) error
 	return nil
 }
 
-func ensureJob(ctx context.Context, tx pgx.Tx, id string) error {
+func requireRun(ctx context.Context, tx pgx.Tx, id string) error {
 	var exists bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM jobs WHERE id=@job_id)", pgx.StrictNamedArgs{"job_id": id}).Scan(&exists); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM runs WHERE id=@run_id)", pgx.StrictNamedArgs{"run_id": id}).Scan(&exists); err != nil {
 		return err
 	}
 	if exists {
 		return nil
 	}
-	cursor, err := nextCursor(ctx, tx)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(ctx, "INSERT INTO jobs(id,recorded_cursor) VALUES(@job_id,@cursor) ON CONFLICT DO NOTHING", pgx.StrictNamedArgs{"job_id": id, "cursor": cursor})
-	return err
+	return history.ErrNotFound
 }
 
 func ingest(ctx context.Context, tx pgx.Tx, records []history.Record) error {
@@ -51,13 +46,13 @@ func ingest(ctx context.Context, tx pgx.Tx, records []history.Record) error {
 			return err
 		}
 		digest := sha256.Sum256(canonical)
-		if err := ensureJob(ctx, tx, record.JobID); err != nil {
+		if err := requireRun(ctx, tx, record.RunID); err != nil {
 			return err
 		}
 		if record.ExecutionID != "" {
 			execution := history.Execution{
 				ID:               record.ExecutionID,
-				JobID:            record.JobID,
+				RunID:            record.RunID,
 				State:            history.StateUnknown,
 				CollectionStatus: history.CollectionCollecting,
 			}
@@ -71,7 +66,7 @@ func ingest(ctx context.Context, tx pgx.Tx, records []history.Record) error {
 			if err != nil {
 				return err
 			}
-			if _, err = tx.Exec(ctx, "INSERT INTO executions(id,job_id,body) VALUES(@execution_id,@job_id,@body) ON CONFLICT DO NOTHING", pgx.StrictNamedArgs{"execution_id": record.ExecutionID, "job_id": record.JobID, "body": body}); err != nil {
+			if _, err = tx.Exec(ctx, "INSERT INTO executions(id,run_id,body) VALUES(@execution_id,@run_id,@body) ON CONFLICT DO NOTHING", pgx.StrictNamedArgs{"execution_id": record.ExecutionID, "run_id": record.RunID, "body": body}); err != nil {
 				return err
 			}
 		}
@@ -85,10 +80,10 @@ func ingest(ctx context.Context, tx pgx.Tx, records []history.Record) error {
 		if err != nil {
 			return err
 		}
-		command, err := tx.Exec(ctx, `INSERT INTO source_records(id,job_id,execution_id,attempt_id,session_id,source,source_sequence,captured_at,envelope,body,content_digest)
-   VALUES(@id,@job_id,@execution_id,@attempt_id,@session_id,@source,@source_sequence,@captured_at,@envelope,@body,@digest) ON CONFLICT(id) DO NOTHING`, pgx.StrictNamedArgs{
+		command, err := tx.Exec(ctx, `INSERT INTO source_records(id,run_id,execution_id,attempt_id,session_id,source,source_sequence,captured_at,envelope,body,content_digest)
+   VALUES(@id,@run_id,@execution_id,@attempt_id,@session_id,@source,@source_sequence,@captured_at,@envelope,@body,@digest) ON CONFLICT(id) DO NOTHING`, pgx.StrictNamedArgs{
 			"id":              record.ID,
-			"job_id":          record.JobID,
+			"run_id":          record.RunID,
 			"execution_id":    record.ExecutionID,
 			"attempt_id":      record.AttemptID,
 			"session_id":      record.SessionID,
@@ -119,11 +114,11 @@ func ingest(ctx context.Context, tx pgx.Tx, records []history.Record) error {
 	return nil
 }
 
-func (r *Repository) Record(ctx context.Context, jobID, id string) (history.SourceDetail, error) {
+func (r *Repository) Record(ctx context.Context, runID, id string) (history.SourceDetail, error) {
 	var detail history.SourceDetail
 	var envelope, body []byte
 	err := r.pool.QueryRow(ctx, `SELECT r.envelope,r.body,p.status,p.transform_version,p.generation,p.diagnostic
-  FROM source_records r JOIN source_processing p ON p.record_id=r.id WHERE r.job_id=@job_id AND r.id=@id`, pgx.StrictNamedArgs{"job_id": jobID, "id": id}).Scan(&envelope, &body, &detail.Processing.Status, &detail.Processing.TransformVersion, &detail.Processing.Generation, &detail.Processing.Diagnostic)
+  FROM source_records r JOIN source_processing p ON p.record_id=r.id WHERE r.run_id=@run_id AND r.id=@id`, pgx.StrictNamedArgs{"run_id": runID, "id": id}).Scan(&envelope, &body, &detail.Processing.Status, &detail.Processing.TransformVersion, &detail.Processing.Generation, &detail.Processing.Diagnostic)
 	if err != nil {
 		return detail, translate(err)
 	}

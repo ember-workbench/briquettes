@@ -25,7 +25,7 @@ type Execution struct {
 	RepositoryID  string                          `json:"repository_id,omitempty"`
 	Request       RequestContext                  `json:"request"`
 	Source        WorkflowSource                  `json:"source"`
-	JobID         string                          `json:"job_id"`
+	RunID         string                          `json:"run_id"`
 	Definition    Definition                      `json:"definition"`
 	Inputs        map[string]string               `json:"inputs"`
 	Workers       map[string]WorkerDescriptor     `json:"workers"`

@@ -32,7 +32,7 @@ func TestWorkerShutdownJoinsActiveCaptureBeforeOutboxClose(t *testing.T) {
 	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 	activityDone := make(chan error, 1)
 	call := guard(definition.WorkerDescriptor{ID: "coder", Revision: "1"}, lifecycle, func(ctx context.Context, input githubci.Input) (githubci.Result, error) {
-		session, err := factory.Begin(ctx, capture.SessionInput{Correlation: history.Correlation{JobID: "job", StepID: "step"}, Directory: t.TempDir(), Prompt: "task", Schema: []byte(`{}`)})
+		session, err := factory.Begin(ctx, capture.SessionInput{Correlation: history.Correlation{RunID: "job", StepID: "step"}, Directory: t.TempDir(), Prompt: "task", Schema: []byte(`{}`)})
 		if err != nil {
 			return githubci.Result{}, err
 		}
@@ -45,7 +45,7 @@ func TestWorkerShutdownJoinsActiveCaptureBeforeOutboxClose(t *testing.T) {
 		session.Finish()
 		return githubci.Result{}, ctx.Err()
 	})
-	input := githubci.Input{Invocation: execution.Invocation{JobID: "job", StepID: "step", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "snapshot"}}
+	input := githubci.Input{Invocation: execution.Invocation{RunID: "job", StepID: "step", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "snapshot"}}
 	executor := shutdownWorker{start: func() error {
 		go func() { _, err := call(context.Background(), input); activityDone <- err }()
 		<-entered

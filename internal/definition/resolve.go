@@ -35,9 +35,9 @@ func ValidateRequest(workflow string) error {
 }
 
 // Resolve validates one supplied definition and freezes its used worker descriptors.
-func Resolve(jobID, workflow string, inputs map[string]string, d Definition, source WorkflowSource, workers map[string]WorkerDescriptor) (Execution, error) {
+func Resolve(runID, workflow string, inputs map[string]string, d Definition, source WorkflowSource, workers map[string]WorkerDescriptor) (Execution, error) {
 	var e Execution
-	if !execution.ValidID(jobID) {
+	if !execution.ValidID(runID) {
 		return e, fmt.Errorf("invalid job ID")
 	}
 	if err := ValidateRequest(workflow); err != nil {
@@ -82,7 +82,7 @@ func Resolve(jobID, workflow string, inputs map[string]string, d Definition, sou
 		}
 		normalized[key] = value
 	}
-	e = Execution{JobID: jobID, Definition: d, Inputs: normalized,
+	e = Execution{RunID: runID, Definition: d, Inputs: normalized,
 		Request: RequestContext{Workflow: workflow}, Source: source,
 		Workers: map[string]WorkerDescriptor{}}
 	for _, step := range d.Steps {

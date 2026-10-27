@@ -21,7 +21,7 @@ import (
 func TestUploadArtifactContract(t *testing.T) {
 	store, err := artifact.New(t.TempDir())
 	require.NoError(t, err)
-	server := httptest.NewServer(NewHandler(&restJobs{}, Config{Artifacts: store, Token: "secret"}))
+	server := httptest.NewServer(NewHandler(&restRuns{}, Config{Artifacts: store, Token: "secret"}))
 	defer server.Close()
 	client, err := factoryclient.New(server.URL, "secret")
 	require.NoError(t, err)
@@ -43,7 +43,7 @@ func TestUploadArtifactContract(t *testing.T) {
 	}{
 		{"wrong", "job", "application/json", 401}, {"", "job", "application/json", 401}, {"secret", "invalid!", "application/json", 400}, {"secret", "job", "image/png", 415},
 	} {
-		req, err := http.NewRequest(http.MethodPost, server.URL+"/api/internal/jobs/"+tc.job+"/artifacts", bytes.NewReader(original))
+		req, err := http.NewRequest(http.MethodPost, server.URL+"/api/runs/"+tc.job+"/artifacts", bytes.NewReader(original))
 		require.NoError(t, err)
 		req.Header.Set("Authorization", "Bearer "+tc.token)
 		req.Header.Set("Content-Type", tc.media)
@@ -66,7 +66,7 @@ func (r *interruptedUpload) Read(p []byte) (int, error) {
 func TestUploadArtifactRejectsPartial(t *testing.T) {
 	store, err := artifact.New(t.TempDir())
 	require.NoError(t, err)
-	handler := NewHandler(&restJobs{}, Config{Artifacts: store, Token: "secret"})
+	handler := NewHandler(&restRuns{}, Config{Artifacts: store, Token: "secret"})
 	for _, tc := range []struct {
 		name   string
 		reader io.Reader
@@ -78,7 +78,7 @@ func TestUploadArtifactRejectsPartial(t *testing.T) {
 		{"chunked", io.LimitReader(zeroReader{}, 64<<20+1), -1, 413},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/api/internal/jobs/job/artifacts", tc.reader)
+			req := httptest.NewRequest(http.MethodPost, "/api/runs/job/artifacts", tc.reader)
 			req.ContentLength = tc.length
 			req.Header.Set("Authorization", "Bearer secret")
 			req.Header.Set("Content-Type", "application/octet-stream")
@@ -104,11 +104,11 @@ func TestUploadValidationStreams(t *testing.T) {
 	store, err := artifact.New(root)
 	require.NoError(t, err)
 	reader := &storageProbe{root: root}
-	request := httptest.NewRequest(http.MethodPost, "/api/internal/jobs/job/artifacts", reader)
+	request := httptest.NewRequest(http.MethodPost, "/api/runs/job/artifacts", reader)
 	request.Header.Set("Authorization", "Bearer secret")
 	request.Header.Set("Content-Type", "application/octet-stream")
 	w := httptest.NewRecorder()
-	NewHandler(&restJobs{}, Config{Artifacts: store, Token: "secret"}).ServeHTTP(w, request)
+	NewHandler(&restRuns{}, Config{Artifacts: store, Token: "secret"}).ServeHTTP(w, request)
 	require.Equal(t, 200, w.Code, w.Body.String())
 	require.True(t, reader.started)
 }
@@ -147,7 +147,7 @@ func TestUploadReadDeadlineInterruptsStalledBody(t *testing.T) {
 	root := t.TempDir()
 	store, err := artifact.New(root)
 	require.NoError(t, err)
-	handler := NewHandler(&restJobs{}, Config{Artifacts: store, Token: "secret"})
+	handler := NewHandler(&restRuns{}, Config{Artifacts: store, Token: "secret"})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.ServeHTTP(&shortUploadDeadline{ResponseWriter: w}, r)
 	}))
@@ -156,7 +156,7 @@ func TestUploadReadDeadlineInterruptsStalledBody(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
-	_, err = io.WriteString(conn, "POST /api/internal/jobs/job/artifacts HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer secret\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
+	_, err = io.WriteString(conn, "POST /api/runs/job/artifacts HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer secret\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
 	require.NoError(t, err)
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	require.NoError(t, err)

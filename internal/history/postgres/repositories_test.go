@@ -17,13 +17,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Discovery must not repeat repositories or omit jobs when multiple executions exist.
+// Discovery must not repeat repositories or omit runs when multiple executions exist.
 func TestRepositoryDiscoveryAndJobTimes(t *testing.T) {
 	pool, dsn := testDatabase(t)
 	ctx := context.Background()
 	require.NoError(t, migrations.Run(ctx, dsn, 0))
-	for i, repo := range []string{"https://github.com/a/z.git", "", "https://github.com/a/b.git", "https://github.com/a/b.git"} {
-		_, err := pool.Exec(ctx, `INSERT INTO jobs(id,repository,state,recorded_cursor) VALUES(@id,@repository,@state,@cursor)`, pgx.StrictNamedArgs{"id": string(rune('a' + i)), "repository": repo, "state": "running", "cursor": i + 1})
+	for i, repository := range []string{"https://github.com/a/z.git", "", "https://github.com/a/b.git", "https://github.com/a/b.git"} {
+		id := string(rune('a' + i))
+		planRepository := repository
+		if planRepository == "" {
+			planRepository = "configured"
+		}
+		seedRun(t, New(pool), id, planRepository)
+		_, err := pool.Exec(ctx, `UPDATE runs SET repository=@repository,state=@state WHERE id=@id`, pgx.StrictNamedArgs{"id": id, "repository": repository, "state": "running"})
 		require.NoError(t, err)
 	}
 	queries := history.NewQueries(New(pool))
@@ -41,28 +47,28 @@ func TestRepositoryDiscoveryAndJobTimes(t *testing.T) {
 	}
 	first := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)
 	second := first.Add(time.Hour)
-	for _, e := range []history.Execution{{ID: "e1", JobID: "a", StartedAt: &first, ClosedAt: &second}, {ID: "e2", JobID: "a", StartedAt: &second}} {
+	for _, e := range []history.Execution{{ID: "e1", RunID: "a", StartedAt: &first, ClosedAt: &second}, {ID: "e2", RunID: "a", StartedAt: &second}} {
 		body, err := json.Marshal(e)
 		require.NoError(t, err)
-		_, err = pool.Exec(ctx, `INSERT INTO executions(id,job_id,body) VALUES(@id,@job,@body)`, pgx.StrictNamedArgs{"id": e.ID, "job": e.JobID, "body": body})
+		_, err = pool.Exec(ctx, `INSERT INTO executions(id,run_id,body) VALUES(@id,@job,@body)`, pgx.StrictNamedArgs{"id": e.ID, "job": e.RunID, "body": body})
 		require.NoError(t, err)
 	}
-	jobs, err := queries.Jobs(ctx, history.JobFilter{Limit: 100})
+	runs, err := queries.Runs(ctx, history.RunFilter{Limit: 100})
 	require.NoError(t, err)
-	require.Len(t, jobs.Items, 4)
-	require.Equal(t, "a", jobs.Items[0].ID)
-	require.True(t, first.Equal(*jobs.Items[0].StartedAt))
-	require.Nil(t, jobs.Items[0].ClosedAt)
-	require.Nil(t, jobs.Items[1].StartedAt)
+	require.Len(t, runs.Items, 4)
+	require.Equal(t, "a", runs.Items[0].ID)
+	require.True(t, first.Equal(*runs.Items[0].StartedAt))
+	require.Nil(t, runs.Items[0].ClosedAt)
+	require.Nil(t, runs.Items[1].StartedAt)
 	detail, err := queries.History(ctx, "a")
 	require.NoError(t, err)
-	require.Equal(t, jobs.Items[0].StartedAt, detail.Job.StartedAt)
+	require.Equal(t, runs.Items[0].StartedAt, detail.Run.StartedAt)
 	closed := second.Add(time.Hour)
-	body, err := json.Marshal(history.Execution{ID: "e2", JobID: "a", StartedAt: &second, ClosedAt: &closed})
+	body, err := json.Marshal(history.Execution{ID: "e2", RunID: "a", StartedAt: &second, ClosedAt: &closed})
 	require.NoError(t, err)
 	_, err = pool.Exec(ctx, `UPDATE executions SET body=@body WHERE id=@id`, pgx.StrictNamedArgs{"id": "e2", "body": body})
 	require.NoError(t, err)
-	job, err := New(pool).Job(ctx, "a")
+	job, err := New(pool).Run(ctx, "a")
 	require.NoError(t, err)
 	require.True(t, closed.Equal(*job.ClosedAt))
 
@@ -81,7 +87,7 @@ func TestRepositoryDiscoveryAndJobTimes(t *testing.T) {
 		repositoryIDs = append(repositoryIDs, repository.Id)
 	}
 	require.Equal(t, []string{"project", "unused"}, repositoryIDs, "catalog selection comes from config even with unrelated history rows")
-	jobResponse, err := client.ListJobsWithResponse(ctx, nil)
+	jobResponse, err := client.ListRunsWithResponse(ctx, nil)
 	require.NoError(t, err)
 	require.Equal(t, 200, jobResponse.StatusCode())
 	require.Len(t, jobResponse.JSON200.Items, 4)

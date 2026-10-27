@@ -15,7 +15,7 @@ const (
 	ExecutionID    = "execution_id"
 	AttemptID      = "attempt_id"
 	SessionID      = "session_id"
-	JobID          = "job_id"
+	RunID          = "run_id"
 	Workflow       = "workflow"
 	StepID         = "step_id"
 	Visit          = "visit"

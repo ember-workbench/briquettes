@@ -51,7 +51,7 @@ func run() (int, error) {
 	if *repository == "" || *workflowName == "" {
 		return 0, fmt.Errorf("--repository and --workflow are required")
 	}
-	jobs, err := newJobClient(*url, *useA2A)
+	runs, err := newRunClient(*url, *useA2A)
 	if err != nil {
 		return 0, err
 	}
@@ -61,7 +61,7 @@ func run() (int, error) {
 	defer cancel()
 
 	inputs := taskInputs(*title, *description, *workingBranch, *issueURL)
-	submission, err := jobs.submit(ctx, factoryapi.Request{RepositoryID: *repository, ID: *id, Workflow: *workflowName, Inputs: inputs})
+	submission, err := runs.submit(ctx, factoryapi.Request{RepositoryID: *repository, ID: *id, Workflow: *workflowName, Inputs: inputs})
 	if err != nil {
 		return 0, err
 	}
@@ -71,16 +71,16 @@ func run() (int, error) {
 	if !*wait {
 		return 0, nil
 	}
-	return waitForJob(ctx, jobs, submission.JobID)
+	return waitForRun(ctx, runs, submission.RunID)
 }
 
-func waitForJob(ctx context.Context, jobs *jobClient, id string) (int, error) {
+func waitForRun(ctx context.Context, runs *runClient, id string) (int, error) {
 	previous := ""
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 
 	for {
-		status, err := jobs.status(ctx, id)
+		status, err := runs.status(ctx, id)
 		if err != nil {
 			return 0, err
 		}
@@ -93,11 +93,11 @@ func waitForJob(ctx context.Context, jobs *jobClient, id string) (int, error) {
 			previous = progress
 		}
 
-		if status.State != factoryapi.JobStateRunning {
+		if terminalRunState(status.State) {
 			if err := printJSON(status); err != nil {
 				return 0, err
 			}
-			if status.State != factoryapi.JobStateCompleted {
+			if status.State != factoryapi.RunStateCompleted {
 				return 1, nil
 			}
 			if status.ExecutionResult != nil && status.ExecutionResult.Outcome == agent.OutcomeChangesRequested {
@@ -108,7 +108,7 @@ func waitForJob(ctx context.Context, jobs *jobClient, id string) (int, error) {
 
 		select {
 		case <-ctx.Done():
-			return 0, fmt.Errorf("stopped waiting; job %s continues in Temporal: %w", id, ctx.Err())
+			return 0, fmt.Errorf("stopped waiting; run %s may still be executing: %w", id, ctx.Err())
 		case <-ticker.C:
 		}
 	}
@@ -128,4 +128,12 @@ func taskInputs(title, description, branch, issueURL string) map[string]string {
 		}
 	}
 	return inputs
+}
+
+func terminalRunState(state string) bool {
+	switch state {
+	case factoryapi.RunStateCompleted, factoryapi.RunStateFailed, factoryapi.RunStateCanceled, factoryapi.RunStateTimedOut, factoryapi.RunStateTerminated:
+		return true
+	}
+	return false
 }

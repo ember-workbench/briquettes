@@ -3,9 +3,11 @@
 ## Proposals awaiting a decision
 
 - [Repository task workspace](specs/2026-10-25-task-workspace-proposal.md): saved
-  tasks, To Do / Doing / Done navigation, and Details / Run views. Includes a
-  [standalone interactive mock](mockups/2026-10-25-task-workspace/index.html).
-  Preserved for later consideration; implementation is not authorized.
+  plans (originally called tasks), To Do / Doing / Done navigation, and Details /
+  Run views. Plan persistence is implemented; editing and workspace navigation
+  remain future work. Includes a [standalone interactive mock](mockups/2026-10-25-task-workspace/index.html).
+  The remaining workspace UI is preserved for later consideration; implementation
+  is not authorized.
 
 ## Using these records
 

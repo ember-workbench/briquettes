@@ -11,7 +11,7 @@ import (
 const ConfigurationSourceKind = "configuration"
 
 // ResolveSubmission applies deployment-owned context before validating declared inputs.
-func (c *Catalog) ResolveSubmission(jobID, repositoryID, workflowID string, inputs map[string]string) (Execution, error) {
+func (c *Catalog) ResolveSubmission(runID, repositoryID, workflowID string, inputs map[string]string) (Execution, error) {
 	var empty Execution
 	r, ok := c.Repository(repositoryID)
 	if !ok {
@@ -49,7 +49,7 @@ func (c *Catalog) ResolveSubmission(jobID, repositoryID, workflowID string, inpu
 	if _, exists := d.Inputs[operations.FieldBaseBranch]; exists {
 		values[operations.FieldBaseBranch] = r.BaseBranch
 	}
-	e, err := Resolve(jobID, binding.Template, values, d, WorkflowSource{Kind: ConfigurationSourceKind, ConfigDigest: c.digest, Path: binding.Template + YAMLExtension}, c.Workers())
+	e, err := Resolve(runID, binding.Template, values, d, WorkflowSource{Kind: ConfigurationSourceKind, ConfigDigest: c.digest, Path: binding.Template + YAMLExtension}, c.Workers())
 	if err != nil {
 		return empty, err
 	}

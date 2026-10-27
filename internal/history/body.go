@@ -29,7 +29,7 @@ func ReadBody(ctx context.Context, store BodyStore, record Record) (data []byte,
 	if store == nil || record.Body.Artifact == nil {
 		return nil, fmt.Errorf("%w: artifact storage unavailable", ErrInvalid)
 	}
-	reader, err := store.Open(ctx, record.JobID, *record.Body.Artifact)
+	reader, err := store.Open(ctx, record.RunID, *record.Body.Artifact)
 	if err != nil {
 		return nil, fmt.Errorf("open original source body: %w", err)
 	}

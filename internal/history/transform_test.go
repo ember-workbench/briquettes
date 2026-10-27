@@ -61,7 +61,7 @@ func TestUnknownAndMalformedCodexRecordsHaveDifferentProcessingOutcomes(t *testi
 }
 
 func TestSessionUsageUsesLatestTotalPerScopeAndPreservesModelProvenance(t *testing.T) {
-	reducer := NewSessionReducer(Correlation{JobID: "job", SessionID: "session"})
+	reducer := NewSessionReducer(Correlation{RunID: "job", SessionID: "session"})
 	event := func(kind, payload string) {
 		require.NoError(t, reducer.Apply(Event{Type: kind, Payload: json.RawMessage(payload)}))
 	}
@@ -77,7 +77,7 @@ func TestSessionUsageUsesLatestTotalPerScopeAndPreservesModelProvenance(t *testi
 	require.Equal(t, "reported", result.Model.ReportedModel)
 	require.True(t, result.CaptureComplete)
 	require.Equal(t, "accepted", result.State)
-	unknown := NewSessionReducer(Correlation{JobID: "job", SessionID: "another"}).Session()
+	unknown := NewSessionReducer(Correlation{RunID: "job", SessionID: "another"}).Session()
 	require.False(t, unknown.Usage.Known)
 	require.Nil(t, unknown.Usage.InputTokens)
 	require.Empty(t, unknown.Model.ReportedModel)

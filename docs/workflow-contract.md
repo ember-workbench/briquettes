@@ -9,7 +9,7 @@ describe earlier revisions.
 ## Submission and configuration loading
 
 HTTP submissions contain configured repository ID `repository`, repository-local
-`workflow`, `inputs`, and optional `job_id`. The API generates a job ID when omitted.
+`workflow`, `inputs`, and optional `run_id`. The API generates a run ID when omitted.
 REST submission is public for now; history intake, cancellation, artifact publication,
 and A2A keep their service-token authentication.
 
@@ -44,14 +44,17 @@ configuration; submitting either as an input is rejected. A2A uses
 
 Files use strict YAML and the existing 256 KiB individual file limit. The API
 freezes effective instructions, input values, repository/workflow/template identity,
-worker metadata, configuration provenance, and a snapshot digest in Temporal.
+worker metadata, configuration provenance, and a snapshot digest. It saves the
+supplied inputs in a plan and the resolved snapshot in a run atomically in
+PostgreSQL before starting Temporal with that snapshot.
 Target repository changes do not alter configuration. Configuration snapshots do
 not change the existing Git checkout/candidate semantics.
 
-A valid duplicate job ID addresses the first accepted execution instead of
-replacing its inputs. Temporal history retention bounds deduplication.
+A duplicate saved run ID reuses its original plan and frozen snapshot instead
+of replacing its inputs. An uncertain start requires explicit retry with that ID.
+An ID retained by Temporal for a different plan returns 409.
 Catalog reads come from configuration, including repositories with zero runs;
-the database stores execution activity rather than editable catalog entities.
+the database stores plans, runs, and history. Plan editing is future work.
 
 Sources: [submission](../internal/api/submission.go),
 [catalog loading](../internal/definition/catalog_load.go), and
@@ -175,7 +178,7 @@ shell tools are not controlled by the MCP selection map.
 
 Existing catalogs without worker `agent` settings and previously frozen executions
 without `agent_settings` retain native/environment fallback behavior. Keep native
-mounts until old jobs depending on them have drained. The checked-in factory configuration defines Codex model/provider defaults and
+mounts until old runs depending on them have drained. The checked-in factory configuration defines Codex model/provider defaults and
 the coder's Trollee selection directly. Compose supplies credentials and the legacy Codex sandbox fallback; configured
 execution policy, model IDs and provider URLs are edited in `factory.yaml`, rather than
 `CODER_MODEL`, `REVIEWER_MODEL`, or `CODEX_BASE_URL` environment settings. Roll out a supporting application
@@ -220,7 +223,7 @@ operation with different bindings and instructions.
 
 Each operation outcome needs a route, except a pending outcome handled by
 `poll`. Route targets are step IDs or `end:<declared-outcome>`. Unknown outcomes
-or targets are rejected. Operations run serially within a job.
+or targets are rejected. Operations run serially within a run.
 
 Policy resolves from built-in defaults, then workflow `defaults`, then step
 overrides:
@@ -367,7 +370,7 @@ progress, and result history belong to `execution`. Bindings belong to
 There is no generic contracts package. Importing a domain's messages does not
 perform its external effects.
 
-Workspace identity is `(job_id, owner_id, step_id, visit)`. New visits get fresh
+Workspace identity is `(run_id, owner_id, step_id, visit)`. New visits get fresh
 directories; retries retain partial edits, dependencies, notes, and recovery
 records. The checkout lives in `workspace/`, with metadata and notes beside it.
 An agent retry verifies the prepared checkout without fetching or replacing its
@@ -424,7 +427,7 @@ Running status exposes `execution_progress`; completion exposes
 `execution_result` with a terminal business outcome and ordered completed-visit
 history. Exhausted operational retries instead fail the execution. Artifact
 references contain `id`, SHA-256 `digest`, and `media_type`; download bytes through
-`/jobs/<job_id>/artifacts/<artifact_id>` when the API can access their store.
+`/api/runs/<run_id>/artifacts/<artifact_id>` when the API can access their store.
 
 | Limit | Value |
 | --- | --- |
@@ -438,5 +441,5 @@ references contain `id`, SHA-256 `digest`, and `media_type`; download bytes thro
 | Complete mechanical commit message | 34 KiB, nonblank UTF-8 without NUL |
 
 An oversized structured result is an error; report content is stored as an
-artifact rather than embedded in the step result. No job input raises these
+artifact rather than embedded in the step result. No run input raises these
 application limits.
