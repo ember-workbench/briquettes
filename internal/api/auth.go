@@ -50,7 +50,7 @@ func publicRequest(r *http.Request) bool {
 	if r.URL.RawPath != "" && r.URL.RawPath != r.URL.Path {
 		return false
 	}
-	if r.URL.Path == serviceInfoPath || r.URL.Path == wire.HealthPath || r.URL.Path == legacyHealthPath || r.URL.Path == a2asrv.WellKnownAgentCardPath || dashboard.PublicPath(r.URL.Path) {
+	if r.URL.Path == openAPIPath || r.URL.Path == serviceInfoPath || r.URL.Path == wire.HealthPath || r.URL.Path == legacyHealthPath || r.URL.Path == a2asrv.WellKnownAgentCardPath || dashboard.PublicPath(r.URL.Path) {
 		return true
 	}
 	if !strings.HasPrefix(r.URL.Path, wire.BasePath+"/") {

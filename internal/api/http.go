@@ -38,6 +38,7 @@ const legacyHealthPath = "/health"
 // NewHandler composes generated REST routing and the SDK-owned A2A protocol.
 func NewHandler(jobs Jobs, config Config) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc(http.MethodGet+" "+openAPIPath, serveOpenAPI)
 	ui := dashboard.NewHandler()
 	mux.Handle(dashboard.RootPattern, ui)
 	mux.Handle(dashboard.Path, ui)
