@@ -4,16 +4,17 @@ package executions
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"errors"
+
+	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 )
 
 var (
 	// ErrExecutionConflict identifies an application execution ID already associated with another plan.
-	ErrExecutionConflict = errors.New("execution ID belongs to another plan")
+	ErrExecutionConflict = executionmodel.ErrExecutionConflict
 	// ErrInvalidExecution identifies a submission that fails request or workflow validation.
-	ErrInvalidExecution = errors.New("invalid job")
-	// ErrExecutionNotFound identifies a run absent from retained Temporal events.
-	ErrExecutionNotFound = errors.New("job not found")
+	ErrInvalidExecution = executionmodel.ErrInvalidExecution
+	// ErrExecutionNotFound identifies an execution absent from retained state or the execution engine.
+	ErrExecutionNotFound = executionmodel.ErrExecutionNotFound
 )
 
 // Request locates a repository workflow and supplies only its declared inputs.
@@ -24,7 +25,7 @@ type Request struct {
 	Inputs       map[string]string `json:"inputs,omitempty"`
 }
 
-// Submission acknowledges durable acceptance, not completion of the job.
+// Submission acknowledges durable acceptance, not completion of the execution.
 type Submission struct {
 	ExecutionID string `json:"execution_id"`
 	PlanID      string `json:"plan_id"`

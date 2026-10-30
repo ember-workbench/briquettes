@@ -1,7 +1,9 @@
 package executions
 
 import (
+	"context"
 	"encoding/json"
+	"github.com/stretchr/testify/require"
 	"testing"
 )
 
@@ -22,4 +24,13 @@ func TestJobRootContainsOnlyIdentityWorkflowAndInputs(t *testing.T) {
 			t.Fatal("missing root field", key)
 		}
 	}
+}
+
+func TestExecutionErrorsUseApplicationTerminology(t *testing.T) {
+	require.EqualError(t, ErrInvalidExecution, "invalid execution")
+	require.EqualError(t, ErrExecutionNotFound, "execution not found")
+	service := &Service{}
+	_, err := service.Status(context.Background(), "invalid/id")
+	require.EqualError(t, err, "invalid execution: invalid execution ID")
+	require.EqualError(t, service.Cancel(context.Background(), "invalid/id"), "invalid execution: invalid execution ID")
 }

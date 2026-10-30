@@ -31,6 +31,7 @@ const EXECUTIONS_PATH = API_BASE_PATH + "/executions";
 const REPOSITORIES_PATH = API_BASE_PATH + "/repositories";
 let selectionController = new AbortController(),
   discoveryController = new AbortController();
+let liveStateRevision = 0;
 let stream = null,
   reconnectTimer = null,
   refreshing = null,
@@ -78,7 +79,7 @@ const paint = () => {
     if (changed) positionedOutput = true;
   });
 };
-const jobPath = () => EXECUTIONS_PATH + "/" + encodeURIComponent(state.executionId);
+const executionAPIPath = () => EXECUTIONS_PATH + "/" + encodeURIComponent(state.executionId);
 
 async function request(path, signal) {
   const response = await fetch(path, {
@@ -131,6 +132,22 @@ function selectAgentTab(id, force = false) {
   readingPosition = saved.position; seenOutput = new Set();
   state.eventError = ""; state.outputLoading = true;
   paint(); void loadOutput(state.revision, true);
+}
+
+function applyExecutionState(detail, live = false) {
+  if (detail?.execution?.execution_id !== state.executionId) return false;
+  // Even an identical live snapshot supersedes an HTTP read already in flight.
+  if (live) liveStateRevision++;
+  const changed = JSON.stringify(state.detail) !== JSON.stringify(detail);
+  const recovered = Boolean(state.detailError || state.statusError);
+  state.detailError = state.statusError = "";
+  if (!changed) return recovered;
+  state.detail = detail;
+  state.status = detail.execution;
+  state.detailObservedAt = new Date().toISOString();
+  mergeExecutions(state, [detail.execution]);
+  syncAgentTabs();
+  return true;
 }
 
 function syncAgentTabs() {
@@ -190,7 +207,7 @@ function refresh() {
 async function refreshData() {
   const revision = state.revision,
     signal = selectionController.signal,
-    path = state.executionId ? jobPath() : null;
+    path = state.executionId ? executionAPIPath() : null;
   const work = [];
   if (state.repository)
     work.push(
@@ -212,31 +229,14 @@ async function refreshData() {
     work.push(loadOutput(revision, !stream));
     work.push(
       (async () => {
-        try {
-          const status = await request(path, signal);
-          if (isCurrent(state, revision)) {
-            state.status = status;
-            state.statusError = "";
-          }
-        } catch (error) {
-          if (isCurrent(state, revision) && error.name !== "AbortError")
-            state.statusError = "Execution status " + error.message;
-        }
-      })(),
-    );
-    work.push(
-      (async () => {
+        const startedAtLiveRevision = liveStateRevision;
         try {
           const detail = await request(path + "/detail", signal);
-          if (isCurrent(state, revision)) {
-            state.detail = detail;
-            state.detailObservedAt = new Date().toISOString();
-            state.detailError = "";
-            mergeExecutions(state, [detail.execution]);
-            syncAgentTabs();
+          if (isCurrent(state, revision) && liveStateRevision === startedAtLiveRevision) {
+            applyExecutionState(detail);
           }
         } catch (error) {
-          if (isCurrent(state, revision) && error.name !== "AbortError")
+          if (isCurrent(state, revision) && liveStateRevision === startedAtLiveRevision && error.name !== "AbortError")
             state.detailError = "Recorded detail " + error.message;
         }
       })(),
@@ -267,7 +267,7 @@ function loadOutput(revision, initial = true) {
 
 async function loadOutputData(revision, outputRevision, initial) {
   if (initial) { loadingOutput = true; state.outputLoading = true; liveDuringLoad = createState(); }
-  const signal = outputController.signal, path = jobPath(), tab = selectedTab();
+  const signal = outputController.signal, path = executionAPIPath(), tab = selectedTab();
   const current = () => isCurrent(state, revision) && state.outputRevision === outputRevision && !signal.aborted;
   const snapshot = createState();
   const sessions = tab ? tab.sessionIDs : [null];
@@ -340,7 +340,7 @@ function connect(revision) {
   stream?.close();
   const params = new URLSearchParams({ include_raw: "true" });
   if (state.cursor) params.set("cursor", state.cursor);
-  const current = new EventSource(jobPath() + "/events/stream?" + params);
+  const current = new EventSource(executionAPIPath() + "/events/stream?" + params);
   stream = current;
   current.onopen = () => {
     if (isCurrent(state, revision) && stream === current) {
@@ -349,7 +349,16 @@ function connect(revision) {
       paint();
     }
   };
-  current.addEventListener("events", (message) => {
+  current.addEventListener("execution-state", (message) => {
+    if (!isCurrent(state, revision) || stream !== current) return;
+    try {
+      if (applyExecutionState(JSON.parse(message.data), true)) paint();
+    } catch {
+      state.detailError = "Execution state could not be displayed.";
+      paint();
+    }
+  });
+  current.addEventListener("agent-output", (message) => {
     if (!isCurrent(state, revision) || stream !== current) return;
     try {
       const event = JSON.parse(message.data);
@@ -421,7 +430,7 @@ async function inspectSource(event) {
   const requestId = ++sourceRevision,
     revision = state.revision;
   const path =
-    jobPath() + "/source-records/" + encodeURIComponent(event.source_record_id);
+    executionAPIPath() + "/source-records/" + encodeURIComponent(event.source_record_id);
   get("source-message").textContent = "Loading original…";
   get("source-content").replaceChildren();
   get("source-meta").replaceChildren();
@@ -430,7 +439,7 @@ async function inspectSource(event) {
   try {
     const detail = await request(path, sourceRequest.signal);
     if (requestId !== sourceRevision || !isCurrent(state, revision)) return;
-    const view = sourcePresentation(detail, event);
+    const view = sourcePresentation(detail);
     get("source-message").textContent = [
       detail.processing.status,
       detail.processing.diagnostic,
@@ -468,13 +477,12 @@ async function inspectSource(event) {
       link.href = sourceObjectURL;
       link.setAttribute(
         "download",
-        event.source_record_id +
-          (detail.record.format === "temporal.history" ? ".pb" : ".bin"),
+        event.source_record_id + ".bin",
       );
       link.hidden = false;
     } else if (detail.record.body.artifact) {
       link.href =
-        jobPath() +
+        executionAPIPath() +
         "/artifacts/" +
         encodeURIComponent(detail.record.body.artifact.id);
       link.setAttribute("download", "");

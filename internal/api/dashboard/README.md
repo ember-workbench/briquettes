@@ -33,47 +33,33 @@ Go tests check metadata, references, dimensions, opacity, safe area, preservatio
 of the moon under both masks, and public GET/HEAD delivery through the composed
 handler. The existing asset map owns both explicit delivery and public access.
 
-## Browser and physical-device checklist
+## Execution state and output
 
-Use a deployed HTTPS instance. Local file checks and browser emulation cannot
-complete the physical-device checks. Repeat on an actual iPhone and iPad:
+The dashboard consumes application execution state from
+`/api/executions/{id}/detail` and the `execution-state` SSE frame. State frames
+refresh status, logical visits, attempts, sessions, pending work and observation
+warnings. They carry no SSE `id` and never advance the output cursor. HTTP reads
+already in flight cannot overwrite a newer live snapshot, and unchanged state
+preserves workflow activity nodes. The collapsed Execution state JSON view shows
+the same application projection as safe text.
 
-1. Load `/`, `/dashboard`, and a canonical execution page in a fresh browser session.
-   Confirm the favicon and no failed asset requests. Inspect manifest identity
-   and root scope in browser developer tools where available.
-2. In Safari, open Share → Add to Home Screen (enable Open as Web App if offered).
-   Confirm the crescent and Briquettes label. Also install from an execution page
-   to confirm the installed entry point is `/`, rather than that execution.
-3. Launch from the Home Screen. Confirm standalone display without normal Safari
-   address/tab controls, correct icon cropping, dark launch background, and a
-   usable initial repository selector.
-4. Choose a repository, open an execution, use in-app navigation, reload, and relaunch.
-   Verify details, output scrolling, follow/pause, and jump controls. Relaunch must
-   remain within root app scope; the dashboard may restore normal selection.
-5. Repeat in portrait and landscape. Check notches, status bar, home indicator,
-   long repository names/output, and absence of unintended horizontal page scroll.
-6. Open New execution, focus every input/textarea/select with the keyboard visible,
-   scroll to fields and actions, submit or cancel, and dismiss the keyboard.
-   Check the source dialog too. Dialogs must scroll within the visible viewport;
-   device insets must not obscure controls.
+A selected execution has one connection to `/api/executions/{id}/events/stream`.
+Only `agent-output` frames carry cursor IDs; reconnects resume output after the
+cursor and receive fresh state. Agent tabs use persisted application visit IDs,
+group retry sessions under the same visit, and load saved
+output through session-filtered HTTP pagination. Switching tabs preserves reading
+position without replacing the execution stream. Read paths consume stored visit
+relationships; they do not derive IDs or create visits from progress. References
+remain stable across retries, reprocessing and absent retained Temporal metadata.
 
-Record evidence in the table below (one row per device), attach screenshots of
-the Home Screen icon, standalone dashboard in both orientations, and the dialog
-with keyboard, and record failures with reproduction steps. Replace pending only
-after actual device testing; remove/reinstall the Home Screen app after artwork
-or manifest changes to avoid stale OS-cached icons.
+Session capture uses the server-owned `capture_status`: `capturing`, `complete`
+or `incomplete`. It is independent of agent lifecycle state. Only `incomplete`
+adds a session capture warning; accepted or exited sessions may still be
+`capturing`. Current visit highlighting uses the server's `current_visit_id`.
 
-| Device model | OS / Safari version | HTTPS URL | Date | Install / standalone | Navigation / reload / relaunch | Portrait / landscape / insets | Dialog / keyboard / scrolling | Screenshots |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| iPhone: pending | pending | pending | pending | Not tested | Not tested | Not tested | Not tested | pending |
-| iPad: pending | pending | pending | pending | Not tested | Not tested | Not tested | Not tested | pending |
+Agent messages retain native presentation, structured event inspection and
+original source inspection/download. Browser originals contain only agent/worker
+records and application visit correlation; Temporal source inspection is blocked.
 
-Physical devices and a deployed HTTPS URL were unavailable in the implementation
-environment. These acceptance checks remain open; automated checks do not claim
-to verify Safari installation or real keyboard/inset behavior.
-
-Implementation validation (2026-10-24): Go 1.27.1 dashboard/API tests and Node
-22.23.4 dashboard tests passed, generated icons matched the pinned renderer, and
-both mask previews were visually reviewed. Chromium emulation was attempted but
-could not launch because the environment lacks `libglib-2.0.so.0`; browser layout
-checks therefore also remain pending.
+See [execution state and output](../../../docs/events.md) for the public contract
+and [ordering](../../../docs/events.md#ordering) for visit chronology.

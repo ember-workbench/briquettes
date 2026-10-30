@@ -74,3 +74,40 @@ func (s *Queries) Record(ctx context.Context, executionID, id string) (SourceDet
 	}
 	return s.repository.Record(ctx, executionID, id)
 }
+
+// Output reads browser-safe agent/worker observations, excluding engine history
+// at the repository so filtered pages retain correct publication cursors.
+func (s *Queries) Output(ctx context.Context, filter Filter) (EventPage, error) {
+	filter.OutputOnly = true
+	if filter.Source != "" && !outputSource(filter.Source) {
+		return EventPage{}, fmt.Errorf("%w: output source", ErrInvalid)
+	}
+	page, err := s.Events(ctx, filter)
+	if err != nil {
+		return page, err
+	}
+	items := make([]Event, 0, len(page.Items))
+	for _, event := range page.Items {
+		if outputSource(event.Source) {
+			items = append(items, event)
+		}
+	}
+	page.Items = items
+	return page, nil
+}
+
+func outputSource(source string) bool {
+	return source == SourceWorker || source == SourceCodex || source == SourceClaude
+}
+
+// OutputRecord prevents original-record inspection from exposing engine history.
+func (s *Queries) OutputRecord(ctx context.Context, executionID, id string) (SourceDetail, error) {
+	detail, err := s.Record(ctx, executionID, id)
+	if err != nil {
+		return detail, err
+	}
+	if !outputSource(detail.Record.Source) {
+		return SourceDetail{}, ErrNotFound
+	}
+	return detail, nil
+}

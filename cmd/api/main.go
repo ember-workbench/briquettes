@@ -17,6 +17,7 @@ import (
 	"go.temporal.io/sdk/client"
 
 	"github.com/ember-workbench/briquettes/internal/api"
+	temporaladapter "github.com/ember-workbench/briquettes/internal/api/adapters/temporal"
 	apidatabase "github.com/ember-workbench/briquettes/internal/api/database"
 	"github.com/ember-workbench/briquettes/internal/api/handlers/rest"
 	eventrepo "github.com/ember-workbench/briquettes/internal/api/repositories/events"
@@ -91,7 +92,7 @@ func run() error {
 	if eventsTransport == nil {
 		eventsTransport = &rest.EventsConfig{Queries: events.NewQueries(eventrepo.New(pool))}
 	}
-	service := &executionapp.Service{Client: temporalClient, Catalog: catalog, ExecutionTimeout: deadline, Repository: repository, Queries: queries}
+	service := &executionapp.Service{Engine: temporaladapter.New(temporalClient, temporalOptions.Namespace), Catalog: catalog, ExecutionTimeout: deadline, Repository: repository, Queries: queries}
 	return serveHTTP(ctx, service, store, eventsTransport, settings.apiToken, executionapp.NewQueries(repository, registry, service))
 }
 

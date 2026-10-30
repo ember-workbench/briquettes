@@ -4,6 +4,9 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"github.com/ember-workbench/briquettes/internal/events"
+	"go.temporal.io/sdk/client"
+	"net/http"
 	"os/exec"
 	"strings"
 	"testing"
@@ -36,28 +39,34 @@ func queueDuringAPIOutage(t *testing.T, executionID string) []string {
 	return ids
 }
 
-func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, executionID string, queuedIDs []string) {
+func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, executionID string, queuedIDs []string, temporalClient client.Client) {
 	t.Helper()
-	client, err := wire.NewClientWithResponses(baseURL, wire.WithRequestEditorFn(authorizeAPIRequest))
+	browserClient, err := wire.NewClientWithResponses(baseURL, wire.WithRequestEditorFn(authorizeAPIRequest))
 	require.NoError(t, err)
 	var view *wire.ExecutionDetail
 	require.Eventually(t, func() bool {
-		response, err := client.GetExecutionDetailWithResponse(ctx, executionID)
+		response, err := browserClient.GetExecutionDetailWithResponse(ctx, executionID)
 		if err != nil || response.JSON200 == nil {
 			return false
 		}
 		view = response.JSON200
-		return view.Execution.State == "completed" && len(view.TemporalExecutions) > 0 && view.TemporalExecutions[0].CollectionStatus == "complete" && view.Processing.Pending == 0 && len(view.Sessions) >= 2
+		return view.Execution.State == "completed" && view.ObservationStatus == "complete" && view.Processing.Pending == 0 && len(view.Sessions) >= 2
 	}, 60*time.Second, 250*time.Millisecond, "stored history must catch up after API restart")
 	require.Equal(t, "project", *view.Execution.Repository)
-	require.NotNil(t, view.Execution.AcceptedSnapshot)
+	require.NotEmpty(t, view.Execution.PlanId)
+	require.NotEmpty(t, view.Visits)
 	require.Zero(t, view.Processing.Failed)
 	for _, session := range view.Sessions {
 		require.Equal(t, "mock", session.Model.Backend)
 		require.Equal(t, "unknown", string(session.Model.SelectionPolicy))
 		require.False(t, session.Usage.Known)
-		require.True(t, session.CaptureComplete)
+		require.Equal(t, "complete", string(session.CaptureStatus))
 		require.Equal(t, "accepted", session.State)
+	}
+	visits := make(map[string]wire.StepVisit, len(view.Visits))
+	for _, visit := range view.Visits {
+		require.NotEmpty(t, visit.Id)
+		visits[visit.Id] = visit
 	}
 	attempts := make(map[string]wire.ActivityAttempt, len(view.Attempts))
 	for _, attempt := range view.Attempts {
@@ -68,24 +77,45 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 		attempt, ok := attempts[*session.AttemptId]
 		require.True(t, ok, "every captured session must have an attempt summary")
 		require.True(t, attempt.WorkerObserved)
+		require.NotNil(t, session.VisitId)
+		visit, ok := visits[*session.VisitId]
+		require.True(t, ok, "every captured session must belong to an application visit")
+		require.Equal(t, "agent.run", visit.Operation)
+		require.Equal(t, session.VisitId, attempt.VisitId)
 	}
 	retried := false
 	for _, attempt := range view.Attempts {
-		if attempt.Attempt == 2 {
+		if attempt.Attempt == 2 && attempt.Operation != nil && *attempt.Operation == "agent.run" && attempt.Phase != nil && *attempt.Phase == "push" {
 			retried = true
 		}
 	}
 	require.True(t, retried, "push retry must be a distinct activity attempt")
 	for _, id := range queuedIDs {
-		response, err := client.GetSourceRecordWithResponse(ctx, executionID, id)
+		response, err := browserClient.GetSourceRecordWithResponse(ctx, executionID, id)
 		require.NoError(t, err)
 		require.Equal(t, 200, response.StatusCode())
 		require.Equal(t, id, response.JSON200.Record.Id)
+		require.NotContains(t, string(response.Body), "temporal")
+		require.NotNil(t, response.JSON200.Record.VisitId)
+		_, ok := visits[*response.JSON200.Record.VisitId]
+		require.True(t, ok, "original records must retain the same persisted application visit")
 	}
+	// Engine originals remain retained for backend collection but cannot be
+	// inspected through the browser source endpoint.
+	description, err := temporalClient.DescribeWorkflowExecution(ctx, executionID, "")
+	require.NoError(t, err)
+	recordID := events.TemporalRecordID(env("TEMPORAL_NAMESPACE", "default"), executionID, description.GetWorkflowExecutionInfo().GetExecution().GetRunId(), 1)
+	blockedSource, err := browserClient.GetSourceRecordWithResponse(ctx, executionID, recordID)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusNotFound, blockedSource.StatusCode())
+	engineSource := "temporal"
+	blockedEvents, err := browserClient.GetExecutionEventsWithResponse(ctx, executionID, &wire.GetExecutionEventsParams{Source: &engineSource})
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, blockedEvents.StatusCode())
 	var all []wire.Event
 	cursor := "0"
 	for {
-		page, err := client.GetExecutionEventsWithResponse(ctx, executionID, &wire.GetExecutionEventsParams{Cursor: &cursor})
+		page, err := browserClient.GetExecutionEventsWithResponse(ctx, executionID, &wire.GetExecutionEventsParams{Cursor: &cursor})
 		require.NoError(t, err)
 		require.NotNil(t, page.JSON200)
 		all = append(all, page.JSON200.Items...)
@@ -95,37 +125,69 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 		cursor = page.JSON200.NextCursor
 	}
 	require.NotEmpty(t, all)
-	ci, pr, git := false, false, false
 	for _, event := range all {
+		require.Contains(t, []string{"worker", "codex", "claude"}, event.Source)
 		require.NotEqual(t, "output.chunk", event.Type)
 		require.NotEqual(t, "streams.completed", event.Type)
-		if event.Source == "temporal" && event.Type == "activity.completed" {
-			body := string(event.Payload)
-			ci = ci || strings.Contains(body, "InspectGitHubCIV1")
-			pr = pr || strings.Contains(body, "CreateGitHubPRV1")
-			git = git || strings.Contains(body, "PushCandidateV1")
-		}
+		require.NotNil(t, event.VisitId)
+		_, ok := visits[*event.VisitId]
+		require.True(t, ok, "output must refer to a persisted application visit")
 	}
-	require.True(t, ci && pr && git, "typed CI, PR and Git observations must be in the stored timeline")
+	completedPhases := map[string]bool{}
+	for _, attempt := range view.Attempts {
+		if attempt.State != "completed" || attempt.Operation == nil || attempt.Phase == nil {
+			continue
+		}
+		require.NotNil(t, attempt.VisitId)
+		visit, ok := visits[*attempt.VisitId]
+		require.True(t, ok, "operation attempts must belong to application visits")
+		require.Equal(t, visit.Operation, *attempt.Operation)
+		completedPhases[*attempt.Operation+":"+*attempt.Phase] = true
+	}
+	for _, phase := range []string{"github.ci.inspect:inspect", "github.pr.create:create", "agent.run:push"} {
+		require.True(t, completedPhases[phase], "completed application phase %s must survive API restart", phase)
+	}
+	require.GreaterOrEqual(t, len(all), 2, "replay must have an output after the resume cursor")
 	streamCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	response, err := client.StreamExecutionEvents(streamCtx, executionID, &wire.StreamExecutionEventsParams{LastEventID: &all[0].Cursor})
+	response, err := browserClient.StreamExecutionEvents(streamCtx, executionID, &wire.StreamExecutionEventsParams{LastEventID: &all[0].Cursor})
 	require.NoError(t, err)
 	defer response.Body.Close()
 	require.Equal(t, 200, response.StatusCode)
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 4096), 131072)
-	found := false
+	found, snapshot := false, false
+	frameType := ""
 	for scanner.Scan() {
-		if strings.HasPrefix(scanner.Text(), "data: ") {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "event: ") {
+			frameType = strings.TrimPrefix(line, "event: ")
+			continue
+		}
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		data := []byte(strings.TrimPrefix(line, "data: "))
+		switch frameType {
+		case "execution-state":
+			var state wire.ExecutionDetail
+			require.NoError(t, json.Unmarshal(data, &state))
+			require.Equal(t, executionID, state.Execution.ExecutionId)
+			require.Equal(t, "completed", state.Execution.State)
+			snapshot = true
+		case "agent-output":
+			require.True(t, snapshot, "reconnection must publish fresh state before replaying output")
 			var event wire.Event
-			require.NoError(t, json.Unmarshal([]byte(strings.TrimPrefix(scanner.Text(), "data: ")), &event))
+			require.NoError(t, json.Unmarshal(data, &event))
 			require.Equal(t, all[1].Cursor, event.Cursor)
 			found = true
+		}
+		if found {
 			break
 		}
 	}
-	require.True(t, found, "SSE must replay the committed event after the resume cursor")
+	require.NoError(t, scanner.Err())
+	require.True(t, found, "SSE must replay committed output after the resume cursor")
 	logs := compose(t, "logs", "--no-color", "--no-log-prefix", "coder")
 	require.Contains(t, logs, `"msg":"process output"`)
 	require.Contains(t, logs, `"stream":"stdout"`)

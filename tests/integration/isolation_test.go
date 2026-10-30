@@ -191,7 +191,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	require.NotNil(t, view.JSON200)
 	require.Len(t, view.JSON200.Sessions, 1)
 	require.Equal(t, "accepted", view.JSON200.Sessions[0].State)
-	require.True(t, view.JSON200.Sessions[0].CaptureComplete)
+	require.Equal(t, "complete", string(view.JSON200.Sessions[0].CaptureStatus))
 }
 
 func stringPointer(value string) *string { return &value }

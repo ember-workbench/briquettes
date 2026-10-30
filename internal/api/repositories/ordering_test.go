@@ -50,8 +50,15 @@ func TestHistoryOrdersLegacyEvidenceByExecutionJourney(t *testing.T) {
 					Projection: events.Projection{
 						TemporalExecution: &events.TemporalExecution{ID: executionID, ExecutionID: "job", State: "running", StartedAt: &startedAt},
 						Visit:             &visit,
-						Attempt:           &executionmodel.Attempt{ID: fmt.Sprintf("%s-%02d-%02d", executionID, 99-index, 99-attempt), TemporalExecutionID: executionID, StepID: visit.StepID, Visit: visit.Visit, ActivityID: activityID, Attempt: attempt},
-						Order:             &events.ProjectionOrder{Sequence: sequence, ExecutionStartedAt: startedAt},
+						Attempt: &executionmodel.Attempt{
+							ID:                  fmt.Sprintf("%s-%02d-%02d", executionID, 99-index, 99-attempt),
+							TemporalExecutionID: executionID,
+							StepID:              visit.StepID,
+							Visit:               visit.Visit,
+							ActivityID:          activityID,
+							Attempt:             attempt,
+						},
+						Order: &events.ProjectionOrder{Sequence: sequence, ExecutionStartedAt: startedAt},
 					},
 				}})
 			}
@@ -73,8 +80,14 @@ func TestHistoryOrdersLegacyEvidenceByExecutionJourney(t *testing.T) {
 			visits = append(visits, fmt.Sprintf("%s:%s:%d", visit.TemporalExecutionID, visit.StepID, visit.Visit))
 		}
 		require.Equal(t, []string{
-			"z-original:implement:1", "z-original:checks:1", "z-original:implement:2", "z-original:checks:2", "z-original:implement:9", "z-original:checks:9", "z-original:implement:10", "z-original:checks:10",
-			"a-later:implement:1", "a-later:checks:1", "a-later:implement:2", "a-later:checks:2", "a-later:implement:9", "a-later:checks:9", "a-later:implement:10", "a-later:checks:10",
+			"z-original:implement:1", "z-original:checks:1",
+			"z-original:implement:2", "z-original:checks:2",
+			"z-original:implement:9", "z-original:checks:9",
+			"z-original:implement:10", "z-original:checks:10",
+			"a-later:implement:1", "a-later:checks:1",
+			"a-later:implement:2", "a-later:checks:2",
+			"a-later:implement:9", "a-later:checks:9",
+			"a-later:implement:10", "a-later:checks:10",
 		}, visits)
 		for index, attempt := range view.Attempts {
 			visit := view.Visits[index/3]
@@ -116,14 +129,40 @@ func TestHistoryOrdersCompletedVisitsWithoutActivityEvidence(t *testing.T) {
 	record := source("completed")
 	record.Source, record.TemporalExecutionID, record.Sequence = "temporal", "run", 100
 	require.NoError(t, repo.Ingest(ctx, []events.Record{record}))
-	visits := []executionmodel.Visit{{TemporalExecutionID: "run", StepID: "implement", Visit: 9, Result: json.RawMessage(`{"kept":true}`)}, {TemporalExecutionID: "run", StepID: "checks", Visit: 9}, {TemporalExecutionID: "run", StepID: "implement", Visit: 10}}
+	visits := []executionmodel.Visit{
+		{TemporalExecutionID: "run", StepID: "implement", Visit: 9, Result: json.RawMessage(`{"kept":true}`)},
+		{TemporalExecutionID: "run", StepID: "checks", Visit: 9},
+		{TemporalExecutionID: "run", StepID: "implement", Visit: 10},
+	}
+	completedPayload := json.RawMessage(`{
+  "result":{"visits":[
+   {"invocation":{"step_id":"implement","visit":9}},
+   {"invocation":{"step_id":"checks","visit":9}},
+   {"invocation":{"step_id":"implement","visit":10}}
+  ]}
+ }`)
+
 	require.NoError(t, repo.Publish(ctx, record.ID, 0, 1, "processed", "", events.TransformResult{
-		Events:     []events.Event{{Type: "execution.completed", Payload: json.RawMessage(`{"result":{"visits":[{"invocation":{"step_id":"implement","visit":9}},{"invocation":{"step_id":"checks","visit":9}},{"invocation":{"step_id":"implement","visit":10}}]}}`)}},
-		Projection: events.Projection{TemporalExecution: &events.TemporalExecution{ID: "run", ExecutionID: "job", State: "completed"}, Visits: visits, Order: &events.ProjectionOrder{Sequence: 100}},
+		Events: []events.Event{{Type: "execution.completed", Payload: completedPayload}},
+		Projection: events.Projection{
+			TemporalExecution: &events.TemporalExecution{
+				ID:          "run",
+				ExecutionID: "job",
+				State:       "completed",
+			},
+			Visits: visits,
+			Order:  &events.ProjectionOrder{Sequence: 100},
+		},
 	}))
 	view, err := executionrepo.New(pool).Detail(ctx, "job")
 	require.NoError(t, err)
+	require.Empty(t, view.VisitOrder, "without per-visit occurrence evidence, preserve the ordered workflow result")
 	require.JSONEq(t, `{"kept":true}`, string(view.Visits[0].Result))
-	view.Visits[0].Result = visits[0].Result
-	require.Equal(t, visits, view.Visits)
+	var journey []string
+	for _, visit := range view.Visits {
+		require.NotEmpty(t, visit.ID)
+		require.Equal(t, "run", visit.TemporalExecutionID)
+		journey = append(journey, fmt.Sprintf("%s/%d", visit.StepID, visit.Visit))
+	}
+	require.Equal(t, []string{"implement/9", "checks/9", "implement/10"}, journey)
 }

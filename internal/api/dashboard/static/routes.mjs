@@ -21,7 +21,7 @@ export async function loadExecutionPages(readPage) {
   while (!seen.has(cursor)) {
     seen.add(cursor);
     const page=await readPage(cursor);
-    for (const job of page.items) executions.set(job.execution_id,job);
+    for (const execution of page.items) executions.set(execution.execution_id,execution);
     if (!page.items.length || !page.next_cursor) break;
     cursor=page.next_cursor;
   }

@@ -15,7 +15,16 @@ func TestPendingOperationsUseApplicationFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	require.Contains(t, spec.Components.Schemas["TemporalExecution"].Value.Properties, "pending_operations")
+	detail := spec.Components.Schemas["ExecutionDetail"].Value
+	require.Contains(t, detail.Required, "pending_operations")
+	require.Equal(t, "#/components/schemas/PendingOperation", detail.Properties["pending_operations"].Value.Items.Ref)
+	pending := spec.Components.Schemas["PendingOperation"].Value
+	require.Contains(t, pending.Required, "visit_id")
+	require.Contains(t, pending.Required, "operation")
+	require.NotContains(t, pending.Properties, "temporal_execution_id")
+	require.NotContains(t, pending.Properties, "activity_id")
+	require.NotContains(t, pending.Properties, "activity_type")
+	require.NotContains(t, spec.Components.Schemas, "TemporalExecution")
 	require.NotContains(t, spec.Components.Schemas, "PendingActivitySnapshot")
 	require.NotContains(t, spec.Components.Schemas["ActivityAttempt"].Value.Properties, "activity_id")
 	require.NotContains(t, spec.Components.Schemas["ActivityAttempt"].Value.Properties, "activity_type")
@@ -65,7 +74,14 @@ func TestHistoryContract(t *testing.T) {
 	require.Equal(t, "bearer", spec.Components.SecuritySchemes["APIBearer"].Value.Scheme)
 	stream := spec.Paths.Find("/api/executions/{id}/events/stream")
 	require.NotNil(t, stream)
-	require.Contains(t, stream.Get.Responses.Status(200).Value.Content, "text/event-stream")
+	streamResponse := stream.Get.Responses.Status(200).Value
+	require.Contains(t, streamResponse.Content, "text/event-stream")
+	require.True(t, streamResponse.Content["text/event-stream"].Schema.Value.Type.Includes("string"))
+	eventSchema, err := json.Marshal(streamResponse.Extensions["x-event-schemas"])
+	require.NoError(t, err)
+	require.JSONEq(t, `{"execution-state":{"$ref":"#/components/schemas/ExecutionDetail"},"agent-output":{"$ref":"#/components/schemas/Event"}}`, string(eventSchema))
+	require.Contains(t, spec.Components.Schemas["ExecutionDetail"].Value.Required, "execution")
+	require.Contains(t, spec.Components.Schemas["ExecutionDetail"].Value.Properties, "current_visit_id")
 	recordBody := spec.Components.Schemas["SourceBody"].Value
 	require.Equal(t, "byte", recordBody.Properties["inline"].Value.Format)
 	require.Contains(t, recordBody.Properties, "artifact")

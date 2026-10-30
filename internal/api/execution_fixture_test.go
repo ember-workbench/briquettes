@@ -17,6 +17,7 @@ import (
 	"go.temporal.io/sdk/converter"
 	"gopkg.in/yaml.v3"
 
+	temporaladapter "github.com/ember-workbench/briquettes/internal/api/adapters/temporal"
 	executionapp "github.com/ember-workbench/briquettes/internal/api/services/executions"
 	workflowcatalog "github.com/ember-workbench/briquettes/internal/workflows/catalog"
 	"github.com/ember-workbench/briquettes/internal/workflows/definition"
@@ -107,7 +108,7 @@ func configuredExecutions(t *testing.T) (*executionapp.Service, *captureTemporal
 	catalog, err := workflowcatalog.Load(filepath.Join(root, "factory.yaml"), root, testRegistry(t))
 	require.NoError(t, err)
 	temporal := &captureTemporal{}
-	return &executionapp.Service{Client: temporal, Catalog: catalog, Repository: &submissionMemory{}}, temporal
+	return &executionapp.Service{Engine: temporaladapter.New(temporal, "namespace"), Catalog: catalog, Repository: &submissionMemory{}}, temporal
 }
 func configuredJob(id, name string, inputs map[string]string) executionapp.Request {
 	if inputs == nil {

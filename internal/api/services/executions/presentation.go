@@ -69,7 +69,7 @@ func visitState(visit executionmodel.Visit, value Detail, descriptor steps.Descr
 		return visit.State
 	}
 	state := value.Execution.State
-	active := len(value.TemporalExecutions) == 0 || value.TemporalExecutions[len(value.TemporalExecutions)-1].ID == visit.TemporalExecutionID
+	active := value.Execution.ObservationScope == visit.TemporalExecutionID
 	for _, execution := range value.TemporalExecutions {
 		if execution.ID == visit.TemporalExecutionID {
 			state = execution.State
@@ -82,7 +82,7 @@ func visitState(visit executionmodel.Visit, value Detail, descriptor steps.Descr
 	latest := map[string]executionmodel.Attempt{}
 	observed := false
 	for _, attempt := range value.Attempts {
-		if attempt.TemporalExecutionID != visit.TemporalExecutionID || attempt.StepID != visit.StepID || attempt.Visit != visit.Visit || attempt.WorkerID != visit.WorkerID {
+		if visit.ID == "" || attempt.VisitID != visit.ID {
 			continue
 		}
 		observed = true
@@ -126,15 +126,24 @@ func visitState(visit executionmodel.Visit, value Detail, descriptor steps.Descr
 			return events.StateRunning
 		}
 	}
-	for _, failure := range []string{events.StateFailed, events.StateCanceled, events.StateTimedOut} {
-		for _, attempt := range latest {
-			if attempt.State == failure {
-				return failure
+	// A failed attempt can be followed by a pending retry. The execution owner,
+	// not an intermediate attempt observation, determines terminal failure.
+	if active && !terminalState(state) {
+		if pending := value.PendingOperations[visit.TemporalExecutionID]; pending != nil {
+			for _, operation := range *pending {
+				if operation.StepID == visit.StepID && int(operation.Visit) == visit.Visit {
+					return events.StateRunning
+				}
 			}
 		}
 	}
+	// A failed attempt is evidence about that attempt, not a terminal visit.
+	// Retry policy and workflow handling can keep the logical visit active.
+	if active && observed && !terminalState(state) {
+		return events.StateRunning
+	}
 	for _, session := range value.Sessions {
-		if session.TemporalExecutionID == visit.TemporalExecutionID && session.StepID == visit.StepID && session.Visit == visit.Visit && session.WorkerID == visit.WorkerID {
+		if visit.ID != "" && session.VisitID == visit.ID {
 			observed = true
 		}
 	}

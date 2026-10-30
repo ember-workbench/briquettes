@@ -13,50 +13,168 @@ import (
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 )
 
-func TestRunPresentation(t *testing.T) {
-	snapshot, _ := json.Marshal(executionmodel.Snapshot{Definition: definition.Definition{Steps: []definition.Step{{ID: "implement", Operation: "agent.run"}, {ID: "checks", Operation: "github.ci.inspect"}}}})
-	for _, tc := range []struct {
+func presentationSnapshot(t *testing.T, configuredSteps ...definition.Step) json.RawMessage {
+	t.Helper()
+	snapshot := executionmodel.Snapshot{
+		Definition: definition.Definition{Steps: configuredSteps},
+	}
+	raw, err := json.Marshal(snapshot)
+	require.NoError(t, err)
+	return raw
+}
+
+func TestVisitPresentationMatchesExecutionState(t *testing.T) {
+	snapshot := presentationSnapshot(t, definition.Step{ID: "implement", Operation: "agent.run"})
+	cases := []struct {
+		name   string
 		state  string
 		result json.RawMessage
 		want   string
 	}{
-		{"running", nil, "running"},
-		{"failed", nil, "failed"},
-		{"completed", json.RawMessage(`{"outcome":"completed","exports":{}}`), "completed"},
-	} {
-		t.Run(tc.want, func(t *testing.T) {
-			value := Detail{Execution: executionmodel.Execution{State: tc.state, AcceptedSnapshot: snapshot}, TemporalExecutions: []events.TemporalExecution{{ID: "e", State: tc.state}}, Visits: []executionmodel.Visit{{TemporalExecutionID: "e", StepID: "implement", Visit: 1, WorkerID: "coder", Result: tc.result}}, Sessions: []events.Session{{ID: "s", TemporalExecutionID: "e", StepID: "implement", Visit: 1, WorkerID: "coder", State: "running"}}}
+		{name: "active execution", state: "running", want: "running"},
+		{name: "failed execution", state: "failed", want: "failed"},
+		{
+			name: "completed visit result", state: "completed", want: "completed",
+			result: json.RawMessage(`{"outcome":"completed","exports":{}}`),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			value := Detail{
+				Execution: executionmodel.Execution{
+					State: tc.state, ObservationScope: "e", AcceptedSnapshot: snapshot,
+				},
+				TemporalExecutions: []events.TemporalExecution{{ID: "e", State: tc.state}},
+				Visits: []executionmodel.Visit{
+					{
+						ID: "stored-visit", TemporalExecutionID: "e", StepID: "implement",
+						Visit: 1, WorkerID: "coder", Result: tc.result,
+					},
+				},
+				Sessions: []events.Session{
+					{
+						ID: "s", VisitID: "stored-visit", TemporalExecutionID: "e",
+						StepID: "implement", Visit: 1, WorkerID: "coder", State: "running",
+					},
+				},
+			}
+
 			presentDetail(&value, testRegistry(t))
+
 			require.Equal(t, "agent.run", value.Visits[0].Operation)
 			require.Equal(t, tc.want, value.Visits[0].State)
 		})
 	}
-	value := Detail{Execution: executionmodel.Execution{State: "completed", AcceptedSnapshot: snapshot}, Visits: []executionmodel.Visit{{StepID: "checks", Visit: 1, Result: json.RawMessage(`{"outcome":"failed","exports":{}}`)}}}
+}
+
+func TestCompletedInspectionPreservesFailedCIOutcome(t *testing.T) {
+	value := Detail{
+		Execution: executionmodel.Execution{
+			State: "completed",
+			AcceptedSnapshot: presentationSnapshot(t,
+				definition.Step{ID: "checks", Operation: "github.ci.inspect"},
+			),
+		},
+		Visits: []executionmodel.Visit{
+			{
+				ID: "stored-visit", StepID: "checks", Visit: 1,
+				Result: json.RawMessage(`{"outcome":"failed","exports":{}}`),
+			},
+		},
+	}
+
 	presentDetail(&value, testRegistry(t))
+
 	require.Equal(t, "failed", value.Visits[0].State, "successful inspection is not passing CI")
 }
 
+func acceptedReviewDetail(t *testing.T) Detail {
+	t.Helper()
+	step := definition.Step{
+		ID: "review", Worker: "reviewer", Operation: "agent.run",
+		With: map[string]stepcontract.Binding{
+			"result_contract": {Value: json.RawMessage(`"review"`)},
+		},
+	}
+	return Detail{
+		Execution: executionmodel.Execution{
+			State: "running", ObservationScope: "temporal",
+			AcceptedSnapshot: presentationSnapshot(t, step),
+		},
+		TemporalExecutions: []events.TemporalExecution{{ID: "temporal", State: "running"}},
+		Visits: []executionmodel.Visit{
+			{
+				ID: "stored-visit", TemporalExecutionID: "temporal",
+				StepID: "review", Visit: 1, WorkerID: "reviewer",
+				Result: json.RawMessage(`{"outcome":"approved","summary":"accepted","feedback":"","commit_title":"fix: review"}`),
+			},
+		},
+		Sessions: []events.Session{
+			{
+				VisitID: "stored-visit", TemporalExecutionID: "temporal",
+				StepID: "review", Visit: 1, WorkerID: "reviewer", State: "accepted",
+			},
+		},
+	}
+}
+
 func TestAcceptedReviewIsNotCompletedDuringPublication(t *testing.T) {
-	for _, phase := range []string{"commit", "push"} {
-		t.Run(phase, func(t *testing.T) {
-			snapshot, err := json.Marshal(executionmodel.Snapshot{Definition: definition.Definition{Steps: []definition.Step{{ID: "review", Worker: "reviewer", Operation: "agent.run", With: map[string]stepcontract.Binding{"result_contract": {Value: json.RawMessage(`"review"`)}}}}}})
-			require.NoError(t, err)
-			value := Detail{Execution: executionmodel.Execution{State: "running", AcceptedSnapshot: snapshot}, TemporalExecutions: []events.TemporalExecution{{ID: "temporal", State: "running"}}, Visits: []executionmodel.Visit{{TemporalExecutionID: "temporal", StepID: "review", Visit: 1, WorkerID: "reviewer", Result: json.RawMessage(`{"outcome":"approved","summary":"accepted","feedback":"","commit_title":"fix: review"}`)}}, Sessions: []events.Session{{TemporalExecutionID: "temporal", StepID: "review", Visit: 1, WorkerID: "reviewer", State: "accepted"}}, Attempts: []executionmodel.Attempt{{TemporalExecutionID: "temporal", StepID: "review", Visit: 1, WorkerID: "reviewer", ActivityID: "review/1/" + phase, ActivityType: map[string]string{"commit": "CommitWorkspaceV1", "push": "PushCandidateV1"}[phase], State: "running"}}}
+	cases := []struct {
+		phase        string
+		activityType string
+	}{
+		{phase: "commit", activityType: "CommitWorkspaceV1"},
+		{phase: "push", activityType: "PushCandidateV1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.phase, func(t *testing.T) {
+			value := acceptedReviewDetail(t)
+			value.Attempts = []executionmodel.Attempt{
+				{
+					VisitID: "stored-visit", TemporalExecutionID: "temporal",
+					StepID: "review", Visit: 1, WorkerID: "reviewer",
+					ActivityID: "review/1/" + tc.phase, ActivityType: tc.activityType,
+					State: "running",
+				},
+			}
+
 			presentDetail(&value, testRegistry(t))
+
 			require.Equal(t, "running", value.Visits[0].State)
 		})
 	}
 }
-func TestPublicationFailureDoesNotShowCompletedVisit(t *testing.T) {
-	snapshot, err := json.Marshal(executionmodel.Snapshot{Definition: definition.Definition{Steps: []definition.Step{{ID: "review", Worker: "reviewer", Operation: "agent.run", With: map[string]stepcontract.Binding{"result_contract": {Value: json.RawMessage(`"review"`)}}}}}})
-	require.NoError(t, err)
-	value := Detail{Execution: executionmodel.Execution{State: "running", AcceptedSnapshot: snapshot}, TemporalExecutions: []events.TemporalExecution{{ID: "temporal", State: "running"}}, Visits: []executionmodel.Visit{{TemporalExecutionID: "temporal", StepID: "review", Visit: 1, WorkerID: "reviewer", Result: json.RawMessage(`{"outcome":"approved","summary":"accepted","feedback":"","commit_title":"fix: review"}`)}}, Sessions: []events.Session{{TemporalExecutionID: "temporal", StepID: "review", Visit: 1, WorkerID: "reviewer", State: "accepted"}}, Attempts: []executionmodel.Attempt{{TemporalExecutionID: "temporal", StepID: "review", Visit: 1, WorkerID: "reviewer", ActivityType: "PushCandidateV1", State: "failed"}}}
-	presentDetail(&value, testRegistry(t))
-	require.Equal(t, "failed", value.Visits[0].State)
+
+func TestAttemptFailureWaitsForWorkflowOutcome(t *testing.T) {
+	cases := []struct {
+		name          string
+		workflowState string
+		want          string
+	}{
+		{name: "attempt failure while workflow runs", workflowState: "running", want: "running"},
+		{name: "authoritative workflow failure", workflowState: "failed", want: "failed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			value := acceptedReviewDetail(t)
+			value.Execution.State = tc.workflowState
+			value.Attempts = []executionmodel.Attempt{
+				{
+					VisitID: "stored-visit", TemporalExecutionID: "temporal",
+					StepID: "review", Visit: 1, WorkerID: "reviewer",
+					ActivityType: "PushCandidateV1", State: "failed",
+				},
+			}
+
+			presentDetail(&value, testRegistry(t))
+
+			require.Equal(t, tc.want, value.Visits[0].State)
+		})
+	}
 }
 
 func TestRegisteredPhaseCompletionAndConfiguredPolling(t *testing.T) {
-	descriptor := stepcontract.Descriptor{Operation: "fixture.measure", Contract: stepcontract.Contract{Outcomes: []string{"sampling", "ready"}}, Phases: []stepcontract.Phase{{Activity: "MeasureV1", Name: "sampling", Completion: func(_ json.RawMessage, raw json.RawMessage) (stepcontract.Completion, error) {
+	completeMeasurement := func(_ json.RawMessage, raw json.RawMessage) (stepcontract.Completion, error) {
 		var result struct {
 			Outcome string `json:"outcome"`
 			Reading int    `json:"reading"`
@@ -68,23 +186,132 @@ func TestRegisteredPhaseCompletionAndConfiguredPolling(t *testing.T) {
 			return stepcontract.Completion{}, fmt.Errorf("invalid measurement")
 		}
 		return stepcontract.Completion{State: stepcontract.CompletionCompleted, Outcome: result.Outcome}, nil
-	}}}}
+	}
+	descriptor := stepcontract.Descriptor{
+		Operation: "fixture.measure",
+		Contract:  stepcontract.Contract{Outcomes: []string{"sampling", "ready"}},
+		Phases: []stepcontract.Phase{
+			{Activity: "MeasureV1", Name: "sampling", Completion: completeMeasurement},
+		},
+	}
 	registry, err := stepcontract.NewRegistry(descriptor)
 	require.NoError(t, err)
-	snapshot, err := json.Marshal(executionmodel.Snapshot{Definition: definition.Definition{Steps: []definition.Step{{ID: "measure", Worker: "measurement-worker", Operation: "fixture.measure", Poll: &definition.PollPolicy{Outcome: "sampling"}}}}})
-	require.NoError(t, err)
-	for _, tc := range []struct {
+	snapshot := presentationSnapshot(t, definition.Step{
+		ID: "measure", Worker: "measurement-worker", Operation: "fixture.measure",
+		Poll: &definition.PollPolicy{Outcome: "sampling"},
+	})
+	cases := []struct {
+		name    string
 		outcome string
 		reading int
 		want    string
-	}{{"sampling", 42, "running"}, {"ready", 42, "completed"}, {"ready", 0, "running"}} {
-		t.Run(fmt.Sprintf("%s-%d", tc.outcome, tc.reading), func(t *testing.T) {
-			facts, err := json.Marshal(map[string]any{"input": map[string]any{"sample": 42}, "result": map[string]any{"outcome": tc.outcome, "reading": tc.reading}})
+	}{
+		{name: "poll outcome keeps visit running", outcome: "sampling", reading: 42, want: "running"},
+		{name: "final valid measurement completes visit", outcome: "ready", reading: 42, want: "completed"},
+		{name: "invalid measurement cannot complete visit", outcome: "ready", reading: 0, want: "running"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			facts, err := json.Marshal(map[string]any{
+				"input":  map[string]any{"sample": 42},
+				"result": map[string]any{"outcome": tc.outcome, "reading": tc.reading},
+			})
 			require.NoError(t, err)
-			value := Detail{Execution: executionmodel.Execution{State: "running", AcceptedSnapshot: snapshot}, TemporalExecutions: []events.TemporalExecution{{ID: "temporal", State: "running"}}, Visits: []executionmodel.Visit{{TemporalExecutionID: "temporal", StepID: "measure", Visit: 1, WorkerID: "measurement-worker"}}, Attempts: []executionmodel.Attempt{{TemporalExecutionID: "temporal", StepID: "measure", Visit: 1, WorkerID: "measurement-worker", ActivityID: "measure/1/1", ActivityType: "MeasureV1", State: "completed", Details: facts}}}
+			value := Detail{
+				Execution: executionmodel.Execution{
+					State: "running", ObservationScope: "temporal", AcceptedSnapshot: snapshot,
+				},
+				TemporalExecutions: []events.TemporalExecution{{ID: "temporal", State: "running"}},
+				Visits: []executionmodel.Visit{
+					{
+						ID: "stored-visit", TemporalExecutionID: "temporal",
+						StepID: "measure", Visit: 1, WorkerID: "measurement-worker",
+					},
+				},
+				Attempts: []executionmodel.Attempt{
+					{
+						VisitID: "stored-visit", TemporalExecutionID: "temporal",
+						StepID: "measure", Visit: 1, WorkerID: "measurement-worker",
+						ActivityID: "measure/1/1", ActivityType: "MeasureV1",
+						State: "completed", Details: facts,
+					},
+				},
+			}
+
 			presentDetail(&value, registry)
+
 			require.Equal(t, tc.want, value.Visits[0].State)
 			require.Equal(t, "sampling", value.Attempts[0].Phase)
+		})
+	}
+}
+
+func TestFailedAttemptWithPendingRetryKeepsVisitRunning(t *testing.T) {
+	snapshot := presentationSnapshot(t, definition.Step{ID: "implement", Operation: "agent.run"})
+	pending := []events.ActivitySnapshot{
+		{
+			ActivityID: "implement/1/agent", ActivityType: "ImplementV1",
+			State: "Scheduled", Attempt: 2,
+		},
+	}
+	value := Detail{
+		Execution: executionmodel.Execution{
+			State: "running", ObservationScope: "engine", AcceptedSnapshot: snapshot,
+		},
+		TemporalExecutions: []events.TemporalExecution{
+			{ID: "engine", State: "running", PendingActivities: &pending},
+		},
+		Visits: []executionmodel.Visit{
+			{
+				ID: "stored-visit", TemporalExecutionID: "engine",
+				StepID: "implement", Visit: 1, WorkerID: "coder",
+			},
+		},
+		Attempts: []executionmodel.Attempt{
+			{
+				VisitID: "stored-visit", TemporalExecutionID: "engine",
+				StepID: "implement", Visit: 1, WorkerID: "coder",
+				ActivityID: "implement/1/agent", ActivityType: "ImplementV1",
+				Attempt: 1, State: "failed",
+			},
+		},
+	}
+
+	presentDetail(&value, testRegistry(t))
+
+	require.Equal(t, "running", value.Visits[0].State, "a pending retry is not a terminal step failure")
+}
+
+func TestPresentationCorrelatesAttemptsByPersistedVisitID(t *testing.T) {
+	cases := []struct {
+		name           string
+		attemptVisitID string
+		want           string
+	}{
+		{name: "unrelated visit", attemptVisitID: "another-visit", want: "waiting"},
+		{name: "matching persisted visit", attemptVisitID: "stored-visit", want: "running"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			value := Detail{
+				Execution: executionmodel.Execution{
+					State: "running",
+					AcceptedSnapshot: presentationSnapshot(t,
+						definition.Step{ID: "implement", Operation: "agent.run"},
+					),
+				},
+				Visits: []executionmodel.Visit{
+					{ID: "stored-visit", StepID: "implement", Visit: 1},
+				},
+				Attempts: []executionmodel.Attempt{
+					{VisitID: tc.attemptVisitID, ActivityID: "activity", State: "running"},
+				},
+			}
+
+			presentDetail(&value, testRegistry(t))
+
+			require.Equal(t, tc.want, value.Visits[0].State, "missing provider metadata must not join unrelated visits")
+			require.Equal(t, "stored-visit", value.Visits[0].ID)
 		})
 	}
 }

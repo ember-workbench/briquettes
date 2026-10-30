@@ -25,20 +25,17 @@ acceptance. Reusing an execution ID recovers that saved submission, including af
 lost response; it does not create another plan or execution. If start cannot be
 confirmed, the error includes those identities for an explicit same-ID retry.
 Saved-but-not-started work is not automatically dispatched on API restart.
-A execution ID retained by the execution engine for another plan returns 409; choose a
+An execution ID retained by the execution engine for another plan returns 409; choose a
 new ID. A reset must never attach a fresh plan to an old execution.
 
 Execution lists show recorded state. Detail composes current execution observations
-with retained facts in the backend. SSE continues delivering recorded/live
-output, not a new stream of execution-state notifications. Submission requires
+with retained facts in the backend. One SSE connection per selected execution
+carries application-state snapshots and ordered agent output. Submission requires
 `DATABASE_URL`; plan persistence does not depend on event capture authentication.
 
-Migration **000006 is a breaking format cutover**. Stop old producers and start
-workers with empty outboxes before applying it. It clears format-dependent plans,
-executions, events and projections, preserving the publication counter. Existing
-SQL migrations remain immutable. Migration **000007** adds the requested additional
-data reset, preserves the publication counter, and is required by the API.
-See [events and migration details](docs/events.md).
+Run migrations before starting the API; Compose runs them automatically. See
+[storage and recovery](docs/operations/storage-and-recovery.md) for database setup
+and backups.
 
 ## Run locally with Docker Compose
 
@@ -189,14 +186,16 @@ docker compose -p briquettes-test -f compose.yaml -f compose.mock.yaml \
 ```
 
 Mock ports are 18000 (API), 17233 (Temporal), and 18233 (UI). Ordinary `go test
-./...` skips this integration test. The nested `tests/fixtures/slug-project` module deliberately starts
+./...` skips the Compose-only scenarios unless their environment flags are set;
+other scenarios in `tests/integration` run against PostgreSQL 17 through
+Testcontainers and require Docker. The nested `tests/fixtures/slug-project` module deliberately starts
 with an unimplemented function; acceptance tests run on the generated candidate.
 
 ## Submit over HTTP or A2A
 
 Cancellation, worker ingestion/uploads and `/api/a2a` require
 `Authorization: Bearer <API_SERVICE_TOKEN>`. Repository/execution lists, execution status,
-detail, events/SSE, original source records and artifact downloads are public
+detail, agent events/SSE, agent/worker original source records and artifact downloads are public
 GET/HEAD reads, alongside `/api/health`, `/api/service-info`, agent discovery and the dashboard at `/`.
 Anyone able to reach these routes can read prompts, output and artifacts.
 Missing or invalid credentials on protected operations return 401 with a Bearer
@@ -320,8 +319,13 @@ the first retained entry and pauses following without reloading output.
 The workflow timeline shows observed steps/visits and operation attempts, including
 repeated visits. It does not draw future configured steps. Expand an execution to
 inspect operation state and the most recently observed pending operations. Live
-status and stored detail refresh every five seconds while visible. Collection, processing and
-capture warnings remain visible when evidence is incomplete.
+state arrives on the same SSE connection as agent output; visible pages also
+refresh over HTTP every five seconds. State frames have no SSE ID and do not
+advance the output resume cursor. Collection, processing and capture warnings
+remain visible when evidence is incomplete. Session `capture_status` is
+`capturing`, `complete`, or `incomplete`; agent acceptance alone does not finish
+capture. A collapsed execution-state JSON view exposes the application projection,
+without accepted configuration or Temporal history.
 
 Codex messages, command results, file changes and tool events appear when the
 provider publishes them; this is not a raw interactive terminal or guaranteed
@@ -336,8 +340,10 @@ Agent output is split into chronological visit tabs such as `implement-1` and
 `review-1`; retries share a tab. On mobile, choose the visit from the select above
 the terminal. The browser session remembers each execution's selected tab and each tab's
 reading position. Workflow activity starts collapsed and can be expanded to see
-the execution journey. Recorded visits use original Temporal chronology; see
-[history ordering](docs/history-ordering.md) for ordering behavior.
+the execution journey. Tabs and output refer to persisted application visit IDs;
+current progress resolves only to a stored visit. Source inspection exposes
+agent/worker records and excludes Temporal originals. Recorded occurrence evidence
+orders visits; see [ordering](docs/events.md#ordering).
 
 ## Configuration and responsibility boundaries
 
@@ -349,7 +355,7 @@ workflow validates required fields, types, defaults, and unknown inputs before
 Temporal starts. The software-change template asks the caller for a required task title and working
 branch; task description and issue URL are optional. Both task fields enter coder
 and reviewer prompts. The task title supplies the PR title; the implementation
-summary supplies its body. The dashboard uses the task title as the run label.
+summary supplies its body. The dashboard labels executions with their workflow and execution ID.
 
 Templates may add an optional top-level `description` explaining their purpose
 and when to choose them, and a `description` on any input declaration:
@@ -410,11 +416,6 @@ Claude accepts omitted effort or low/medium/high/xhigh. Compose supplies the
 gateway placeholder `ANTHROPIC_AUTH_TOKEN=ollama`; configured Claude invocations
 use an empty `ANTHROPIC_API_KEY`. The gateway already handles upstream credentials.
 Existing worker defaults stay on Codex.
-
-This rollout deliberately breaks the normalized event payload contract and uses
-a one-time destructive [format-cutover migration](docs/events.md#configuration-and-migrations).
-Drain existing work/outboxes and deploy the matching services together. No old
-event translation or repair layer is retained.
 
 The GitHub worker runs PR and CI operations without an agent harness. Agent workers
 run typed implementation, review, and report operations. Configured Codex invocations
@@ -516,58 +517,19 @@ existing matching open PR before creating one and exports its URL. A retry after
 a lost response reuses the created PR. Closed, ambiguous, or mismatched PRs fail
 explicitly. Its placement is controlled by workflow YAML.
 
-| Package | Responsibility |
-| --- | --- |
-| `cmd/*` | Executable composition roots and resource ownership |
-| `internal/api` | HTTP composition of protocol handlers, middleware and dashboard |
-| `internal/api/handlers/{rest,a2a,middleware}` | Protocol translation, request validation and HTTP access/logging |
-| `internal/api/dashboard` | Embedded dashboard, assets, artwork and frontend tests |
-| `internal/api/auth` | Shared bearer protocol and credential setting names |
-| `internal/api/services/executions` | Submission, status, cancellation and detail presentation |
-| `internal/api/services/catalog` | Configured repository/workflow listing and pagination |
-| `internal/api/repositories/{executions,events}` | Focused SQL repositories and atomic persistence operations |
-| `internal/api/database` | Connection configuration, pool opening and ordered migrations |
-| `internal/workflows/catalog` | Deployment configuration and named workflow resolution |
-| `internal/workflows/definition` | Strict YAML and graph/input validation |
-| `internal/workflows/plans`, `internal/workflows/executions` | Saved intent, frozen execution and results |
-| `internal/workflows/orchestrator` | Graph traversal, routes, visits, retries and polling |
-| `internal/workflows/steps/{implement,review,report,githubci,githubpr}` | Typed inputs/results, validation, execution and activity registration |
-| `internal/workflows/agentinvocation` | Agent invocation capture and activity heartbeat |
-| `internal/agent`, `internal/harness` | Generic agent execution and native CLI adapters |
-| `internal/agent/config` | Agent settings, validation and runtime resolution |
-| `internal/worker` | Temporal worker admission, lifecycle and shutdown |
-| `internal/workflows/steps/codevisit` | Published candidate contract, preparation/recovery, phase activities and checkout/agent/commit/push sequence |
-| `pkg/git`, `pkg/github`, `pkg/process` | Reusable Git commands, GitHub identifiers and process supervision |
-| `internal/events`, `internal/events/temporal` | Event interpretation and Temporal collection adapter |
-| `internal/workspace`, `internal/artifact`, `internal/capture` | Leases, immutable output/receipts and worker outbox delivery |
+See [How briquettes works](docs/how-it-works.md) for package ownership,
+execution boundaries and retry behavior, and the
+[workflow and worker contract](docs/workflow-contract.md) for configuration and
+supported operations. The unfinished [workspace proposal](docs/proposals/task-workspace.md)
+and its mock are retained as future work.
 
-Each concrete step owns its prompt and response schema. It supplies a complete
-prompt to the generic agent; the agent does not branch on workflow roles. Steps
-compose through declared outputs and typed bindings. Required configuration and
-routing are validated before dispatch; shared code does not infer a review loop.
-Activities are Temporal retry boundaries within the owning step. The API resolves
-workflows and passes inputs through their contracts; executable roots construct
-the dependencies used by services and workers.
-
-The orchestrator has no repository mount, model key, GitHub token or harness.
-A GitHub-only worker needs no model configuration. The original fixed demo
-pipeline and its compatibility services have been removed.
-`tests/fixtures/slug-project` is used only by the mock integration stack.
-
-Use the [workflow and worker contract](docs/workflow-contract.md) for the current
-configuration language and supported operations. Dated [designs, plans, and
-verification notes](docs/superpowers/README.md) record earlier implementation
-decisions and test runs; some describe behavior that has since changed.
 The CLI's [`gh run view`](https://cli.github.com/manual/gh_run_view) and
 [paginated API](https://cli.github.com/manual/gh_api) supply exact CI run data.
 
 ## API service database
 
-`DATABASE_URL` configures PostgreSQL persistence for the API service. Event storage is
-one consumer of the shared application database. The API owns the pool and service schema
-compatibility check; feature repositories receive that pool. Run `migrate` with
-the same `DATABASE_URL` before starting the API. Migrations remain immutable and
-currently use PostgreSQL's `public` schema.
+`DATABASE_URL` is required by the API. Run `migrate` with the same database URL
+before starting the API; startup checks schema compatibility.
 
 Development and CI Compose use `api-db`, database/owner `briquettes_api`,
 and the `api-data` volume. `DATABASE_PASSWORD` sets the development password.
@@ -608,7 +570,8 @@ event capture, including Claude. JSON log entries carry base64 bytes in at most
 16 KiB input chunks, stream identity, byte offset and available execution/session
 correlation. Codex, Claude, and mock originals, supplied context, final answers and
 acceptance outcomes reach the API through authenticated HTTP. See [events](docs/events.md)
-for storage, live queries, configuration, migrations and operational limits.
+for capture and live output, and [storage and recovery](docs/operations/storage-and-recovery.md)
+for persistence and backups.
 
 ## Verify
 
@@ -648,7 +611,9 @@ plus vet, Go tests, Go race checks, and integration tests run in parallel. The
 `test` check collects all results and fails if any required branch fails or is
 cancelled; image publication waits for that check. Go package execution remains
 serialized within each test job because database-owning packages share a
-Testcontainers reaper session.
+Testcontainers reaper session. Cross-layer HTTP/database and capture-processing
+scenarios live under `tests/integration`; focused repository I/O tests remain with
+the repositories.
 `scripts/ci-go.sh` runs Go tests, race checks and vet in a
 Go container beside the Docker daemon, with its Unix socket mounted for
 Testcontainers, matching Trollee's backend tests. With no arguments it runs the
@@ -673,12 +638,12 @@ on failure. Reproduce the integration job locally with
 
 Upgrade API, orchestrator, workers, CLI and workflow configuration together.
 There are no compatibility aliases or replay/resumption guarantees for older
-contracts. Migration 000006 clears incompatible API data; see [events](docs/events.md).
+contracts.
 
 The workflow checks CI before review. Every successful review now pushes a new
 commit, including approval without edits. Earlier checks describe the reviewed
 input SHA, and do not certify the final review commit. Post-review CI remains a
 separate workflow decision.
 
-Dashboard Home Screen installation, icon regeneration, and the physical iPhone/iPad
-verification checklist are documented in [internal/api/dashboard/README.md](internal/api/dashboard/README.md).
+Dashboard installation and icon generation are documented in
+[internal/api/dashboard/README.md](internal/api/dashboard/README.md).

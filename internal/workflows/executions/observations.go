@@ -14,6 +14,7 @@ type Filter struct {
 
 // Execution combines retained submission facts with observed progress and final results.
 type Execution struct {
+	ObservationScope  string          `json:"-"`
 	PlanID            string          `json:"plan_id"`
 	SubmittedAt       *time.Time      `json:"submitted_at,omitempty"`
 	Error             string          `json:"error,omitempty"`
@@ -37,6 +38,7 @@ type Page struct {
 
 // Visit describes one observed logical step visit within a Temporal execution.
 type Visit struct {
+	ID                  string          `json:"id"`
 	Operation           string          `json:"operation"`
 	State               string          `json:"state"`
 	TemporalExecutionID string          `json:"temporal_execution_id"`
@@ -49,6 +51,7 @@ type Visit struct {
 
 // Attempt describes one activity attempt and its correlation to a logical visit.
 type Attempt struct {
+	VisitID             string          `json:"visit_id,omitempty"`
 	Operation           string          `json:"operation,omitempty"`
 	Phase               string          `json:"phase,omitempty"`
 	WorkerObserved      bool            `json:"worker_observed,omitempty"`

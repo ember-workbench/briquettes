@@ -60,8 +60,8 @@ func (s *restServer) ListExecutions(ctx context.Context, request wire.ListExecut
 		return eventFailureFor(ctx, err), nil
 	}
 	result := wire.ExecutionPage{Items: make([]wire.Execution, len(page.Items)), NextCursor: page.NextCursor}
-	for i, job := range page.Items {
-		result.Items[i] = toWireStatus(job)
+	for i, execution := range page.Items {
+		result.Items[i] = toWireStatus(execution)
 	}
 	return wire.ListExecutions200JSONResponse(result), nil
 }
@@ -77,7 +77,7 @@ func (s *restServer) GetExecutionEvents(ctx context.Context, request wire.GetExe
 		return eventFailureFor(ctx, err), nil
 	}
 	filter := events.Filter{ExecutionID: request.Id, After: cursor, Limit: valueOf(request.Params.Limit), SessionID: valueOf(request.Params.SessionId), AttemptID: valueOf(request.Params.AttemptId), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
-	page, err := s.config.Events.Queries.Events(ctx, filter)
+	page, err := s.config.Events.Queries.Output(ctx, filter)
 	if err != nil {
 		return eventFailureFor(ctx, err), nil
 	}
@@ -99,11 +99,14 @@ func (s *restServer) StreamExecutionEvents(ctx context.Context, request wire.Str
 		return eventFailureFor(ctx, err), nil
 	}
 	filter := events.Filter{ExecutionID: request.Id, After: after, Limit: events.DefaultPageSize, SessionID: valueOf(request.Params.SessionId), AttemptID: valueOf(request.Params.AttemptId), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
-	page, err := s.config.Events.Queries.Events(ctx, filter)
+	page, err := s.config.Events.Queries.Output(ctx, filter)
 	if err != nil {
 		return eventFailureFor(ctx, err), nil
 	}
-	return eventStream{ctx: ctx, queries: s.config.Events.Queries, filter: filter, initial: page}, nil
+	if s.config.Executions == nil {
+		return unavailableEvents(), nil
+	}
+	return eventStream{ctx: ctx, queries: s.config.Events.Queries, states: s.config.Executions, filter: filter, initial: page}, nil
 }
 
 // GetExecutionDetail maps application detail into the generated REST response.
@@ -112,7 +115,7 @@ func (s *restServer) GetExecutionDetail(ctx context.Context, request wire.GetExe
 		return unavailableEvents(), nil
 	}
 	ctx = executionLogContext(ctx, request.Id)
-	result, err := s.config.Executions.Detail(ctx, request.Id)
+	result, err := s.config.Executions.State(ctx, request.Id)
 	if err != nil {
 		return eventFailureFor(ctx, err), nil
 	}
@@ -125,11 +128,11 @@ func (s *restServer) GetSourceRecord(ctx context.Context, request wire.GetSource
 		return unavailableEvents(), nil
 	}
 	ctx = executionLogContext(ctx, request.Id)
-	result, err := s.config.Events.Queries.Record(ctx, request.Id, request.Record)
+	result, err := s.config.Events.Queries.OutputRecord(ctx, request.Id, request.Record)
 	if err != nil {
 		return eventFailureFor(ctx, err), nil
 	}
-	return wire.GetSourceRecord200JSONResponse{Record: transport.ToRecord(result.Record), Processing: wire.SourceProcessing{Status: wire.SourceProcessingStatus(result.Processing.Status), Generation: int64(result.Processing.Generation), TransformVersion: int64(result.Processing.TransformVersion), Diagnostic: optionalString(result.Processing.Diagnostic)}}, nil
+	return wire.GetSourceRecord200JSONResponse{Record: toWireOutputSource(result), Processing: wire.SourceProcessing{Status: wire.SourceProcessingStatus(result.Processing.Status), Generation: int64(result.Processing.Generation), TransformVersion: int64(result.Processing.TransformVersion), Diagnostic: optionalString(result.Processing.Diagnostic)}}, nil
 }
 
 type eventFailure struct {

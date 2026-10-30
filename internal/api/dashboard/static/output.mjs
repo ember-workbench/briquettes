@@ -11,7 +11,6 @@ const AGENT_ITEM_KINDS = new Set([
   "error",
 ]);
 const INSPECTION_DEPTH_LIMIT = 12;
-const TEMPORAL_FORMAT = "temporal.history";
 const AGENT_SOURCES = new Set(["codex", "claude"]);
 const SOURCE_WORKER = "worker";
 const TEXT_ENCODINGS = new Set(["json/plain", "text/plain", "json/protobuf"]);
@@ -228,22 +227,8 @@ export function visibleOutput(state) {
   });
 }
 
-export function sourcePresentation(detail, event) {
+export function sourcePresentation(detail) {
   const record = detail.record ?? {};
-  if (record.format === TEMPORAL_FORMAT) {
-    if (event.payload?.provider)
-      return {
-        kind: "structured",
-        value: inspectedValue(event.payload.provider),
-        notice:
-          "Decoded Temporal event. The original is binary protobuf and is available as a download.",
-      };
-    return {
-      kind: "binary",
-      notice:
-        "This original is a binary Temporal protobuf record. Download it for provider-specific inspection.",
-    };
-  }
   if (record.body?.inline != null) {
     try {
       const decoded = parseText(decodeInline(record.body.inline));

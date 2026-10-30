@@ -18,27 +18,31 @@ func (r *Repository) Events(ctx context.Context, filter events.Filter) (events.E
 		return page, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT e.body FROM execution_events e
+	rows, err := tx.Query(ctx, `SELECT e.body,COALESCE(e.visit_id,'') FROM execution_events e
   JOIN source_processing p ON p.record_id=e.record_id AND p.selected_generation=e.generation
   WHERE e.execution_id=@execution_id AND e.cursor>@after AND (@session_id='' OR e.session_id=@session_id)
+  AND (NOT @output_only OR e.source=ANY(@output_sources))
   AND (@attempt_id='' OR e.attempt_id=@attempt_id) AND (@source='' OR e.source=@source)
   AND (@event_type='' OR e.event_type=@event_type) AND (@include_raw OR NOT e.raw_output)
   ORDER BY e.cursor LIMIT @limit`, pgx.StrictNamedArgs{
-		"execution_id": filter.ExecutionID,
-		"after":        filter.After,
-		"session_id":   filter.SessionID,
-		"attempt_id":   filter.AttemptID,
-		"source":       filter.Source,
-		"event_type":   filter.Type,
-		"include_raw":  filter.IncludeRaw,
-		"limit":        filter.Limit,
+		"execution_id":   filter.ExecutionID,
+		"after":          filter.After,
+		"session_id":     filter.SessionID,
+		"attempt_id":     filter.AttemptID,
+		"source":         filter.Source,
+		"event_type":     filter.Type,
+		"include_raw":    filter.IncludeRaw,
+		"output_only":    filter.OutputOnly,
+		"output_sources": []string{events.SourceWorker, events.SourceCodex, events.SourceClaude},
+		"limit":          filter.Limit,
 	})
 	if err != nil {
 		return page, err
 	}
 	for rows.Next() {
 		var body []byte
-		if err := rows.Scan(&body); err != nil {
+		var visitID string
+		if err := rows.Scan(&body, &visitID); err != nil {
 			rows.Close()
 			return page, err
 		}
@@ -47,6 +51,7 @@ func (r *Repository) Events(ctx context.Context, filter events.Filter) (events.E
 			rows.Close()
 			return page, err
 		}
+		event.VisitID = visitID
 		page.Items = append(page.Items, event)
 		page.NextCursor = event.Cursor
 	}

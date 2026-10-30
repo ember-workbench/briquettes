@@ -46,7 +46,7 @@
           <button id="empty-new-execution" class="primary" type="button" hidden>＋ New execution</button>
         </section>
         <section id="intro" class="intro" hidden>
-          <div class="eyebrow" id="workflow">Select a execution</div>
+          <div class="eyebrow" id="workflow">Select an execution</div>
           <div class="page-top">
             <h1 id="title">Your workflow activity, live.</h1>
           </div>
@@ -69,6 +69,7 @@
           <div id="pipeline" class="pipeline"></div>
           <div id="activity" class="activity"></div>
           <div id="detail-warnings" class="notice"></div>
+        <details id="execution-state" class="execution-state"><summary>Execution state JSON</summary><pre id="execution-state-json" class="source-text"></pre></details>
         </details>
         <select id="agent-select" class="agent-select" aria-label="Agent visit" hidden></select>
         <section id="output-panel" class="output" aria-label="Agent output" hidden>
@@ -102,7 +103,7 @@
           </div>
         </section>
         <div id="details-bottom" class="details-bottom" hidden>
-          <span id="collection">Recorded output and Temporal state</span
+          <span id="collection">Recorded output and execution state</span
           ><span>All times local</span>
         </div>
       </main>

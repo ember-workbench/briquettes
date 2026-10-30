@@ -27,7 +27,7 @@ test("dashboard selects the newest paged execution, handles empty repositories, 
     else if(url.pathname==="/api/executions"&&options.method==="POST"){submitted=JSON.parse(options.body);body={execution_id:submitted.execution_id,status_url:"/api/executions/"+submitted.execution_id};}
     else if(url.pathname==="/api/executions"){
       const cursor=url.searchParams.get("cursor");pages.push(cursor);assert.ok(["homelab","empty"].includes(url.searchParams.get("repository")),"listing uses configured repository IDs");
-      const items=url.searchParams.get("repository")==="empty"?[]:cursor==="0"?[{execution_id:"old",accepted_snapshot:{inputs:{task:"Old task"}},workflow:"maintenance",state:"completed",started_at:"2026-10-20T00:00:00Z"}]:cursor==="1"?[{execution_id:"new",accepted_snapshot:{inputs:{task_title:"New title",task_description:"Long description"}},workflow:"maintenance",state:"completed",started_at:"2026-10-23T00:00:00Z"}]:[];
+      const items=url.searchParams.get("repository")==="empty"?[]:cursor==="0"?[{execution_id:"old",workflow:"maintenance",state:"completed",started_at:"2026-10-20T00:00:00Z"}]:cursor==="1"?[{execution_id:"new",workflow:"maintenance",state:"completed",started_at:"2026-10-23T00:00:00Z"}]:[];
       body={items,next_cursor:cursor==="0"?"1":"2"};
     } else if(url.pathname.endsWith("/events")){
       outputRequests.push(url.pathname);
@@ -40,7 +40,7 @@ test("dashboard selects the newest paged execution, handles empty repositories, 
       }
       body={items,next_cursor:items.at(-1)?.cursor||url.searchParams.get("cursor")||"0"};
     }
-    else if(url.pathname.endsWith("/detail"))body={execution:{execution_id:url.pathname.split("/")[3],workflow:"maintenance",state:"completed"},temporal_executions:[],visits:[],attempts:[],sessions:[]};
+    else if(url.pathname.endsWith("/detail"))body={execution:{execution_id:url.pathname.split("/")[3],workflow:"maintenance",state:"completed"},visits:[],attempts:[],sessions:[]};
     else body={execution_id:url.pathname.split("/").at(-1),state:"completed"};
     return new Response(JSON.stringify(body),{status:200,headers:{"Content-Type":"application/json"}});
   };
@@ -49,12 +49,12 @@ test("dashboard selects the newest paged execution, handles empty repositories, 
   Object.assign(globalThis,replacements);
   t.after(()=>{listeners.pagehide?.();for(const [key,value]of previous){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}});
   await import("./static/app.mjs");await settle();
-  assert.equal(location.pathname,"/repositories/homelab/executions/new");assert(pages.includes("1"));assert.equal(nodes.get("title").textContent,"New title");
-  assert.deepEqual(nodes.get("executions").children.map(execution=>execution.children.find(child=>child.className==="execution-title").textContent),["New title","Old task"]);
+  assert.equal(location.pathname,"/repositories/homelab/executions/new");assert(pages.includes("1"));assert.equal(nodes.get("title").textContent,"maintenance");
+  assert.deepEqual(nodes.get("executions").children.map(execution=>execution.children.find(child=>child.className==="execution-title").textContent),["maintenance","maintenance"]);
   const feed=streams.at(-1);
-  const deliver=feed.listeners.events;
-  feed.listeners.events=message=>{savedEvents.push(JSON.parse(message.data));deliver(message);};
-  for(let i=1;i<=100;i++)feed.listeners.events({data:JSON.stringify({id:"event-"+i,cursor:String(i),generation:1,execution_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+i,text:"Message "+i}}})});
+  const deliver=feed.listeners["agent-output"];
+  feed.listeners["agent-output"]=message=>{savedEvents.push(JSON.parse(message.data));deliver(message);};
+  for(let i=1;i<=100;i++)feed.listeners["agent-output"]({data:JSON.stringify({id:"event-"+i,cursor:String(i),generation:1,execution_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+i,text:"Message "+i}}})});
   assert.equal(nodes.get("entries").children.filter(n=>n.tagName==="ARTICLE").length,0,"burst waits for the next paint frame");
   assert.equal(frames.size,1,"one frame handles the entire burst");
   flushFrames();
@@ -62,7 +62,7 @@ test("dashboard selects the newest paged execution, handles empty repositories, 
   const scroll=nodes.get("output-scroll");
   assert.equal(scroll.scrollTop,700,"first replay positions directly at latest");
   scroll.scrollHeight=1200;
-  const emit=(id)=>feed.listeners.events({data:JSON.stringify({id:"event-"+id,cursor:String(id),generation:1,execution_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+id,text:"Message "+id}}})});
+  const emit=(id)=>feed.listeners["agent-output"]({data:JSON.stringify({id:"event-"+id,cursor:String(id),generation:1,execution_id:"new",source:"codex",type:"message.completed",payload:{item:{id:"item-"+id,text:"Message "+id}}})});
   emit(101);flushFrames(0);flushFrames(0);flushFrames(100);
   assert(scroll.scrollTop>700 && scroll.scrollTop<900,"new output scrolls gradually");
   scroll.listeners.scroll();assert.equal(nodes.get("follow-state").textContent,"End of recorded output");
@@ -88,7 +88,7 @@ test("dashboard selects the newest paged execution, handles empty repositories, 
   assert.equal(requests,beforeRequests);assert.equal(streams.length,beforeStreams);
   assert.equal(scroll.scrollTop,250);assert.equal(eventDetails.open,true);
   emit(104);emit(104);
-  feed.listeners.events({data:JSON.stringify({id:"lifecycle",cursor:"105",generation:1,execution_id:"new",source:"codex",type:"turn.started",payload:{}})});
+  feed.listeners["agent-output"]({data:JSON.stringify({id:"lifecycle",cursor:"105",generation:1,execution_id:"new",source:"codex",type:"turn.started",payload:{}})});
   flushFrames();assert.match(nodes.get("jump").textContent,/^1 new messages/);assert.equal(scroll.scrollTop,250);
   const main=nodes.get("dashboard-view"),touch=y=>({target:main,touches:[{clientX:0,clientY:y}],cancelable:true,preventDefault(){}});
   main.listeners.touchstart(touch(0));main.listeners.touchmove(touch(100));
@@ -148,7 +148,7 @@ test("dashboard selects the newest paged execution, handles empty repositories, 
   await pull();await settle();
   assert.equal(outputRequests.length,beforeOutput+1,"repeated pulls do not duplicate pending output requests");
   delayed.resolve();await pendingPull;await settle();
-  assert.equal(nodes.get("title").textContent,"Old task");
+  assert.equal(nodes.get("title").textContent,"maintenance");
   assert.equal(nodes.get("entries").children.filter(n=>n.tagName==="ARTICLE").length,625);
   assert.equal(nodes.get("refresh-feedback").hidden,true,"loading clears after output completes");
   assert.equal(nodes.get("dashboard-content").style.getPropertyValue("--refresh-offset"),"0px");

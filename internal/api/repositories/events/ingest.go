@@ -72,6 +72,10 @@ func ingest(ctx context.Context, tx pgx.Tx, records []events.Record) error {
 				return err
 			}
 		}
+		visitID, err := ensureCapturedVisit(ctx, tx, record.ExecutionID, record.Correlation)
+		if err != nil {
+			return err
+		}
 		var raw []byte
 		if record.Body.Inline != nil {
 			raw = *record.Body.Inline
@@ -82,8 +86,8 @@ func ingest(ctx context.Context, tx pgx.Tx, records []events.Record) error {
 		if err != nil {
 			return err
 		}
-		command, err := tx.Exec(ctx, `INSERT INTO source_records(id,execution_id,temporal_execution_id,attempt_id,session_id,source,source_sequence,captured_at,envelope,body,content_digest)
-   VALUES(@id,@execution_id,@temporal_execution_id,@attempt_id,@session_id,@source,@source_sequence,@captured_at,@envelope,@body,@digest) ON CONFLICT(id) DO NOTHING`, pgx.StrictNamedArgs{
+		command, err := tx.Exec(ctx, `INSERT INTO source_records(id,execution_id,temporal_execution_id,attempt_id,session_id,source,source_sequence,captured_at,envelope,body,content_digest,visit_id)
+   VALUES(@id,@execution_id,@temporal_execution_id,@attempt_id,@session_id,@source,@source_sequence,@captured_at,@envelope,@body,@digest,@visit_id) ON CONFLICT(id) DO NOTHING`, pgx.StrictNamedArgs{
 			"id":                    record.ID,
 			"execution_id":          record.ExecutionID,
 			"temporal_execution_id": record.TemporalExecutionID,
@@ -95,6 +99,7 @@ func ingest(ctx context.Context, tx pgx.Tx, records []events.Record) error {
 			"envelope":              envelope,
 			"body":                  raw,
 			"digest":                digest[:],
+			"visit_id":              visitReference(visitID),
 		})
 		if err != nil {
 			return fmt.Errorf("insert source record: %w", err)
@@ -120,8 +125,8 @@ func ingest(ctx context.Context, tx pgx.Tx, records []events.Record) error {
 func (r *Repository) Record(ctx context.Context, executionID, id string) (events.SourceDetail, error) {
 	var detail events.SourceDetail
 	var envelope, body []byte
-	err := r.pool.QueryRow(ctx, `SELECT r.envelope,r.body,p.status,p.transform_version,p.generation,p.diagnostic
-  FROM source_records r JOIN source_processing p ON p.record_id=r.id WHERE r.execution_id=@execution_id AND r.id=@id`, pgx.StrictNamedArgs{"execution_id": executionID, "id": id}).Scan(&envelope, &body, &detail.Processing.Status, &detail.Processing.TransformVersion, &detail.Processing.Generation, &detail.Processing.Diagnostic)
+	err := r.pool.QueryRow(ctx, `SELECT r.envelope,r.body,p.status,p.transform_version,p.generation,p.diagnostic,COALESCE(r.visit_id,'')
+  FROM source_records r JOIN source_processing p ON p.record_id=r.id WHERE r.execution_id=@execution_id AND r.id=@id`, pgx.StrictNamedArgs{"execution_id": executionID, "id": id}).Scan(&envelope, &body, &detail.Processing.Status, &detail.Processing.TransformVersion, &detail.Processing.Generation, &detail.Processing.Diagnostic, &detail.VisitID)
 	if err != nil {
 		return detail, translate(err)
 	}

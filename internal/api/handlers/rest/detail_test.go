@@ -10,8 +10,11 @@ import (
 )
 
 func TestHistoryUsesFullRunSummary(t *testing.T) {
-	run := executionmodel.Execution{ID: "run", PlanID: "plan", State: "completed", ExecutionResult: &executionmodel.Result{Outcome: "changes_requested"}}
-	response := toWireDetail(executionapp.Detail{Execution: run})
+	run := executionmodel.Execution{
+		ID: "run", PlanID: "plan", State: "completed",
+		ExecutionResult: &executionmodel.Result{Outcome: "changes_requested"},
+	}
+	response := toWireDetail(executionapp.State{Execution: run})
 	require.NotNil(t, response.Execution.ExecutionResult)
 	require.Equal(t, "changes_requested", response.Execution.ExecutionResult.Outcome)
 }

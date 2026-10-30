@@ -136,7 +136,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.NoError(t, err)
 	defer temporalClient.Close()
 	replay(t, ctx, temporalClient, id)
-	verifyCapturedHistory(t, ctx, api, id, queuedRecordIDs)
+	verifyCapturedHistory(t, ctx, api, id, queuedRecordIDs, temporalClient)
 	// A2A submits the same coding workflow with a separate job and branch.
 	message := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"message/send","params":{"message":{"messageId":%q,"role":"user","parts":[{"kind":"text","text":%q}]},"metadata":{"factory":{"repository":"project","workflow":"software-change","inputs":{"working_branch":%q,"task_title":%q}}}}}`, id+"-a2a", fixtureTask, "factory/"+id+"-a2a", fixtureTask)
 	response, err = apiPost(api+"/api/a2a", "application/json", bytes.NewBufferString(message))

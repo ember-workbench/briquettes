@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/api/handlers/internal/respond"
+	executionapp "github.com/ember-workbench/briquettes/internal/api/services/executions"
 	"github.com/ember-workbench/briquettes/internal/events"
 )
 
@@ -17,13 +19,20 @@ const (
 	streamCachePolicy    = "no-cache"
 	streamBufferHeader   = "X-Accel-Buffering"
 	streamBufferPolicy   = "no"
-	streamEventName      = "events"
+	streamEventName      = "agent-output"
+	streamStateEventName = "execution-state"
+	streamStateInterval  = time.Second
 	streamHeartbeatFrame = ": heartbeat\n\n"
 )
 
 // eventStream implements the generated response visitor so the handler owns
 // flushing, request cancellation and bounded socket writes without a relay goroutine.
+type executionStateReader interface {
+	State(context.Context, string) (executionapp.State, error)
+}
+
 type eventStream struct {
+	states  executionStateReader
 	ctx     context.Context
 	queries *events.Queries
 	filter  events.Filter
@@ -51,7 +60,39 @@ func (s eventStream) VisitStreamExecutionEventsResponse(w http.ResponseWriter) e
 	heartbeat := time.NewTicker(events.StreamHeartbeat)
 	defer heartbeat.Stop()
 	page := s.initial
+	var lastState []byte
+	var stateObservedAt time.Time
+	publishState := func() error {
+		state, err := s.states.State(s.ctx, s.filter.ExecutionID)
+		if err != nil {
+			return err
+		}
+		data, err := json.Marshal(toWireDetail(state))
+		if err != nil {
+			return err
+		}
+		stateObservedAt = time.Now()
+		if bytes.Equal(data, lastState) {
+			return nil
+		}
+		if err := writeStreamFrame(controller, w, fmt.Sprintf("event: %s\ndata: %s\n\n", streamStateEventName, data)); err != nil {
+			return err
+		}
+		lastState = data
+		return nil
+	}
 	for {
+		if err := s.ctx.Err(); err != nil {
+			return nil
+		}
+		if time.Since(stateObservedAt) >= streamStateInterval {
+			if err := publishState(); err != nil {
+				if s.ctx.Err() != nil {
+					return nil
+				}
+				return err
+			}
+		}
 		for _, event := range page.Items {
 			data, err := json.Marshal(toWireEvent(event))
 			if err != nil {
@@ -78,7 +119,7 @@ func (s eventStream) VisitStreamExecutionEventsResponse(w http.ResponseWriter) e
 			case <-poll.C:
 			}
 		}
-		page, err = s.queries.Events(s.ctx, s.filter)
+		page, err = s.queries.Output(s.ctx, s.filter)
 		if err != nil {
 			if s.ctx.Err() != nil {
 				return nil

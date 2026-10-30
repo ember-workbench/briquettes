@@ -7,10 +7,10 @@ import {
 } from "./static/agent-tabs.mjs";
 
 const visit = (step = "implement", number = 1, execution = "e1", worker = "coder") => ({
-  temporal_execution_id: execution, step_id: step, visit: number, worker_id: worker,
+  id: JSON.stringify([execution, step, number, worker]), step_id: step, visit: number, worker_id: worker,
   operation: step === "checks" ? "command.execution" : "agent.run", state: "waiting",
 });
-const session = (id, state, identity = visit()) => ({ ...identity, id, state });
+const session = (id, state, identity = visit()) => ({ ...identity, visit_id: identity.id, id, state });
 const detail = (visits, sessions = []) => ({ visits, sessions });
 
 test("agent tabs retain chronological visits, supplied states and retry sessions", () => {
@@ -36,16 +36,16 @@ test("application operation selects tabs without activity types or definitions",
 test("events match known sessions first and session-bearing identity fallbacks cannot cross tabs", () => {
   const tab = buildAgentTabs(detail([visit()], [session("known", "running")]))[0];
   assert.equal(eventMatchesTab({ session_id: "known" }, tab), true);
-  assert.equal(eventMatchesTab({ ...visit(), session_id: "new-retry" }, tab), true);
-  assert.equal(eventMatchesTab({ ...visit(), worker_id: undefined, session_id: "new-retry" }, tab), true);
+  assert.equal(eventMatchesTab({ ...visit(), visit_id: visit().id, session_id: "new-retry" }, tab), true);
+  assert.equal(eventMatchesTab({ ...visit(), visit_id: visit().id, worker_id: undefined, session_id: "new-retry" }, tab), true);
   for (const event of [
-    { ...visit(), session_id: undefined },
-    { ...visit(), session_id: "new", temporal_execution_id: "e2" },
-    { ...visit(), session_id: "known", temporal_execution_id: "e2" },
-    { ...visit(), session_id: "known", visit: 2 },
-    { ...visit(), session_id: "new", visit: 2 },
-    { ...visit(), session_id: "new", step_id: "review" },
-    { ...visit(), session_id: "new", worker_id: "other" },
+    { ...visit(), visit_id: visit().id, session_id: undefined },
+    { ...visit(), visit_id: visit().id, session_id: "new", visit_id: "other-visit" },
+    { ...visit(), visit_id: visit().id, session_id: "known", visit_id: "other-visit" },
+    { ...visit(), visit_id: visit().id, session_id: "known", visit: 2 },
+    { ...visit(), visit_id: visit().id, session_id: "new", visit: 2 },
+    { ...visit(), visit_id: visit().id, session_id: "new", step_id: "review" },
+    { ...visit(), visit_id: visit().id, session_id: "new", worker_id: "other" },
     { session_id: "new", step_id: "implement", visit: 1 },
   ]) assert.equal(eventMatchesTab(event, tab), false, JSON.stringify(event));
   assert.equal(eventMatchesTab(null, tab), false);

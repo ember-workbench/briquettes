@@ -19,6 +19,7 @@ flowchart LR
     Application --> Catalog[workflows/catalog]
     Catalog --> Definition[workflows/definition]
     Application --> ExecutionRepository[api/repositories/executions]
+    Application -->|Engine interface| EngineAdapter[api/adapters/temporal]
     EventServices[events ingestion / queries / processing] --> EventRepository[api/repositories/events]
     Transport --> EventServices
     Database[api/database connection and migrations] --> PostgreSQL
@@ -26,7 +27,7 @@ flowchart LR
   end
   ExecutionRepository --> PostgreSQL[(Application PostgreSQL)]
   EventRepository --> PostgreSQL
-  Application -->|start / status / cancel| Temporal[Temporal service]
+  EngineAdapter -->|start / observe / cancel| Temporal[Temporal service]
   Collector -->|discover / read history| Temporal
   subgraph OrchestratorProcess[Orchestrator process]
     Graph[workflows/orchestrator] --> Executors[registered step executors]
@@ -50,7 +51,6 @@ directly. Worker publications reach the API over HTTP, and only the API opens
 application PostgreSQL. Temporal has its own persistence, outside this application
 database boundary. API, orchestrator and worker composition roots register the
 concrete step contracts/dependencies needed by their process.
-
 
 Executable roots under `cmd` construct dependencies and own resource closure.
 `internal/worker` owns Temporal admission, execution context and shutdown. It stops
@@ -78,7 +78,10 @@ result; multiple executions may reference one plan. The API application service
 under `internal/api/services/executions` owns submission, status, cancellation and detail
 presentation. HTTP handlers under `internal/api/handlers/rest` and `a2a` translate transport types
 into those operations. The catalog service owns configured repository/workflow
-listing, ordering and pagination.
+listing, ordering and pagination. The application-owned `Engine` interface exposes
+start, observe, cancel and health operations. `internal/api/adapters/temporal`
+implements it with SDK calls; the services do not depend on Temporal client types.
+This boundary does not change workflow scheduling, activity registration or retries.
 
 `internal/api/repositories/executions` owns atomic plan/execution submission and
 execution/detail reads. `repositories/events` owns ingestion, collection checkpoints
@@ -177,23 +180,32 @@ a post-review CI step remains a workflow decision.
 
 ## Events and presentation
 
-Worker capture sends immutable originals through an outbox to the API. The API's
-Temporal adapter collects workflow/activity observations and interprets phases
-through registered metadata. An accepted agent answer is not step completion.
-The API application layer composes detail and pending operations; HTTP wire code
-maps that presentation to generated types.
+Worker capture sends immutable originals through an outbox to the API.
+`internal/events/temporal` collects workflow/activity observations and interprets
+phases through registered metadata. This collector is separate from the command
+adapter under `internal/api/adapters/temporal`. An accepted agent answer is not
+step completion; the backend read model does not control execution outcomes.
 
-Application `execution_id`, collected `temporal_execution_id` and raw SDK
-`temporal.run_id` have distinct meanings. Events support cursor paging and SSE;
-status/detail refresh independently. Source bytes, processing generations and
-projections remain attributable. See [events](events.md),
-[ordering](history-ordering.md) and [storage/recovery](operations/storage-and-recovery.md).
+Captured originals and normalized observations update a persisted application
+read model. The browser receives that state and agent output through one SSE
+connection; engine correlation stays internal. See [execution state and output](events.md)
+for visit identities, capture status, cursor behavior and occurrence ordering.
+
+Delivery uses HTTP and PostgreSQL with a private worker outbox. The API is the
+single central ingestion owner; a broker is not currently part of this boundary.
+Provider transforms retain immutable source bytes separately from interpreted
+records so normalization can be corrected without losing original evidence.
+The [parser evaluation](research/2026-10-21-agentexec-review.md) records why a
+previously considered dependency was not adopted.
 
 ## Verification
 
 The Go suite covers typed contracts, graph dispatch, synthetic step registration,
-resource shutdown, event projection, database atomicity and migrations. Dashboard
-checks cover routing and presentation. Container integration exercises the mock
-workflow, recovery and Temporal replay without model or GitHub credentials.
-Current check results and limitations are recorded in the dated
-[verification report](superpowers/verification/2026-10-29-workflow-packages.md).
+resource shutdown, event projection and database atomicity. Focused repository I/O
+tests remain with the repositories. Cross-layer HTTP/database, capture-processing
+and workflow/Git scenarios live in `tests/integration`, using PostgreSQL 17 through
+Testcontainers where needed.
+Dashboard checks cover routing and presentation. Opt-in Compose scenarios exercise
+the mock workflow, recovery and Temporal replay without model or GitHub credentials.
+Run `go test -p 1 ./...` with Docker available for database tests;
+`scripts/ci-integration.sh` runs the isolated Compose suite.

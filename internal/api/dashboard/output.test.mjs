@@ -16,7 +16,7 @@ for (const source of ["codex", "claude"]) {
 test("tool result retains call identity and input across phases for either source",()=>{
  for(const source of ["codex","claude"]){
   const state=createState();
-  const base={source,session_id:"s",temporal_execution_id:"e",generation:1};
+  const base={source,session_id:"s",visit_id:"e",generation:1};
   applyEvent(state,{...base,id:"call",cursor:"1",source_sequence:1,type:"tool.started",payload:{item:{id:"tool",name:"Read",input:{file_path:"a.go"},status:"in_progress",is_error:false}}});
   applyEvent(state,{...base,id:"result",cursor:"2",source_sequence:2,type:"tool.completed",payload:{item:{id:"tool",output:"contents",status:"completed",is_error:false}}});
   const output=displayEvents(state);assert.equal(output.length,1);
@@ -27,7 +27,7 @@ test("tool result retains call identity and input across phases for either sourc
  }
 });
 test("out-of-order tool phases preserve the newest result and earlier call metadata",()=>{
- const state=createState(),base={source:"claude",session_id:"s",temporal_execution_id:"e",generation:1};
+ const state=createState(),base={source:"claude",session_id:"s",visit_id:"e",generation:1};
  applyEvent(state,{...base,id:"result",cursor:"1",source_sequence:2,type:"tool.completed",payload:{item:{id:"tool",output:"denied",is_error:true,status:"failed"}}});
  applyEvent(state,{...base,id:"call",cursor:"2",source_sequence:1,type:"tool.started",payload:{item:{id:"tool",name:"Read",input:{file_path:"a.go"},is_error:false,status:"in_progress"}}});
  const [event]=displayEvents(state);assert.equal(event.type,"tool.completed");assert.equal(event.payload.item.status,"failed");assert.equal(event.payload.item.is_error,true);

@@ -13,9 +13,9 @@ function fixture(){
   const state=createState();selectExecution(state,'example','job-1');
   const paint=()=>render(doc,state,{});
   const entries=nodes.get('entries');
-  return {state,paint,entries,activity:nodes.get("activity"),statusBadge:nodes.get("status"),title:nodes.get("title"),metadata:nodes.get("metadata"),pipeline:nodes.get("pipeline"),warnings:nodes.get("detail-warnings"),workflowPanel:nodes.get("workflow-panel"),followState:nodes.get("follow-state")};
+  return {state,paint,entries,activity:nodes.get("activity"),statusBadge:nodes.get("status"),title:nodes.get("title"),metadata:nodes.get("metadata"),pipeline:nodes.get("pipeline"),warnings:nodes.get("detail-warnings"),workflowPanel:nodes.get("workflow-panel"),followState:nodes.get("follow-state"),stateJSON:nodes.get("execution-state-json"),stateDetails:nodes.get("execution-state")};
 }
-const event=(id,cursor,step='code')=>({id,cursor:String(cursor),generation:1,execution_id:'job-1',session_id:'session-1',temporal_execution_id:'execution-1',source_sequence:cursor,step_id:step,visit:1,source:'codex',type:'command.completed',payload:{item:{id,command:'git status',output:'saved output'}}});
+const event=(id,cursor,step='code')=>({id,cursor:String(cursor),generation:1,execution_id:'job-1',session_id:'session-1',visit_id:'execution-1',source_sequence:cursor,step_id:step,visit:1,source:'codex',type:'command.completed',payload:{item:{id,command:'git status',output:'saved output'}}});
 
 test('appending output preserves existing entries and expanded details',()=>{
  const {state,paint,entries}=fixture();applyEvent(state,event('one',1));paint();
@@ -93,11 +93,11 @@ test('eviction reconciles groups and selection clears old nodes',()=>{
 
 test('activity details show requested model and reasoning separately from provider reports',()=>{
  const {state,paint,activity}=fixture();
- state.detail={temporal_executions:[{temporal_execution_id:'execution-1',state:'running',collection_status:'complete'}],sessions:[
-  {id:'one',temporal_execution_id:'execution-1',worker_id:'coder',step_id:'implement',visit:1,model:{backend:'codex',requested_model:'requested-model',reasoning_effort:'high'}},
-  {id:'two',temporal_execution_id:'execution-1',worker_id:'reviewer',step_id:'review',visit:1,model:{backend:'codex',requested_model:'review-model',reported_model:'provider-model',reasoning_effort:'medium'}},
-  {id:'other',temporal_execution_id:'other-execution',model:{requested_model:'unrelated'}},
-  {id:'legacy',temporal_execution_id:'execution-1',model:{backend:'codex'}},
+ state.detail={visits:[{id:'execution-1',step_id:'implement',visit:1,state:'running'}],sessions:[
+  {id:'one',visit_id:'execution-1',worker_id:'coder',step_id:'implement',visit:1,model:{backend:'codex',requested_model:'requested-model',reasoning_effort:'high'}},
+  {id:'two',visit_id:'execution-1',worker_id:'reviewer',step_id:'review',visit:1,model:{backend:'codex',requested_model:'review-model',reported_model:'provider-model',reasoning_effort:'medium'}},
+  {id:'other',visit_id:'other-execution',model:{requested_model:'unrelated'}},
+  {id:'legacy',visit_id:'execution-1',model:{backend:'codex'}},
  ]};
  paint();
  const detail=activity.children.find(n=>n.tagName==='DETAILS');
@@ -123,36 +123,52 @@ test('selected executions reserve a silent status placeholder until status arriv
  assert.equal(statusBadge.hidden,true);
 });
 
-test('execution heading uses the task title and leaves the ID in metadata',()=>{
+test('execution heading uses public workflow metadata and keeps the ID in metadata',()=>{
  const {state,paint,title,metadata}=fixture();
- state.executions.set('job-1',{execution_id:'job-1',accepted_snapshot:{inputs:{task_title:'Configure agent settings'}}});
- state.detail={execution:{execution_id:'job-1',state:'running'}};
+ state.executions.set('job-1',{execution_id:'job-1',workflow:'software-change'});
  paint();
- assert.equal(title.textContent,'Configure agent settings');
+ assert.equal(title.textContent,'software-change');
  assert.equal(metadata.children[0].textContent,'job-1');
- state.status={...state.detail.execution,accepted_snapshot:{inputs:{task_title:'Recorded title'}}};paint();
- assert.equal(title.textContent,'Recorded title');
- state.status.accepted_snapshot={inputs:{task:'Legacy title'}};paint();
- assert.equal(title.textContent,'Legacy title');
+ state.status={execution_id:'job-1',workflow:'review',state:'running'};paint();
+ assert.equal(title.textContent,'review');
  state.executions.clear();state.detail=null;state.status=null;paint();
  assert.equal(title.textContent,'Workflow execution');
  selectExecution(state,'example','');paint();
  assert.equal(title.textContent,'Your workflow activity, live.');
 });
 
-test('normal collecting is shown once while real collection errors remain visible',()=>{
+test('observation warnings expose application gaps without internal collector errors',()=>{
  const {state,paint,activity,warnings}=fixture();
- state.detail={temporal_executions:[{temporal_execution_id:'execution-1',state:'running',collection_status:'collecting'}]};
+ state.detail={observation_status:'collecting',visits:[{id:'visit-1',step_id:'implement',visit:1,state:'running'}]};
  paint();
  assert.equal(activity.children.filter(n=>n.tagName==='DETAILS').length,1);
  assert.equal(warnings.textContent,'');
- state.detail.temporal_executions[0].collection_error='Collector disconnected';paint();
- assert.ok(warnings.textContent.includes('Collector disconnected'));
- state.detail.temporal_executions[0].collection_error='';
- state.detail.temporal_executions[0].collection_status='unavailable';paint();
- assert.ok(warnings.textContent.includes('unavailable'));
- state.detail.temporal_executions[0].collection_status='complete';paint();
+ state.detail.observation_status='incomplete';paint();
+ assert.match(warnings.textContent,/observation is incomplete/);
+ state.detail.observation_status='complete';paint();
  assert.equal(warnings.textContent,'');
+});
+
+test('activity groups attempts, sessions and pending work by opaque visit and preserves expanded state',()=>{
+ const {state,paint,activity,stateJSON,stateDetails}=fixture();
+ state.detail={execution:{execution_id:'job-1'},observation_status:'collecting',current_visit_id:'second',visits:[
+  {id:'first',step_id:'implement',visit:1,state:'completed'},
+  {id:'second',step_id:'implement',visit:1,state:'running'},
+ ],attempts:[{id:'a',visit_id:'second',operation:'agent.run',phase:'run',attempt:2,state:'running',worker_observed:true}],
+ sessions:[{id:'retry',visit_id:'second',state:'running',capture_status:'capturing',model:{requested_model:'<script>model</script>'}}],
+ pending_operations:[{visit_id:'second',operation:'agent.run',phase:'finalize',attempt:2,state:'queued',observed_at:'2026-10-29T00:00:00Z'}]};
+ paint();
+ assert.equal(activity.children[0].children.length,1,'unrelated visit has no retry evidence');
+ const lines=activity.children[1].children.map(n=>n.textContent);
+ assert.ok(lines.some(s=>s.includes('run · attempt 2 · running · worker observed')));
+ assert.ok(lines.some(s=>s.includes('Session retry')&&s.includes('running')));
+ assert.ok(lines.some(s=>s.includes('finalize · attempt 2 · queued')));
+ activity.children[1].open=true;paint();
+ assert.equal(activity.children[1].open,true);
+ assert.equal(stateDetails.open,false,'execution state starts collapsed');
+ assert.deepEqual(JSON.parse(stateJSON.textContent),state.detail);
+ assert.equal(stateJSON.children.length,0,'JSON uses safe text, including agent strings');
+ stateDetails.open=true;paint();assert.equal(stateDetails.open,true);
 });
 
 test('loading and recorded visits use the same step row layout without reopening the panel',()=>{
@@ -168,18 +184,18 @@ test('loading and recorded visits use the same step row layout without reopening
  workflowPanel.open=true;paint();assert.equal(workflowPanel.open,true);
 });
 
-test('journey preserves chronological visits and separates executions',()=>{
+test('journey preserves chronological visits and trusts the server current visit',()=>{
  const {state,paint,pipeline}=fixture();
- state.detail={temporal_executions:[{temporal_execution_id:'failed-execution',state:'failed'},{temporal_execution_id:'current-execution',state:'running'}],visits:[
-  {temporal_execution_id:'failed-execution',step_id:'implement',visit:1,result:{outcome:'completed'}},
-  {temporal_execution_id:'current-execution',step_id:'implement',visit:1,result:{outcome:'completed'}},
-  {temporal_execution_id:'current-execution',step_id:'checks',visit:1,result:{outcome:'completed'}},
-  {temporal_execution_id:'current-execution',step_id:'implement',visit:2},
+ state.detail={current_visit_id:'second',visits:[
+  {id:'first',step_id:'implement',visit:1,state:'running'},
+  {id:'second',step_id:'implement',visit:1,state:'running'},
+  {id:'checks',step_id:'checks',visit:1,state:'completed'},
+  {id:'third',step_id:'implement',visit:2,state:'running'},
  ]};
  state.status={execution_progress:{stage:'running',step:'implement',visit:2,worker:'coder'}};
  paint();
- assert.deepEqual(pipeline.children.filter(n=>n.className.includes('step')).map(n=>n.children[1].textContent),['implement · visit 1','implement · visit 1','checks · visit 1','implement · visit 2']);
- assert.deepEqual(pipeline.children.filter(n=>n.className==='visit-execution').map(n=>n.textContent),['Temporal execution 1 · failed','Temporal execution 2 · running']);
+ assert.deepEqual(pipeline.children.map(n=>n.children[1].textContent),['implement · visit 1','implement · visit 1','checks · visit 1','implement · visit 2']);
+ assert.deepEqual(pipeline.children.map(n=>n.className),['step','step current','step','step']);
 });
 
 test('follow status only describes live following for running executions',()=>{
@@ -198,4 +214,33 @@ test('follow status only describes live following for running executions',()=>{
 test('step icons use application state instead of truthy result objects',()=>{
  assert.equal(visitPresentation(null,{step_id:'checks',visit:1,state:'failed',result:{outcome:'failed'}}).icon,'×');
  assert.equal(visitPresentation(null,{step_id:'checks',visit:1,state:'completed'}).icon,'✓');
+});
+
+test('unchanged workflow state retains activity and pipeline nodes while output grows',()=>{
+ const {state,paint,pipeline,activity}=fixture();
+ state.detail={observation_status:'collecting',current_visit_id:'visit-1',visits:[{id:'visit-1',step_id:'implement',visit:1,state:'running'}],sessions:[]};
+ paint();const step=pipeline.children[0],visit=activity.children[0];visit.open=true;
+ state.detail=structuredClone(state.detail);applyEvent(state,event('one',1));paint();
+ assert.equal(pipeline.children[0],step);
+ assert.equal(activity.children[0],visit);
+ assert.equal(visit.open,true);
+ state.detail.visits[0].state='completed';delete state.detail.current_visit_id;paint();
+ assert.notEqual(pipeline.children[0],step);
+ assert.equal(pipeline.children[0].children[0].textContent,'✓');
+});
+
+test('session capture warnings use explicit server status independently of lifecycle state',()=>{
+ const {state,paint,warnings}=fixture();
+ state.detail={observation_status:'collecting',sessions:[{id:'active',state:'running',capture_status:'capturing'}]};
+ for(const lifecycle of ['running','accepted','exited','rejected','completed']) {
+  state.detail.sessions[0].state=lifecycle;paint();
+  assert.equal(warnings.textContent,'',`${lifecycle} can still be capturing`);
+ }
+ state.detail.sessions[0].capture_status='incomplete';paint();
+ assert.match(warnings.textContent,/Session active: capture incomplete/);
+ state.detail.sessions[0].capture_status='complete';paint();assert.equal(warnings.textContent,'');
+ state.detail.sessions[0].state='running';state.detail.sessions[0].capture_status='incomplete';paint();
+ assert.match(warnings.textContent,/Session active: capture incomplete/,'server capture status alone controls warnings');
+ state.detail.sessions[0].capture_status='capturing';state.detail.observation_status='incomplete';paint();
+ assert.match(warnings.textContent,/observation is incomplete/);
 });

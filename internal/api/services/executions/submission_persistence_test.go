@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/client"
 
+	temporaladapter "github.com/ember-workbench/briquettes/internal/api/adapters/temporal"
 	"github.com/ember-workbench/briquettes/internal/events"
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 	"github.com/ember-workbench/briquettes/internal/workflows/plans"
@@ -82,7 +83,7 @@ func (c *lostStartReply) ExecuteWorkflow(ctx context.Context, options client.Sta
 
 func TestSubmitRetryUsesSavedSnapshot(t *testing.T) {
 	service, engine := configuredExecutions(t)
-	service.Client = &lostStartReply{captureTemporal: engine, lose: true}
+	service.Engine = temporaladapter.New(&lostStartReply{captureTemporal: engine, lose: true}, "namespace")
 	request := Request{ID: "run-1", RepositoryID: "project", Workflow: "report-fixture", Inputs: map[string]string{"task_title": "original"}}
 	_, err := service.Submit(context.Background(), request)
 	require.Error(t, err)

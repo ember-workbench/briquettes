@@ -24,6 +24,48 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for AgentSessionCaptureStatus.
+const (
+	AgentSessionCaptureStatusCapturing  AgentSessionCaptureStatus = "capturing"
+	AgentSessionCaptureStatusComplete   AgentSessionCaptureStatus = "complete"
+	AgentSessionCaptureStatusIncomplete AgentSessionCaptureStatus = "incomplete"
+)
+
+// Valid indicates whether the value is a known member of the AgentSessionCaptureStatus enum.
+func (e AgentSessionCaptureStatus) Valid() bool {
+	switch e {
+	case AgentSessionCaptureStatusCapturing:
+		return true
+	case AgentSessionCaptureStatusComplete:
+		return true
+	case AgentSessionCaptureStatusIncomplete:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ExecutionDetailObservationStatus.
+const (
+	ExecutionDetailObservationStatusCollecting ExecutionDetailObservationStatus = "collecting"
+	ExecutionDetailObservationStatusComplete   ExecutionDetailObservationStatus = "complete"
+	ExecutionDetailObservationStatusIncomplete ExecutionDetailObservationStatus = "incomplete"
+)
+
+// Valid indicates whether the value is a known member of the ExecutionDetailObservationStatus enum.
+func (e ExecutionDetailObservationStatus) Valid() bool {
+	switch e {
+	case ExecutionDetailObservationStatusCollecting:
+		return true
+	case ExecutionDetailObservationStatusComplete:
+		return true
+	case ExecutionDetailObservationStatusIncomplete:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ExecutionProgressStage.
 const (
 	ExecutionProgressStageCompleted ExecutionProgressStage = "completed"
@@ -42,6 +84,60 @@ func (e ExecutionProgressStage) Valid() bool {
 	case ExecutionProgressStageQueued:
 		return true
 	case ExecutionProgressStageRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OutputSourceRecordEnvelopeVersion.
+const (
+	OutputSourceRecordEnvelopeVersionSourceEnvelopeVersion2 OutputSourceRecordEnvelopeVersion = 2
+)
+
+// Valid indicates whether the value is a known member of the OutputSourceRecordEnvelopeVersion enum.
+func (e OutputSourceRecordEnvelopeVersion) Valid() bool {
+	switch e {
+	case OutputSourceRecordEnvelopeVersionSourceEnvelopeVersion2:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OutputSourceRecordSource.
+const (
+	OutputSourceRecordSourceClaude OutputSourceRecordSource = "claude"
+	OutputSourceRecordSourceCodex  OutputSourceRecordSource = "codex"
+	OutputSourceRecordSourceWorker OutputSourceRecordSource = "worker"
+)
+
+// Valid indicates whether the value is a known member of the OutputSourceRecordSource enum.
+func (e OutputSourceRecordSource) Valid() bool {
+	switch e {
+	case OutputSourceRecordSourceClaude:
+		return true
+	case OutputSourceRecordSourceCodex:
+		return true
+	case OutputSourceRecordSourceWorker:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OutputSourceRecordStream.
+const (
+	OutputSourceRecordStreamStderr OutputSourceRecordStream = "stderr"
+	OutputSourceRecordStreamStdout OutputSourceRecordStream = "stdout"
+)
+
+// Valid indicates whether the value is a known member of the OutputSourceRecordStream enum.
+func (e OutputSourceRecordStream) Valid() bool {
+	switch e {
+	case OutputSourceRecordStreamStderr:
+		return true
+	case OutputSourceRecordStreamStdout:
 		return true
 	default:
 		return false
@@ -119,13 +215,13 @@ func (e SourceProcessingStatus) Valid() bool {
 
 // Defines values for SourceRecordEnvelopeVersion.
 const (
-	SourceEnvelopeVersion2 SourceRecordEnvelopeVersion = 2
+	SourceRecordEnvelopeVersionSourceEnvelopeVersion2 SourceRecordEnvelopeVersion = 2
 )
 
 // Valid indicates whether the value is a known member of the SourceRecordEnvelopeVersion enum.
 func (e SourceRecordEnvelopeVersion) Valid() bool {
 	switch e {
-	case SourceEnvelopeVersion2:
+	case SourceRecordEnvelopeVersionSourceEnvelopeVersion2:
 		return true
 	default:
 		return false
@@ -134,22 +230,22 @@ func (e SourceRecordEnvelopeVersion) Valid() bool {
 
 // Defines values for SourceRecordSource.
 const (
-	Claude   SourceRecordSource = "claude"
-	Codex    SourceRecordSource = "codex"
-	Temporal SourceRecordSource = "temporal"
-	Worker   SourceRecordSource = "worker"
+	SourceRecordSourceClaude   SourceRecordSource = "claude"
+	SourceRecordSourceCodex    SourceRecordSource = "codex"
+	SourceRecordSourceTemporal SourceRecordSource = "temporal"
+	SourceRecordSourceWorker   SourceRecordSource = "worker"
 )
 
 // Valid indicates whether the value is a known member of the SourceRecordSource enum.
 func (e SourceRecordSource) Valid() bool {
 	switch e {
-	case Claude:
+	case SourceRecordSourceClaude:
 		return true
-	case Codex:
+	case SourceRecordSourceCodex:
 		return true
-	case Temporal:
+	case SourceRecordSourceTemporal:
 		return true
-	case Worker:
+	case SourceRecordSourceWorker:
 		return true
 	default:
 		return false
@@ -158,37 +254,16 @@ func (e SourceRecordSource) Valid() bool {
 
 // Defines values for SourceRecordStream.
 const (
-	Stderr SourceRecordStream = "stderr"
-	Stdout SourceRecordStream = "stdout"
+	SourceRecordStreamStderr SourceRecordStream = "stderr"
+	SourceRecordStreamStdout SourceRecordStream = "stdout"
 )
 
 // Valid indicates whether the value is a known member of the SourceRecordStream enum.
 func (e SourceRecordStream) Valid() bool {
 	switch e {
-	case Stderr:
+	case SourceRecordStreamStderr:
 		return true
-	case Stdout:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for TemporalExecutionCollectionStatus.
-const (
-	Collecting  TemporalExecutionCollectionStatus = "collecting"
-	Complete    TemporalExecutionCollectionStatus = "complete"
-	Unavailable TemporalExecutionCollectionStatus = "unavailable"
-)
-
-// Valid indicates whether the value is a known member of the TemporalExecutionCollectionStatus enum.
-func (e TemporalExecutionCollectionStatus) Valid() bool {
-	switch e {
-	case Collecting:
-		return true
-	case Complete:
-		return true
-	case Unavailable:
+	case SourceRecordStreamStdout:
 		return true
 	default:
 		return false
@@ -197,18 +272,15 @@ func (e TemporalExecutionCollectionStatus) Valid() bool {
 
 // ActivityAttempt defines model for ActivityAttempt.
 type ActivityAttempt struct {
-	Attempt int64 `json:"attempt"`
-
-	// Details Any JSON value; preserve original numeric precision in generated Go types.
-	Details             *JSONValue `json:"details,omitempty"`
-	Id                  string     `json:"id"`
-	Operation           *string    `json:"operation,omitempty"`
-	Phase               *string    `json:"phase,omitempty"`
-	State               string     `json:"state"`
-	StepId              *string    `json:"step_id,omitempty"`
-	TemporalExecutionId string     `json:"temporal_execution_id"`
-	Visit               *int64     `json:"visit,omitempty"`
-	WorkerId            *string    `json:"worker_id,omitempty"`
+	Attempt   int64   `json:"attempt"`
+	Id        string  `json:"id"`
+	Operation *string `json:"operation,omitempty"`
+	Phase     *string `json:"phase,omitempty"`
+	State     string  `json:"state"`
+	StepId    *string `json:"step_id,omitempty"`
+	Visit     *int64  `json:"visit,omitempty"`
+	VisitId   *string `json:"visit_id,omitempty"`
+	WorkerId  *string `json:"worker_id,omitempty"`
 
 	// WorkerObserved Worker capture independently identifies an attempt; execution completion is a separate observed fact.
 	WorkerObserved bool `json:"worker_observed"`
@@ -216,20 +288,23 @@ type ActivityAttempt struct {
 
 // AgentSession defines model for AgentSession.
 type AgentSession struct {
-	AttemptId           *string      `json:"attempt_id,omitempty"`
-	CaptureComplete     bool         `json:"capture_complete"`
-	Diagnostic          *string      `json:"diagnostic,omitempty"`
-	ExecutionId         string       `json:"execution_id"`
-	Id                  string       `json:"id"`
-	Model               SessionModel `json:"model"`
-	State               string       `json:"state"`
-	StepId              *string      `json:"step_id,omitempty"`
-	TemporalExecutionId *string      `json:"temporal_execution_id,omitempty"`
-	Usage               TokenUsage   `json:"usage"`
-	Visit               *int64       `json:"visit,omitempty"`
-	WorkerId            *string      `json:"worker_id,omitempty"`
-	WorkerRevision      *string      `json:"worker_revision,omitempty"`
+	AttemptId      *string                   `json:"attempt_id,omitempty"`
+	CaptureStatus  AgentSessionCaptureStatus `json:"capture_status"`
+	Diagnostic     *string                   `json:"diagnostic,omitempty"`
+	ExecutionId    string                    `json:"execution_id"`
+	Id             string                    `json:"id"`
+	Model          SessionModel              `json:"model"`
+	State          string                    `json:"state"`
+	StepId         *string                   `json:"step_id,omitempty"`
+	Usage          TokenUsage                `json:"usage"`
+	Visit          *int64                    `json:"visit,omitempty"`
+	VisitId        *string                   `json:"visit_id,omitempty"`
+	WorkerId       *string                   `json:"worker_id,omitempty"`
+	WorkerRevision *string                   `json:"worker_revision,omitempty"`
 }
+
+// AgentSessionCaptureStatus defines model for AgentSession.CaptureStatus.
+type AgentSessionCaptureStatus string
 
 // ArtifactReference defines model for ArtifactReference.
 type ArtifactReference struct {
@@ -280,22 +355,22 @@ type Event struct {
 	OccurredAt  *time.Time `json:"occurred_at,omitempty"`
 
 	// Payload Any JSON value; preserve original numeric precision in generated Go types.
-	Payload             JSONValue `json:"payload"`
-	RawOutput           bool      `json:"raw_output"`
-	ReceivedAt          time.Time `json:"received_at"`
-	SessionId           *string   `json:"session_id,omitempty"`
-	Source              string    `json:"source"`
-	SourceRecordId      string    `json:"source_record_id"`
-	SourceSequence      int64     `json:"source_sequence"`
-	SpanId              *string   `json:"span_id,omitempty"`
-	StepId              *string   `json:"step_id,omitempty"`
-	TemporalExecutionId *string   `json:"temporal_execution_id,omitempty"`
-	TraceId             *string   `json:"trace_id,omitempty"`
-	TransformVersion    int       `json:"transform_version"`
-	Type                string    `json:"type"`
-	Visit               *int64    `json:"visit,omitempty"`
-	WorkerId            *string   `json:"worker_id,omitempty"`
-	WorkerRevision      *string   `json:"worker_revision,omitempty"`
+	Payload          JSONValue `json:"payload"`
+	RawOutput        bool      `json:"raw_output"`
+	ReceivedAt       time.Time `json:"received_at"`
+	SessionId        *string   `json:"session_id,omitempty"`
+	Source           string    `json:"source"`
+	SourceRecordId   string    `json:"source_record_id"`
+	SourceSequence   int64     `json:"source_sequence"`
+	SpanId           *string   `json:"span_id,omitempty"`
+	StepId           *string   `json:"step_id,omitempty"`
+	TraceId          *string   `json:"trace_id,omitempty"`
+	TransformVersion int       `json:"transform_version"`
+	Type             string    `json:"type"`
+	Visit            *int64    `json:"visit,omitempty"`
+	VisitId          *string   `json:"visit_id,omitempty"`
+	WorkerId         *string   `json:"worker_id,omitempty"`
+	WorkerRevision   *string   `json:"worker_revision,omitempty"`
 }
 
 // EventBatch defines model for EventBatch.
@@ -318,8 +393,6 @@ type EventReceipt struct {
 
 // Execution defines model for Execution.
 type Execution struct {
-	// AcceptedSnapshot Any JSON value; preserve original numeric precision in generated Go types.
-	AcceptedSnapshot  *JSONValue         `json:"accepted_snapshot,omitempty"`
 	ClosedAt          *time.Time         `json:"closed_at,omitempty"`
 	Error             *string            `json:"error,omitempty"`
 	ExecutionId       string             `json:"execution_id"`
@@ -338,13 +411,18 @@ type Execution struct {
 
 // ExecutionDetail defines model for ExecutionDetail.
 type ExecutionDetail struct {
-	Attempts           []ActivityAttempt   `json:"attempts"`
-	Execution          Execution           `json:"execution"`
-	Processing         ProcessingSummary   `json:"processing"`
-	Sessions           []AgentSession      `json:"sessions"`
-	TemporalExecutions []TemporalExecution `json:"temporal_executions"`
-	Visits             []StepVisit         `json:"visits"`
+	Attempts          []ActivityAttempt                `json:"attempts"`
+	CurrentVisitId    *string                          `json:"current_visit_id,omitempty"`
+	Execution         Execution                        `json:"execution"`
+	ObservationStatus ExecutionDetailObservationStatus `json:"observation_status"`
+	PendingOperations []PendingOperation               `json:"pending_operations"`
+	Processing        ProcessingSummary                `json:"processing"`
+	Sessions          []AgentSession                   `json:"sessions"`
+	Visits            []StepVisit                      `json:"visits"`
 }
+
+// ExecutionDetailObservationStatus defines model for ExecutionDetail.ObservationStatus.
+type ExecutionDetailObservationStatus string
 
 // ExecutionPage defines model for ExecutionPage.
 type ExecutionPage struct {
@@ -409,6 +487,38 @@ type Invocation struct {
 // JSONValue Any JSON value; preserve original numeric precision in generated Go types.
 type JSONValue = json.RawMessage
 
+// OutputSourceRecord defines model for OutputSourceRecord.
+type OutputSourceRecord struct {
+	AttemptId       *string                           `json:"attempt_id,omitempty"`
+	Body            SourceBody                        `json:"body"`
+	CapturedAt      time.Time                         `json:"captured_at"`
+	EnvelopeVersion OutputSourceRecordEnvelopeVersion `json:"envelope_version"`
+	ExecutionId     string                            `json:"execution_id"`
+	Format          string                            `json:"format"`
+	FormatVersion   string                            `json:"format_version"`
+	Id              string                            `json:"id"`
+	Sequence        int64                             `json:"sequence"`
+	SessionId       *string                           `json:"session_id,omitempty"`
+	Source          OutputSourceRecordSource          `json:"source"`
+	SpanId          *string                           `json:"span_id,omitempty"`
+	StepId          *string                           `json:"step_id,omitempty"`
+	Stream          *OutputSourceRecordStream         `json:"stream,omitempty"`
+	TraceId         *string                           `json:"trace_id,omitempty"`
+	Visit           *int64                            `json:"visit,omitempty"`
+	VisitId         *string                           `json:"visit_id,omitempty"`
+	WorkerId        *string                           `json:"worker_id,omitempty"`
+	WorkerRevision  *string                           `json:"worker_revision,omitempty"`
+}
+
+// OutputSourceRecordEnvelopeVersion defines model for OutputSourceRecord.EnvelopeVersion.
+type OutputSourceRecordEnvelopeVersion int
+
+// OutputSourceRecordSource defines model for OutputSourceRecord.Source.
+type OutputSourceRecordSource string
+
+// OutputSourceRecordStream defines model for OutputSourceRecord.Stream.
+type OutputSourceRecordStream string
+
 // PendingOperation defines model for PendingOperation.
 type PendingOperation struct {
 	Attempt         int64                 `json:"attempt"`
@@ -419,6 +529,7 @@ type PendingOperation struct {
 	State           PendingOperationState `json:"state"`
 	StepId          string                `json:"step_id"`
 	Visit           int64                 `json:"visit"`
+	VisitId         string                `json:"visit_id"`
 }
 
 // PendingOperationState defines model for PendingOperation.State.
@@ -524,8 +635,8 @@ type SourceRecordStream string
 
 // SourceRecordDetail defines model for SourceRecordDetail.
 type SourceRecordDetail struct {
-	Processing SourceProcessing `json:"processing"`
-	Record     SourceRecord     `json:"record"`
+	Processing SourceProcessing   `json:"processing"`
+	Record     OutputSourceRecord `json:"record"`
 }
 
 // StepResult defines model for StepResult.
@@ -537,16 +648,16 @@ type StepResult struct {
 
 // StepVisit defines model for StepVisit.
 type StepVisit struct {
+	Id        string `json:"id"`
 	Operation string `json:"operation"`
 
 	// Result Any JSON value; preserve original numeric precision in generated Go types.
-	Result              *JSONValue `json:"result,omitempty"`
-	State               string     `json:"state"`
-	StepId              string     `json:"step_id"`
-	TemporalExecutionId string     `json:"temporal_execution_id"`
-	Visit               int64      `json:"visit"`
-	WorkerId            string     `json:"worker_id"`
-	WorkerRevision      *string    `json:"worker_revision,omitempty"`
+	Result         *JSONValue `json:"result,omitempty"`
+	State          string     `json:"state"`
+	StepId         string     `json:"step_id"`
+	Visit          int64      `json:"visit"`
+	WorkerId       string     `json:"worker_id"`
+	WorkerRevision *string    `json:"worker_revision,omitempty"`
 }
 
 // Submission defines model for Submission.
@@ -555,26 +666,6 @@ type Submission struct {
 	PlanId      string `json:"plan_id"`
 	StatusUrl   string `json:"status_url"`
 }
-
-// TemporalExecution defines model for TemporalExecution.
-type TemporalExecution struct {
-	ClosedAt         *time.Time                        `json:"closed_at,omitempty"`
-	CollectionError  *string                           `json:"collection_error,omitempty"`
-	CollectionStatus TemporalExecutionCollectionStatus `json:"collection_status"`
-	ExecutionId      string                            `json:"execution_id"`
-
-	// PendingOperations Most recently observed progress for pending workflow operations; omitted when unavailable.
-	PendingOperations *[]PendingOperation `json:"pending_operations,omitempty"`
-	StartedAt         *time.Time          `json:"started_at,omitempty"`
-	State             string              `json:"state"`
-
-	// Temporal Opaque original-source diagnostic metadata. Not used by application clients to determine execution state.
-	Temporal            *TemporalReference `json:"temporal,omitempty"`
-	TemporalExecutionId string             `json:"temporal_execution_id"`
-}
-
-// TemporalExecutionCollectionStatus defines model for TemporalExecution.CollectionStatus.
-type TemporalExecutionCollectionStatus string
 
 // TemporalReference Opaque original-source diagnostic metadata. Not used by application clients to determine execution state.
 type TemporalReference = json.RawMessage
@@ -887,7 +978,7 @@ type ClientInterface interface {
 
 	// IngestEventsWithBody Accept a batch of captured events
 	//
-	// Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
+	// Internal worker ingestion contract. Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -896,7 +987,7 @@ type ClientInterface interface {
 
 	// IngestEvents Accept a batch of captured events
 	//
-	// Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
+	// Internal worker ingestion contract. Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -984,14 +1075,14 @@ type ClientInterface interface {
 	// Corresponds with GET /api/executions/{id}/detail (the `GetExecutionDetail` operationId).
 	GetExecutionDetail(ctx context.Context, id ExecutionID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetExecutionEvents Read a page of recorded output and timeline events
+	// GetExecutionEvents Read a page of recorded agent output
 	//
 	// Corresponds with GET /api/executions/{id}/events (the `GetExecutionEvents` operationId).
 	GetExecutionEvents(ctx context.Context, id ExecutionID, params *GetExecutionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// StreamExecutionEvents Stream committed output and timeline events with cursor resume
+	// StreamExecutionEvents Stream application state and agent output with cursor resume
 	//
-	// SSE frames use id: <persisted cursor>, event: events, and data: <Event JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
+	// One SSE connection multiplexes execution-state frames containing ExecutionDetail snapshots and agent-output frames containing Event. A fresh state snapshot is sent on every connection and changed snapshots are coalesced during polling of committed state. Only agent-output frames set id to the persisted output cursor. Resume output strictly after Last-Event-ID (or cursor when absent). Snapshot frames never advance the output cursor. Heartbeat comments every 15 seconds; slow readers disconnect.
 	//
 	// Corresponds with GET /api/executions/{id}/events/stream (the `StreamExecutionEvents` operationId).
 	StreamExecutionEvents(ctx context.Context, id ExecutionID, params *StreamExecutionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1020,7 +1111,7 @@ type ClientInterface interface {
 
 // IngestEventsWithBody Accept a batch of captured events
 //
-// Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
+// Internal worker ingestion contract. Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 //
 // Takes any type of body and a specified content type.
 //
@@ -1039,7 +1130,7 @@ func (c *Client) IngestEventsWithBody(ctx context.Context, contentType string, b
 
 // IngestEvents Accept a batch of captured events
 //
-// Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
+// Internal worker ingestion contract. Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -1217,7 +1308,7 @@ func (c *Client) GetExecutionDetail(ctx context.Context, id ExecutionID, reqEdit
 	return c.Client.Do(req)
 }
 
-// GetExecutionEvents Read a page of recorded output and timeline events
+// GetExecutionEvents Read a page of recorded agent output
 //
 // Corresponds with GET /api/executions/{id}/events (the `GetExecutionEvents` operationId).
 func (c *Client) GetExecutionEvents(ctx context.Context, id ExecutionID, params *GetExecutionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -1232,9 +1323,9 @@ func (c *Client) GetExecutionEvents(ctx context.Context, id ExecutionID, params 
 	return c.Client.Do(req)
 }
 
-// StreamExecutionEvents Stream committed output and timeline events with cursor resume
+// StreamExecutionEvents Stream application state and agent output with cursor resume
 //
-// SSE frames use id: <persisted cursor>, event: events, and data: <Event JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
+// One SSE connection multiplexes execution-state frames containing ExecutionDetail snapshots and agent-output frames containing Event. A fresh state snapshot is sent on every connection and changed snapshots are coalesced during polling of committed state. Only agent-output frames set id to the persisted output cursor. Resume output strictly after Last-Event-ID (or cursor when absent). Snapshot frames never advance the output cursor. Heartbeat comments every 15 seconds; slow readers disconnect.
 //
 // Corresponds with GET /api/executions/{id}/events/stream (the `StreamExecutionEvents` operationId).
 func (c *Client) StreamExecutionEvents(ctx context.Context, id ExecutionID, params *StreamExecutionEventsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2192,7 +2283,7 @@ type ClientWithResponsesInterface interface {
 
 	// IngestEventsWithBodyWithResponse Accept a batch of captured events
 	//
-	// Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
+	// Internal worker ingestion contract. Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -2201,7 +2292,7 @@ type ClientWithResponsesInterface interface {
 
 	// IngestEventsWithResponse Accept a batch of captured events
 	//
-	// Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
+	// Internal worker ingestion contract. Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -2301,16 +2392,16 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/executions/{id}/detail (the `GetExecutionDetail` operationId).
 	GetExecutionDetailWithResponse(ctx context.Context, id ExecutionID, reqEditors ...RequestEditorFn) (*GetExecutionDetailResponse, error)
 
-	// GetExecutionEventsWithResponse Read a page of recorded output and timeline events
+	// GetExecutionEventsWithResponse Read a page of recorded agent output
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /api/executions/{id}/events (the `GetExecutionEvents` operationId).
 	GetExecutionEventsWithResponse(ctx context.Context, id ExecutionID, params *GetExecutionEventsParams, reqEditors ...RequestEditorFn) (*GetExecutionEventsResponse, error)
 
-	// StreamExecutionEventsWithResponse Stream committed output and timeline events with cursor resume
+	// StreamExecutionEventsWithResponse Stream application state and agent output with cursor resume
 	//
-	// SSE frames use id: <persisted cursor>, event: events, and data: <Event JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
+	// One SSE connection multiplexes execution-state frames containing ExecutionDetail snapshots and agent-output frames containing Event. A fresh state snapshot is sent on every connection and changed snapshots are coalesced during polling of committed state. Only agent-output frames set id to the persisted output cursor. Resume output strictly after Last-Event-ID (or cursor when absent). Snapshot frames never advance the output cursor. Heartbeat comments every 15 seconds; slow readers disconnect.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -3302,7 +3393,7 @@ func (r GetServiceInfoResponse) ContentType() string {
 
 // IngestEventsWithBodyWithResponse Accept a batch of captured events
 //
-// Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
+// Internal worker ingestion contract. Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -3317,7 +3408,7 @@ func (c *ClientWithResponses) IngestEventsWithBodyWithResponse(ctx context.Conte
 
 // IngestEventsWithResponse Accept a batch of captured events
 //
-// Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
+// Internal worker ingestion contract. Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -3471,7 +3562,7 @@ func (c *ClientWithResponses) GetExecutionDetailWithResponse(ctx context.Context
 	return ParseGetExecutionDetailResponse(rsp)
 }
 
-// GetExecutionEventsWithResponse Read a page of recorded output and timeline events
+// GetExecutionEventsWithResponse Read a page of recorded agent output
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -3484,9 +3575,9 @@ func (c *ClientWithResponses) GetExecutionEventsWithResponse(ctx context.Context
 	return ParseGetExecutionEventsResponse(rsp)
 }
 
-// StreamExecutionEventsWithResponse Stream committed output and timeline events with cursor resume
+// StreamExecutionEventsWithResponse Stream application state and agent output with cursor resume
 //
-// SSE frames use id: <persisted cursor>, event: events, and data: <Event JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.
+// One SSE connection multiplexes execution-state frames containing ExecutionDetail snapshots and agent-output frames containing Event. A fresh state snapshot is sent on every connection and changed snapshots are coalesced during polling of committed state. Only agent-output frames set id to the persisted output cursor. Resume output strictly after Last-Event-ID (or cursor when absent). Snapshot frames never advance the output cursor. Heartbeat comments every 15 seconds; slow readers disconnect.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -4336,10 +4427,10 @@ type ServerInterface interface {
 	// GetExecutionDetail Read recorded step visits, attempts and agent sessions
 	// (GET /api/executions/{id}/detail)
 	GetExecutionDetail(w http.ResponseWriter, r *http.Request, id ExecutionID)
-	// GetExecutionEvents Read a page of recorded output and timeline events
+	// GetExecutionEvents Read a page of recorded agent output
 	// (GET /api/executions/{id}/events)
 	GetExecutionEvents(w http.ResponseWriter, r *http.Request, id ExecutionID, params GetExecutionEventsParams)
-	// StreamExecutionEvents Stream committed output and timeline events with cursor resume
+	// StreamExecutionEvents Stream application state and agent output with cursor resume
 	// (GET /api/executions/{id}/events/stream)
 	StreamExecutionEvents(w http.ResponseWriter, r *http.Request, id ExecutionID, params StreamExecutionEventsParams)
 
@@ -6251,10 +6342,10 @@ type StrictServerInterface interface {
 	// GetExecutionDetail Read recorded step visits, attempts and agent sessions
 	// (GET /api/executions/{id}/detail)
 	GetExecutionDetail(ctx context.Context, request GetExecutionDetailRequestObject) (GetExecutionDetailResponseObject, error)
-	// GetExecutionEvents Read a page of recorded output and timeline events
+	// GetExecutionEvents Read a page of recorded agent output
 	// (GET /api/executions/{id}/events)
 	GetExecutionEvents(ctx context.Context, request GetExecutionEventsRequestObject) (GetExecutionEventsResponseObject, error)
-	// StreamExecutionEvents Stream committed output and timeline events with cursor resume
+	// StreamExecutionEvents Stream application state and agent output with cursor resume
 	// (GET /api/executions/{id}/events/stream)
 	StreamExecutionEvents(ctx context.Context, request StreamExecutionEventsRequestObject) (StreamExecutionEventsResponseObject, error)
 
@@ -6722,105 +6813,106 @@ func (sh *strictHandler) GetServiceInfo(w http.ResponseWriter, r *http.Request) 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"Sa0vfnd19/8DAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

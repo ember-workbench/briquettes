@@ -2,9 +2,10 @@
 
 Research date: 2026-10-21. Read-only source review; no external code installed or executed.
 
-Status: Evaluation complete; adoption declined for this change. The user chose to retain our own parser and transforms for now.
-The evaluation recommendation below records an option, not an instruction to add this dependency. The
-[approved design](../superpowers/specs/2026-10-21-http-event-isolation-design.md) governs implementation.
+Status: evaluation complete; adoption declined. The application retains its own
+provider transforms. This review records findings for the pinned versions below;
+it is evidence for reconsidering the dependency, not a current adoption recommendation.
+See [the architecture guide](../how-it-works.md) for the implemented boundary.
 
 ## Finding
 

@@ -67,10 +67,9 @@ export function renderStructured(doc, value) {
   }
   return build(value);
 }
-export function visitPresentation(progress, visit) {
-  const matches = progress?.step === visit.step_id && progress?.visit === visit.visit;
-  const state = visit.state ?? (matches ? progress.stage : "waiting");
-  const current = state === "running" || state === "queued";
+export function visitPresentation(currentVisitID, visit) {
+  const state = visit.state ?? "waiting";
+  const current = Boolean(currentVisitID && visit.id === currentVisitID);
   return {current, icon: current ? "◉" : state === "completed" ? "✓" :
     ["failed", "canceled", "timed_out", "terminated"].includes(state) ? "×" : "○"};
 }
@@ -118,28 +117,28 @@ export function render(root, state, actions) {
   get("list-message").textContent = state.listMessage;
   get("execution-count").textContent = String(state.executions.size).padStart(2, "0");
   const executions = sortedExecutions(state),
-    jobKey = JSON.stringify([state.executionId, executions]);
-  if (get("executions").dataset.version !== jobKey) {
+    executionKey = JSON.stringify([state.executionId, executions]);
+  if (get("executions").dataset.version !== executionKey) {
     const fragment = doc.createDocumentFragment();
-    for (const job of executions) {
+    for (const execution of executions) {
       const button = node("button", "execution");
       button.type = "button";
-      button.setAttribute("aria-pressed", String(job.execution_id === state.executionId));
+      button.setAttribute("aria-pressed", String(execution.execution_id === state.executionId));
       const top = node("span", "execution-top");
-      top.append(node("span", "execution-id", job.execution_id));
-      const dot = node("span", "dot " + (job.state ?? "unknown"));
-      dot.setAttribute("aria-label", job.state ?? "unknown");
+      top.append(node("span", "execution-id", execution.execution_id));
+      const dot = node("span", "dot " + (execution.state ?? "unknown"));
+      dot.setAttribute("aria-label", execution.state ?? "unknown");
       top.append(dot);
       button.append(
-        node("span", "execution-title", job.accepted_snapshot?.inputs?.task_title ?? job.accepted_snapshot?.inputs?.task ?? job.workflow ?? "Workflow unknown"),
+        node("span", "execution-title", execution.workflow ?? "Workflow unknown"),
         top,
-        node("span", "execution-time", `${job.state} · ${time(job.started_at)}`),
+        node("span", "execution-time", `${execution.state} · ${time(execution.started_at)}`),
       );
-      button.onclick = () => actions.selectExecution(state.repository, job.execution_id);
+      button.onclick = () => actions.selectExecution(state.repository, execution.execution_id);
       fragment.append(button);
     }
     get("executions").replaceChildren(fragment);
-    get("executions").dataset.version = jobKey;
+    get("executions").dataset.version = executionKey;
   }
   const detail = state.detail,
     current = state.status,
@@ -148,13 +147,9 @@ export function render(root, state, actions) {
   get("workflow").textContent =
     recorded?.workflow ??
     progress?.workflow ??
-    (state.executionId ? "Workflow execution" : "Select a execution");
-  const taskInputs =
-    recorded?.accepted_snapshot?.inputs ??
-    state.executions.get(state.executionId)?.accepted_snapshot?.inputs ??
-    {};
+    (state.executionId ? "Workflow execution" : "Select an execution");
   get("title").textContent = state.executionId
-    ? taskInputs.task_title || taskInputs.task || "Workflow execution"
+    ? recorded?.workflow || "Workflow execution"
     : "Your workflow activity, live.";
   const status = current?.state;
   get("status").hidden = !state.executionId;
@@ -174,139 +169,115 @@ export function render(root, state, actions) {
     .join(" · ");
   get("workflow-panel").hidden = !state.executionId;
   get("observed").textContent = detail
-    ? "Recorded detail loaded · " + time(state.detailObservedAt)
+    ? `${detail.observation_status ?? "collecting"} · ${time(state.detailObservedAt)}`
     : "Waiting for recorded state";
   const pipeline = get("pipeline");
-  pipeline.replaceChildren();
-  pipeline.setAttribute("aria-busy", String(!detail && !progress));
-  const visits = detail?.visits ?? [];
-  const temporalExecutions = detail?.temporal_executions ?? [];
-  const activeExecution = temporalExecutions.at(-1)?.temporal_execution_id;
-  const executionGroups = new Map(temporalExecutions.map((e, i) => [e.temporal_execution_id, { ...e, number: i + 1 }]));
-  const groupIDs = new Set(visits.map(v => v.temporal_execution_id).filter(Boolean));
-  if (progress && activeExecution) groupIDs.add(activeExecution);
-  const showGroups = groupIDs.size > 1;
-  let lastExecution = null;
-  const appendVisit = (visit, view) => {
-    if (showGroups && visit.temporal_execution_id !== lastExecution) {
-      const execution = executionGroups.get(visit.temporal_execution_id);
-      const label = node("span", "visit-execution", execution
-        ? `Temporal execution ${execution.number} · ${execution.state}`
-        : "Execution");
-      label.title = visit.temporal_execution_id ?? "";
-      pipeline.append(label);
-      lastExecution = visit.temporal_execution_id;
+  const workflowSignature = JSON.stringify([state.revision, detail, progress]);
+  if (pipeline.dataset.signature !== workflowSignature) {
+    pipeline.replaceChildren();
+    pipeline.setAttribute("aria-busy", String(!detail && !progress));
+    const visits = detail?.visits ?? [];
+    for (const visit of visits) {
+      const view = visitPresentation(detail?.current_visit_id, visit);
+      const step = node("div", "step" + (view.current ? " current" : ""));
+      step.append(
+        node("span", "step-icon", view.icon),
+        node("span", "", `${visit.step_id} · visit ${visit.visit}`),
+      );
+      pipeline.append(step);
     }
-    const step = node("div", "step" + (view.current ? " current" : ""));
-    step.append(
-      node("span", "step-icon", view.icon),
-      node("span", "", `${visit.step_id} · visit ${visit.visit}`),
-    );
-    pipeline.append(step);
-  };
-  for (const visit of visits) {
-    const currentProgress = !visit.temporal_execution_id || !activeExecution || visit.temporal_execution_id === activeExecution
-      ? progress : null;
-    appendVisit(visit, visitPresentation(currentProgress, visit));
-  }
-  if (progress && !visits.some(v =>
-    v.step_id === progress.step && v.visit === progress.visit &&
-    (!activeExecution || v.temporal_execution_id === activeExecution))) {
-    const visit = { temporal_execution_id: activeExecution, step_id: progress.step || progress.stage, visit: progress.visit };
-    appendVisit(visit, visitPresentation(progress, visit));
-  }
-  if (!pipeline.childNodes.length) {
-    const placeholder = node("div", "step");
-    placeholder.append(
-      node("span", "step-icon", "○"),
-      node("span", "", detail ? "No step visits recorded yet." : "Loading step visits…"),
-    );
-    pipeline.append(placeholder);
-  }
-  const activity = get("activity"),
-    openExecutions = new Set(
-      [...activity.querySelectorAll("details[open]")].map(
-        (d) => d.dataset.execution,
-      ),
-    );
-  activity.replaceChildren();
-  if (progress)
-    activity.append(
-      node(
-        "div",
-        "",
-        `${progress.stage} / ${progress.worker || "Worker unknown"} / visit ${progress.visit}`,
-      ),
-    );
-  for (const execution of detail?.temporal_executions ?? []) {
-    const executionDetails = node("details", "");
-    executionDetails.dataset.execution = execution.temporal_execution_id;
-    executionDetails.open = openExecutions.has(execution.temporal_execution_id);
-    executionDetails.append(
-      node(
-        "summary",
-        "",
-        `Temporal execution ${execution.temporal_execution_id} · ${execution.state} · ${execution.collection_status}`,
-      ),
-    );
-    if (execution.temporal?.run_id) executionDetails.append(node("p", "", "Temporal Run ID: " + execution.temporal.run_id));
-    for (const attempt of (detail.attempts ?? []).filter(
-      (a) => a.temporal_execution_id === execution.temporal_execution_id,
-    ))
-      executionDetails.append(
-        node(
-          "p",
-          "",
-          `${attempt.operation || attempt.step_id || "Operation"}${attempt.phase ? " / " + attempt.phase : ""} · attempt ${attempt.attempt} · ${attempt.state}${attempt.worker_observed ? " · worker observed" : ""}`,
+    if (!pipeline.childNodes.length) {
+      const placeholder = node("div", "step");
+      placeholder.append(
+        node("span", "step-icon", "○"),
+        node("span", "", detail ? "No step visits recorded yet." : "Loading step visits…"),
+      );
+      pipeline.append(placeholder);
+    }
+    const activity = get("activity"),
+      openVisits = new Set(
+        [...activity.querySelectorAll("details[open]")].map(
+          (d) => d.dataset.visit,
         ),
       );
-    for (const session of (detail.sessions ?? []).filter(
-      (s) => s.temporal_execution_id === execution.temporal_execution_id,
-    )) {
-      const model = session.model ?? {};
-      const labels = [session.worker_id || "Agent"];
-      if (session.step_id) labels.push(session.step_id);
-      if (session.visit != null) labels.push(`visit ${session.visit}`);
-      if (model.backend) labels.push(model.backend);
-      labels.push(`Requested model: ${model.requested_model || "unknown"}`);
-      if (model.reasoning_effort)
-        labels.push(`Reasoning effort: ${model.reasoning_effort}`);
-      if (model.reported_model)
-        labels.push(`Reported model: ${model.reported_model}`);
-      executionDetails.append(node("p", "", labels.join(" · ")));
-    }
-    for (const pending of execution.pending_operations ?? [])
-      executionDetails.append(
+    activity.replaceChildren();
+    if (progress)
+      activity.append(
         node(
-          "p",
+          "div",
           "",
-          `${pending.operation}${pending.phase ? " / " + pending.phase : ""} · attempt ${pending.attempt} · ${pending.state} · snapshot ${time(pending.observed_at)}`,
+          `${progress.stage} / ${progress.worker || "Worker unknown"} / visit ${progress.visit}`,
         ),
       );
-    activity.append(executionDetails);
-  }
-  const warnings = [];
-  for (const e of detail?.temporal_executions ?? [])
-    if (e.collection_status === "unavailable" || e.collection_error)
-      warnings.push(
-        `Temporal execution ${e.temporal_execution_id}: ${e.collection_status}${e.collection_error ? " · " + e.collection_error : ""}`,
+    for (const visit of visits) {
+      const visitDetails = node("details", "");
+      visitDetails.dataset.visit = visit.id;
+      visitDetails.open = openVisits.has(visit.id);
+      visitDetails.append(
+        node(
+          "summary",
+          "",
+          `${visit.step_id} · visit ${visit.visit} · ${visit.state}`,
+        ),
       );
-  const processing = detail?.processing;
-  if (processing?.pending)
-    warnings.push(`${processing.pending} records awaiting processing`);
-  if (processing?.failed)
-    warnings.push(`${processing.failed} records failed processing`);
-  if (processing?.unsupported)
-    warnings.push(
-      `${processing.unsupported} records have unsupported interpretation`,
-    );
-  for (const session of detail?.sessions ?? []) {
-    if (session.capture_complete === false)
+      for (const attempt of (detail.attempts ?? []).filter(
+        (a) => a.visit_id === visit.id,
+      ))
+        visitDetails.append(
+          node(
+            "p",
+            "",
+            `${attempt.operation || attempt.step_id || "Operation"}${attempt.phase ? " / " + attempt.phase : ""} · attempt ${attempt.attempt} · ${attempt.state}${attempt.worker_observed ? " · worker observed" : ""}`,
+          ),
+        );
+      for (const session of (detail.sessions ?? []).filter(
+        (s) => s.visit_id === visit.id,
+      )) {
+        const model = session.model ?? {};
+        const labels = [`Session ${session.id}`, session.worker_id || "Agent"];
+        if (session.state) labels.push(session.state);
+        if (session.step_id) labels.push(session.step_id);
+        if (session.visit != null) labels.push(`visit ${session.visit}`);
+        if (model.backend) labels.push(model.backend);
+        labels.push(`Requested model: ${model.requested_model || "unknown"}`);
+        if (model.reasoning_effort)
+          labels.push(`Reasoning effort: ${model.reasoning_effort}`);
+        if (model.reported_model)
+          labels.push(`Reported model: ${model.reported_model}`);
+        visitDetails.append(node("p", "", labels.join(" · ")));
+      }
+      for (const pending of (detail.pending_operations ?? []).filter(p => p.visit_id === visit.id))
+        visitDetails.append(
+          node(
+            "p",
+            "",
+            `${pending.operation}${pending.phase ? " / " + pending.phase : ""} · attempt ${pending.attempt} · ${pending.state} · snapshot ${time(pending.observed_at)}`,
+          ),
+        );
+      activity.append(visitDetails);
+    }
+    const warnings = [];
+    if (detail?.observation_status === "incomplete")
+      warnings.push("Execution observation is incomplete. Recorded activity may have gaps.");
+    get("execution-state-json").textContent = detail ? JSON.stringify(detail, null, 2) : "Waiting for execution state";
+    const processing = detail?.processing;
+    if (processing?.pending)
+      warnings.push(`${processing.pending} records awaiting processing`);
+    if (processing?.failed)
+      warnings.push(`${processing.failed} records failed processing`);
+    if (processing?.unsupported)
       warnings.push(
-        `Session ${session.id}: capture incomplete${session.diagnostic ? " · " + session.diagnostic : ""}`,
+        `${processing.unsupported} records have unsupported interpretation`,
       );
+    for (const session of detail?.sessions ?? []) {
+      if (session.capture_status === "incomplete")
+        warnings.push(
+          `Session ${session.id}: capture incomplete${session.diagnostic ? " · " + session.diagnostic : ""}`,
+        );
+    }
+    get("detail-warnings").textContent = warnings.join(" · ");
+    pipeline.dataset.signature = workflowSignature;
   }
-  get("detail-warnings").textContent = warnings.join(" · ");
   get("collection").textContent = state.executionId
     ? "Recorded workflow activity"
     : "Recorded workflow output";
@@ -345,7 +316,7 @@ export function render(root, state, actions) {
     button.setAttribute("aria-selected", String(tab.id === state.selectedAgentTab));
     button.tabIndex = tab.id === state.selectedAgentTab ? 0 : -1;
     button.dataset.state = tab.state;
-    button.title = `${tab.workerID} · ${tab.stepID} · visit ${tab.visit} · temporal execution ${tab.temporalExecutionID} · ${tab.state}`;
+    button.title = `${tab.workerID} · ${tab.stepID} · visit ${tab.visit} · ${tab.state}`;
   });
   tabSelect.value = state.selectedAgentTab ?? "";
   tabSelect.onchange = event => actions.selectAgentTab?.(event.target.value);

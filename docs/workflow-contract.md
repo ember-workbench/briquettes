@@ -3,8 +3,7 @@
 This reference describes the current implementation with `schema_version: 1`.
 Use the [software-change example](../config/workflow-templates/software-change.yaml) for
 a complete coding workflow and [How briquettes works](how-it-works.md) for
-execution and recovery details. Dated [implementation records](superpowers/README.md)
-describe earlier revisions.
+execution and recovery details.
 
 ## Submission and configuration loading
 
@@ -46,7 +45,8 @@ Files use strict YAML and the existing 256 KiB individual file limit. The API
 freezes effective instructions, input values, repository/workflow/template identity,
 worker metadata, configuration provenance, and a snapshot digest. It saves the
 supplied inputs in a plan and the resolved snapshot in an execution atomically in
-PostgreSQL before starting Temporal with that snapshot.
+PostgreSQL before starting Temporal with that snapshot. `accepted_snapshot` remains
+internal; browser execution responses do not expose the frozen configuration.
 Target repository changes do not alter configuration. Configuration snapshots do
 not change the existing Git checkout/candidate semantics.
 
@@ -178,7 +178,6 @@ shell tools are not controlled by the MCP selection map.
 The checked-in factory configuration defines worker harness/provider defaults
 and model/MCP selections explicitly. Deploy the application and configuration
 together; old frozen configurations and instruction-file recovery are unsupported.
-See [events](events.md) for the migration 000006 format cutover.
 
 ## Workflow YAML and inputs
 
@@ -362,7 +361,10 @@ step selection rules. Plans and frozen executions have their own packages under
 description, candidate and review/check feedback belong to the steps that use
 them. API application behavior lives in `internal/api/services/executions`; persistence
 lives in `internal/api/repositories/{executions,events}`, with connection infrastructure
-and migrations in `internal/api/database`. The worker host owns admission and shutdown;
+and migrations in `internal/api/database`. The application-owned `Engine`
+interface is implemented by `internal/api/adapters/temporal`, which owns SDK
+start/observe/cancel calls. Workflow scheduling, activity registration and phase
+retry policies remain unchanged. The worker host owns admission and shutdown;
 executable composition roots construct dependencies and close resources.
 
 Workspace identity is `(execution_id, owner_id, step_id, visit)`. New visits get fresh
@@ -422,6 +424,9 @@ Running status exposes `execution_progress`; completion exposes
 history. Exhausted operational retries instead fail the execution. Artifact
 references contain `id`, SHA-256 `digest`, and `media_type`; download bytes through
 `/api/executions/<execution_id>/artifacts/<artifact_id>` when the API can access their store.
+
+Execution state, visit identity and SSE delivery are described in
+[execution state and output](events.md).
 
 | Limit | Value |
 | --- | --- |

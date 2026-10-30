@@ -34,7 +34,7 @@ func (s *restServer) GetServiceInfo(context.Context, wire.GetServiceInfoRequestO
 	return wire.GetServiceInfo200JSONResponse{Service: serviceName, Submit: submitDescription, A2a: a2aDescription}, nil
 }
 
-// GetHealth checks the application service's Temporal connectivity.
+// GetHealth checks the execution backend's connectivity.
 func (s *restServer) GetHealth(ctx context.Context, _ wire.GetHealthRequestObject) (wire.GetHealthResponseObject, error) {
 	ctx, cancel := context.WithTimeout(ctx, healthTimeout)
 	defer cancel()

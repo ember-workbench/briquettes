@@ -9,7 +9,7 @@ import (
 
 // SchemaVersion identifies the complete API schema for plans, executions and events.
 // Applied SQL migrations remain immutable.
-const SchemaVersion = 7
+const SchemaVersion = 8
 
 type schemaReader interface {
 	QueryRow(context.Context, string, ...any) pgx.Row

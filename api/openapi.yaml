@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Briquettes REST API
-  version: 2.0.0
+  version: 3.0.0
   description: Execute configured repository workflows and read application execution state, events and output. A2A JSON-RPC and agent discovery are provided by the SDK outside this REST contract.
 servers:
   - url: "/"
@@ -355,7 +355,7 @@ paths:
       operationId: IngestEvents
       tags:
         - Events
-      description: Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
+      description: Internal worker ingestion contract. Accept captured events durably before acknowledgement. Maximum 128 events / 8 MiB decoded envelopes and inline bodies, 16 MiB HTTP body. Equal IDs require equal contents.
       requestBody:
         required: true
         content:
@@ -463,7 +463,7 @@ paths:
           "$ref": "#/components/responses/ExecutionNotFound"
         '503':
           "$ref": "#/components/responses/EventsUnavailable"
-      summary: Read a page of recorded output and timeline events
+      summary: Read a page of recorded agent output
   "/api/executions/{id}/source-records/{record}":
     get:
       security: []
@@ -496,7 +496,7 @@ paths:
       operationId: StreamExecutionEvents
       tags:
         - Executions
-      description: 'SSE frames use id: <persisted cursor>, event: events, and data: <Event JSON>. Resume strictly after Last-Event-ID (or cursor when header absent). Heartbeat comments every 15 seconds. Slow readers disconnect and resume from their last event.'
+      description: 'One SSE connection multiplexes execution-state frames containing ExecutionDetail snapshots and agent-output frames containing Event. A fresh state snapshot is sent on every connection and changed snapshots are coalesced during polling of committed state. Only agent-output frames set id to the persisted output cursor. Resume output strictly after Last-Event-ID (or cursor when absent). Snapshot frames never advance the output cursor. Heartbeat comments every 15 seconds; slow readers disconnect.'
       parameters:
         - "$ref": "#/components/parameters/ExecutionID"
         - name: cursor
@@ -539,20 +539,23 @@ paths:
             default: false
       responses:
         '200':
-          description: Resumable committed event stream; each data frame is Event.
+          description: Multiplexed execution-state snapshots and resumable agent-output records.
           content:
             text/event-stream:
               schema:
                 type: string
-          x-event-schema:
-            "$ref": "#/components/schemas/Event"
+          x-event-schemas:
+            execution-state:
+              "$ref": "#/components/schemas/ExecutionDetail"
+            agent-output:
+              "$ref": "#/components/schemas/Event"
         '400':
           "$ref": "#/components/responses/InvalidRequest"
         '404':
           "$ref": "#/components/responses/ExecutionNotFound"
         '503':
           "$ref": "#/components/responses/EventsUnavailable"
-      summary: Stream committed output and timeline events with cursor resume
+      summary: Stream application state and agent output with cursor resume
 components:
   parameters:
     ExecutionID:
@@ -739,8 +742,6 @@ components:
         closed_at:
           type: string
           format: date-time
-        accepted_snapshot:
-          "$ref": "#/components/schemas/JSONValue"
         execution_id:
           type: string
         error:
@@ -971,6 +972,77 @@ components:
         - captured_at
         - sequence
         - body
+    OutputSourceRecord:
+      type: object
+      additionalProperties: false
+      properties:
+        execution_id:
+          type: string
+        visit_id:
+          type: string
+        attempt_id:
+          type: string
+        session_id:
+          type: string
+        step_id:
+          type: string
+        visit:
+          type: integer
+          format: int64
+          minimum: 1
+        worker_id:
+          type: string
+        worker_revision:
+          type: string
+          maxLength: 512
+        trace_id:
+          type: string
+          maxLength: 512
+        span_id:
+          type: string
+          maxLength: 512
+        id:
+          type: string
+        source:
+          type: string
+          enum:
+            - worker
+            - codex
+            - claude
+        format:
+          type: string
+        format_version:
+          type: string
+        captured_at:
+          type: string
+          format: date-time
+        sequence:
+          type: integer
+          format: int64
+          minimum: 1
+        stream:
+          type: string
+          enum:
+            - stdout
+            - stderr
+        body:
+          "$ref": "#/components/schemas/SourceBody"
+        envelope_version:
+          type: integer
+          enum:
+            - 2
+          x-enum-varnames:
+            - SourceEnvelopeVersion2
+      required:
+        - envelope_version
+        - id
+        - source
+        - format
+        - format_version
+        - execution_id
+        - captured_at
+        - sequence
+        - body
     EventBatch:
       type: object
       additionalProperties: false
@@ -1021,7 +1093,7 @@ components:
       additionalProperties: false
       properties:
         record:
-          "$ref": "#/components/schemas/SourceRecord"
+          "$ref": "#/components/schemas/OutputSourceRecord"
         processing:
           "$ref": "#/components/schemas/SourceProcessing"
       required:
@@ -1033,7 +1105,7 @@ components:
       properties:
         execution_id:
           type: string
-        temporal_execution_id:
+        visit_id:
           type: string
         attempt_id:
           type: string
@@ -1203,47 +1275,11 @@ components:
       required:
         - items
         - next_cursor
-    TemporalExecution:
-      type: object
-      additionalProperties: false
-      properties:
-        temporal:
-          "$ref": "#/components/schemas/TemporalReference"
-        temporal_execution_id:
-          type: string
-        execution_id:
-          type: string
-        state:
-          type: string
-        started_at:
-          type: string
-          format: date-time
-        closed_at:
-          type: string
-          format: date-time
-        collection_status:
-          type: string
-          enum:
-            - collecting
-            - complete
-            - unavailable
-        collection_error:
-          type: string
-        pending_operations:
-          type: array
-          description: Most recently observed progress for pending workflow operations; omitted when unavailable.
-          items:
-            "$ref": "#/components/schemas/PendingOperation"
-      required:
-        - temporal_execution_id
-        - execution_id
-        - state
-        - collection_status
     StepVisit:
       type: object
       additionalProperties: false
       properties:
-        temporal_execution_id:
+        id:
           type: string
         step_id:
           type: string
@@ -1261,7 +1297,7 @@ components:
         state:
           type: string
       required:
-        - temporal_execution_id
+        - id
         - step_id
         - visit
         - worker_id
@@ -1273,7 +1309,7 @@ components:
       properties:
         id:
           type: string
-        temporal_execution_id:
+        visit_id:
           type: string
         step_id:
           type: string
@@ -1290,15 +1326,12 @@ components:
         worker_observed:
           type: boolean
           description: Worker capture independently identifies an attempt; execution completion is a separate observed fact.
-        details:
-          "$ref": "#/components/schemas/JSONValue"
         operation:
           type: string
         phase:
           type: string
       required:
         - id
-        - temporal_execution_id
         - attempt
         - state
         - worker_observed
@@ -1369,7 +1402,7 @@ components:
           type: string
         execution_id:
           type: string
-        temporal_execution_id:
+        visit_id:
           type: string
         attempt_id:
           type: string
@@ -1386,8 +1419,9 @@ components:
           "$ref": "#/components/schemas/SessionModel"
         usage:
           "$ref": "#/components/schemas/TokenUsage"
-        capture_complete:
-          type: boolean
+        capture_status:
+          type: string
+          enum: [capturing, complete, incomplete]
         diagnostic:
           type: string
         worker_revision:
@@ -1398,7 +1432,7 @@ components:
         - state
         - model
         - usage
-        - capture_complete
+        - capture_status
     ProcessingSummary:
       type: object
       additionalProperties: false
@@ -1424,10 +1458,15 @@ components:
       type: object
       additionalProperties: false
       properties:
-        temporal_executions:
+        current_visit_id:
+          type: string
+        observation_status:
+          type: string
+          enum: [collecting, complete, incomplete]
+        pending_operations:
           type: array
           items:
-            "$ref": "#/components/schemas/TemporalExecution"
+            "$ref": "#/components/schemas/PendingOperation"
         visits:
           type: array
           items:
@@ -1446,7 +1485,8 @@ components:
           "$ref": "#/components/schemas/Execution"
       required:
         - execution
-        - temporal_executions
+        - observation_status
+        - pending_operations
         - visits
         - attempts
         - sessions
@@ -1460,6 +1500,7 @@ components:
       type: object
       additionalProperties: false
       required:
+        - visit_id
         - step_id
         - visit
         - operation
@@ -1467,6 +1508,8 @@ components:
         - attempt
         - observed_at
       properties:
+        visit_id:
+          type: string
         step_id:
           type: string
         visit:

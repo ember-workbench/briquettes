@@ -7,10 +7,6 @@ import (
 	"log/slog"
 	"time"
 
-	enumspb "go.temporal.io/api/enums/v1"
-	"go.temporal.io/api/serviceerror"
-	"go.temporal.io/sdk/client"
-
 	"github.com/ember-workbench/briquettes/internal/events"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	workflowcatalog "github.com/ember-workbench/briquettes/internal/workflows/catalog"
@@ -19,23 +15,31 @@ import (
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 )
 
-// Service exposes factory operations backed by Temporal. HTTP and A2A share this service.
+// Engine runs application execution commands and returns live observations.
+type Engine interface {
+	Start(context.Context, executionmodel.SavedExecution) error
+	Observe(context.Context, string, string) (executionmodel.Execution, error)
+	Cancel(context.Context, string, string) error
+	Health(context.Context) error
+}
+
+// Service exposes application submission, status and cancellation behavior.
 type Service struct {
-	Client           client.Client
+	Engine           Engine
 	Catalog          *workflowcatalog.Catalog
 	ExecutionTimeout time.Duration
 	Repository       SubmissionRepository
 	Queries          ExecutionReader
 }
 
-// SubmissionRepository persists prepared submissions atomically and records confirmed Temporal starts.
+// SubmissionRepository persists prepared submissions atomically and records confirmed starts.
 type SubmissionRepository interface {
 	Submission(context.Context, string) (executionmodel.SavedExecution, error)
 	SavePlanAndExecution(context.Context, plans.Plan, executionmodel.Snapshot, time.Duration) (executionmodel.SavedExecution, error)
 	ConfirmStart(context.Context, string) error
 }
 
-// Status reads execution state and any completed result from Temporal.
+// Status combines retained application facts with the current engine observation.
 func (executions *Service) Status(ctx context.Context, id string) (executionmodel.Execution, error) {
 	ctx = executionLogContext(ctx, id)
 	status := executionmodel.Execution{ID: id}
@@ -52,64 +56,42 @@ func (executions *Service) Status(ctx context.Context, id string) (executionmode
 		}
 		status = recorded
 	}
-	ctx, cancel := context.WithTimeout(ctx, executionStatusTimeout)
-	defer cancel()
-	description, err := executions.Client.DescribeWorkflowExecution(ctx, id, "")
+	observed, err := executions.Engine.Observe(ctx, id, status.PlanID)
 	if err != nil {
 		if ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled) {
 			return status, ctx.Err()
 		}
+		if errors.Is(err, ErrExecutionConflict) && status.PlanID != "" {
+			status.State = events.StateFailed
+			status.Error = ErrExecutionConflict.Error()
+			return status, nil
+		}
 		if status.PlanID != "" {
 			return status, nil
 		}
-		return status, translateError(err)
+		return status, err
 	}
-	if status.PlanID != "" && !executionMatchesPlan(description.GetWorkflowExecutionInfo(), status.PlanID) {
-		status.State = events.StateFailed
-		status.Error = ErrExecutionConflict.Error()
-		return status, nil
+	if observed.ObservationScope != "" {
+		status.ObservationScope = observed.ObservationScope
 	}
-	switch description.WorkflowExecutionInfo.Status {
-	case enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING, enumspb.WORKFLOW_EXECUTION_STATUS_CONTINUED_AS_NEW:
-		status.State = events.StateRunning
-		status.ExecutionProgress = executions.progress(ctx, id)
-	case enumspb.WORKFLOW_EXECUTION_STATUS_COMPLETED:
-		status.State = events.StateCompleted
-		var result executionmodel.Result
-		if err := executions.Client.GetWorkflow(ctx, id, "").Get(ctx, &result); err != nil {
-			slog.WarnContext(ctx, "execution result unavailable", "error", err)
-		} else {
-			status.ExecutionResult = &result
-		}
-	case enumspb.WORKFLOW_EXECUTION_STATUS_FAILED:
-		status.State = events.StateFailed
-	case enumspb.WORKFLOW_EXECUTION_STATUS_CANCELED:
-		status.State = events.StateCanceled
-	case enumspb.WORKFLOW_EXECUTION_STATUS_TIMED_OUT:
-		status.State = events.StateTimedOut
-	case enumspb.WORKFLOW_EXECUTION_STATUS_TERMINATED:
-		status.State = events.StateTerminated
-	default:
-		status.State = events.StateUnknown
+	status.State = observed.State
+	if observed.Error != "" {
+		status.Error = observed.Error
 	}
-	if info := description.WorkflowExecutionInfo; info != nil {
-		if info.StartTime != nil {
-			value := info.StartTime.AsTime()
-			status.StartedAt = &value
-		}
-		if info.CloseTime != nil {
-			value := info.CloseTime.AsTime()
-			status.ClosedAt = &value
-		}
+	if observed.ExecutionProgress != nil {
+		status.ExecutionProgress = observed.ExecutionProgress
 	}
-	switch status.State {
-	case events.StateFailed, events.StateCanceled, events.StateTimedOut, events.StateTerminated:
-		status.Error = "Execution " + status.State
+	if observed.ExecutionResult != nil {
+		status.ExecutionResult = observed.ExecutionResult
+	}
+	if observed.StartedAt != nil {
+		status.StartedAt = observed.StartedAt
+	}
+	if observed.ClosedAt != nil {
+		status.ClosedAt = observed.ClosedAt
 	}
 	return status, nil
 }
-
-const executionStatusTimeout = 3 * time.Second
 
 // Cancel requests cooperative cancellation of the identified execution.
 func (executions *Service) Cancel(ctx context.Context, id string) error {
@@ -117,38 +99,22 @@ func (executions *Service) Cancel(ctx context.Context, id string) error {
 	if !stepcontract.ValidID(id) {
 		return fmt.Errorf("%w: invalid execution ID", ErrInvalidExecution)
 	}
+	planID := ""
 	if executions.Queries != nil {
 		recorded, err := executions.Queries.Execution(ctx, id)
+		if errors.Is(err, events.ErrNotFound) {
+			return ErrExecutionNotFound
+		}
 		if err != nil {
-			if errors.Is(err, events.ErrNotFound) {
-				return ErrExecutionNotFound
-			}
 			return err
 		}
-		description, err := executions.Client.DescribeWorkflowExecution(ctx, id, "")
-		if err != nil {
-			return translateError(err)
-		}
-		if !executionMatchesPlan(description.GetWorkflowExecutionInfo(), recorded.PlanID) {
-			return ErrExecutionConflict
-		}
+		planID = recorded.PlanID
 	}
-	return translateError(executions.Client.CancelWorkflow(ctx, id, ""))
+	return executions.Engine.Cancel(ctx, id, planID)
 }
 
-// Health checks the Temporal connection used by execution operations.
-func (executions *Service) Health(ctx context.Context) error {
-	_, err := executions.Client.CheckHealth(ctx, &client.CheckHealthRequest{})
-	return err
-}
-
-func translateError(err error) error {
-	var missing *serviceerror.NotFound
-	if errors.As(err, &missing) {
-		return ErrExecutionNotFound
-	}
-	return err
-}
+// Health checks the engine connection used by execution operations.
+func (executions *Service) Health(ctx context.Context) error { return executions.Engine.Health(ctx) }
 
 func executionLogContext(ctx context.Context, id string) context.Context {
 	if stepcontract.ValidID(id) {

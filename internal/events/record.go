@@ -134,12 +134,14 @@ type Processing struct {
 
 // SourceDetail pairs an immutable original with its current processing state.
 type SourceDetail struct {
+	VisitID    string     `json:"visit_id,omitempty"`
 	Record     Record     `json:"record"`
 	Processing Processing `json:"processing"`
 }
 
 // Event is one normalized observation derived from a selected source-record generation.
 type Event struct {
+	VisitID string `json:"visit_id,omitempty"`
 	Correlation
 	Generation       int             `json:"generation"`
 	TransformVersion int             `json:"transform_version"`
@@ -159,6 +161,7 @@ type Event struct {
 type Filter struct {
 	ExecutionID, SessionID, AttemptID, Source, Type string
 	IncludeRaw                                      bool
+	OutputOnly                                      bool
 	After                                           int64
 	Limit                                           int
 }
@@ -207,12 +210,15 @@ type Usage struct {
 
 // Session summarizes an agent invocation's lifecycle, model, usage and capture completeness.
 type Session struct {
+	VisitID string `json:"visit_id,omitempty"`
 	Correlation
 	ID              string `json:"id"`
 	State           string `json:"state"`
 	Model           Model  `json:"model"`
 	Usage           Usage  `json:"usage"`
 	CaptureComplete bool   `json:"capture_complete"`
+	CaptureFinished bool   `json:"capture_finished"`
+	CaptureDegraded bool   `json:"capture_degraded"`
 	Diagnostic      string `json:"diagnostic,omitempty"`
 }
 

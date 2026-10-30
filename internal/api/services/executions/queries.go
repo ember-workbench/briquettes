@@ -72,7 +72,7 @@ func (s *Queries) Executions(ctx context.Context, filter executionmodel.Filter) 
 // Detail combines retained observations with current status and owner-derived pending operations.
 func (s *Queries) Detail(ctx context.Context, id string) (Detail, error) {
 	if !stepcontract.ValidID(id) {
-		return Detail{}, fmt.Errorf("%w: job identity", events.ErrInvalid)
+		return Detail{}, fmt.Errorf("%w: execution identity", events.ErrInvalid)
 	}
 	detail, err := s.repository.Detail(ctx, id)
 	if err != nil {

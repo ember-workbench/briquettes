@@ -54,6 +54,7 @@ func (r *SessionReducer) Apply(event Event) error {
 		r.session.Diagnostic = accepted.Diagnostic
 	case CaptureDegraded:
 		r.degraded = true
+		r.session.CaptureDegraded = true
 		r.session.CaptureComplete = false
 		var end SessionEnd
 		if err := json.Unmarshal(event.Payload, &end); err != nil {
@@ -61,6 +62,7 @@ func (r *SessionReducer) Apply(event Event) error {
 		}
 		r.session.Diagnostic = end.Diagnostic
 	case SessionFinished:
+		r.session.CaptureFinished = true
 		var end SessionEnd
 		if err := json.Unmarshal(event.Payload, &end); err != nil {
 			return err

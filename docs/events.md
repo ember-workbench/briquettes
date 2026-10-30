@@ -15,34 +15,11 @@ in one transaction. Both repositories allocate positions through the same locked
 publication counter, preserving commit order. Publication identity/correlation
 normalization belongs to `internal/events`, independently of SQL.
 
-## Configuration and migrations
+## Configuration
 
-`DATABASE_URL` is required by the API. It selects the shared PostgreSQL database
-for plans, executions, source records and projections. API startup checks the
-schema; it never applies migrations. An already-applied migration 6 is not repeated
-on startup or by a normal migration check. Rolling down and applying it again
-would repeat its documented destructive cutover. Apply checked-in migrations explicitly with
-the `migrate` command before starting the API. Compose supplies an explicit
-migration job and persistent `api-data` volume.
-
-Migration **000006 is a breaking format cutover**. Stop old producers and start
-workers with empty outboxes before applying it. It clears plans, application
-executions, collected Temporal executions, source records, normalized events and
-projections. The publication counter is preserved so published cursors are not
-reused. Its down migration also clears format-dependent data. Existing migrations
-remain immutable; there are no old-record readers or compatibility aliases.
-
-Migration **000007 performs the additional requested data reset**. It truncates
-plans, application/Temporal executions, visits, attempts, sessions, source records,
-processing state, normalized events and collection checkpoints. It preserves the
-publication counter and resets Temporal discovery to the reset time. Existing
-migrations are unchanged. Its down migration changes only migration bookkeeping:
-it cannot recover deleted rows and preserves data created after the reset.
-
-The API now requires migration version 7. Apply it through the explicit `migrate`
-command while producers are stopped and old outboxes are empty. An applied
-migration is not repeated on normal startup. This migration does not clear
-Temporal's own persistence, worker workspace volumes or API artifact files.
+`DATABASE_URL` is required by the API. Apply migrations explicitly before startup;
+see [storage and recovery](operations/storage-and-recovery.md) for database setup
+and backup boundaries.
 
 `API_TOKEN` protects ingestion, cancellation, A2A and artifact publication. Workers
 use `API_SERVICE_URL` and `API_SERVICE_TOKEN`; the token must match `API_TOKEN`.
@@ -52,16 +29,35 @@ return 503, and API event collection is disabled. A worker needs both service
 settings for capture and report publication. Report execution fails before model
 launch if its content publisher is absent.
 
-Execution lists, detail, events, original source records and artifact downloads
+Execution lists, detail, agent/worker events, source inspection and artifact downloads
 are public reads. Anyone who can reach these routes can inspect prompts, output
 and artifacts. Unknown or wrong credentials return 401 on protected routes.
 
 ## Identity and contracts
 
-`execution_id` identifies the application execution. A collected Temporal instance
-has a separate `temporal_execution_id`; raw SDK identity stays under `temporal`,
-including `temporal.run_id`. Source envelopes use version 2. Final workflow results
-contain `visits`. These identities are explicit across process boundaries.
+`execution_id` identifies an accepted application execution. `step_id` identifies
+a configured workflow step; the visit number counts entries into that step. A
+visit has one opaque, persisted `id` in `step_visits`. Retries stay under the same
+visit; a later graph entry is another visit. Attempts, sessions, events and source
+inspection use the stored `visit_id` relationship.
+
+Candidate keys may be derived during initial persistence. Once stored, the
+canonical key is authoritative: read models and HTTP/SSE serialization never
+reconstruct it. Captured observations establish durable placeholder rows before
+collected activity history arrives. Live progress can select an existing row but
+cannot invent a response-only visit. Relationships remain readable from the
+application database after Temporal's upstream history expires.
+
+Collected `temporal_execution_id` and raw SDK references remain internal
+correlation metadata. Worker ingestion keeps its version-2 source envelope;
+source `visit_id` is stored separately so original content remains immutable.
+Browser source responses use a separate contract without Temporal references.
+Final workflow results contain `visits`.
+
+Session `capture_status` is `capturing`, `complete` or `incomplete`. It describes
+capture evidence independently of the agent session's lifecycle state. Execution
+`observation_status` reports overall observation completeness; internal collector
+errors and accepted execution configuration are not browser payloads.
 
 Concrete steps register activity phase metadata and completion validation. The
 Temporal adapter uses that metadata rather than a list of known step types.
@@ -78,40 +74,61 @@ Go client and server wire types:
 - `GET /api/repositories` and `GET /api/repositories/{id}/workflows`: configured
   catalog entries, including repositories without executions.
 - `GET /api/executions`: saved application executions, with repository/status filters.
-- `GET /api/executions/{id}`: saved execution with current Temporal status when available.
-- `GET /api/executions/{id}/detail`: application execution, Temporal executions,
-  ordered visits, attempts, sessions and processing/collection completeness.
-- `GET /api/executions/{id}/events`: cursor-paged events with optional session,
-  attempt, source and event-type filters.
-- `GET /api/executions/{id}/events/stream`: SSE with publication cursor `id`,
-  `event: events` and JSON data. Resume strictly after `Last-Event-ID`, or `cursor`
-  when the header is absent. SSE delivers events; the dashboard separately refreshes status.
-- `GET /api/executions/{id}/source-records/{record}`: immutable original bytes or an
-  artifact reference, together with processing state.
+- `GET /api/executions/{id}`: saved execution with a current engine observation
+  when available; retained facts remain readable when that observation is unavailable.
+- `GET /api/executions/{id}/detail`: application execution state, ordered persisted
+  visits, attempts, sessions, pending operations, current visit and observation status.
+- `GET /api/executions/{id}/events`: cursor-paged agent/worker output, with optional
+  session, attempt, source and event-type filters. Temporal history is excluded.
+- `GET /api/executions/{id}/events/stream`: one SSE connection multiplexes
+  `execution-state` snapshots and `agent-output` events. Every connection starts
+  with a fresh application snapshot; changed snapshots are coalesced during
+  backend polling. State frames have no `id` and never advance the output cursor.
+  Output frames set `id` to their publication cursor. Resume output strictly after
+  `Last-Event-ID`, or the `cursor` parameter when the header is absent.
+- `GET /api/executions/{id}/source-records/{record}`: agent/worker original bytes
+  or an artifact reference, stored visit correlation and processing state. Engine
+  originals are not exposed through this route.
 - `GET /api/executions/{id}/artifacts/{artifact}`: streamed original/report bytes.
 
 Publication cursors describe feed order. They do not determine the chronology of
-visits; see [ordering](history-ordering.md). Retained source bytes support later
+visits; see [ordering](#ordering). Retained source bytes support later
 reinterpretation without pretending that an unsupported native format was decoded.
 Requested model identity and observed model identity are recorded separately.
 Unknown usage or model information remains unknown.
 
-## Durability and recovery
-
-Worker capture writes originals to a durable private outbox before delivery.
-An entry stays pending until an exact source-record receipt is obtained, including
-after a lost upload response. Retain complete bundles and their bodies together;
-corrupt/rejected entries remain attributable in quarantine. Cleanup can retry
-without blocking healthy delivery. Pending bytes remain subject to the outbox quota.
-
-Each invocation uses a fresh native agent session. Step-owned accepted responses
-and publication receipts allow retries to recover without another successful
-model invocation. Workspace storage, fencing and API artifact backups remain
-explicit deployment responsibilities. Container stdout/stderr logging works
-independently of event capture; local tests do not establish deployed log retention
-or hardware power-loss guarantees.
+## Reprocessing
 
 `events-reprocess --record <id>` queues one retained source for reinterpretation;
 `events-reprocess --all` queues all. This explicit maintenance command uses the
 API database configuration and schema checks. It does not create new originals.
 See [storage and recovery](operations/storage-and-recovery.md) for backup boundaries.
+
+## Ordering
+
+The backend returns persisted application visits in occurrence order. The frontend
+uses each visit's stored ID and the server's `current_visit_id`; it does not group
+activity by Temporal execution or infer the current visit from output.
+
+The repository retains the workflow journey from selected normalized observations.
+A completed workflow's result supplies its ordered `visits` array, preserving the
+journey when individual activity records are missing. Otherwise, the earliest
+selected activity event provides a visit's position through its original source
+sequence. Internal provider start times keep observations from separate instances
+ordered. Activity attempts follow their activity's occurrence and numeric attempt
+number; visit 10 follows visit 9 where a numeric fallback is needed.
+
+Captured agent observations can establish persisted visits before activity history
+arrives. The application read model merges their source capture timestamps with
+normalized occurrence timestamps, following the stored `visit_id` references.
+Visits without per-visit occurrence evidence retain the repository's journey
+order. When no per-visit evidence exists, the workflow result's order is preserved
+rather than replaced by a lexical step-name sort.
+
+Only the selected processing generation contributes normalized evidence.
+Ingestion order, publication cursors and the latest projection sequence do not
+establish the workflow journey. Reprocessing can correct a provider source's
+selected interpretation; its reference and selected events commit atomically.
+Canonical persisted visit identities remain stable. Missing observations can
+leave gaps: the backend does not invent visits or claim an unavailable cross-step
+journey is known.

@@ -97,7 +97,7 @@ export function applyEvent(state, event) {
 export function displayEventKey(event) {
   const item = event.payload?.item;
   return item?.id && event.session_id
-    ? JSON.stringify([event.temporal_execution_id, event.session_id, item.id])
+    ? JSON.stringify([event.visit_id, event.session_id, item.id])
     : event.id;
 }
 export function displayEvents(state) {
@@ -131,8 +131,8 @@ export function displayEvents(state) {
   );
 }
 export function mergeExecutions(state, executions) {
-  for (const job of executions)
-    state.executions.set(job.execution_id, { ...state.executions.get(job.execution_id), ...job });
+  for (const execution of executions)
+    state.executions.set(execution.execution_id, { ...state.executions.get(execution.execution_id), ...execution });
 }
 export function sortedExecutions(state) {
   return [...state.executions.values()].sort(

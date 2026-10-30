@@ -7,6 +7,8 @@ import (
 
 // Detail combines an application execution with its Temporal, visit, attempt and session observations.
 type Detail struct {
+	// VisitOrder combines recorded workflow occurrence times and capture occurrence times.
+	VisitOrder         []string                       `json:"-"`
 	PendingOperations  map[string]*[]PendingOperation `json:"-"`
 	Execution          executionmodel.Execution       `json:"execution"`
 	TemporalExecutions []events.TemporalExecution     `json:"temporal_executions"`

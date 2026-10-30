@@ -2,12 +2,8 @@ const AGENT_OPERATION = "agent.run";
 const STORAGE_KEY = "briquettes:agent-tabs:v1";
 const DEFAULT_READING = Object.freeze({ follow: true, position: null, newMessages: 0 });
 
-function identity(value) {
-  return [value.temporal_execution_id, value.step_id, value.visit, value.worker_id ?? ""];
-}
-
-function validIdentity(value) {
-  return value && typeof value.temporal_execution_id === "string" && value.temporal_execution_id &&
+function validVisit(value) {
+  return value && typeof value.id === "string" && value.id &&
     typeof value.step_id === "string" && value.step_id &&
     Number.isInteger(value.visit) && value.visit > 0;
 }
@@ -17,16 +13,16 @@ export function buildAgentTabs(detail) {
   const sessions = Array.isArray(detail?.sessions) ? detail.sessions : [];
   const sessionsByVisit = new Map();
   for (const session of sessions) {
-    if (!validIdentity(session) || !session.id) continue;
-    const key = JSON.stringify(identity(session));
+    if (!session.visit_id || !session.id) continue;
+    const key = session.visit_id;
     const matching = sessionsByVisit.get(key) ?? [];
     matching.push(session);
     sessionsByVisit.set(key, matching);
   }
   const tabs = [], seen = new Set(), stepCounts = new Map();
   for (const visit of visits) {
-    if (!validIdentity(visit)) continue;
-    const id = JSON.stringify(identity(visit));
+    if (!validVisit(visit)) continue;
+    const id = visit.id;
     if (seen.has(id)) continue;
     const matching = sessionsByVisit.get(id) ?? [];
     if (visit.operation !== AGENT_OPERATION) continue;
@@ -36,7 +32,7 @@ export function buildAgentTabs(detail) {
     tabs.push({
       id,
       label: `${visit.step_id}-${number}`,
-      temporalExecutionID: visit.temporal_execution_id,
+      visitID: visit.id,
       stepID: visit.step_id,
       visit: visit.visit,
       workerID: visit.worker_id ?? "",
@@ -52,13 +48,13 @@ export function eventMatchesTab(event, tab) {
   // A known session can omit correlation, but explicit conflicting identity
   // must never leak output from another execution, visit, or worker.
   for (const [field, expected] of [
-    ["temporal_execution_id", tab.temporalExecutionID], ["step_id", tab.stepID],
+    ["visit_id", tab.visitID], ["step_id", tab.stepID],
     ["visit", tab.visit], ["worker_id", tab.workerID],
   ]) {
     if (event[field] != null && event[field] !== "" && event[field] !== expected) return false;
   }
   if (tab.sessionIDs.includes(event.session_id)) return true;
-  return event.temporal_execution_id === tab.temporalExecutionID && event.step_id === tab.stepID && event.visit === tab.visit;
+  return event.visit_id === tab.visitID;
 }
 
 function readingValue(value, previous = DEFAULT_READING) {
@@ -80,7 +76,7 @@ function readingValue(value, previous = DEFAULT_READING) {
 }
 
 // State remains useful when sessionStorage is disabled, full, or malformed.
-// JSON tuple keys avoid collisions between repository/job/tab names.
+// JSON tuple keys avoid collisions between repository/execution/tab names.
 export function createAgentTabMemory(storage) {
   const scopes = new Map();
   try {
@@ -99,8 +95,8 @@ export function createAgentTabMemory(storage) {
       }
     }
   } catch { /* Browser storage is optional. */ }
-  const scope = (repository, job) => {
-    const key = JSON.stringify([repository, job]);
+  const scope = (repository, execution) => {
+    const key = JSON.stringify([repository, execution]);
     if (!scopes.has(key)) scopes.set(key, { selected: null, readings: new Map() });
     return scopes.get(key);
   };
@@ -112,16 +108,16 @@ export function createAgentTabMemory(storage) {
     } catch { /* Keep the in-memory selection and reading position. */ }
   };
   return {
-    selected(repository, job) { return scope(repository, job).selected; },
-    select(repository, job, tabID) {
-      scope(repository, job).selected = typeof tabID === "string" ? tabID : null;
+    selected(repository, execution) { return scope(repository, execution).selected; },
+    select(repository, execution, tabID) {
+      scope(repository, execution).selected = typeof tabID === "string" ? tabID : null;
       persist();
     },
-    reading(repository, job, tabID) {
-      return readingValue(scope(repository, job).readings.get(tabID));
+    reading(repository, execution, tabID) {
+      return readingValue(scope(repository, execution).readings.get(tabID));
     },
-    setReading(repository, job, tabID, value) {
-      const readings = scope(repository, job).readings;
+    setReading(repository, execution, tabID, value) {
+      const readings = scope(repository, execution).readings;
       readings.set(tabID, readingValue(value, readings.get(tabID) ?? DEFAULT_READING));
       persist();
     },

@@ -72,3 +72,28 @@ Manage schema changes through checked-in, ordered SQL up/down migrations using
 through an explicit migration command, and verify fresh installation and upgrades
 with existing data. Repositories own SQL and transactions; services own when
 application operations commit atomically.
+
+## Test placement
+
+Keep unit tests beside the module they exercise. Focused repository integration
+tests may also live beside repositories and exercise their SQL and transactions
+against PostgreSQL through Testcontainers.
+
+Place tests that compose multiple application layers or execution modules in
+`tests/integration`, including HTTP-to-database tests, processing pipelines with
+real persistence, and workflows using real activities and Git workspaces. Reuse
+the integration suite's fixtures and service lifecycle helpers. Handler tests
+with substituted application services remain transport tests beside the handlers.
+
+Verify one-off schema migrations using temporary populated-database checks,
+including fresh installation, upgrades and down/up behavior. Remove migration-specific
+tests and their scaffolding after verification; retain behavior tests
+for application persistence and data integrity.
+
+## Documentation
+
+Update the existing guide that owns the behavior. Keep setup in README, architecture
+in `docs/how-it-works.md`, contracts in `docs/workflow-contract.md` and `docs/events.md`,
+and storage/recovery in `docs/operations/storage-and-recovery.md`. Keep temporary
+implementation plans, session notes and test-run logs in the PR or working notes;
+retain a separate document only for an ongoing proposal or durable decision evidence.

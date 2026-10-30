@@ -26,7 +26,7 @@ const event = (id, cursor, extra = {}) => ({
   type: "message.completed",
   payload: { item: { id, text: "hello", type: "agent_message" } },
   session_id: "s1",
-  temporal_execution_id: "e1",
+  visit_id: "e1",
   ...extra,
 });
 
@@ -78,25 +78,13 @@ test("reprocessing an earlier provider phase cannot replace completed output", (
   assert.equal(displayEvents(s)[0].payload.item.output, "PASS");
 });
 
-test("terminal workflow progress does not style its last visit as active", () => {
-  const visit = { step_id: "implement", visit: 1 };
-  assert.deepEqual(
-    visitPresentation({ step: "implement", visit: 1, stage: "running" }, visit),
-    { current: true, icon: "◉" },
-  );
-  assert.deepEqual(
-    visitPresentation(
-      { step: "implement", visit: 1, stage: "completed" },
-      visit,
-    ),
-    { current: false, icon: "✓" },
-  );
-  assert.deepEqual(
-    visitPresentation({ step: "implement", visit: 1, stage: "failed" }, visit),
-    { current: false, icon: "×" },
-  );
+test("visit presentation uses server current identity and supplied terminal state", () => {
+  const visit = { id: "visit-1", step_id: "implement", visit: 1, state: "running" };
+  assert.deepEqual(visitPresentation("visit-1", visit), { current: true, icon: "◉" });
+  assert.deepEqual(visitPresentation("other", visit), { current: false, icon: "○" });
+  assert.deepEqual(visitPresentation(null, {...visit,state:"completed"}), { current: false, icon: "✓" });
+  assert.deepEqual(visitPresentation(null, {...visit,state:"failed"}), { current: false, icon: "×" });
 });
-
 test("resume cursor remains exact; duplicates and superseded generations do not repeat output", () => {
   const s = createState();
   selectExecution(s, "repo", "job");
@@ -293,42 +281,15 @@ test("inspection decodes known transport wrappers without guessing at arbitrary 
   assert.equal(decoded.sha, "YWJjZA==");
 });
 
-test("source inspection formats JSON and uses the decoded Temporal event instead of protobuf bytes", () => {
-  const jsonRecord = {
-    record: {
-      format: "response.received",
-      format_version: "1",
-      body: { inline: btoa('{"summary":"Readable result"}'), size: 29 },
-    },
-    processing: { status: "processed" },
-  };
-  const jsonView = sourcePresentation(jsonRecord, {});
-  assert.equal(jsonView.kind, "structured");
-  assert.deepEqual(jsonView.value, { summary: "Readable result" });
-  const binaryRecord = {
-    record: {
-      format: "temporal.history",
-      format_version: "1",
-      body: { inline: "CAESAwD/", size: 6 },
-    },
-    processing: { status: "processed" },
-  };
-  const provider = {
-    eventType: "EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED",
-    result: {
-      payloads: [
-        {
-          metadata: { encoding: btoa("json/plain") },
-          data: btoa('{"outcome":"approved"}'),
-        },
-      ],
-    },
-  };
-  const view = sourcePresentation(binaryRecord, { payload: { provider } });
-  assert.equal(view.kind, "structured");
-  assert.equal(view.value.result.payloads[0].data.outcome, "approved");
-  assert.match(view.notice, /protobuf/);
-  assert.equal(sourcePresentation(binaryRecord, {}).kind, "binary");
+test("source inspection formats agent JSON and never substitutes embedded provider envelopes", () => {
+  const record = {record: {format: "response.received",body: {inline: btoa('{"summary":"Readable result"}'),size:29}},processing:{status:"processed"}};
+  const view=sourcePresentation(record, {});
+  assert.equal(view.kind,"structured");
+  assert.deepEqual(view.value,{summary:"Readable result"});
+  const binary={record:{format:"unknown",body:{inline:"CAESAwD/",size:6}}};
+  const binaryView=sourcePresentation(binary,{payload:{provider:{secret:"hidden"}}});
+  assert.equal(binaryView.kind,"binary");
+  assert.equal(binaryView.value,undefined);
 });
 
 test("binary or invalid text originals produce an explanation rather than replacement characters", () => {
@@ -414,9 +375,9 @@ test("oversized captured agent output and prompts remain inspectable in the feed
 
 test('partial detail updates preserve previously loaded execution metadata', () => {
   const state = createState();
-  mergeExecutions(state, [{execution_id:'execution',state:'running',started_at:'2026-10-25T12:00:00Z',accepted_snapshot:{inputs:{task_title:'Configure agents'}}}]);
+  mergeExecutions(state, [{execution_id:'execution',state:'running',started_at:'2026-10-25T12:00:00Z',workflow:'software-change'}]);
   mergeExecutions(state, [{execution_id:'execution',state:'completed'}]);
   assert.equal(state.executions.get('execution').state,'completed');
-  assert.equal(state.executions.get('execution').accepted_snapshot.inputs.task_title,'Configure agents');
+  assert.equal(state.executions.get('execution').workflow,'software-change');
   assert.equal(state.executions.get('execution').started_at,'2026-10-25T12:00:00Z');
 });

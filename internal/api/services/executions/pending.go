@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"time"
 
-	enumspb "go.temporal.io/api/enums/v1"
-
 	"github.com/ember-workbench/briquettes/internal/events"
 	"github.com/ember-workbench/briquettes/internal/workflows/definition"
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
@@ -13,14 +11,18 @@ import (
 )
 
 const (
-	pendingUnknown         = "unknown"
-	pendingQueued          = "queued"
-	pendingRunning         = "running"
-	pendingCancelRequested = "cancel_requested"
+	observedScheduled       = "Scheduled"
+	observedStarted         = "Started"
+	observedCancelRequested = "CancelRequested"
+	pendingUnknown          = "unknown"
+	pendingQueued           = "queued"
+	pendingRunning          = "running"
+	pendingCancelRequested  = "cancel_requested"
 )
 
 // PendingOperation presents one observed pending activity using the owning step's phase metadata.
 type PendingOperation struct {
+	VisitID         string     `json:"visit_id"`
 	StepID          string     `json:"step_id"`
 	Visit           int64      `json:"visit"`
 	Operation       string     `json:"operation"`
@@ -55,11 +57,11 @@ func pendingOperations(raw json.RawMessage, snapshots *[]events.ActivitySnapshot
 		}
 		state := pendingUnknown
 		switch item.State {
-		case enumspb.PENDING_ACTIVITY_STATE_SCHEDULED.String():
+		case observedScheduled:
 			state = pendingQueued
-		case enumspb.PENDING_ACTIVITY_STATE_STARTED.String():
+		case observedStarted:
 			state = pendingRunning
-		case enumspb.PENDING_ACTIVITY_STATE_CANCEL_REQUESTED.String():
+		case observedCancelRequested:
 			state = pendingCancelRequested
 		}
 		phaseName := ""

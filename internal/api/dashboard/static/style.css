@@ -403,11 +403,6 @@ h1 {
   margin: 16px 0;
   gap: 10px;
 }
-.visit-execution {
-  flex-basis: 100%;
-  color: var(--dim);
-  font: 11px/18px var(--mono);
-}
 .step {
   line-height: 18px;
   display: flex;
@@ -877,4 +872,13 @@ dialog, dialog.execution-dialog {
 /* Avoid focus zoom on iOS, which otherwise hides dialog actions. */
 @media (pointer: coarse) {
   .field input, .field textarea, .field select, .repo { font-size: 16px; }
+}
+
+.execution-state {
+  margin: 16px 0;
+  color: var(--muted);
+}
+.execution-state pre {
+  max-height: 55dvh;
+  overflow: auto;
 }
