@@ -3,8 +3,9 @@ package harness
 import (
 	"bytes"
 	"context"
-	"github.com/stretchr/testify/require"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestContainerOutputWithoutHistory(t *testing.T) {
@@ -19,10 +20,10 @@ printf '%s' '{"type":"result","is_error":false,"structured_output":{"summary":"r
 printf 'diagnostic\n' >&2
 if [ -n "$answer" ]; then printf '%s' '{"summary":"report","report":"details"}' > "$answer"; fi
 `)
-			briquettes, err := New(Config{Backend: backend, APIKey: "test", Command: binary})
+			briquettes, err := New(Config{Backend: backend, APIKey: "test", Command: binary, MockResponse: func(Request) (string, error) { return `{"answer":"fixture"}`, nil }})
 			require.NoError(t, err)
 			var stdout, stderr bytes.Buffer
-			_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", ResultContract: "report", ResultSchema: []byte(`{}`), Stdout: &stdout, Stderr: &stderr})
+			_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", ResultSchema: []byte(`{}`), Stdout: &stdout, Stderr: &stderr})
 			require.NoError(t, err)
 			require.NotEmpty(t, stdout.Bytes())
 			if backend != "mock" {

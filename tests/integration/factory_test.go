@@ -13,17 +13,17 @@ import (
 	"testing"
 	"time"
 
-	factoryapi "github.com/ember-workbench/briquettes/internal/api"
-	"github.com/ember-workbench/briquettes/internal/execution"
-	"github.com/ember-workbench/briquettes/internal/githubci"
-	"github.com/ember-workbench/briquettes/internal/gitops"
-	"github.com/ember-workbench/briquettes/internal/orchestrator"
-	"github.com/ember-workbench/briquettes/internal/workspace"
 	"github.com/stretchr/testify/require"
 	historypb "go.temporal.io/api/history/v1"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
+
+	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
+	"github.com/ember-workbench/briquettes/internal/workflows/orchestrator"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/codevisit"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubci"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 // Run against an isolated compose.mock.yaml stack, never a live repository.
@@ -35,38 +35,38 @@ func TestFactoryMockRecovery(t *testing.T) {
 	defer cancel()
 	api := env("API_SERVICE_URL", "http://localhost:18000")
 	id := fmt.Sprintf("recovery-%d", time.Now().UnixNano())
-	job := factoryapi.Request{RepositoryID: "project", ID: id, Workflow: "software-change", Inputs: map[string]string{"working_branch": "factory/" + id, "task_title": "Implement Slugify", "task_description": fixtureTask}}
+	job := submissionRequest{RepositoryID: "project", ID: id, Workflow: "software-change", Inputs: map[string]string{"working_branch": "factory/" + id, "task_title": "Implement Slugify", "task_description": fixtureTask}}
 	data, err := json.Marshal(job)
 	require.NoError(t, err)
 	// Workflow triggers are public even while worker history intake is authenticated.
-	response, err := apiHTTPClient.Post(api+"/api/runs", "application/json", bytes.NewReader(data))
+	response, err := apiHTTPClient.Post(api+"/api/executions", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
 	body, _ := io.ReadAll(response.Body)
 	response.Body.Close()
 	require.Equal(t, http.StatusAccepted, response.StatusCode, string(body))
-	var accepted factoryapi.Submission
+	var accepted submissionAcceptance
 	require.NoError(t, json.Unmarshal(body, &accepted))
 	require.NotEmpty(t, accepted.PlanID)
-	repeated, err := apiHTTPClient.Post(api+"/api/runs", "application/json", bytes.NewReader(data))
+	repeated, err := apiHTTPClient.Post(api+"/api/executions", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
-	var recovered factoryapi.Submission
+	var recovered submissionAcceptance
 	require.NoError(t, json.NewDecoder(repeated.Body).Decode(&recovered))
 	repeated.Body.Close()
 	require.Equal(t, http.StatusAccepted, repeated.StatusCode)
 	require.Equal(t, accepted, recovered, "duplicate submission reuses the saved plan/run")
 
-	var status factoryapi.Status
+	var status executionmodel.Execution
 	restarted := false
 	originalWorkspace := ""
 	var queuedRecordIDs []string
 	for ctx.Err() == nil {
-		response, err = apiGet(api + "/api/runs/" + id)
+		response, err = apiGet(api + "/api/executions/" + id)
 		require.NoError(t, err)
 		err = json.NewDecoder(response.Body).Decode(&status)
 		response.Body.Close()
 		require.NoError(t, err)
 		if !restarted && status.ExecutionProgress != nil && status.ExecutionProgress.Step == "checks" {
-			originalWorkspace = visitWorkspace(t, "coder", workspace.ID{RunID: id, OwnerID: "coder", StepID: "implement", Visit: 1})
+			originalWorkspace = visitWorkspace(t, "coder", workspace.ID{ExecutionID: id, OwnerID: "coder", StepID: "implement", Visit: 1})
 			compose(t, "exec", "-T", "coder", "sh", "-c", "printf preserved > "+originalWorkspace+"/recovery-marker")
 			compose(t, "restart", "coder")
 			require.Equal(t, "preserved", compose(t, "exec", "-T", "coder", "cat", originalWorkspace+"/recovery-marker"))
@@ -86,8 +86,8 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.Equal(t, "approved", status.ExecutionResult.Outcome)
 	implementations := 0
 	var prURLs []string
-	var candidate gitops.CandidateRef
-	for _, visit := range status.ExecutionResult.History {
+	var candidate codevisit.CandidateRef
+	for _, visit := range status.ExecutionResult.Visits {
 		if visit.Invocation.StepID == "pull-request" {
 			var u string
 			require.NoError(t, json.Unmarshal(visit.Result.Exports["url"], &u))
@@ -125,7 +125,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(prData), &pr))
 	require.Equal(t, "Implement Slugify", pr.Title)
 	require.Equal(t, "Implemented the fixture task", pr.Body)
-	finalWorkspace := visitWorkspace(t, "coder", workspace.ID{RunID: id, OwnerID: "coder", StepID: "implement", Visit: implementations})
+	finalWorkspace := visitWorkspace(t, "coder", workspace.ID{ExecutionID: id, OwnerID: "coder", StepID: "implement", Visit: implementations})
 	require.NotEqual(t, originalWorkspace, finalWorkspace)
 	compose(t, "exec", "-T", "coder", "test", "!", "-e", finalWorkspace+"/recovery-marker")
 	require.Equal(t, "preserved", compose(t, "exec", "-T", "coder", "cat", originalWorkspace+"/recovery-marker"))
@@ -152,7 +152,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.Empty(t, rpc.Error)
 	require.NotEmpty(t, rpc.Result.ID)
 	run := temporalClient.GetWorkflow(ctx, rpc.Result.ID, "")
-	var result execution.Result
+	var result executionmodel.Result
 	require.NoError(t, run.Get(ctx, &result))
 	require.Equal(t, "approved", result.Outcome)
 	replay(t, ctx, temporalClient, rpc.Result.ID)
@@ -169,7 +169,11 @@ func replay(t *testing.T, ctx context.Context, c client.Client, id string) {
 		history.Events = append(history.Events, event)
 	}
 	replayer := worker.NewWorkflowReplayer()
-	replayer.RegisterWorkflowWithOptions(orchestrator.Workflow, workflow.RegisterOptions{Name: orchestrator.WorkflowName})
+	host, err := newTestOrchestrator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayer.RegisterWorkflowWithOptions(host.Workflow, workflow.RegisterOptions{Name: orchestrator.WorkflowName})
 	require.NoError(t, replayer.ReplayWorkflowHistory(nil, history))
 }
 func compose(t *testing.T, args ...string) string {
@@ -228,6 +232,6 @@ func visitWorkspace(t *testing.T, service string, id workspace.ID) string {
 	t.Helper()
 	encoded, err := json.Marshal(id)
 	require.NoError(t, err)
-	script := `const fs=require("fs"),path=require("path");const expected=JSON.parse(process.argv[1]);const root=path.join("/workspaces/runs",expected.run_id,expected.owner_id,"visits");const matches=fs.readdirSync(root).filter(name=>{const saved=JSON.parse(fs.readFileSync(path.join(root,name,"identity.json")));return Object.keys(expected).every(key=>saved[key]===expected[key]);});if(matches.length!==1)throw Error("visit identity is missing or ambiguous");process.stdout.write(path.join(root,matches[0],"workspace"));`
+	script := `const fs=require("fs"),path=require("path");const expected=JSON.parse(process.argv[1]);const root=path.join("/workspaces/executions",expected.execution_id,expected.owner_id,"visits");const matches=fs.readdirSync(root).filter(name=>{const saved=JSON.parse(fs.readFileSync(path.join(root,name,"identity.json")));return Object.keys(expected).every(key=>saved[key]===expected[key]);});if(matches.length!==1)throw Error("visit identity is missing or ambiguous");process.stdout.write(path.join(root,matches[0],"workspace"));`
 	return trim(compose(t, "exec", "-T", service, "node", "-e", script, string(encoded)))
 }

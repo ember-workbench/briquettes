@@ -79,10 +79,10 @@ exit 7
 }
 
 func TestMockObservationHasLifecycleAndProcessExit(t *testing.T) {
-	briquettes, err := New(Config{Backend: "mock"})
+	briquettes, err := New(Config{Backend: "mock", MockResponse: func(Request) (string, error) { return `{"code":"completed","summary":"mock","report":"details"}`, nil }})
 	require.NoError(t, err)
 	observed := &observedProcess{}
-	_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), ResultContract: "report", Observer: observed})
+	_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Observer: observed})
 	require.NoError(t, err)
 	require.Contains(t, observed.stdout.String(), "thread.started")
 	require.Contains(t, observed.stdout.String(), "agent_message")

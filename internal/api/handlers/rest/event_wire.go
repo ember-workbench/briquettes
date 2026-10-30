@@ -1,0 +1,188 @@
+package rest
+
+import (
+	"encoding/json"
+
+	executionapp "github.com/ember-workbench/briquettes/internal/api/services/executions"
+	"github.com/ember-workbench/briquettes/internal/events"
+	"github.com/ember-workbench/briquettes/internal/events/transport"
+	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
+	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
+)
+
+func valueOf[T any](value *T) T {
+	if value != nil {
+		return *value
+	}
+	var zero T
+	return zero
+}
+func optionalString(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
+}
+func optionalInt(value int) *int64 {
+	if value == 0 {
+		return nil
+	}
+	n := int64(value)
+	return &n
+}
+func optionalJSON(value json.RawMessage) *wire.JSONValue {
+	if len(value) == 0 {
+		return nil
+	}
+	return &value
+}
+
+func toWireRecordedExecution(input executionmodel.Execution) wire.Execution {
+	return wire.Execution{
+		PlanId:           input.PlanID,
+		SubmittedAt:      input.SubmittedAt,
+		StartedAt:        input.StartedAt,
+		ClosedAt:         input.ClosedAt,
+		ExecutionId:      input.ID,
+		Repository:       optionalString(input.Repository),
+		Workflow:         optionalString(input.Workflow),
+		State:            input.State,
+		RecordedCursor:   optionalString(input.RecordedCursor),
+		AcceptedSnapshot: optionalJSON(input.AcceptedSnapshot),
+	}
+}
+func toWireEvent(input events.Event) wire.Event {
+	return wire.Event{
+		Id:                  input.ID,
+		Cursor:              input.Cursor,
+		Generation:          input.Generation,
+		TransformVersion:    input.TransformVersion,
+		SourceRecordId:      input.SourceRecordID,
+		SourceSequence:      input.SourceSequence,
+		Source:              input.Source,
+		Type:                input.Type,
+		ExecutionId:         input.ExecutionID,
+		TemporalExecutionId: optionalString(input.TemporalExecutionID),
+		AttemptId:           optionalString(input.AttemptID),
+		SessionId:           optionalString(input.SessionID),
+		StepId:              optionalString(input.StepID),
+		Visit:               optionalInt(input.Visit),
+		WorkerId:            optionalString(input.WorkerID),
+		WorkerRevision:      optionalString(input.WorkerRevision),
+		TraceId:             optionalString(input.TraceID),
+		SpanId:              optionalString(input.SpanID),
+		OccurredAt:          input.OccurredAt,
+		ReceivedAt:          input.ReceivedAt,
+		Payload:             input.Payload,
+		RawOutput:           input.RawOutput,
+	}
+}
+func toWireEventPage(input events.EventPage) wire.EventPage {
+	result := wire.EventPage{Items: make([]wire.Event, len(input.Items)), NextCursor: input.NextCursor}
+	for i, event := range input.Items {
+		result.Items[i] = toWireEvent(event)
+	}
+	return result
+}
+
+func toWireDetail(input executionapp.Detail) wire.ExecutionDetail {
+	result := wire.ExecutionDetail{
+		Execution:          toWireStatus(input.Execution),
+		TemporalExecutions: make([]wire.TemporalExecution, len(input.TemporalExecutions)),
+		Visits:             make([]wire.StepVisit, len(input.Visits)),
+		Attempts:           make([]wire.ActivityAttempt, len(input.Attempts)),
+		Sessions:           make([]wire.AgentSession, len(input.Sessions)),
+		Processing: wire.ProcessingSummary{
+			Pending:     input.Processing.Pending,
+			Failed:      input.Processing.Failed,
+			Unsupported: input.Processing.Unsupported,
+			Processed:   input.Processing.Processed,
+		},
+	}
+	for i, e := range input.TemporalExecutions {
+		snapshots := toWirePending(input.PendingOperations[e.ID])
+		result.TemporalExecutions[i] = wire.TemporalExecution{
+			TemporalExecutionId: e.ID,
+			Temporal:            transport.ToTemporal(&e.Temporal),
+			ExecutionId:         e.ExecutionID,
+			State:               e.State,
+			StartedAt:           e.StartedAt,
+			ClosedAt:            e.ClosedAt,
+			CollectionStatus:    wire.TemporalExecutionCollectionStatus(e.CollectionStatus),
+			CollectionError:     optionalString(e.CollectionError),
+			PendingOperations:   snapshots,
+		}
+	}
+	for i, v := range input.Visits {
+		result.Visits[i] = wire.StepVisit{
+			Operation: v.Operation, State: v.State,
+			TemporalExecutionId: v.TemporalExecutionID,
+			StepId:              v.StepID,
+			Visit:               int64(v.Visit),
+			WorkerId:            v.WorkerID,
+			WorkerRevision:      optionalString(v.WorkerRevision),
+			Result:              optionalJSON(v.Result),
+		}
+	}
+	for i, a := range input.Attempts {
+		result.Attempts[i] = wire.ActivityAttempt{
+			Operation: optionalString(a.Operation), Phase: optionalString(a.Phase),
+			Id:                  a.ID,
+			TemporalExecutionId: a.TemporalExecutionID,
+			Attempt:             int64(a.Attempt),
+			StepId:              optionalString(a.StepID),
+			Visit:               optionalInt(a.Visit),
+			WorkerId:            optionalString(a.WorkerID),
+			State:               a.State,
+			Details:             optionalJSON(a.Details),
+			WorkerObserved:      a.WorkerObserved,
+		}
+	}
+	for i, s := range input.Sessions {
+		m, u := s.Model, s.Usage
+		result.Sessions[i] = wire.AgentSession{
+			Id:                  s.ID,
+			ExecutionId:         s.ExecutionID,
+			TemporalExecutionId: optionalString(s.TemporalExecutionID),
+			AttemptId:           optionalString(s.AttemptID),
+			StepId:              optionalString(s.StepID),
+			Visit:               optionalInt(s.Visit),
+			WorkerId:            optionalString(s.WorkerID),
+			WorkerRevision:      optionalString(s.WorkerRevision),
+			State:               s.State,
+			CaptureComplete:     s.CaptureComplete,
+			Diagnostic:          optionalString(s.Diagnostic),
+			Model: wire.SessionModel{
+				Backend:         m.Backend,
+				CliVersion:      m.CLIVersion,
+				SelectionPolicy: wire.SessionModelSelectionPolicy(m.SelectionPolicy),
+				RequestedModel:  optionalString(m.RequestedModel),
+				ReportedModel:   optionalString(m.ReportedModel),
+				ReportedSource:  optionalString(m.ReportedSource),
+				ReasoningEffort: optionalString(m.ReasoningEffort),
+				Provider:        optionalString(m.Provider),
+			},
+			Usage: wire.TokenUsage{
+				Known:                 u.Known,
+				Complete:              u.Complete,
+				InputTokens:           u.InputTokens,
+				CachedInputTokens:     u.CachedInputTokens,
+				CacheWriteInputTokens: u.CacheWriteInputTokens,
+				OutputTokens:          u.OutputTokens,
+				ReasoningOutputTokens: u.ReasoningOutputTokens,
+			},
+		}
+	}
+	return result
+}
+
+func toWirePending(input *[]executionapp.PendingOperation) *[]wire.PendingOperation {
+	if input == nil {
+		return nil
+	}
+	result := make([]wire.PendingOperation, len(*input))
+	for i, value := range *input {
+		result[i] = wire.PendingOperation{StepId: value.StepID, Visit: value.Visit, Operation: value.Operation, Phase: optionalString(value.Phase), State: wire.PendingOperationState(value.State), Attempt: int64(value.Attempt), ObservedAt: value.ObservedAt, LastHeartbeatAt: value.LastHeartbeatAt}
+	}
+	return &result
+}

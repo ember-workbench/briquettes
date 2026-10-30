@@ -13,9 +13,9 @@ import (
 
 	"github.com/a2aproject/a2a-go/a2a"
 	"github.com/a2aproject/a2a-go/a2aclient"
-	factoryapi "github.com/ember-workbench/briquettes/internal/api"
-	"github.com/ember-workbench/briquettes/internal/apiauth"
-	"github.com/ember-workbench/briquettes/internal/operations"
+
+	apiauth "github.com/ember-workbench/briquettes/internal/api/auth"
+	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
@@ -26,14 +26,14 @@ const (
 	httpsScheme           = "https"
 )
 
-type runClient struct {
+type executionClient struct {
 	baseURL string
 	http    *http.Client
 	a2a     a2aclient.Transport
 	rest    *wire.Client
 }
 
-func newRunClient(baseURL string, useA2A bool) (*runClient, error) {
+func newExecutionClient(baseURL string, useA2A bool) (*executionClient, error) {
 	parsed, err := url.Parse(baseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse factory URL: %w", err)
@@ -41,7 +41,7 @@ func newRunClient(baseURL string, useA2A bool) (*runClient, error) {
 	if (parsed.Scheme != httpScheme && parsed.Scheme != httpsScheme) || parsed.Host == "" || parsed.User != nil {
 		return nil, fmt.Errorf("factory URL must be an absolute HTTP or HTTPS URL")
 	}
-	client := &runClient{
+	client := &executionClient{
 		baseURL: strings.TrimRight(baseURL, "/"),
 		http:    &http.Client{Timeout: submissionHTTPTimeout, Transport: credentialTransport{origin: parsed, token: os.Getenv(apiauth.EnvServiceToken)}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }},
 	}
@@ -56,24 +56,24 @@ func newRunClient(baseURL string, useA2A bool) (*runClient, error) {
 	return client, nil
 }
 
-func (client *runClient) submit(ctx context.Context, job factoryapi.Request) (factoryapi.Submission, error) {
+func (client *executionClient) submit(ctx context.Context, job submitRequest) (submitAcceptance, error) {
 	if client.a2a == nil {
-		response, err := client.rest.SubmitRun(ctx, toWireRequest(job))
+		response, err := client.rest.SubmitExecution(ctx, toWireRequest(job))
 		if err != nil {
-			return factoryapi.Submission{}, err
+			return submitAcceptance{}, err
 		}
 		defer response.Body.Close()
 		if err := checkRESTResponse(response, http.StatusAccepted); err != nil {
-			return factoryapi.Submission{}, err
+			return submitAcceptance{}, err
 		}
 		var submission wire.Submission
 		if err := json.NewDecoder(response.Body).Decode(&submission); err != nil {
-			return factoryapi.Submission{}, err
+			return submitAcceptance{}, err
 		}
-		return factoryapi.Submission{RunID: submission.RunId, PlanID: submission.PlanId, StatusURL: submission.StatusUrl}, nil
+		return submitAcceptance{ExecutionID: submission.ExecutionId, PlanID: submission.PlanId, StatusURL: submission.StatusUrl}, nil
 	}
 
-	text := job.Inputs[operations.FieldTaskTitle]
+	text := job.Inputs[inputTaskTitle]
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.TextPart{Text: text})
 	if job.ID != "" {
 		message.ID = job.ID
@@ -89,19 +89,19 @@ func (client *runClient) submit(ctx context.Context, job factoryapi.Request) (fa
 		}{Repository: job.RepositoryID, Workflow: job.Workflow, Inputs: job.Inputs}},
 	})
 	if err != nil {
-		return factoryapi.Submission{}, err
+		return submitAcceptance{}, err
 	}
 	task, ok := result.(*a2a.Task)
 	if !ok {
-		return factoryapi.Submission{}, fmt.Errorf("expected an A2A task, got %T", result)
+		return submitAcceptance{}, fmt.Errorf("expected an A2A task, got %T", result)
 	}
-	return factoryapi.Submission{RunID: string(task.ID), StatusURL: wire.RunsPath + "/" + string(task.ID)}, nil
+	return submitAcceptance{ExecutionID: string(task.ID), StatusURL: wire.ExecutionsPath + "/" + string(task.ID)}, nil
 }
 
-func (client *runClient) status(ctx context.Context, id string) (factoryapi.Status, error) {
-	var status factoryapi.Status
+func (client *executionClient) status(ctx context.Context, id string) (executionmodel.Execution, error) {
+	var status executionmodel.Execution
 	if client.a2a == nil {
-		response, err := client.rest.GetRun(ctx, id)
+		response, err := client.rest.GetExecution(ctx, id)
 		if err != nil {
 			return status, err
 		}
@@ -109,7 +109,7 @@ func (client *runClient) status(ctx context.Context, id string) (factoryapi.Stat
 		if err := checkRESTResponse(response, http.StatusOK); err != nil {
 			return status, err
 		}
-		var body wire.Run
+		var body wire.Execution
 		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
 			return status, err
 		}

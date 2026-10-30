@@ -16,8 +16,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ember-workbench/briquettes/internal/history"
 	"golang.org/x/sys/unix"
+
+	"github.com/ember-workbench/briquettes/internal/events"
 )
 
 const (
@@ -34,6 +35,7 @@ const (
 )
 
 var (
+	// ErrCapacity reports that retaining an original would exceed the private outbox quota.
 	ErrCapacity      = errors.New("history outbox capacity exceeded")
 	errCorruptRecord = errors.New("corrupt history outbox record")
 )
@@ -56,6 +58,7 @@ type Outbox struct {
 	garbage        map[string]int64
 }
 
+// OpenOutbox opens and recovers a private durable outbox under an exclusive process lock.
 func OpenOutbox(directory string, capacity int64) (_ *Outbox, resultErr error) {
 	if capacity <= 0 {
 		return nil, fmt.Errorf("outbox capacity must be positive")
@@ -152,7 +155,7 @@ func (b *Outbox) recover() error {
 	return errors.Join(syncDirectory(filepath.Join(b.directory, pendingDirectory)), syncDirectory(filepath.Join(b.directory, quarantineDirectory)))
 }
 
-func readRecord(path string) ([]byte, history.Record, error) {
+func readRecord(path string) ([]byte, events.Record, error) {
 	bundle := strings.HasSuffix(path, bundleExtension)
 	if bundle {
 		path = filepath.Join(path, bundleRecordFilename)
@@ -162,17 +165,17 @@ func readRecord(path string) ([]byte, history.Record, error) {
 		if bundle && errors.Is(err, os.ErrNotExist) {
 			err = fmt.Errorf("%w: missing bundle manifest: %w", errCorruptRecord, err)
 		}
-		return nil, history.Record{}, err
+		return nil, events.Record{}, err
 	}
 	data, readErr := io.ReadAll(io.LimitReader(file, recordDiskLimit+1))
 	err = errors.Join(readErr, file.Close())
 	if err != nil {
-		return nil, history.Record{}, err
+		return nil, events.Record{}, err
 	}
 	if int64(len(data)) > recordDiskLimit {
-		return nil, history.Record{}, fmt.Errorf("%w: %w", errCorruptRecord, history.ErrTooLarge)
+		return nil, events.Record{}, fmt.Errorf("%w: %w", errCorruptRecord, events.ErrTooLarge)
 	}
-	var record history.Record
+	var record events.Record
 	if err := json.Unmarshal(data, &record); err != nil {
 		return nil, record, fmt.Errorf("%w: %w", errCorruptRecord, err)
 	}
@@ -182,7 +185,8 @@ func readRecord(path string) ([]byte, history.Record, error) {
 	return data, record, nil
 }
 
-func (b *Outbox) Append(ctx context.Context, record history.Record) error {
+// Append durably stores one original, rejecting conflicts and enforcing the byte quota.
+func (b *Outbox) Append(ctx context.Context, record events.Record) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -194,7 +198,7 @@ func (b *Outbox) Append(ctx context.Context, record history.Record) error {
 		return err
 	}
 	if int64(len(data)) > recordDiskLimit {
-		return history.ErrTooLarge
+		return events.ErrTooLarge
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -205,7 +209,7 @@ func (b *Outbox) Append(ctx context.Context, record history.Record) error {
 	b.retryCleanup(ctx)
 	if previous, exists := b.records[record.ID]; exists {
 		if previous.digest != digest {
-			return history.ErrConflict
+			return events.ErrConflict
 		}
 		return syncDirectory(filepath.Join(b.directory, pendingDirectory))
 	}
@@ -228,12 +232,13 @@ func (b *Outbox) Append(ctx context.Context, record history.Record) error {
 	return nil
 }
 
-func (b *Outbox) Pending(ctx context.Context, maxRecords, maxBytes int) ([]history.Record, error) {
+// Pending reads a bounded delivery batch while retaining corrupt originals in quarantine.
+func (b *Outbox) Pending(ctx context.Context, maxRecords, maxBytes int) ([]events.Record, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if maxRecords <= 0 || maxRecords > history.BatchRecordLimit || maxBytes <= 0 || int64(maxBytes) > history.BatchBodyLimit {
-		return nil, history.ErrInvalid
+	if maxRecords <= 0 || maxRecords > events.BatchRecordLimit || maxBytes <= 0 || int64(maxBytes) > events.BatchBodyLimit {
+		return nil, events.ErrInvalid
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -246,7 +251,7 @@ func (b *Outbox) Pending(ctx context.Context, maxRecords, maxBytes int) ([]histo
 		queue = append(queue, entry)
 	}
 	sort.Slice(queue, func(i, j int) bool { return queue[i].name < queue[j].name })
-	result := make([]history.Record, 0, min(len(queue), maxRecords))
+	result := make([]events.Record, 0, min(len(queue), maxRecords))
 	var size int64
 	for _, entry := range queue {
 		if err := ctx.Err(); err != nil {
@@ -295,6 +300,7 @@ func (b *Outbox) Pending(ctx context.Context, maxRecords, maxBytes int) ([]histo
 	return result, nil
 }
 
+// Ack removes only records whose exact identities have been acknowledged.
 func (b *Outbox) Ack(ctx context.Context, ids []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -328,6 +334,7 @@ func (b *Outbox) Ack(ctx context.Context, ids []string) error {
 	return b.cleanupGarbage()
 }
 
+// Close releases the outbox lock after callers have stopped appending and delivering.
 func (b *Outbox) Close() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()

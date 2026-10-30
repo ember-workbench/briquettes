@@ -8,10 +8,12 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
+
+	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/temporalconfig"
+	workerhost "github.com/ember-workbench/briquettes/internal/worker"
 )
 
 func main() {
@@ -31,18 +33,25 @@ func run() (resultErr error) {
 		return err
 	}
 	defer connection.Close()
-	history, err := startHistory(context.Background(), &c)
+	captureRuntime, err := startCapture(context.Background(), &c)
 	if err != nil {
 		return err
 	}
-	defer func() { resultErr = errors.Join(resultErr, history.Close()) }()
-	// This queue serves one durable worker identity. Serial activities preserve
-	// private-workspace continuity; additional replicas need explicit storage fencing.
-	c.activities = newActivityLifecycle()
-	executor := worker.New(connection, c.Descriptor.Queue, worker.Options{MaxConcurrentActivityExecutionSize: 1})
-	if err := registerActivities(executor, c); err != nil {
+	defer func() { resultErr = errors.Join(resultErr, captureRuntime.Close()) }()
+
+	registrations, err := activityRegistrations(c)
+	if err != nil {
+		return err
+	}
+	host, err := workerhost.New(connection, c.Descriptor, registrations...)
+	if err != nil {
 		return err
 	}
 	slog.Info("starting configured worker", logging.WorkerID, c.Descriptor.ID, logging.WorkerRevision, c.Descriptor.Revision, "queue", c.Descriptor.Queue)
-	return runWorker(executor, c.activities, worker.InterruptCh())
+	if err := host.Start(); err != nil {
+		return err
+	}
+	defer host.Stop()
+	<-worker.InterruptCh()
+	return nil
 }

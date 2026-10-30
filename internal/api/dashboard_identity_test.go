@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/png"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -15,8 +16,8 @@ import (
 )
 
 func TestDashboardAppIdentity(t *testing.T) {
-	handler := NewHandler(&restRuns{}, Config{Token: "configured-token"})
-	for _, path := range []string{"/", "/dashboard", "/repositories/homelab", "/repositories/homelab/runs/change-1"} {
+	handler := NewHandler(&restExecutions{}, Config{Token: "configured-token"})
+	for _, path := range []string{"/", "/dashboard", "/repositories/homelab", "/repositories/homelab/executions/change-1"} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
 		require.Equal(t, 200, response.Code)
@@ -87,7 +88,7 @@ func TestDashboardAppIdentity(t *testing.T) {
 
 func TestPublicDashboardAppAssets(t *testing.T) {
 	for _, token := range []string{"", "configured-token"} {
-		handler := NewHandler(&restRuns{}, Config{Token: token})
+		handler := NewHandler(&restExecutions{}, Config{Token: token})
 		for _, asset := range []struct {
 			name, media string
 			size        int
@@ -98,7 +99,7 @@ func TestPublicDashboardAppAssets(t *testing.T) {
 			{"icons/maskable-512.png", "image/png", 512},
 		} {
 			t.Run(token+"/"+asset.name, func(t *testing.T) {
-				expected, err := os.ReadFile("../dashboard/static/" + asset.name)
+				expected, err := os.ReadFile("dashboard/static/" + asset.name)
 				require.NoError(t, err)
 				for _, method := range []string{"GET", "HEAD"} {
 					response := httptest.NewRecorder()
@@ -138,9 +139,8 @@ func TestPublicDashboardAppAssets(t *testing.T) {
 }
 
 func TestDashboardAssetRegistrationDoesNotBroadenPublicAccess(t *testing.T) {
-	handler := NewHandler(&restRuns{}, Config{Token: "configured-token"})
+	handler := NewHandler(&restExecutions{}, Config{Token: "configured-token"})
 	for _, path := range []string{"/dashboard/icons/missing.png", "/dashboard/manifest.json/extra", "/dashboard/static/favicon.svg"} {
-		require.False(t, publicRequest(httptest.NewRequest("GET", path, nil)), path)
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest("GET", path, nil))
 		require.Equal(t, 401, response.Code, path)
@@ -150,6 +150,9 @@ func TestDashboardAssetRegistrationDoesNotBroadenPublicAccess(t *testing.T) {
 		handler.ServeHTTP(response, request)
 		require.Equal(t, 404, response.Code, path)
 	}
-	require.False(t, publicRequest(httptest.NewRequest("POST", "/dashboard/manifest.json", nil)))
-	require.False(t, publicRequest(httptest.NewRequest("GET", "/dashboard%2ficons/app-192.png", nil)))
+	for _, request := range []*http.Request{httptest.NewRequest("POST", "/dashboard/manifest.json", nil), httptest.NewRequest("GET", "/dashboard%2ficons/app-192.png", nil)} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		require.Equal(t, 401, response.Code)
+	}
 }

@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/agent"
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/execution"
+	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/implement"
 )
 
 func TestArtifactIntegrityAndOwnership(t *testing.T) {
@@ -56,13 +56,13 @@ func TestReceiptInputIdentityAndPartialWrite(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	s, _ := artifact.New(root)
-	inv := execution.Invocation{RunID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
-	var result agent.ImplementationResult
+	inv := stepcontract.Invocation{ExecutionID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
+	var result implement.Result
 	found, err := s.LoadReceipt(ctx, inv, "input", &result)
 	if err != nil || found {
 		t.Fatal(found, err)
 	}
-	want := agent.ImplementationResult{Outcome: "completed", CommitTitle: "fix: example"}
+	want := implement.Result{Outcome: "completed", CommitTitle: "fix: example"}
 	if err := s.SaveReceipt(ctx, inv, "input", want); err != nil {
 		t.Fatal(err)
 	}

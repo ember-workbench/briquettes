@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/apiauth"
+	apiauth "github.com/ember-workbench/briquettes/internal/api/auth"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
@@ -17,17 +17,25 @@ import (
 const EnvServiceURL = "API_SERVICE_URL"
 
 const (
-	UploadTimeout    = 2 * time.Minute
+	// UploadTimeout bounds one remote artifact publication request.
+	UploadTimeout = 2 * time.Minute
+	// IngestTimeout bounds one remote source-record ingestion request.
 	IngestTimeout    = 10 * time.Second
 	receiptBodyLimit = 64 << 10
 )
 
+// Client publishes immutable artifacts and original event records through the generated API client.
 type Client struct{ client *wire.Client }
+
+// ResponseError reports an unsuccessful API publication status.
 type ResponseError struct{ StatusCode int }
 
+// Error returns the unsuccessful publication's HTTP status.
 func (e *ResponseError) Error() string {
 	return fmt.Sprintf("factory publication returned HTTP %d", e.StatusCode)
 }
+
+// New constructs a publication client that refuses credentials for another origin.
 func New(baseURL, token string) (*Client, error) {
 	u, err := url.Parse(baseURL)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {

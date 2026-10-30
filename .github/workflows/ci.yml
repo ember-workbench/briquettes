@@ -68,11 +68,11 @@ jobs:
         with:
           node-version: '22'
       - name: Verify dashboard state
-        run: node --test internal/dashboard/*.test.mjs
+        run: node --test internal/api/dashboard/*.test.mjs
       - name: Verify generated dashboard icons
         run: |
-          npm --prefix internal/dashboard/artwork ci --ignore-scripts
-          npm --prefix internal/dashboard/artwork run check
+          npm --prefix internal/api/dashboard/artwork ci --ignore-scripts
+          npm --prefix internal/api/dashboard/artwork run check
 
   quality:
     needs: changes

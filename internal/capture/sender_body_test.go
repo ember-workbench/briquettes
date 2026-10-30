@@ -3,12 +3,14 @@ package capture
 import (
 	"context"
 	"fmt"
-	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/factoryclient"
-	"github.com/ember-workbench/briquettes/internal/history"
-	"github.com/stretchr/testify/require"
 	"io"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/events"
+	"github.com/ember-workbench/briquettes/internal/factoryclient"
 )
 
 type deliveryProbe struct {
@@ -16,7 +18,7 @@ type deliveryProbe struct {
 	uploaded                         bool
 	loseUpload, loseIngest, mismatch bool
 	failure                          error
-	originals                        map[string]history.Record
+	originals                        map[string]events.Record
 }
 
 func (p *deliveryProbe) Put(ctx context.Context, job, media string, r io.Reader) (artifact.Ref, error) {
@@ -37,11 +39,11 @@ func (p *deliveryProbe) Put(ctx context.Context, job, media string, r io.Reader)
 	}
 	return ref, nil
 }
-func (p *deliveryProbe) Ingest(ctx context.Context, records []history.Record) ([]string, error) {
+func (p *deliveryProbe) Ingest(ctx context.Context, records []events.Record) ([]string, error) {
 	var ids []string
 	for _, record := range records {
 		if record.Body.Artifact != nil {
-			reader, err := p.store.Open(ctx, record.RunID, *record.Body.Artifact)
+			reader, err := p.store.Open(ctx, record.ExecutionID, *record.Body.Artifact)
 			if err != nil {
 				return nil, err
 			}
@@ -65,11 +67,11 @@ func testSenderBodyRecovery(t *testing.T, loseUpload, loseIngest, restart bool) 
 	box, err := OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
 	record := outboxRecord("body", 1)
-	record.Body = history.Body{}
+	record.Body = events.Body{}
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
 	store, err := artifact.New(t.TempDir())
 	require.NoError(t, err)
-	client := &deliveryProbe{store: store, originals: map[string]history.Record{}, loseUpload: loseUpload, loseIngest: loseIngest}
+	client := &deliveryProbe{store: store, originals: map[string]events.Record{}, loseUpload: loseUpload, loseIngest: loseIngest}
 	sender, err := NewSender(box, client)
 	require.NoError(t, err)
 	for attempts := 0; attempts < 3; attempts++ {
@@ -101,7 +103,7 @@ func TestSenderUploadFailureRetainsBody(t *testing.T) {
 		box, err := OpenOutbox(t.TempDir(), 32<<20)
 		require.NoError(t, err)
 		record := outboxRecord("body", 1)
-		record.Body = history.Body{}
+		record.Body = events.Body{}
 		require.NoError(t, box.AppendContent(context.Background(), record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
 		sender, err := NewSender(box, &deliveryProbe{failure: failure})
 		require.NoError(t, err)

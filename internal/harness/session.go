@@ -2,10 +2,11 @@ package harness
 
 import (
 	"fmt"
-	"github.com/ember-workbench/briquettes/internal/apiauth"
 	"os"
 	"path/filepath"
 	"strings"
+
+	apiauth "github.com/ember-workbench/briquettes/internal/api/auth"
 )
 
 const (

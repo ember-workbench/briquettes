@@ -15,17 +15,17 @@ func TestPendingOperationsUseApplicationFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	require.Contains(t, spec.Components.Schemas["HistoryExecution"].Value.Properties, "pending_operations")
+	require.Contains(t, spec.Components.Schemas["TemporalExecution"].Value.Properties, "pending_operations")
 	require.NotContains(t, spec.Components.Schemas, "PendingActivitySnapshot")
-	require.NotContains(t, spec.Components.Schemas["HistoryAttempt"].Value.Properties, "activity_id")
-	require.NotContains(t, spec.Components.Schemas["HistoryAttempt"].Value.Properties, "activity_type")
+	require.NotContains(t, spec.Components.Schemas["ActivityAttempt"].Value.Properties, "activity_id")
+	require.NotContains(t, spec.Components.Schemas["ActivityAttempt"].Value.Properties, "activity_type")
 }
 
 func TestConfiguredSubmissionContract(t *testing.T) {
 	spec, err := openapi3.NewLoader().LoadFromFile("../../api/openapi.yaml")
 	require.NoError(t, err)
-	require.Contains(t, spec.Components.Schemas["RunRequest"].Value.Required, "repository")
-	submit := spec.Paths.Find("/api/runs").Post
+	require.Contains(t, spec.Components.Schemas["ExecutionRequest"].Value.Required, "repository")
+	submit := spec.Paths.Find("/api/executions").Post
 	require.NotNil(t, submit.Security)
 	require.Empty(t, *submit.Security)
 	require.NotNil(t, spec.Paths.Find("/api/repositories/{repository_id}/workflows"))
@@ -50,7 +50,7 @@ func TestOpenAPIContract(t *testing.T) {
 		}
 	}
 	slices.Sort(operations)
-	require.Equal(t, []string{"CancelRun", "DownloadArtifact", "GetHealth", "GetRun", "GetRunEvents", "GetRunHistory", "GetServiceInfo", "GetSourceRecord", "IngestEvents", "ListRepositories", "ListRepositoryWorkflows", "ListRuns", "StreamRunEvents", "SubmitRun", "UploadArtifact"}, operations)
+	require.Equal(t, []string{"CancelExecution", "DownloadArtifact", "GetExecution", "GetExecutionDetail", "GetExecutionEvents", "GetHealth", "GetServiceInfo", "GetSourceRecord", "IngestEvents", "ListExecutions", "ListRepositories", "ListRepositoryWorkflows", "StreamExecutionEvents", "SubmitExecution", "UploadArtifact"}, operations)
 	require.Equal(t, "3.1.0", embedded.OpenAPI)
 }
 
@@ -63,7 +63,7 @@ func TestHistoryContract(t *testing.T) {
 	require.Equal(t, openapi3.SecurityRequirements{{"APIBearer": []string{}}}, spec.Security)
 	require.Equal(t, "http", spec.Components.SecuritySchemes["APIBearer"].Value.Type)
 	require.Equal(t, "bearer", spec.Components.SecuritySchemes["APIBearer"].Value.Scheme)
-	stream := spec.Paths.Find("/api/runs/{id}/events/stream")
+	stream := spec.Paths.Find("/api/executions/{id}/events/stream")
 	require.NotNil(t, stream)
 	require.Contains(t, stream.Get.Responses.Status(200).Value.Content, "text/event-stream")
 	recordBody := spec.Components.Schemas["SourceBody"].Value
@@ -88,7 +88,7 @@ func TestServiceAuthenticationContract(t *testing.T) {
 	require.NoError(t, err)
 	for _, item := range spec.Paths.Map() {
 		for method, operation := range item.Operations() {
-			if method == "GET" || operation.OperationID == "SubmitRun" {
+			if method == "GET" || operation.OperationID == "SubmitExecution" {
 				require.NotNil(t, operation.Security)
 				require.Empty(t, *operation.Security)
 				continue

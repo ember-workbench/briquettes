@@ -8,11 +8,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	catalogservice "github.com/ember-workbench/briquettes/internal/api/services/catalog"
 )
 
 func TestCatalogAvailableWithoutExecutionHistory(t *testing.T) {
-	runs, _ := configuredRuns(t)
-	handler := NewHandler(runs, Config{Catalog: runs.Catalog})
+	executions, _ := configuredExecutions(t)
+	handler := NewHandler(executions, Config{Catalog: catalogservice.New(executions.Catalog)})
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/repositories", nil))
 	require.Equal(t, 200, w.Code, w.Body.String())
@@ -67,9 +69,9 @@ func TestCatalogAvailableWithoutExecutionHistory(t *testing.T) {
 
 func TestConfiguredSubmissionNeedsNoCredential(t *testing.T) {
 	for _, token := range []string{"", "secret"} {
-		runs, capture := configuredRuns(t)
+		executions, capture := configuredExecutions(t)
 		w := httptest.NewRecorder()
-		NewHandler(runs, Config{Token: token, Catalog: runs.Catalog}).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/runs", strings.NewReader(`{"repository":"project","workflow":"software-change","inputs":{"task_title":"fix","working_branch":"fix/task"}}`)))
+		NewHandler(executions, Config{Token: token, Catalog: catalogservice.New(executions.Catalog)}).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/executions", strings.NewReader(`{"repository":"project","workflow":"software-change","inputs":{"task_title":"fix","working_branch":"fix/task"}}`)))
 		require.Equal(t, 202, w.Code, w.Body.String())
 		require.Len(t, capture.executions, 1)
 	}

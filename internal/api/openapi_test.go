@@ -15,7 +15,7 @@ func TestOpenAPIDownload(t *testing.T) {
 	for _, token := range []string{"", "configured-token"} {
 		for _, method := range []string{"GET", "HEAD"} {
 			t.Run(method+"/"+token, func(t *testing.T) {
-				handler := NewHandler(&restRuns{}, Config{Token: token})
+				handler := NewHandler(&restExecutions{}, Config{Token: token})
 				response := httptest.NewRecorder()
 				handler.ServeHTTP(response, httptest.NewRequest(method, "/openapi.yaml", nil))
 				require.Equal(t, 200, response.Code)

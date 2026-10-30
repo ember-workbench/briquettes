@@ -4,15 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/stretchr/testify/require"
 	"log/slog"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestStreamWriterReconstructsBytes(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(NewHandler(slog.NewJSONHandler(&output, nil)))
-	ctx := NewContext(context.Background(), slog.String(RunID, "job"), slog.String(SessionID, "session"))
+	ctx := NewContext(context.Background(), slog.String(ExecutionID, "job"), slog.String(SessionID, "session"))
 	writer := NewStreamWriter(ctx, logger, "stdout")
 	original := bytes.Repeat([]byte{0xff, 0, 0xf0, 0x9f, 0xa6, 0x8a}, 10000)
 	for i := 0; i < len(original); {
@@ -29,7 +30,7 @@ func TestStreamWriterReconstructsBytes(t *testing.T) {
 			Data    []byte `json:"data"`
 			Stream  string `json:"stream"`
 			Offset  int    `json:"offset"`
-			Run     string `json:"run_id"`
+			Run     string `json:"execution_id"`
 			Session string `json:"session_id"`
 		}
 		require.NoError(t, decoder.Decode(&entry))

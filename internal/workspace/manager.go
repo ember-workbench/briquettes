@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ember-workbench/briquettes/internal/execution"
+	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 )
 
 // Manager owns one workflow-assigned workspace storage root. It never infers
@@ -24,7 +24,7 @@ type Lease struct {
 // New binds a storage root to one workflow-declared workspace owner. The caller must
 // provide durable storage and enforce its access/fencing across worker instances.
 func New(root, owner string) (*Manager, error) {
-	if !execution.ValidID(owner) {
+	if !stepcontract.ValidID(owner) {
 		return nil, fmt.Errorf("invalid workspace owner")
 	}
 	absolute, err := filepath.Abs(root)
@@ -37,13 +37,14 @@ func New(root, owner string) (*Manager, error) {
 	return &Manager{root: absolute, owner: owner}, nil
 }
 
+// Owner returns the worker workspace owner configured for this manager.
 func (m *Manager) Owner() string { return m.owner }
 
 // Acquire waits for exclusive access and verifies the saved workspace identity.
 // Existing files are retained; an established but missing checkout is an error,
 // not permission to silently recreate lost work.
 func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
-	if !execution.ValidID(id.RunID) || id.OwnerID != m.owner || !execution.ValidID(id.StepID) || id.Visit < 1 {
+	if !stepcontract.ValidID(id.ExecutionID) || id.OwnerID != m.owner || !stepcontract.ValidID(id.StepID) || id.Visit < 1 {
 		return nil, fmt.Errorf("workspace identity does not match worker owner")
 	}
 	dir := visitDirectory(m.root, id)
@@ -107,8 +108,13 @@ func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
 	return lease, nil
 }
 
+// Path returns the leased repository/work directory.
 func (l *Lease) Path() string { return l.path }
-func (l *Lease) Dir() string  { return filepath.Dir(l.path) }
+
+// Dir returns the visit directory containing the workspace and recovery metadata.
+func (l *Lease) Dir() string { return filepath.Dir(l.path) }
+
+// Close releases the exclusive visit lease; callers must first stop all writers.
 func (l *Lease) Close() error {
 	if l.lock == nil {
 		return nil

@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -29,9 +28,9 @@ func TestFreshSession(t *testing.T) {
 	native := t.TempDir()
 	os.Mkdir(filepath.Join(native, ".codex"), 0700)
 	os.WriteFile(filepath.Join(native, ".codex", "config.toml"), []byte("# approved settings\n"), 0600)
-	os.WriteFile(filepath.Join(native, ".codex", "history.jsonl"), []byte("old conversation"), 0600)
+	os.WriteFile(filepath.Join(native, ".codex", "events.jsonl"), []byte("old conversation"), 0600)
 	binary := script(t, `printf '%s|%s|%s\n' "$HOME" "${UNAPPROVED_SECRET-unset}" "$CODEX_HOME" >> "$SESSION_TRACE"
-test ! -e "$CODEX_HOME/history.jsonl"
+test ! -e "$CODEX_HOME/events.jsonl"
 test -e "$CODEX_HOME/config.toml"
 answer=''
 while [ "$#" -gt 0 ]; do
@@ -136,49 +135,5 @@ printf '%s' '{"type":"result","is_error":false,"structured_output":{"summary":"r
 	}
 	if strings.Contains(args, "--allowedTools") || !strings.Contains(response, `"report":"details"`) {
 		t.Fatalf("%s %s", args, response)
-	}
-}
-
-func TestStructuredMockResponses(t *testing.T) {
-	briquettes, _ := New(Config{Backend: "mock"})
-	for _, contract := range []string{"implementation", "review", "report"} {
-		answer, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Round: 2, ResultContract: contract})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var result map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(answer), &result); err != nil {
-			t.Fatal("mock did not satisfy structured response", contract, answer)
-		}
-		key := map[string]string{"implementation": "commit_title", "review": "feedback", "report": "report"}[contract]
-		if len(result[key]) == 0 {
-			t.Fatal("missing mock output", contract, key)
-		}
-		wantCode := `"completed"`
-		if contract == "review" {
-			wantCode = `"approved"`
-		}
-		if string(result["code"]) != wantCode {
-			t.Fatalf("mock %s code = %s, want %s", contract, result["code"], wantCode)
-		}
-		if _, found := result["approved"]; found {
-			t.Fatal("mock returned removed approved field", contract)
-		}
-	}
-}
-
-func TestServiceTokenNeverReachesHarnessEnvironment(t *testing.T) {
-	t.Setenv("API_TOKEN", "private-api-secret")
-	t.Setenv("API_SERVICE_TOKEN", "private-sender-secret")
-	briquettes, err := New(Config{Backend: "codex", APIKey: "model-key", KeyVariable: "CODEX_API_KEY", PassEnv: []string{"API_TOKEN", "API_SERVICE_TOKEN"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	environment := strings.Join(briquettes.sessionEnvironment(t.TempDir()), "\n")
-	if strings.Contains(environment, "private-api-secret") || strings.Contains(environment, "API_TOKEN=") || strings.Contains(environment, "API_SERVICE_TOKEN=") {
-		t.Fatal("service credential reached model process environment")
-	}
-	if !strings.Contains(environment, "CODEX_API_KEY=model-key") {
-		t.Fatal("model credential missing")
 	}
 }

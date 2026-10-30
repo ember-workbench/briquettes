@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/apiauth"
+	apiauth "github.com/ember-workbench/briquettes/internal/api/auth"
 )
 
 var apiHTTPClient = &http.Client{CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}

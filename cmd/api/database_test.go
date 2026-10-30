@@ -5,11 +5,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/apiauth"
-	"github.com/ember-workbench/briquettes/internal/database"
-	"github.com/ember-workbench/briquettes/internal/migrations"
 	"github.com/stretchr/testify/require"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+
+	apiauth "github.com/ember-workbench/briquettes/internal/api/auth"
+	apidatabase "github.com/ember-workbench/briquettes/internal/api/database"
+	"github.com/ember-workbench/briquettes/internal/api/database/migrations"
 )
 
 const (
@@ -30,15 +31,15 @@ func TestConfiguredServiceDatabaseChecksSchemaWithoutHistory(t *testing.T) {
 	})
 	address, err := container.ConnectionString(ctx, "sslmode=disable")
 	require.NoError(t, err)
-	t.Setenv(database.EnvURL, address)
+	t.Setenv(apidatabase.EnvURL, address)
 	t.Setenv(apiauth.EnvToken, "")
 	configuration := loadSettings()
 	require.Empty(t, configuration.apiToken)
-	pool, err := openDatabase(ctx, configuration.databaseURL)
+	pool, err := apidatabase.Open(ctx, configuration.databaseURL)
 	require.ErrorContains(t, err, "service database schema missing; run migrate")
 	require.Nil(t, pool)
 	require.NoError(t, migrations.Run(ctx, address, 0))
-	pool, err = openDatabase(ctx, configuration.databaseURL)
+	pool, err = apidatabase.Open(ctx, configuration.databaseURL)
 	require.NoError(t, err)
 	defer pool.Close()
 	var schema string
@@ -47,12 +48,12 @@ func TestConfiguredServiceDatabaseChecksSchemaWithoutHistory(t *testing.T) {
 	require.Empty(t, configuration.apiToken) // API composition leaves history disabled.
 	require.NoError(t, pool.Ping(ctx))
 	// A history construction failure must leave the service-owned pool usable.
-	_, err = startHistory(ctx, pool, nil, nil, "")
+	_, err = startEvents(ctx, pool, nil, nil, "", nil)
 	require.ErrorContains(t, err, "namespace")
 	require.NoError(t, pool.Ping(ctx))
 	_, err = pool.Exec(ctx, "UPDATE schema_migrations SET dirty=true")
 	require.NoError(t, err)
-	rejected, err := openDatabase(ctx, address)
+	rejected, err := apidatabase.Open(ctx, address)
 	require.ErrorContains(t, err, "dirty true")
 	require.Nil(t, rejected)
 }

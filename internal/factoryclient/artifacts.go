@@ -30,6 +30,8 @@ func readReceipt(response *http.Response) ([]byte, error) {
 	}
 	return data, nil
 }
+
+// Put streams immutable bytes to the API and validates the returned artifact reference.
 func (c *Client) Put(ctx context.Context, job, media string, source io.Reader) (artifact.Ref, error) {
 	ctx, cancel := context.WithTimeout(ctx, UploadTimeout)
 	defer cancel()
@@ -67,6 +69,7 @@ type streamedUpload struct {
 	eof    bool
 }
 
+// Read streams upload bytes while tracking their digest and whether the source reached EOF.
 func (r *streamedUpload) Read(p []byte) (int, error) {
 	n, err := r.source.Read(p)
 	r.mu.Lock()

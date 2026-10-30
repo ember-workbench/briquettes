@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/agentconfig"
+	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 )
 
 // configuredBriquettes makes a request-local copy. Legacy native settings and

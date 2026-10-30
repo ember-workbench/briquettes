@@ -7,12 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/history"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ember-workbench/briquettes/internal/events"
 )
 
-func outboxRecord(id string, sequence int64) history.Record {
-	return history.Record{EnvelopeVersion: 1, ID: id, Correlation: history.Correlation{RunID: "job"}, Source: "worker", Format: "output.chunk", FormatVersion: "1", CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), Sequence: sequence, Body: history.InlineBody([]byte("captured output"))}
+func outboxRecord(id string, sequence int64) events.Record {
+	return events.Record{EnvelopeVersion: 2, ID: id, ExecutionID: "job", Source: "worker", Format: "output.chunk", FormatVersion: "1", CapturedAt: time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC), Sequence: sequence, Body: events.InlineBody([]byte("captured output"))}
 }
 
 func TestOutboxSurvivesRestartAndDeletesOnlyAcknowledgedRecords(t *testing.T) {
@@ -47,10 +48,10 @@ func TestOutboxBoundsCapacityAndRejectsConflictingIdentity(t *testing.T) {
 	record := outboxRecord("one", 1)
 	require.NoError(t, box.Append(ctx, record))
 	changed := record
-	changed.Body = history.InlineBody([]byte("different"))
-	require.ErrorIs(t, box.Append(ctx, changed), history.ErrConflict)
+	changed.Body = events.InlineBody([]byte("different"))
+	require.ErrorIs(t, box.Append(ctx, changed), events.ErrConflict)
 	large := outboxRecord("large", 2)
-	large.Body = history.InlineBody(make([]byte, 1024))
+	large.Body = events.InlineBody(make([]byte, 1024))
 	require.ErrorIs(t, box.Append(ctx, large), ErrCapacity)
 	pending, err := box.Pending(ctx, 1, 4194304)
 	require.NoError(t, err)

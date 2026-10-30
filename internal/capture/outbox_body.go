@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
-	"github.com/ember-workbench/briquettes/internal/history"
+	"github.com/ember-workbench/briquettes/internal/events"
 )
 
 const (
@@ -24,17 +24,17 @@ const (
 
 // AppendContent publishes a complete private entry. Holding the queue mutex while
 // staging reserves all available bytes against concurrent appends and recovery.
-func (b *Outbox) AppendContent(ctx context.Context, record history.Record, media string, source io.Reader, size int64) error {
+func (b *Outbox) AppendContent(ctx context.Context, record events.Record, media string, source io.Reader, size int64) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if size < 0 || record.Body.Inline != nil || record.Body.Artifact != nil {
-		return history.ErrInvalid
+		return events.ErrInvalid
 	}
 	if size > artifact.UploadBodyLimit {
-		return fmt.Errorf("%w: content exceeds upload bound", history.ErrTooLarge)
+		return fmt.Errorf("%w: content exceeds upload bound", events.ErrTooLarge)
 	}
-	if size <= history.InlineBodyLimit {
+	if size <= events.InlineBodyLimit {
 		data, err := io.ReadAll(io.LimitReader(bodyContextReader{ctx, source}, size+1))
 		if err != nil {
 			return err
@@ -42,7 +42,7 @@ func (b *Outbox) AppendContent(ctx context.Context, record history.Record, media
 		if int64(len(data)) != size {
 			return fmt.Errorf("capture body size mismatch")
 		}
-		record.Body = history.InlineBody(data)
+		record.Body = events.InlineBody(data)
 		return b.Append(ctx, record)
 	}
 	b.mu.Lock()
@@ -77,7 +77,7 @@ func (b *Outbox) AppendContent(ctx context.Context, record history.Record, media
 	if err != nil {
 		return err
 	}
-	record.Body = history.Body{Artifact: &ref, Size: size}
+	record.Body = events.Body{Artifact: &ref, Size: size}
 	if err := record.Validate(); err != nil {
 		return err
 	}
@@ -86,12 +86,12 @@ func (b *Outbox) AppendContent(ctx context.Context, record history.Record, media
 		return err
 	}
 	if int64(len(data)) > recordDiskLimit {
-		return history.ErrTooLarge
+		return events.ErrTooLarge
 	}
 	digest := sha256.Sum256(data)
 	if prior, ok := b.records[record.ID]; ok {
 		if prior.digest != digest {
-			return history.ErrConflict
+			return events.ErrConflict
 		}
 		return syncDirectory(pending)
 	}
@@ -120,6 +120,7 @@ func (b *Outbox) AppendContent(ctx context.Context, record history.Record, media
 	return syncDirectory(pending)
 }
 
+// OpenBody opens an outbox record body for streaming; the caller must close it.
 func (b *Outbox) OpenBody(ctx context.Context, id string) (io.ReadCloser, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
@@ -131,7 +132,7 @@ func (b *Outbox) OpenBody(ctx context.Context, id string) (io.ReadCloser, bool, 
 	}
 	entry, ok := b.records[id]
 	if !ok {
-		return nil, false, history.ErrNotFound
+		return nil, false, events.ErrNotFound
 	}
 	if !strings.HasSuffix(entry.name, bundleExtension) {
 		return nil, false, nil
@@ -150,7 +151,7 @@ func (b *Outbox) OpenBody(ctx context.Context, id string) (io.ReadCloser, bool, 
 	}
 	return &bodyContextCloser{bodyContextReader{ctx, f}, f}, true, nil
 }
-func verifyBundle(ctx context.Context, path string, record history.Record) error {
+func verifyBundle(ctx context.Context, path string, record events.Record) error {
 	if record.Body.Artifact == nil {
 		return fmt.Errorf("%w: bundle has no content reference", errCorruptRecord)
 	}
@@ -197,6 +198,7 @@ type bodyContextReader struct {
 	source io.Reader
 }
 
+// Read reads retained body bytes through the underlying reader.
 func (r bodyContextReader) Read(p []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err

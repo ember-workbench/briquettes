@@ -5,8 +5,9 @@ import (
 	"net/http"
 	"testing"
 
-	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 	"github.com/stretchr/testify/require"
+
+	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
 func TestConfiguredRepositoryWithoutExecutions(t *testing.T) {
@@ -26,9 +27,9 @@ func TestConfiguredRepositoryWithoutExecutions(t *testing.T) {
 		}
 	}
 	require.True(t, found, "configuration must expose repositories before their first execution")
-	response, err = http.Get(base + "/api/runs?repository=https%3A%2F%2Fgithub.com%2Fexample%2Funused.git")
+	response, err = http.Get(base + "/api/executions?repository=https%3A%2F%2Fgithub.com%2Fexample%2Funused.git")
 	require.NoError(t, err)
-	var jobs wire.RunPage
+	var jobs wire.ExecutionPage
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&jobs))
 	response.Body.Close()
 	require.Empty(t, jobs.Items)

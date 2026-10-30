@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ember-workbench/briquettes/internal/artifact"
 )
 
 type cancelAfterWrite struct {
@@ -32,14 +33,14 @@ func TestCanceledArtifactStreamAbortsConnection(t *testing.T) {
 	contents := strings.Repeat("artifact bytes\n", 20000)
 	ref, err := store.Put(context.Background(), "job", "text/plain", strings.NewReader(contents))
 	require.NoError(t, err)
-	handler := authenticatedTestHandler(&restRuns{}, Config{Artifacts: store})
+	handler := authenticatedTestHandler(&restExecutions{}, Config{Artifacts: store})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		handler.ServeHTTP(cancelAfterWrite{ResponseWriter: w, cancel: cancel}, r.WithContext(ctx))
 	}))
 	defer server.Close()
-	response, err := server.Client().Get(server.URL + "/api/runs/job/artifacts/" + ref.ID)
+	response, err := server.Client().Get(server.URL + "/api/executions/job/artifacts/" + ref.ID)
 	require.NoError(t, err)
 	defer response.Body.Close()
 	require.Equal(t, 200, response.StatusCode)

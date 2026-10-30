@@ -10,25 +10,32 @@ import (
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/events"
 	"github.com/ember-workbench/briquettes/internal/factoryclient"
-	"github.com/ember-workbench/briquettes/internal/history"
 )
 
 const (
+	// SenderFlushInterval sets the normal delay between outbox delivery checks.
 	SenderFlushInterval = 250 * time.Millisecond
-	SenderRetryMinimum  = time.Second
-	SenderRetryMaximum  = 30 * time.Second
+	// SenderRetryMinimum sets the initial backoff after unsuccessful outbox delivery.
+	SenderRetryMinimum = time.Second
+	// SenderRetryMaximum caps backoff after repeated outbox delivery failures.
+	SenderRetryMaximum = 30 * time.Second
 )
 
+// DeliveryClient publishes original records and returns their acknowledged identities.
 type DeliveryClient interface {
 	Put(context.Context, string, string, io.Reader) (artifact.Ref, error)
-	Ingest(context.Context, []history.Record) ([]string, error)
+	Ingest(context.Context, []events.Record) ([]string, error)
 }
+
+// Sender delivers pending outbox records with bounded retry backoff.
 type Sender struct {
 	outbox *Outbox
 	client DeliveryClient
 }
 
+// NewSender binds a caller-owned outbox and publication client.
 func NewSender(outbox *Outbox, client DeliveryClient) (*Sender, error) {
 	if outbox == nil || client == nil {
 		return nil, fmt.Errorf("sender requires outbox and delivery client")
@@ -39,14 +46,14 @@ func NewSender(outbox *Outbox, client DeliveryClient) (*Sender, error) {
 // Deliver attempts one bounded batch. Only an exact committed receipt permits
 // deletion. Permanent source rejection is isolated; deployment/auth failures retry.
 func (s *Sender) Deliver(ctx context.Context) error {
-	records, err := s.outbox.Pending(ctx, history.BatchRecordLimit, int(history.BatchBodyLimit))
+	records, err := s.outbox.Pending(ctx, events.BatchRecordLimit, int(events.BatchBodyLimit))
 	if err != nil || len(records) == 0 {
 		return err
 	}
 	return s.deliver(ctx, records)
 }
 
-func (s *Sender) deliver(ctx context.Context, records []history.Record) error {
+func (s *Sender) deliver(ctx context.Context, records []events.Record) error {
 	for _, record := range records {
 		reader, staged, err := s.outbox.OpenBody(ctx, record.ID)
 		if err != nil {
@@ -55,7 +62,7 @@ func (s *Sender) deliver(ctx context.Context, records []history.Record) error {
 		if !staged {
 			continue
 		}
-		ref, uploadErr := s.client.Put(ctx, record.RunID, record.Body.Artifact.MediaType, reader)
+		ref, uploadErr := s.client.Put(ctx, record.ExecutionID, record.Body.Artifact.MediaType, reader)
 		err = errors.Join(uploadErr, reader.Close())
 		if err != nil {
 			return fmt.Errorf("upload queued content: %w", err)
@@ -88,7 +95,7 @@ func (s *Sender) deliver(ctx context.Context, records []history.Record) error {
 	status := responseError.StatusCode
 	if status == http.StatusBadRequest || status == http.StatusConflict || status == http.StatusRequestEntityTooLarge || status == http.StatusUnprocessableEntity {
 		if len(records) == 1 {
-			slog.ErrorContext(ctx, "history record quarantined", "record_id", records[0].ID, "run_id", records[0].RunID, "http_status", status)
+			slog.ErrorContext(ctx, "history record quarantined", "record_id", records[0].ID, "execution_id", records[0].ExecutionID, "http_status", status)
 			return s.outbox.Quarantine(ctx, records[0].ID)
 		}
 		middle := len(records) / 2
@@ -100,6 +107,7 @@ func (s *Sender) deliver(ctx context.Context, records []history.Record) error {
 	return fmt.Errorf("history ingestion returned HTTP %d", status)
 }
 
+// Run delivers pending originals until cancellation, retaining unacknowledged records for retry.
 func (s *Sender) Run(ctx context.Context) error {
 	delay := time.Duration(0)
 	retry := SenderRetryMinimum

@@ -2,9 +2,10 @@ package harness
 
 import (
 	"context"
-	"github.com/stretchr/testify/require"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestClaudeStreamsLongTranscriptAndKeepsOnlyTerminalResult(t *testing.T) {

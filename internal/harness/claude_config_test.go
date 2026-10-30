@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"github.com/stretchr/testify/require"
+
+	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 )
 
 func TestClaudeUsesFrozenProviderModelAndMCPSelection(t *testing.T) {
@@ -157,8 +158,8 @@ func TestMockClaudeRuntimeNeedsNoExternalCredentials(t *testing.T) {
 	t.Setenv("RUNTIME_MCP_KEY", "")
 	r := runtimeFixture()
 	r.Harness = "claude"
-	briquettes, err := New(Config{Backend: "mock"})
+	briquettes, err := New(Config{Backend: "mock", MockResponse: func(Request) (string, error) { return `{"code":"completed","summary":"mock","report":"details"}`, nil }})
 	require.NoError(t, err)
-	_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Runtime: r, ResultContract: "report"})
+	_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Runtime: r})
 	require.NoError(t, err)
 }

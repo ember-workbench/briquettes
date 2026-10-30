@@ -10,13 +10,15 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/agentconfig"
-	"github.com/ember-workbench/briquettes/internal/process"
+	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
+	"github.com/ember-workbench/briquettes/pkg/process"
 )
 
 const sessionTempPattern = "factory-session-"
 
+// Config selects the native CLI and its process environment defaults.
 type Config struct {
+	MockResponse      func(Request) (string, error)
 	Backend           string
 	Model             string
 	CLIVersion        string
@@ -39,10 +41,8 @@ type Request struct {
 	Prompt         string
 	Repo           string
 	Stdout, Stderr io.Writer
-	Round          int
 	SessionDir     string
 	ResultSchema   []byte
-	ResultContract string
 	ReadOnly       bool
 	Observer       Observer
 }
@@ -61,7 +61,11 @@ type Briquettes struct {
 	config Config
 }
 
+// New validates the selected backend and constructs a native harness briquettes.
 func New(config Config) (*Briquettes, error) {
+	if config.Backend == BackendMock && config.MockResponse == nil {
+		return nil, fmt.Errorf("mock responder is not configured")
+	}
 	switch config.Backend {
 	case BackendCodex, BackendClaude, BackendMock:
 	default:
@@ -100,7 +104,7 @@ func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string,
 
 func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewing bool) (string, error) {
 	if briquettes.config.Backend == BackendMock {
-		return runObservedMock(request)
+		return runObservedMock(request, briquettes.config.MockResponse)
 	}
 	if briquettes.config.APIKey == "" {
 		return "", fmt.Errorf("set %s for the %s backend", briquettes.config.KeyVariable, briquettes.config.Backend)
@@ -165,6 +169,7 @@ type streamOutput struct {
 	stream      string
 }
 
+// Write forwards process output and reports stream/capture failures to the observer.
 func (w streamOutput) Write(data []byte) (int, error) {
 	if w.destination != nil {
 		n, err := w.destination.Write(data)
@@ -182,8 +187,3 @@ func (w streamOutput) Write(data []byte) (int, error) {
 }
 
 // Result selectors identify the structured response requested from the harness.
-const (
-	ResultImplementation = "implementation"
-	ResultReview         = "review"
-	ResultReport         = "report"
-)

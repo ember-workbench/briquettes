@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/apiauth"
+	apiauth "github.com/ember-workbench/briquettes/internal/api/auth"
 )
 
 // credentialTransport binds REST and SDK A2A credentials to the configured
@@ -16,6 +16,7 @@ type credentialTransport struct {
 	token  string
 }
 
+// RoundTrip adds the API credential only to requests for the configured origin.
 func (t credentialTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if !strings.EqualFold(r.URL.Scheme, t.origin.Scheme) || !strings.EqualFold(r.URL.Host, t.origin.Host) {
 		return nil, fmt.Errorf("refusing API request to another origin")

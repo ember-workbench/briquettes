@@ -9,9 +9,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/ember-workbench/briquettes/internal/database"
+	apidatabase "github.com/ember-workbench/briquettes/internal/api/database"
+	"github.com/ember-workbench/briquettes/internal/api/database/migrations"
 	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/migrations"
 )
 
 func main() {
@@ -25,9 +25,9 @@ func main() {
 func run() error {
 	steps := flag.Int("steps", 0, "Signed migration steps; zero applies all pending up migrations")
 	flag.Parse()
-	address := os.Getenv(database.EnvURL)
+	address := os.Getenv(apidatabase.EnvURL)
 	if address == "" {
-		return fmt.Errorf("%s is required", database.EnvURL)
+		return fmt.Errorf("%s is required", apidatabase.EnvURL)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

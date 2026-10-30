@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/ember-workbench/briquettes/internal/execution"
+	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 )
 
 // Store keeps job-scoped content-addressed objects and invocation receipts under
@@ -21,6 +21,7 @@ type Store struct{ root string }
 
 var digestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
+// New opens an immutable artifact store rooted at the supplied directory.
 func New(root string) (*Store, error) {
 	absolute, err := filepath.Abs(root)
 	if err != nil {
@@ -32,18 +33,18 @@ func New(root string) (*Store, error) {
 	return &Store{root: absolute}, nil
 }
 
-func (s *Store) jobDir(runID string) (string, error) {
-	if !execution.ValidID(runID) {
+func (s *Store) jobDir(executionID string) (string, error) {
+	if !stepcontract.ValidID(executionID) {
 		return "", fmt.Errorf("invalid artifact run ID")
 	}
-	return filepath.Join(s.root, runID), nil
+	return filepath.Join(s.root, executionID), nil
 }
 
 // Put streams and hashes output before publishing its data and manifest. Object
 // identity includes media type; objects are addressed within the owning job.
-func (s *Store) Put(ctx context.Context, runID, mediaType string, source io.Reader) (Ref, error) {
+func (s *Store) Put(ctx context.Context, executionID, mediaType string, source io.Reader) (Ref, error) {
 	var ref Ref
-	dir, err := s.jobDir(runID)
+	dir, err := s.jobDir(executionID)
 	if err != nil {
 		return ref, err
 	}
@@ -83,8 +84,8 @@ func (s *Store) Put(ctx context.Context, runID, mediaType string, source io.Read
 
 // Open verifies the trusted manifest and all stored bytes before returning a reader.
 // A missing or corrupt object fails explicitly rather than yielding partial output.
-func (s *Store) Open(ctx context.Context, runID string, ref Ref) (io.ReadCloser, error) {
-	dir, err := s.jobDir(runID)
+func (s *Store) Open(ctx context.Context, executionID string, ref Ref) (io.ReadCloser, error) {
+	dir, err := s.jobDir(executionID)
 	if err != nil {
 		return nil, err
 	}
@@ -121,9 +122,9 @@ func (s *Store) Open(ctx context.Context, runID string, ref Ref) (io.ReadCloser,
 }
 
 // Reference resolves an API-visible opaque ID through its trusted manifest.
-func (s *Store) Reference(runID, id string) (Ref, error) {
+func (s *Store) Reference(executionID, id string) (Ref, error) {
 	var ref Ref
-	dir, err := s.jobDir(runID)
+	dir, err := s.jobDir(executionID)
 	if err != nil {
 		return ref, err
 	}
@@ -179,6 +180,7 @@ type contextReadCloser struct {
 	io.Closer
 }
 
+// Read checks cancellation before reading from the underlying artifact stream.
 func (r contextReader) Read(p []byte) (int, error) {
 	if err := r.ctx.Err(); err != nil {
 		return 0, err

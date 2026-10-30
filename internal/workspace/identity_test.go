@@ -3,11 +3,11 @@ package workspace
 import (
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/execution"
+	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 )
 
 func TestWorkspacePhaseIdentity(t *testing.T) {
-	inv := execution.Invocation{RunID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "revision", WorkflowDigest: "digest"}
+	inv := stepcontract.Invocation{ExecutionID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "revision", WorkflowDigest: "digest"}
 	id := For(inv, "coder")
 	expectedSteps := map[string]string{"agent": "implement",
 		"checkout": "internal-d189fb3e7520492e9bc49d01776e9a72d50b20d831c6f53ac389a3888b22943e",
@@ -28,7 +28,7 @@ func TestWorkspacePhaseIdentity(t *testing.T) {
 		if err := id.ValidateFor(phaseInv, "coder", phase); err != nil {
 			t.Fatal(err)
 		}
-		for _, wrong := range []ID{{RunID: "other", OwnerID: "coder", StepID: "implement", Visit: 1}, {RunID: "job", OwnerID: "coder", StepID: "other", Visit: 1}, {RunID: "job", OwnerID: "coder", StepID: "implement", Visit: 2}, {RunID: "job", OwnerID: "reviewer", StepID: "implement", Visit: 1}} {
+		for _, wrong := range []ID{{ExecutionID: "other", OwnerID: "coder", StepID: "implement", Visit: 1}, {ExecutionID: "job", OwnerID: "coder", StepID: "other", Visit: 1}, {ExecutionID: "job", OwnerID: "coder", StepID: "implement", Visit: 2}, {ExecutionID: "job", OwnerID: "reviewer", StepID: "implement", Visit: 1}} {
 			if err := wrong.ValidateFor(phaseInv, "coder", phase); err == nil {
 				t.Fatalf("accepted %v for %s", wrong, phase)
 			}

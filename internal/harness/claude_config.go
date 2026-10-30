@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ember-workbench/briquettes/internal/agentconfig"
+	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 )
 
 type claudeHTTPServer struct {

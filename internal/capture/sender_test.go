@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/ember-workbench/briquettes/internal/factoryclient"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSenderRetainsOutagesAndPartialAcknowledgements(t *testing.T) {

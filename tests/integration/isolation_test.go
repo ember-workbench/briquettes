@@ -13,14 +13,15 @@ import (
 	"testing"
 	"time"
 
-	factoryapi "github.com/ember-workbench/briquettes/internal/api"
-	"github.com/ember-workbench/briquettes/internal/apiauth"
+	"github.com/stretchr/testify/require"
+
+	apiauth "github.com/ember-workbench/briquettes/internal/api/auth"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/capture"
+	"github.com/ember-workbench/briquettes/internal/events"
 	"github.com/ember-workbench/briquettes/internal/factoryclient"
-	"github.com/ember-workbench/briquettes/internal/history"
+	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
-	"github.com/stretchr/testify/require"
 )
 
 func requireIsolationStack(t *testing.T) {
@@ -68,7 +69,7 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 	client, err := wire.NewClientWithResponses(base, wire.WithRequestEditorFn(authorizeAPIRequest))
 	require.NoError(t, err)
 	job := fmt.Sprintf("isolation-%d", time.Now().UnixNano())
-	submitted, err := client.SubmitRunWithResponse(ctx, wire.RunRequest{RunId: &job, Repository: "project", Workflow: "report-recovery", Inputs: map[string]*string{"task_title": stringPointer("Capture isolation fixture")}})
+	submitted, err := client.SubmitExecutionWithResponse(ctx, wire.ExecutionRequest{ExecutionId: &job, Repository: "project", Workflow: "report-recovery", Inputs: map[string]string{"task_title": "Capture isolation fixture"}})
 	require.NoError(t, err)
 	require.NotNil(t, submitted.JSON202)
 
@@ -81,7 +82,7 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 		original := append(prefix, bytes.Repeat([]byte("x"), size-len(prefix)-len(suffix))...)
 		original = append(original, suffix...)
 		id := fmt.Sprintf("%s-record-%d", job, index)
-		record := history.Record{EnvelopeVersion: 1, ID: id, Correlation: history.Correlation{RunID: job, SessionID: "session"}, Source: history.SourceCodex, Format: history.CodexJSONL, FormatVersion: history.CodexVersion, CapturedAt: time.Now().UTC(), Sequence: int64(index + 1)}
+		record := events.Record{EnvelopeVersion: 2, ID: id, ExecutionID: job, SessionID: "session", Source: events.SourceCodex, Format: events.CodexJSONL, FormatVersion: events.CodexVersion, CapturedAt: time.Now().UTC(), Sequence: int64(index + 1)}
 		require.NoError(t, box.AppendContent(ctx, record, "application/x-ndjson", bytes.NewReader(original), int64(size)))
 		sender, err := capture.NewSender(box, publisher)
 		require.NoError(t, err)
@@ -112,7 +113,7 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 		}, 30*time.Second, 100*time.Millisecond)
 	}
 	cursor := "0"
-	page, err := client.GetRunEventsWithResponse(ctx, job, &wire.GetRunEventsParams{Cursor: &cursor, Source: stringPointer("codex"), SessionId: stringPointer("session")})
+	page, err := client.GetExecutionEventsWithResponse(ctx, job, &wire.GetExecutionEventsParams{Cursor: &cursor, Source: stringPointer("codex"), SessionId: stringPointer("session")})
 	require.NoError(t, err)
 	require.NotNil(t, page.JSON200)
 	require.Len(t, page.JSON200.Items, 4)
@@ -132,10 +133,10 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	job := fmt.Sprintf("report-%d", time.Now().UnixNano())
 	compose(t, "stop", "coder")
 	t.Cleanup(func() { compose(t, "start", "api", "coder") })
-	request := factoryapi.Request{RepositoryID: "project", ID: job, Workflow: "report-recovery", Inputs: map[string]string{"task_title": "investigate accepted-report recovery"}}
+	request := submissionRequest{RepositoryID: "project", ID: job, Workflow: "report-recovery", Inputs: map[string]string{"task_title": "investigate accepted-report recovery"}}
 	data, err := json.Marshal(request)
 	require.NoError(t, err)
-	response, err := apiPost(base+"/api/runs", "application/json", bytes.NewReader(data))
+	response, err := apiPost(base+"/api/executions", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
 	body, err := io.ReadAll(response.Body)
 	response.Body.Close()
@@ -143,7 +144,7 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, response.StatusCode, string(body))
 	compose(t, "stop", "api")
 	compose(t, "start", "coder")
-	probe := `const fs=require('fs'),path=require('path');const root=path.join('/workspaces/runs',process.argv[1]);let accepted=[];function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())walk(file);else if(file.includes('/accepted-reports/')&&entry.name.endsWith('.json'))accepted.push(file)}}if(fs.existsSync(root))walk(root);if(accepted.length!==1)process.exit(1);const saved=JSON.parse(fs.readFileSync(accepted[0]));if(saved.invocation.run_id!==process.argv[1]||!saved.result.report)process.exit(2);process.stdout.write(accepted[0]);`
+	probe := `const fs=require('fs'),path=require('path');const root=path.join('/workspaces/executions',process.argv[1]);let accepted=[];function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())walk(file);else if(file.includes('/accepted-reports/')&&entry.name.endsWith('.json'))accepted.push(file)}}if(fs.existsSync(root))walk(root);if(accepted.length!==1)process.exit(1);const saved=JSON.parse(fs.readFileSync(accepted[0]));if(saved.invocation.execution_id!==process.argv[1]||!saved.result.report)process.exit(2);process.stdout.write(accepted[0]);`
 	var acceptedPath string
 	require.Eventually(t, func() bool {
 		out, err := exec.Command("docker", composeArgs("exec", "-T", "coder", "node", "-e", probe, job)...).CombinedOutput()
@@ -158,9 +159,9 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	require.Equal(t, privateMount, runtimeMounts(t, "coder")["/workspaces"])
 	require.Equal(t, acceptedBefore, compose(t, "exec", "-T", "coder", "cat", acceptedPath))
 	compose(t, "start", "api")
-	var status factoryapi.Status
+	var status executionmodel.Execution
 	require.Eventually(t, func() bool {
-		response, err := apiGet(base + "/api/runs/" + job)
+		response, err := apiGet(base + "/api/executions/" + job)
 		if err != nil {
 			return false
 		}
@@ -169,10 +170,10 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	}, 60*time.Second, 100*time.Millisecond)
 	require.NotNil(t, status.ExecutionResult)
 	require.Equal(t, "completed", status.ExecutionResult.Outcome)
-	require.Len(t, status.ExecutionResult.History, 1)
+	require.Len(t, status.ExecutionResult.Visits, 1)
 	var ref artifact.Ref
-	require.NoError(t, json.Unmarshal(status.ExecutionResult.History[0].Result.Exports["report"], &ref))
-	response, err = apiGet(base + "/api/runs/" + job + "/artifacts/" + ref.ID)
+	require.NoError(t, json.Unmarshal(status.ExecutionResult.Visits[0].Result.Exports["report"], &ref))
+	response, err = apiGet(base + "/api/executions/" + job + "/artifacts/" + ref.ID)
 	require.NoError(t, err)
 	require.Equal(t, 200, response.StatusCode)
 	downloaded, err := io.ReadAll(response.Body)
@@ -182,10 +183,10 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	client, err := wire.NewClientWithResponses(base, wire.WithRequestEditorFn(authorizeAPIRequest))
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		response, err := client.GetRunHistoryWithResponse(ctx, job)
+		response, err := client.GetExecutionDetailWithResponse(ctx, job)
 		return err == nil && response.JSON200 != nil && len(response.JSON200.Sessions) == 1 && response.JSON200.Processing.Pending == 0
 	}, 30*time.Second, 100*time.Millisecond, "publication retry after worker replacement must not create another model session")
-	view, err := client.GetRunHistoryWithResponse(ctx, job)
+	view, err := client.GetExecutionDetailWithResponse(ctx, job)
 	require.NoError(t, err)
 	require.NotNil(t, view.JSON200)
 	require.Len(t, view.JSON200.Sessions, 1)

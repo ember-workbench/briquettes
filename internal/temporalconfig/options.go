@@ -9,6 +9,7 @@ import (
 	temporallog "go.temporal.io/sdk/log"
 )
 
+// Options constructs Temporal client connection options from deployment configuration.
 func Options() client.Options {
 	return client.Options{
 		HostPort:  setting("TEMPORAL_ADDRESS", "localhost:7233"),

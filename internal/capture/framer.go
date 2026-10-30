@@ -7,11 +7,12 @@ import (
 	"io"
 	"os"
 
-	"github.com/ember-workbench/briquettes/internal/history"
+	"github.com/ember-workbench/briquettes/internal/events"
 )
 
 const (
-	lineTempPattern        = ".line-"
+	lineTempPattern = ".line-"
+	// FramingBodyLimit bounds a framed output body before it is spilled to disk.
 	FramingBodyLimit int64 = 64 << 20
 )
 
@@ -27,6 +28,7 @@ type lineFramer struct {
 	discard      func(error)
 }
 
+// Write frames complete output records, spilling oversized bodies without truncation.
 func (f *lineFramer) Write(data []byte) error {
 	var resultErr error
 	for len(data) > 0 {
@@ -59,9 +61,9 @@ func (f *lineFramer) append(data []byte) error {
 		return nil
 	}
 	if f.size+int64(len(data)) > FramingBodyLimit {
-		return fmt.Errorf("%w: provider frame exceeds framing limit", history.ErrTooLarge)
+		return fmt.Errorf("%w: provider frame exceeds framing limit", events.ErrTooLarge)
 	}
-	if f.file == nil && f.size+int64(len(data)) > history.InlineBodyLimit {
+	if f.file == nil && f.size+int64(len(data)) > events.InlineBodyLimit {
 		file, err := os.CreateTemp(f.directory, lineTempPattern)
 		if err != nil {
 			return err

@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ember-workbench/briquettes/internal/logging"
 )
 
 func TestRequestLogsCarryGeneratedRunIDBeforeConfigurationResolution(t *testing.T) {
@@ -19,9 +20,9 @@ func TestRequestLogsCarryGeneratedRunIDBeforeConfigurationResolution(t *testing.
 	previous := slog.Default()
 	slog.SetDefault(slog.New(logging.NewHandler(slog.NewJSONHandler(&output, nil))))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	runs, _ := configuredRuns(t)
-	handler := authenticatedTestHandler(runs, Config{})
-	request := httptest.NewRequest(http.MethodPost, "/api/runs", strings.NewReader(`{"repository":"project","workflow":"triage","inputs":{}}`))
+	executions, _ := configuredExecutions(t)
+	handler := authenticatedTestHandler(executions, Config{})
+	request := httptest.NewRequest(http.MethodPost, "/api/executions", strings.NewReader(`{"repository":"project","workflow":"triage","inputs":{}}`))
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, request)
 	require.Equal(t, 400, response.Code)
@@ -38,20 +39,20 @@ func TestRequestLogsCarryGeneratedRunIDBeforeConfigurationResolution(t *testing.
 		records = append(records, record)
 	}
 	require.Len(t, records, 4)
-	runID, ok := records[0]["run_id"].(string)
+	executionID, ok := records[0]["execution_id"].(string)
 	require.True(t, ok)
-	require.NotEmpty(t, runID)
+	require.NotEmpty(t, executionID)
 	requestID := records[0]["request_id"]
 	require.NotEmpty(t, requestID)
 	for _, record := range records[:3] {
-		require.Equal(t, runID, record["run_id"])
+		require.Equal(t, executionID, record["execution_id"])
 		require.Equal(t, requestID, record["request_id"])
 		require.Equal(t, "triage", record["workflow"])
 	}
 	require.Equal(t, "resolving workflow", records[0]["msg"])
 	require.Equal(t, float64(400), records[2]["status"])
 	require.Equal(t, "POST", records[2]["method"])
-	require.NotContains(t, records[3], "run_id")
+	require.NotContains(t, records[3], "execution_id")
 	require.NotEqual(t, requestID, records[3]["request_id"])
 	require.Equal(t, float64(200), records[3]["status"])
 }

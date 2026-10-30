@@ -6,7 +6,6 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY api ./api
 COPY cmd ./cmd
-COPY db ./db
 COPY internal ./internal
 COPY pkg ./pkg
 COPY config ./config

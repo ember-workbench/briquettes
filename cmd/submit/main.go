@@ -11,13 +11,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/agent"
-	factoryapi "github.com/ember-workbench/briquettes/internal/api"
 	"github.com/ember-workbench/briquettes/internal/factoryclient"
-	"github.com/ember-workbench/briquettes/internal/operations"
+	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 )
 
 const defaultAPIServiceURL = "http://localhost:8000"
+
+const executionWaitTimeout = 3 * time.Hour
+const executionPollInterval = 2 * time.Second
 
 func main() {
 	exitCode, err := run()
@@ -36,8 +37,8 @@ func run() (int, error) {
 	url := flag.String("url", baseURL, "Factory API URL")
 	useA2A := flag.Bool("a2a", false, "Use the official A2A client for submission and polling")
 	wait := flag.Bool("wait", false, "Wait for completion")
-	workflowName := flag.String(operations.FieldWorkflow, "", "Configured repository workflow ID")
-	repository := flag.String(operations.FieldRepository, "", "Configured repository ID")
+	workflowName := flag.String(flagWorkflow, "", "Configured repository workflow ID")
+	repository := flag.String(flagRepository, "", "Configured repository ID")
 	workingBranch := flag.String("branch", "", "Workflow working branch input")
 	issueURL := flag.String("issue-url", "", "Trollee issue URL")
 	id := flag.String("id", "", "Stable HTTP job ID or A2A message ID for deduplication")
@@ -51,17 +52,17 @@ func run() (int, error) {
 	if *repository == "" || *workflowName == "" {
 		return 0, fmt.Errorf("--repository and --workflow are required")
 	}
-	runs, err := newRunClient(*url, *useA2A)
+	executions, err := newExecutionClient(*url, *useA2A)
 	if err != nil {
 		return 0, err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Hour)
+	ctx, cancel := context.WithTimeout(ctx, executionWaitTimeout)
 	defer cancel()
 
 	inputs := taskInputs(*title, *description, *workingBranch, *issueURL)
-	submission, err := runs.submit(ctx, factoryapi.Request{RepositoryID: *repository, ID: *id, Workflow: *workflowName, Inputs: inputs})
+	submission, err := executions.submit(ctx, submitRequest{RepositoryID: *repository, ID: *id, Workflow: *workflowName, Inputs: inputs})
 	if err != nil {
 		return 0, err
 	}
@@ -71,16 +72,16 @@ func run() (int, error) {
 	if !*wait {
 		return 0, nil
 	}
-	return waitForRun(ctx, runs, submission.RunID)
+	return waitForExecution(ctx, executions, submission.ExecutionID)
 }
 
-func waitForRun(ctx context.Context, runs *runClient, id string) (int, error) {
+func waitForExecution(ctx context.Context, executions *executionClient, id string) (int, error) {
 	previous := ""
-	ticker := time.NewTicker(2 * time.Second)
+	ticker := time.NewTicker(executionPollInterval)
 	defer ticker.Stop()
 
 	for {
-		status, err := runs.status(ctx, id)
+		status, err := executions.status(ctx, id)
 		if err != nil {
 			return 0, err
 		}
@@ -93,15 +94,12 @@ func waitForRun(ctx context.Context, runs *runClient, id string) (int, error) {
 			previous = progress
 		}
 
-		if terminalRunState(status.State) {
+		if terminalExecutionState(status.State) {
 			if err := printJSON(status); err != nil {
 				return 0, err
 			}
-			if status.State != factoryapi.RunStateCompleted {
+			if status.State != executionmodel.StateCompleted {
 				return 1, nil
-			}
-			if status.ExecutionResult != nil && status.ExecutionResult.Outcome == agent.OutcomeChangesRequested {
-				return 2, nil
 			}
 			return 0, nil
 		}
@@ -122,7 +120,7 @@ func printJSON(value any) error {
 
 func taskInputs(title, description, branch, issueURL string) map[string]string {
 	inputs := map[string]string{}
-	for key, value := range map[string]string{operations.FieldTaskTitle: title, operations.FieldTaskDescription: description, operations.FieldIssueURL: issueURL, operations.FieldWorkingBranch: branch} {
+	for key, value := range map[string]string{inputTaskTitle: title, inputTaskDescription: description, inputIssueURL: issueURL, inputWorkingBranch: branch} {
 		if value != "" {
 			inputs[key] = value
 		}
@@ -130,9 +128,9 @@ func taskInputs(title, description, branch, issueURL string) map[string]string {
 	return inputs
 }
 
-func terminalRunState(state string) bool {
+func terminalExecutionState(state string) bool {
 	switch state {
-	case factoryapi.RunStateCompleted, factoryapi.RunStateFailed, factoryapi.RunStateCanceled, factoryapi.RunStateTimedOut, factoryapi.RunStateTerminated:
+	case executionmodel.StateCompleted, executionmodel.StateFailed, executionmodel.StateCanceled, executionmodel.StateTimedOut, executionmodel.StateTerminated:
 		return true
 	}
 	return false

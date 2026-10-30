@@ -3,12 +3,14 @@ package capture
 import (
 	"bytes"
 	"context"
-	"github.com/ember-workbench/briquettes/internal/history"
-	"github.com/stretchr/testify/require"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ember-workbench/briquettes/internal/events"
 )
 
 func TestOutboxBodyRecovery(t *testing.T) {
@@ -20,7 +22,7 @@ func TestOutboxBodyRecovery(t *testing.T) {
 			require.NoError(t, err)
 			original := bytes.Repeat([]byte{0xff}, size)
 			record := outboxRecord("body", 1)
-			record.Body = history.Body{}
+			record.Body = events.Body{}
 			require.NoError(t, box.AppendContent(ctx, record, "application/x-ndjson", bytes.NewReader(original), int64(size)))
 			require.NoError(t, box.Close())
 			box, err = OpenOutbox(root, 32<<20)
@@ -49,7 +51,7 @@ func TestOutboxBodyQuota(t *testing.T) {
 	require.NoError(t, err)
 	defer box.Close()
 	record := outboxRecord("body", 1)
-	record.Body = history.Body{}
+	record.Body = events.Body{}
 	require.ErrorIs(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 8<<20), 8<<20), ErrCapacity)
 	for _, source := range []io.Reader{bytes.NewReader([]byte("short")), io.LimitReader(zeroBody{}, 5<<20+1)} {
 		require.Error(t, box.AppendContent(ctx, record, "application/json", source, 5<<20))
@@ -68,7 +70,7 @@ func TestOutboxBodyAcknowledgement(t *testing.T) {
 	require.NoError(t, err)
 	defer box.Close()
 	record := outboxRecord("body", 1)
-	record.Body = history.Body{}
+	record.Body = events.Body{}
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
 	require.NoError(t, box.Ack(ctx, []string{"unknown"}))
 	records, err := box.Pending(ctx, 128, 8<<20)
@@ -91,7 +93,7 @@ func TestOutboxLegacyRecovery(t *testing.T) {
 	defer box.Close()
 	records, err := box.Pending(context.Background(), 128, 8<<20)
 	require.NoError(t, err)
-	require.Equal(t, []history.Record{record}, records)
+	require.Equal(t, []events.Record{record}, records)
 }
 
 type zeroBody struct{}
@@ -104,7 +106,7 @@ func TestOutboxMissingBodyIsQuarantinedAndCountedOnce(t *testing.T) {
 	box, err := OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
 	record := outboxRecord("missing", 1)
-	record.Body = history.Body{}
+	record.Body = events.Body{}
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
 	require.NoError(t, box.Close())
 	bundles, err := filepath.Glob(filepath.Join(root, "pending", "*.bundle"))
@@ -128,13 +130,13 @@ func TestOutboxBodyCancellationAndConflict(t *testing.T) {
 	require.NoError(t, err)
 	defer box.Close()
 	record := outboxRecord("body", 1)
-	record.Body = history.Body{}
+	record.Body = events.Body{}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	require.ErrorIs(t, box.AppendContent(canceled, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20), context.Canceled)
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
-	require.ErrorIs(t, box.AppendContent(ctx, record, "application/x-ndjson", io.LimitReader(zeroBody{}, 5<<20), 5<<20), history.ErrConflict)
+	require.ErrorIs(t, box.AppendContent(ctx, record, "application/x-ndjson", io.LimitReader(zeroBody{}, 5<<20), 5<<20), events.ErrConflict)
 }
 
 func TestOutboxAcknowledgedBundleCleanupRecovers(t *testing.T) {
@@ -147,7 +149,7 @@ func TestOutboxAcknowledgedBundleCleanupRecovers(t *testing.T) {
 	require.NoError(t, err)
 	defer box.Close()
 	record := outboxRecord("acked", 1)
-	record.Body = history.Body{}
+	record.Body = events.Body{}
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
 	require.NoError(t, box.Append(ctx, outboxRecord("healthy", 2)))
 	entry := box.records["acked"]
@@ -181,7 +183,7 @@ func TestOutboxMissingManifestQuarantinesAtStartup(t *testing.T) {
 	box, err := OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
 	record := outboxRecord("broken", 1)
-	record.Body = history.Body{}
+	record.Body = events.Body{}
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
 	require.NoError(t, box.Append(ctx, outboxRecord("healthy", 2)))
 	path := filepath.Join(root, "pending", box.records["broken"].name, "record.json")
@@ -206,12 +208,12 @@ func TestOutboxLiveBodyCorruptionDoesNotBlockDelivery(t *testing.T) {
 	require.NoError(t, err)
 	defer box.Close()
 	record := outboxRecord("broken", 1)
-	record.Body = history.Body{}
+	record.Body = events.Body{}
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
 	require.NoError(t, box.Append(ctx, outboxRecord("healthy", 2)))
 	path := filepath.Join(root, "pending", box.records["broken"].name, "body.data")
 	require.NoError(t, os.WriteFile(path, []byte("corrupt"), 0600))
-	probe := &deliveryProbe{originals: map[string]history.Record{}}
+	probe := &deliveryProbe{originals: map[string]events.Record{}}
 	sender, err := NewSender(box, probe)
 	require.NoError(t, err)
 	require.NoError(t, sender.Deliver(ctx))
@@ -246,5 +248,5 @@ func TestOutboxInlinePublicationTracksRenameBeforeSyncFailure(t *testing.T) {
 	require.NoError(t, box.Append(ctx, record))
 	records, err := box.Pending(ctx, 128, 8<<20)
 	require.NoError(t, err)
-	require.Equal(t, []history.Record{record}, records)
+	require.Equal(t, []events.Record{record}, records)
 }

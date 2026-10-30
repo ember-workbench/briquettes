@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/agentconfig"
+	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 )
 
 const (

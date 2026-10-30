@@ -2,20 +2,25 @@
 
 For a fresh deployment, use the checked-in Compose definitions or equivalent
 isolated storage in the deployment platform. The checked-in SQL migrations are service schema lineage;
-applied migrations remain immutable. Migration 000005 resets old application
-execution/history data and introduces required plan linkage; see the
-[rollout instructions](../execution-history.md#fresh-history-rollout) before
+applied migrations remain immutable. Migration 000006 clears format-dependent plans, executions, events and projections; see the
+[rollout instructions](../events.md) before
 upgrading or restoring an older backup.
 
-The API owns three distinct persistence responsibilities:
+Migration 000007 adds another explicit reset of the application execution/event
+tables. It preserves the publication counter, resets Temporal discovery and cannot
+restore discarded rows on downgrade. The API requires version 7; applying it is an
+explicit migration operation. It does not delete worker volumes or API artifact
+files. Keep producers stopped and incompatible outboxes empty during the reset.
 
-- `DATABASE_URL` selects the API service PostgreSQL database. Plans, runs, and
-  history share this required database. API startup validates the service schema;
+The system has three distinct persistence owners:
+
+- `DATABASE_URL` selects the API service PostgreSQL database. Plans, executions, and
+  events share this required database. API startup validates the service schema;
   `migrate` applies ordered service migrations explicitly. Current unqualified tables use `public`.
 - `ARTIFACT_DIR` on the API contains immutable uploaded originals and reports.
   PostgreSQL stores references for bodies above 4 MiB. Keep database and artifact
   backups consistent so referenced bytes remain retrievable.
-- Each worker has a private persistent workspace volume. Its receipts default to
+- Each worker owns a private persistent workspace volume. Its receipts default to
   `WORKSPACE_ROOT/receipts/{worker_id}` and its outbox to
   `WORKSPACE_ROOT/history-outbox/{worker_id}`. The API must not mount this volume.
 
@@ -42,11 +47,20 @@ API artifact-volume loss loses content even if database references remain.
 
 Validate backups by restoring into an isolated environment, applying any pending
 service migrations, downloading a report through
-`/api/runs/{id}/artifacts/{artifact-id}`, and resolving an original through
-`/api/runs/{id}/source-records/{record-id}`. Test invocation recovery against matching
+`/api/executions/{id}/artifacts/{artifact-id}`, and resolving an original through
+`/api/executions/{id}/source-records/{record-id}`. Test invocation recovery against matching
 receipt identities and inputs. Do not infer hardware power-loss guarantees from
 process restart tests.
 
 Process stdout/stderr emission is tested locally. Verify deployed collection,
 Grafana/Loki arrival, correlation labels and retention independently. Local tests
 do not establish deployment log retention.
+
+## API resource ownership
+
+The API composition root opens one application pool and passes it to execution
+and event repositories. Repositories own SQL and transaction boundaries and do
+not close the pool. On shutdown, the API stops and joins event collection and
+processing before closing their shared pool and clients. The explicit migration
+and events-reprocess commands construct and close their own connections.
+This package reorganization adds no schema migration or data reset.

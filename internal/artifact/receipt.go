@@ -10,13 +10,13 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/ember-workbench/briquettes/internal/execution"
+	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 )
 
 type receipt struct {
-	Invocation  execution.Invocation `json:"invocation"`
-	InputDigest string               `json:"input_digest"`
-	Result      json.RawMessage      `json:"result"`
+	Invocation  stepcontract.Invocation `json:"invocation"`
+	InputDigest string                  `json:"input_digest"`
+	Result      json.RawMessage         `json:"result"`
 }
 
 // InputDigest fingerprints the serialized typed request used to reconcile an
@@ -30,12 +30,12 @@ func InputDigest(input any) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func (s *Store) receiptPath(inv execution.Invocation) (string, error) {
-	dir, err := s.jobDir(inv.RunID)
+func (s *Store) receiptPath(inv stepcontract.Invocation) (string, error) {
+	dir, err := s.jobDir(inv.ExecutionID)
 	if err != nil {
 		return "", err
 	}
-	if !execution.ValidID(inv.StepID) || inv.Visit < 1 {
+	if !stepcontract.ValidID(inv.StepID) || inv.Visit < 1 {
 		return "", fmt.Errorf("invalid receipt invocation")
 	}
 	return filepath.Join(dir, "receipts", inv.StepID, strconv.Itoa(inv.Visit)+".json"), nil
@@ -43,7 +43,7 @@ func (s *Store) receiptPath(inv execution.Invocation) (string, error) {
 
 // LoadReceipt reports an absent completion without error. A saved invocation or
 // input mismatch is an error, not a cache miss that should repeat side effects.
-func (s *Store) LoadReceipt(ctx context.Context, inv execution.Invocation, inputDigest string, out any) (bool, error) {
+func (s *Store) LoadReceipt(ctx context.Context, inv stepcontract.Invocation, inputDigest string, out any) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
@@ -74,7 +74,7 @@ func (s *Store) LoadReceipt(ctx context.Context, inv execution.Invocation, input
 // SaveReceipt atomically records one immutable completion. Callers must serialize
 // writers for the invocation, normally with its workspace lease; the file rename
 // is not a distributed compare-and-swap or a replacement for that ownership.
-func (s *Store) SaveReceipt(ctx context.Context, inv execution.Invocation, inputDigest string, result any) error {
+func (s *Store) SaveReceipt(ctx context.Context, inv stepcontract.Invocation, inputDigest string, result any) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}

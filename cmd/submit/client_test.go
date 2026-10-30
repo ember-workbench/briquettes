@@ -10,31 +10,33 @@ import (
 	"testing"
 	"time"
 
-	factoryapi "github.com/ember-workbench/briquettes/internal/api"
-	"github.com/ember-workbench/briquettes/internal/execution"
 	"github.com/stretchr/testify/require"
+
+	factoryapi "github.com/ember-workbench/briquettes/internal/api"
+	executionapp "github.com/ember-workbench/briquettes/internal/api/services/executions"
+	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 )
 
-type acceptingRuns struct{ received factoryapi.Request }
+type acceptingExecutions struct{ received submitRequest }
 
-func (j *acceptingRuns) Submit(_ context.Context, input factoryapi.Request) (factoryapi.Submission, error) {
-	j.received = input
-	return factoryapi.Submission{RunID: input.ID, StatusURL: "/api/runs/" + input.ID}, nil
+func (j *acceptingExecutions) Submit(_ context.Context, input executionapp.Request) (executionapp.Submission, error) {
+	j.received = submitRequest{RepositoryID: input.RepositoryID, ID: input.ID, Workflow: input.Workflow, Inputs: input.Inputs}
+	return executionapp.Submission{ExecutionID: input.ID}, nil
 }
-func (*acceptingRuns) Status(_ context.Context, id string) (factoryapi.Status, error) {
-	return factoryapi.Status{ID: id, State: "completed", ExecutionResult: &execution.Result{Outcome: "reported"}}, nil
+func (*acceptingExecutions) Status(_ context.Context, id string) (executionmodel.Execution, error) {
+	return executionmodel.Execution{ID: id, State: "completed", ExecutionResult: &executionmodel.Result{Outcome: "reported"}}, nil
 }
-func (*acceptingRuns) Cancel(context.Context, string) error { return nil }
-func (*acceptingRuns) Health(context.Context) error         { return nil }
+func (*acceptingExecutions) Cancel(context.Context, string) error { return nil }
+func (*acceptingExecutions) Health(context.Context) error         { return nil }
 
 func TestConfiguredClientTransportParity(t *testing.T) {
 	t.Setenv("API_SERVICE_TOKEN", "shared-secret")
-	expected := factoryapi.Request{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{"working_branch": "feature/task", "task_title": "investigate", "issue_url": "https://trollee.example/issues/123"}}
+	expected := submitRequest{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{"working_branch": "feature/task", "task_title": "investigate", "issue_url": "https://trollee.example/issues/123"}}
 	for _, a2a := range []bool{false, true} {
-		runs := &acceptingRuns{}
-		server := httptest.NewServer(factoryapi.NewHandler(runs, factoryapi.Config{Token: "shared-secret"}))
+		executions := &acceptingExecutions{}
+		server := httptest.NewServer(factoryapi.NewHandler(executions, factoryapi.Config{Token: "shared-secret"}))
 		defer server.Close()
-		client, err := newRunClient(server.URL, a2a)
+		client, err := newExecutionClient(server.URL, a2a)
 		require.NoError(t, err)
 		if client.http.Timeout <= 30*time.Second {
 			t.Fatal("client cannot wait for workflow load")
@@ -43,10 +45,10 @@ func TestConfiguredClientTransportParity(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if runs.received.Workflow != expected.Workflow || !reflect.DeepEqual(runs.received.Inputs, expected.Inputs) {
-			t.Fatal(runs.received)
+		if executions.received.Workflow != expected.Workflow || !reflect.DeepEqual(executions.received.Inputs, expected.Inputs) {
+			t.Fatal(executions.received)
 		}
-		status, err := client.status(context.Background(), submission.RunID)
+		status, err := client.status(context.Background(), submission.ExecutionID)
 		if err != nil || status.ExecutionResult == nil || status.ExecutionResult.Outcome != "reported" {
 			t.Fatal(status, err)
 		}
@@ -55,21 +57,21 @@ func TestConfiguredClientTransportParity(t *testing.T) {
 
 func TestRESTClientConfiguration(t *testing.T) {
 	for _, base := range []string{"://bad", "ftp://example.com", "localhost:8000", "http://"} {
-		_, err := newRunClient(base, false)
+		_, err := newExecutionClient(base, false)
 		require.Error(t, err, base)
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/factory/api/runs/job", r.URL.Path)
+		require.Equal(t, "/factory/api/executions/job", r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"run_id":"job","state":"completed","execution_result":{"outcome":"done","history":null}}`))
+		_, _ = w.Write([]byte(`{"execution_id":"job","state":"completed","execution_result":{"outcome":"done","visits":null}}`))
 	}))
 	defer server.Close()
-	client, err := newRunClient(server.URL+"/factory/", false)
+	client, err := newExecutionClient(server.URL+"/factory/", false)
 	require.NoError(t, err)
 	require.Equal(t, 45*time.Second, client.http.Timeout)
 	status, err := client.status(context.Background(), "job")
 	require.NoError(t, err)
-	require.Nil(t, status.ExecutionResult.History)
+	require.Nil(t, status.ExecutionResult.Visits)
 }
 
 func TestRESTClientResponseFailures(t *testing.T) {
@@ -91,7 +93,7 @@ func TestRESTClientResponseFailures(t *testing.T) {
 				_, _ = w.Write([]byte(tc.body))
 			}))
 			defer server.Close()
-			client, err := newRunClient(server.URL, false)
+			client, err := newExecutionClient(server.URL, false)
 			require.NoError(t, err)
 			_, err = client.status(context.Background(), "job")
 			require.EqualError(t, err, tc.want)
@@ -106,7 +108,7 @@ func TestRESTClientCancellation(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	defer server.Close()
-	client, err := newRunClient(server.URL, false)
+	client, err := newExecutionClient(server.URL, false)
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -129,15 +131,15 @@ func TestRESTClientCancellation(t *testing.T) {
 func TestSubmitClientSendsServiceTokenForBothTransports(t *testing.T) {
 	t.Setenv("API_SERVICE_TOKEN", "shared-secret")
 	for _, a2a := range []bool{false, true} {
-		runs := &acceptingRuns{}
-		handler := factoryapi.NewHandler(runs, factoryapi.Config{Token: "shared-secret"})
+		executions := &acceptingExecutions{}
+		handler := factoryapi.NewHandler(executions, factoryapi.Config{Token: "shared-secret"})
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			require.Equal(t, "Bearer shared-secret", r.Header.Get("Authorization"))
 			handler.ServeHTTP(w, r)
 		}))
-		client, err := newRunClient(server.URL, a2a)
+		client, err := newExecutionClient(server.URL, a2a)
 		require.NoError(t, err)
-		_, err = client.submit(context.Background(), factoryapi.Request{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{}})
+		_, err = client.submit(context.Background(), submitRequest{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{}})
 		require.NoError(t, err)
 		_, err = client.status(context.Background(), "job")
 		require.NoError(t, err)
@@ -154,7 +156,7 @@ func TestSubmitClientDoesNotFollowRedirectsOrSendToOtherOrigins(t *testing.T) {
 	defer foreign.Close()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, foreign.URL, http.StatusFound) }))
 	defer server.Close()
-	client, err := newRunClient(server.URL, false)
+	client, err := newExecutionClient(server.URL, false)
 	require.NoError(t, err)
 	response, err := client.http.Get(server.URL)
 	require.NoError(t, err)

@@ -8,6 +8,7 @@ import (
 	"sync"
 )
 
+// StreamChunkSize bounds input bytes in each structured process-output log entry.
 const StreamChunkSize = 16 << 10
 
 // Stream bytes are base64 encoded so binary data and split UTF-8 are lossless.
@@ -20,12 +21,15 @@ type streamWriter struct {
 	offset int64
 }
 
+// NewStreamWriter creates a bounded structured logger for one process output stream.
 func NewStreamWriter(ctx context.Context, logger *slog.Logger, stream string) io.Writer {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &streamWriter{ctx: ctx, logger: logger, stream: stream}
 }
+
+// Write emits base64 output chunks with stream offsets and available correlation identity.
 func (w *streamWriter) Write(data []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

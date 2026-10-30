@@ -1,12 +1,14 @@
 package integration
 
 import (
-	"github.com/ember-workbench/briquettes/internal/definition"
-	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+
+	workflowcatalog "github.com/ember-workbench/briquettes/internal/workflows/catalog"
 )
 
 func TestComposeUsesRemoteFixtureDefinition(t *testing.T) {
@@ -44,7 +46,7 @@ func TestComposeArtifactIsolation(t *testing.T) {
 }
 
 func TestReportRecoveryFixtureContract(t *testing.T) {
-	catalog, err := definition.LoadCatalog("config/factory.yaml", "config/workflow-templates")
+	catalog, err := workflowcatalog.Load("config/factory.yaml", "config/workflow-templates", testRegistry(t))
 	require.NoError(t, err)
 	parsed, ok := catalog.Template("report-recovery")
 	require.True(t, ok)

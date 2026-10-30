@@ -8,8 +8,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/agentconfig"
 	"github.com/stretchr/testify/require"
+
+	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 )
 
 func runtimeFixture() *agentconfig.Runtime {

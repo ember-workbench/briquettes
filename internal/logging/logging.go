@@ -11,22 +11,22 @@ import (
 
 // Correlation field names are shared by HTTP and activity logging.
 const (
-	RequestID      = "request_id"
-	ExecutionID    = "execution_id"
-	AttemptID      = "attempt_id"
-	SessionID      = "session_id"
-	RunID          = "run_id"
-	Workflow       = "workflow"
-	StepID         = "step_id"
-	Visit          = "visit"
-	WorkerID       = "worker_id"
-	WorkerRevision = "worker_revision"
-	WorkflowDigest = "workflow_digest"
-	ActivityID     = "activity_id"
-	ActivityType   = "activity_type"
-	Attempt        = "attempt"
-	SchedulerRunID = "scheduler_run_id"
-	DurationMS     = "duration_ms"
+	RequestID           = "request_id"
+	TemporalExecutionID = "temporal_execution_id"
+	AttemptID           = "attempt_id"
+	SessionID           = "session_id"
+	ExecutionID         = "execution_id"
+	Workflow            = "workflow"
+	StepID              = "step_id"
+	Visit               = "visit"
+	WorkerID            = "worker_id"
+	WorkerRevision      = "worker_revision"
+	WorkflowDigest      = "workflow_digest"
+	ActivityID          = "activity_id"
+	ActivityType        = "activity_type"
+	Attempt             = "attempt"
+	TemporalRunID       = "temporal_run_id"
+	DurationMS          = "duration_ms"
 )
 
 type scopeKey struct{}
@@ -84,10 +84,12 @@ type contextHandler struct{ next slog.Handler }
 // NewHandler retains ordinary slog behavior while enriching context-aware calls.
 func NewHandler(next slog.Handler) slog.Handler { return &contextHandler{next: next} }
 
+// Enabled delegates level filtering to the underlying handler.
 func (h *contextHandler) Enabled(ctx context.Context, level slog.Level) bool {
 	return h.next.Enabled(ctx, level)
 }
 
+// Handle adds context correlation attributes before forwarding the log record.
 func (h *contextHandler) Handle(ctx context.Context, record slog.Record) error {
 	if s, ok := ctx.Value(scopeKey{}).(*scope); ok {
 		record = record.Clone()
@@ -96,10 +98,12 @@ func (h *contextHandler) Handle(ctx context.Context, record slog.Record) error {
 	return h.next.Handle(ctx, record)
 }
 
+// WithAttrs preserves context enrichment while adding fixed attributes.
 func (h *contextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return &contextHandler{next: h.next.WithAttrs(attrs)}
 }
 
+// WithGroup preserves context enrichment within the requested attribute group.
 func (h *contextHandler) WithGroup(name string) slog.Handler {
 	return &contextHandler{next: h.next.WithGroup(name)}
 }

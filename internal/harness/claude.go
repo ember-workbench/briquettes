@@ -9,7 +9,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/ember-workbench/briquettes/internal/agentconfig"
+	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 )
 
 const (
@@ -78,6 +78,7 @@ type claudeResponse struct {
 	discarding bool
 }
 
+// Write buffers Claude output while retaining stream framing.
 func (b *claudeResponse) Write(p []byte) (int, error) {
 	n := len(p)
 	for len(p) > 0 {
@@ -114,6 +115,8 @@ func (b *claudeResponse) consumeLine() {
 	}
 	b.line = b.line[:0]
 }
+
+// Bytes returns the last observed terminal Claude result, consuming any final buffered line.
 func (b *claudeResponse) Bytes() []byte {
 	if len(b.line) > 0 {
 		b.consumeLine()

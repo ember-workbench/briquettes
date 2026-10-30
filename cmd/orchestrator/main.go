@@ -5,12 +5,13 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/orchestrator"
-	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
+
+	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/temporalconfig"
+	"github.com/ember-workbench/briquettes/internal/workflows/orchestrator"
 )
 
 func main() {
@@ -29,7 +30,11 @@ func run() error {
 	defer temporalClient.Close()
 	// This process polls only its own queue. Temporal delivers the work.
 	temporalWorker := worker.New(temporalClient, orchestrator.TaskQueue, worker.Options{})
-	temporalWorker.RegisterWorkflowWithOptions(orchestrator.Workflow, workflow.RegisterOptions{Name: orchestrator.WorkflowName})
+	host, err := newOrchestrator()
+	if err != nil {
+		return err
+	}
+	temporalWorker.RegisterWorkflowWithOptions(host.Workflow, workflow.RegisterOptions{Name: orchestrator.WorkflowName})
 	slog.Info("starting orchestrator", "task_queue", orchestrator.TaskQueue)
 	return temporalWorker.Run(worker.InterruptCh())
 }

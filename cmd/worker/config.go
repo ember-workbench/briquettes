@@ -11,31 +11,34 @@ import (
 	"github.com/ember-workbench/briquettes/internal/agent"
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/capture"
-	"github.com/ember-workbench/briquettes/internal/definition"
+	"github.com/ember-workbench/briquettes/internal/events"
 	"github.com/ember-workbench/briquettes/internal/factoryclient"
-	"github.com/ember-workbench/briquettes/internal/githubci"
-	"github.com/ember-workbench/briquettes/internal/githubpr"
-	"github.com/ember-workbench/briquettes/internal/gitops"
 	"github.com/ember-workbench/briquettes/internal/harness"
-	"github.com/ember-workbench/briquettes/internal/history"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/workflows/agentinvocation"
+	workflowcatalog "github.com/ember-workbench/briquettes/internal/workflows/catalog"
+	"github.com/ember-workbench/briquettes/internal/workflows/definition"
+	"github.com/ember-workbench/briquettes/internal/workflows/fixtures"
+	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/codevisit"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubci"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubpr"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
-// Configuration is the worker's composition root. Public descriptors never
+// configuration holds dependencies constructed by the worker composition root. Public descriptors never
 // carry the private environment/native configuration loaded here.
 type configuration struct {
 	Descriptor definition.WorkerDescriptor
 	Workspaces *workspace.Manager
 	Receipts   *artifact.Store
-	Git        *gitops.Activities
-	Agent      *agent.Activities
+	CodeVisit  *codevisit.Activities
+	Agent      *agentinvocation.Briquettes
 	GitHub     *githubci.Activities
 	PR         *githubpr.Activities
 	History    capture.Config
-	Model      history.Model
+	Model      events.Model
 	Publisher  *factoryclient.Client
-	activities *activityLifecycle
 }
 
 const (
@@ -49,7 +52,11 @@ func loadConfig() (configuration, error) {
 	if id == "" {
 		return c, fmt.Errorf("%s is required", envWorkerID)
 	}
-	workers, err := definition.LoadFactoryWorkers(setting(definition.EnvFactoryConfig, definition.DefaultFactoryConfig))
+	registry, err := newStepRegistry()
+	if err != nil {
+		return c, err
+	}
+	workers, err := workflowcatalog.LoadFactoryWorkers(setting(workflowcatalog.EnvFactoryConfig, workflowcatalog.DefaultFactoryConfig), registry)
 	if err != nil {
 		return c, err
 	}
@@ -61,7 +68,7 @@ func loadConfig() (configuration, error) {
 	needsWorkspace := false
 	for _, operation := range descriptor.Operations {
 		switch operation {
-		case agent.Operation:
+		case stepcontract.OperationAgentRun:
 			needsWorkspace = true
 		case githubci.Operation, githubpr.Operation:
 		default:
@@ -77,9 +84,9 @@ func loadConfig() (configuration, error) {
 		if err != nil {
 			return c, err
 		}
-		c.Git = &gitops.Activities{Workspaces: c.Workspaces, Receipts: c.Receipts, Client: &gitops.Client{AuthorName: os.Getenv(gitops.EnvAuthorName), AuthorEmail: os.Getenv(gitops.EnvAuthorEmail)}}
+		c.CodeVisit = &codevisit.Activities{Workspaces: c.Workspaces, Receipts: c.Receipts, Client: &codevisit.Client{AuthorName: os.Getenv(codevisit.EnvAuthorName), AuthorEmail: os.Getenv(codevisit.EnvAuthorEmail)}}
 	}
-	if slices.Contains(descriptor.Operations, agent.Operation) {
+	if slices.Contains(descriptor.Operations, stepcontract.OperationAgentRun) {
 		native, err := harness.LoadConfig()
 		if err != nil {
 			return c, err
@@ -87,11 +94,14 @@ func loadConfig() (configuration, error) {
 		native.NativeConfigDir = os.Getenv(harness.EnvNativeConfigDirectory)
 		native.PassEnv = strings.FieldsFunc(os.Getenv(harness.EnvPassEnv), func(r rune) bool { return r == ',' || r == ' ' })
 		native.Command = os.Getenv(harness.EnvCommand)
+		if native.Backend == harness.BackendMock {
+			native.MockResponse = fixtures.AgentResponse
+		}
 		briquettes, err := harness.New(native)
 		if err != nil {
 			return c, err
 		}
-		c.Agent = &agent.Activities{Checkouts: c.Git.Client, Harness: briquettes, Workspaces: c.Workspaces, Receipts: c.Receipts, StdoutLogger: slog.New(logging.NewHandler(slog.NewJSONHandler(os.Stdout, nil))), StderrLogger: slog.New(logging.NewHandler(slog.NewJSONHandler(os.Stderr, nil)))}
+		c.Agent = &agentinvocation.Briquettes{Executor: &agent.Executor{Harness: briquettes}, StdoutLogger: slog.New(logging.NewHandler(slog.NewJSONHandler(os.Stdout, nil))), StderrLogger: slog.New(logging.NewHandler(slog.NewJSONHandler(os.Stderr, nil)))}
 		c.History, err = capture.LoadConfig(setting(workspace.EnvRoot, workspace.DefaultRoot))
 		if err != nil {
 			return c, err
@@ -104,7 +114,6 @@ func loadConfig() (configuration, error) {
 			if err != nil {
 				return c, err
 			}
-			c.Agent.Publisher = c.Publisher
 		}
 		c.Model = captureModel(native)
 

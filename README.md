@@ -1,45 +1,44 @@
 # Configurable software factory
 
 A small Go application for serial, YAML-defined workflows on Temporal. HTTP and
-A2A submit runs; ordinary activities handle Git and GitHub CI; selected steps run
+A2A submit executions; ordinary activities handle Git and GitHub CI; selected steps run
 Codex or Claude with workflow-defined instructions.
 
-![Briquettes dashboard showing repository runs, workflow activity, and recorded agent output](docs/images/dashboard.png)
+![Briquettes dashboard showing repository executions, workflow activity, and recorded agent output](docs/images/dashboard.png)
 
 <details>
-<summary>Create a workflow run</summary>
+<summary>Create a workflow execution</summary>
 
-![New workflow run dialog with workflow selection, task instructions, and a working branch](docs/images/new-workflow-run.png)
+![New workflow execution dialog with workflow selection, task instructions, and a working branch](docs/images/new-workflow-run.png)
 
 </details>
 
-## Workflow, plan, and run
+## Workflow, plan, and execution
 
 A workflow defines the process. Every submission saves a plan containing the
-selected repository/workflow and supplied inputs, then starts a run with frozen
+selected repository/workflow and supplied inputs, then starts an execution with frozen
 resolved configuration and inputs. Plans are stored now; editing and plan
-navigation are future work. A plan can be referenced by multiple runs.
+navigation are future work. A plan can be referenced by multiple executions.
 
-POST `/api/runs` returns `run_id`, `plan_id`, and `status_url` after execution
-acceptance. Reusing a run ID recovers that saved submission, including after a
-lost response; it does not create another plan or run. If start cannot be
+POST `/api/executions` returns `execution_id`, `plan_id`, and `status_url` after execution
+acceptance. Reusing an execution ID recovers that saved submission, including after a
+lost response; it does not create another plan or execution. If start cannot be
 confirmed, the error includes those identities for an explicit same-ID retry.
 Saved-but-not-started work is not automatically dispatched on API restart.
-A run ID retained by the execution engine for another plan returns 409; choose a
+A execution ID retained by the execution engine for another plan returns 409; choose a
 new ID. A reset must never attach a fresh plan to an old execution.
 
-Run lists show recorded state. Detail composes current execution observations
+Execution lists show recorded state. Detail composes current execution observations
 with retained facts in the backend. SSE continues delivering recorded/live
-output, not a new stream of run-state notifications. Submission requires
-`DATABASE_URL`; plan persistence does not depend on history capture authentication.
+output, not a new stream of execution-state notifications. Submission requires
+`DATABASE_URL`; plan persistence does not depend on event capture authentication.
 
-Migration **000005 intentionally clears old application execution/history data**
-because old runs have no plans. Stop old producers and drain/discard pending old
-history intake before applying it through the migration command. It requires a
-plan foreign key for every new run and resets collector discovery. It does not
-wipe Temporal persistence or reset migration tracking/event cursor counters.
-A down migration restores schema, not discarded history. No compatibility aliases
-or old-data backfill are provided.
+Migration **000006 is a breaking format cutover**. Stop old producers and start
+workers with empty outboxes before applying it. It clears format-dependent plans,
+executions, events and projections, preserving the publication counter. Existing
+SQL migrations remain immutable. Migration **000007** adds the requested additional
+data reset, preserves the publication counter, and is required by the API.
+See [events and migration details](docs/events.md).
 
 ## Run locally with Docker Compose
 
@@ -56,7 +55,7 @@ cp .env.example .env
 docker compose up --build -d --wait
 ```
 
-Open the **dashboard at <http://localhost:8000/>** and select **New run** to submit
+Open the **dashboard at <http://localhost:8000/>** and select **New execution** to submit
 work. The Temporal UI is at <http://localhost:8233>.
 
 Compose starts PostgreSQL, applies the service database migrations, and runs
@@ -196,8 +195,8 @@ with an unimplemented function; acceptance tests run on the generated candidate.
 ## Submit over HTTP or A2A
 
 Cancellation, worker ingestion/uploads and `/api/a2a` require
-`Authorization: Bearer <API_SERVICE_TOKEN>`. Repository/run lists, run status,
-history, events/SSE, original source records and artifact downloads are public
+`Authorization: Bearer <API_SERVICE_TOKEN>`. Repository/execution lists, execution status,
+detail, events/SSE, original source records and artifact downloads are public
 GET/HEAD reads, alongside `/api/health`, `/api/service-info`, agent discovery and the dashboard at `/`.
 Anyone able to reach these routes can read prompts, output and artifacts.
 Missing or invalid credentials on protected operations return 401 with a Bearer
@@ -215,8 +214,8 @@ host shell. Export the same configured token before using host clients:
 
 ```sh
 export API_SERVICE_TOKEN=local-development-api # replace if configured differently
-curl -fsS http://localhost:8000/api/runs -H 'Content-Type: application/json' -d '{
-  "run_id": "change-1",
+curl -fsS http://localhost:8000/api/executions -H 'Content-Type: application/json' -d '{
+  "execution_id": "change-1",
   "repository": "homelab",
   "workflow": "maintenance",
   "inputs": {
@@ -225,19 +224,19 @@ curl -fsS http://localhost:8000/api/runs -H 'Content-Type: application/json' -d 
     "issue_url": "https://trollee.example/issues/123"
   }
 }'
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/api/runs/change-1
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/api/runs/change-1/cancel
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" http://localhost:8000/api/executions/change-1
+curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/api/executions/change-1/cancel
 ```
 
-REST submission and the UI Run action require no authentication for now.
+REST submission and the UI execution action require no authentication for now.
 Submission returns 202 after Temporal accepts it. Status exposes
 `execution_progress` while running and `execution_result` after completion.
 Exhausted revision visits and exhausted operational retries fail the execution.
 An explicit `end:<outcome>` route
-still completes normally. Each history entry contains its typed exported results.
-Artifacts download through `/api/runs/<run_id>/artifacts/<artifact_id>`.
+still completes normally. Each visit result contains its typed exported results.
+Artifacts download through `/api/executions/<execution_id>/artifacts/<artifact_id>`.
 
-Reusing a saved run ID returns its original plan and frozen execution snapshot,
+Reusing a saved execution ID returns its original plan and frozen execution snapshot,
 even if the new body differs. An uncertain start can be retried with that same ID;
 an ID retained by Temporal for a different plan returns 409.
 
@@ -245,7 +244,7 @@ The A2A agent card is at `/.well-known/agent-card.json`. A2A 0.3 supports
 `message/send`, `tasks/get`, and `tasks/cancel`, asynchronously. Supply
 `metadata.factory.repository`, `metadata.factory.workflow`, and `metadata.factory.inputs` in `message/send`.
 Inputs are explicit in both transports; message text does not populate `task_title`.
-Reusing a `messageId` produces the same run ID. Result metadata contains the same
+Reusing a `messageId` produces the same execution ID. Result metadata contains the same
 factory status as HTTP.
 
 ## REST contract and Go client
@@ -280,20 +279,20 @@ client, err := factoryapi.NewClient("http://localhost:8000",
 if err != nil {
     return err
 }
-response, err := client.GetRun(ctx, "change-1")
+response, err := client.GetExecution(ctx, "change-1")
 if err != nil {
     return err
 }
 defer response.Body.Close()
-// Check response.StatusCode before decoding into factoryapi.Run.
+// Check response.StatusCode before decoding into factoryapi.Execution.
 ```
 
 The raw client operations return an HTTP response whose body the caller owns.
 For artifacts, use `DownloadArtifact`, check the status, stream `response.Body`
 to its destination with `io.Copy`, and close it on every path. Convenience
 `WithResponses` methods buffer bodies, so prefer raw operations for downloads or
-when applying response-size limits. This contract covers the run API;
-execution-history reads are public; ingestion still requires the service credential.
+when applying response-size limits. This contract covers the execution API;
+execution detail reads are public; ingestion still requires the service credential.
 
 The REST API and A2A transport use `/api/*`; configure clients and workers with
 an origin/base URL such as `http://localhost:8000`, without appending `/api`.
@@ -307,12 +306,12 @@ new probes should use `/api/health`. Other former unprefixed API paths are remov
 
 Open <http://localhost:8000/> after starting the stack. `/api/service-info` returns
 the JSON service endpoints; `/dashboard` remains a compatible page alias. Select a configured
-repository in the navbar; the latest run opens automatically after all history
-pages load. Runs stay in the left sidebar, with saved/live output on the right.
-Repositories with no runs remain selectable and show an empty state. New run in
+repository in the navbar; the latest execution opens automatically after execution detail
+pages load. Executions stay in the left sidebar, with saved/live output on the right.
+Repositories with no executions remain selectable and show an empty state. New execution in
 the sidebar or empty state opens the same workflow-selection dialog, whose fields
 come from the selected workflow template's input declarations. Repository and
-execution URLs use `/repositories/<id>/runs[/<run-id>]` and support refresh and
+execution URLs use `/repositories/<id>/executions[/<execution-id>]` and support refresh and
 browser back/forward navigation. Desktop navigation and output scroll independently. Scrolling up pauses
 following; **Jump to latest** resumes it. The displayed window retains 2,000
 events and explicitly labels omitted earlier entries. **Jump to top** scrolls to
@@ -321,29 +320,29 @@ the first retained entry and pauses following without reloading output.
 The workflow timeline shows observed steps/visits and operation attempts, including
 repeated visits. It does not draw future configured steps. Expand an execution to
 inspect operation state and the most recently observed pending operations. Live
-status and stored history refresh every five seconds while visible. Collection, processing and
+status and stored detail refresh every five seconds while visible. Collection, processing and
 capture warnings remain visible when evidence is incomplete.
 
 Codex messages, command results, file changes and tool events appear when the
 provider publishes them; this is not a raw interactive terminal or guaranteed
 token-by-token text. Claude messages and tool calls/results use the same normalized
 payload contract and dashboard rendering. The dashboard submits workflows without an embedded credential. Keep `DATABASE_URL` and `API_TOKEN`
-configured on the service so history collection starts, and keep workers' service
-credentials configured for publication. Run history pages are loaded and sorted
-in the browser; running runs are listed first, while default selection uses the
+configured on the service so event collection starts, and keep workers' service
+credentials configured for publication. Execution detail pages are loaded and sorted
+in the browser; running executions are listed first, while default selection uses the
 newest start time regardless of state.
 
 Agent output is split into chronological visit tabs such as `implement-1` and
 `review-1`; retries share a tab. On mobile, choose the visit from the select above
-the terminal. The browser session remembers each run's selected tab and each tab's
+the terminal. The browser session remembers each execution's selected tab and each tab's
 reading position. Workflow activity starts collapsed and can be expanded to see
-the execution journey. Recorded visits use original scheduler chronology; see
-[history ordering](docs/history-ordering.md) for existing-run behavior.
+the execution journey. Recorded visits use original Temporal chronology; see
+[history ordering](docs/history-ordering.md) for ordering behavior.
 
 ## Configuration and responsibility boundaries
 
 The request root contains configured `repository` and repository-local `workflow`
-IDs, optional `run_id`, and `inputs`. The API resolves the named workflow's
+IDs, optional `execution_id`, and `inputs`. The API resolves the named workflow's
 `template`, replaces any configured agent-step instructions, and injects the
 repository URL and base branch. Callers cannot override those two values. The
 workflow validates required fields, types, defaults, and unknown inputs before
@@ -385,10 +384,10 @@ references, unsupported operations, and invalid instruction replacements fail
 startup. There is no workflow fetch from the target repository or fallback catalog.
 
 Configuration is the authority for catalog queries and UI selections, including
-repositories with no history. It does not seed editable database settings. Each
+repositories with no executions. It does not seed editable database settings. Each
 execution freezes repository/workflow/template identity, effective instructions,
 normalized inputs, selected workers, and configuration digest. Config edits do
-not change accepted executions. History retains its repository URL for existing
+not change accepted executions. The frozen execution retains its resolved repository URL for existing
 queries; a future provider identity integration is outside this change.
 
 Workflow templates own coordination. Factory configuration can define agent model
@@ -413,7 +412,7 @@ use an empty `ANTHROPIC_API_KEY`. The gateway already handles upstream credentia
 Existing worker defaults stay on Codex.
 
 This rollout deliberately breaks the normalized event payload contract and uses
-a one-time destructive [fresh-history migration](docs/execution-history.md#fresh-history-rollout).
+a one-time destructive [format-cutover migration](docs/events.md#configuration-and-migrations).
 Drain existing work/outboxes and deploy the matching services together. No old
 event translation or repair layer is retained.
 
@@ -462,12 +461,10 @@ for supported values, compatibility and precedence.
 
 Templates use `with.instructions.value` for default inline instructions. A named
 repository workflow can replace these under `instructions.<step-id>`; omitted
-steps keep their defaults. Only existing agent steps accept replacements. New
-catalog definitions reject `instruction_files`; legacy accepted executions retain
-their existing instruction-file behavior for recovery.
+steps keep their defaults. Only existing agent steps accept replacements. Templates reject `instruction_files`; instructions are frozen as text.
 
-A workspace is identified by `(run_id, owner_id, step_id, visit)`. Its path is
-`WORKSPACE_ROOT/runs/<run>/<owner>/visits/<hash>/workspace`, where `<hash>` is
+A workspace is identified by `(execution_id, owner_id, step_id, visit)`. Its path is
+`WORKSPACE_ROOT/executions/<execution>/<owner>/visits/<hash>/workspace`, where `<hash>` is
 16 hexadecimal characters derived from the full identity. `identity.json` stores
 the full identity so mismatches fail. Each new configured step visit gets a fresh
 directory; retries of the same visit retain partial files, dependencies, and
@@ -519,38 +516,38 @@ existing matching open PR before creating one and exports its URL. A retry after
 a lost response reuses the created PR. Closed, ambiguous, or mismatched PRs fail
 explicitly. Its placement is controlled by workflow YAML.
 
-| Entry point / package | Responsibility |
+| Package | Responsibility |
 | --- | --- |
-| `cmd/api`, `internal/api` | HTTP/A2A translation, configured workflow submission/status/cancel |
-| `cmd/orchestrator`, `internal/orchestrator` | Serial routes, visit limits, retries and polling timers |
-| `cmd/worker` | Compose only advertised typed activities and private worker dependencies |
-| `internal/execution` | Shared invocation identity, execution progress, and step/result history |
-| `internal/definition` | Workflow/worker models, strict YAML, graph/binding validation, policy, input resolution and frozen snapshots |
-| `internal/operations` | Operation declarations, execution kinds, bindings and activity/complete result contracts |
-| `internal/agent` | Agent messages, prompt context, instruction validation, harness invocation and accepted answers |
-| `internal/harness` | Native coding CLI adapters and fresh session setup |
-| `internal/gitops` | Git messages and validation, checkout preparation, verification, commit/push recovery, activity adapters |
-| `internal/definition/catalog*` | Static factory and template loading, named workflow resolution, instruction replacement |
-| `internal/githubpr`, `internal/githubci` | Domain messages, PR reconciliation and exact-commit check/status inspection |
-| `internal/workspace` | Visit identity, directory addressing and exclusive leases |
-| `internal/artifact` | Immutable outputs and invocation receipts |
-| `internal/process` | Subprocess-group lifetime for Git commands and agent harnesses |
+| `cmd/*` | Executable composition roots and resource ownership |
+| `internal/api` | HTTP composition of protocol handlers, middleware and dashboard |
+| `internal/api/handlers/{rest,a2a,middleware}` | Protocol translation, request validation and HTTP access/logging |
+| `internal/api/dashboard` | Embedded dashboard, assets, artwork and frontend tests |
+| `internal/api/auth` | Shared bearer protocol and credential setting names |
+| `internal/api/services/executions` | Submission, status, cancellation and detail presentation |
+| `internal/api/services/catalog` | Configured repository/workflow listing and pagination |
+| `internal/api/repositories/{executions,events}` | Focused SQL repositories and atomic persistence operations |
+| `internal/api/database` | Connection configuration, pool opening and ordered migrations |
+| `internal/workflows/catalog` | Deployment configuration and named workflow resolution |
+| `internal/workflows/definition` | Strict YAML and graph/input validation |
+| `internal/workflows/plans`, `internal/workflows/executions` | Saved intent, frozen execution and results |
+| `internal/workflows/orchestrator` | Graph traversal, routes, visits, retries and polling |
+| `internal/workflows/steps/{implement,review,report,githubci,githubpr}` | Typed inputs/results, validation, execution and activity registration |
+| `internal/workflows/agentinvocation` | Agent invocation capture and activity heartbeat |
+| `internal/agent`, `internal/harness` | Generic agent execution and native CLI adapters |
+| `internal/agent/config` | Agent settings, validation and runtime resolution |
+| `internal/worker` | Temporal worker admission, lifecycle and shutdown |
+| `internal/workflows/steps/codevisit` | Published candidate contract, preparation/recovery, phase activities and checkout/agent/commit/push sequence |
+| `pkg/git`, `pkg/github`, `pkg/process` | Reusable Git commands, GitHub identifiers and process supervision |
+| `internal/events`, `internal/events/temporal` | Event interpretation and Temporal collection adapter |
+| `internal/workspace`, `internal/artifact`, `internal/capture` | Leases, immutable output/receipts and worker outbox delivery |
 
-Within `gitops`, start at [activity.go](internal/gitops/activity.go) for leases,
-receipts and Temporal errors, [client.go](internal/gitops/client.go) for the Git
-implementation dependency, and [state.go](internal/gitops/state.go) for recovery
-records. Checkout copying is private to Git preparation in
-[copy.go](internal/gitops/copy.go); it replaces partial destination entries
-without following their symlinks.
-
-Messages live with the operation they describe: `gitops.CommitResult`,
-`githubci.CheckReport`, and `agent.ImplementationInput`. Workspace and artifact
-references are `workspace.ID` and `artifact.Ref`. Activity names, validation,
-and domain limits have the same owners. The orchestrator uses those messages
-to schedule work; Git commands and external calls still run only in activities.
-API requests and responses live in `api`; configuration models and policies live
-in `definition`. `operations` owns bindings and operation/result declarations.
-There is no generic contracts package.
+Each concrete step owns its prompt and response schema. It supplies a complete
+prompt to the generic agent; the agent does not branch on workflow roles. Steps
+compose through declared outputs and typed bindings. Required configuration and
+routing are validated before dispatch; shared code does not infer a review loop.
+Activities are Temporal retry boundaries within the owning step. The API resolves
+workflows and passes inputs through their contracts; executable roots construct
+the dependencies used by services and workers.
 
 The orchestrator has no repository mount, model key, GitHub token or harness.
 A GitHub-only worker needs no model configuration. The original fixed demo
@@ -566,8 +563,8 @@ The CLI's [`gh run view`](https://cli.github.com/manual/gh_run_view) and
 
 ## API service database
 
-`DATABASE_URL` configures PostgreSQL persistence for the API service. History is
-one consumer, not a separate database. The API owns the pool and service schema
+`DATABASE_URL` configures PostgreSQL persistence for the API service. Event storage is
+one consumer of the shared application database. The API owns the pool and service schema
 compatibility check; feature repositories receive that pool. Run `migrate` with
 the same `DATABASE_URL` before starting the API. Migrations remain immutable and
 currently use PostgreSQL's `public` schema.
@@ -583,12 +580,12 @@ workers do not receive database credentials.
 
 `API_TOKEN` authenticates the service independently of the database. Without a
 configured token the API serves public viewing, health/discovery and the dashboard,
-while protected operations fail closed with 503 and history stays disabled.
-`DATABASE_URL` is required for the API; all submitted runs have saved plans.
+while protected operations fail closed with 503 and event collection stays disabled.
+`DATABASE_URL` is required for the API; all submitted executions have saved plans.
 A configured service database is
-always schema-checked; history starts only when both the pool and token exist.
+always schema-checked; event collection starts only when both the pool and token exist.
 
-See [execution history](docs/execution-history.md) for feature-specific settings
+See [events](docs/events.md) for feature-specific settings
 and [storage ownership](docs/operations/storage-and-recovery.md) for recovery.
 
 ## Structured logs
@@ -597,32 +594,33 @@ API, orchestrator, and worker processes write JSON logs to stdout using
 `log/slog`; Temporal SDK logs use the same logger. Container log scraping can
 send these records to Loki.
 
-Each HTTP request has its own `request_id`. Once known, validated `run_id` and
+Each HTTP request has its own `request_id`. Once known, validated `execution_id` and
 `workflow` fields enrich downstream context-aware logs and the request completion
-record. Run IDs are assigned before configuration resolution. Activity logs
-carry `run_id`, `step_id`, `visit`, `worker_id`, `worker_revision`, and
-`workflow_digest`, plus `activity_id`, `activity_type`, `scheduler_run_id` and
+record. Execution IDs are assigned before configuration resolution. Activity logs
+carry `execution_id`, `step_id`, `visit`, `worker_id`, `worker_revision`, and
+`workflow_digest`, plus `activity_id`, `activity_type`, `temporal_run_id` and
 `attempt` from Temporal. Activity failures preserve the original error for retry
 classification. These scopes are rebuilt at process boundaries from explicit
-run/invocation data. Workflow code uses Temporal's replay-aware logger.
+execution/invocation data. Workflow code uses Temporal's replay-aware logger.
 
 Process stdout/stderr reach their matching container streams independently of
-history capture, including Claude. JSON log entries carry base64 bytes in at most
-16 KiB input chunks, stream identity, byte offset and available run/session
+event capture, including Claude. JSON log entries carry base64 bytes in at most
+16 KiB input chunks, stream identity, byte offset and available execution/session
 correlation. Codex, Claude, and mock originals, supplied context, final answers and
-acceptance outcomes reach the API through authenticated HTTP. See [execution history](docs/execution-history.md)
+acceptance outcomes reach the API through authenticated HTTP. See [events](docs/events.md)
 for storage, live queries, configuration, migrations and operational limits.
 
 ## Verify
 
 ```sh
-node --test internal/dashboard/*.test.mjs
-npm --prefix internal/dashboard/artwork ci --ignore-scripts
-npm --prefix internal/dashboard/artwork run check
+node --test internal/api/dashboard/*.test.mjs
+npm --prefix internal/api/dashboard/artwork ci --ignore-scripts
+npm --prefix internal/api/dashboard/artwork run check
 go generate ./api
 git diff --exit-code -- api pkg/factoryapi
-go test ./...
-go test -race ./internal/... ./pkg/... ./cmd/...
+go fix -diff -embedlit ./...
+go test -p 1 ./...
+go test -race -p 1 ./internal/... ./pkg/... ./cmd/...
 go vet ./...
 docker compose config --quiet
 ```
@@ -671,14 +669,11 @@ GitHub, or registry credentials. Verbose build/integration output is printed onl
 on failure. Reproduce the integration job locally with
 `TEST_NAMESPACE=local-check scripts/ci-integration.sh`.
 
-### Upgrading task and agent contracts
+### Upgrading contracts
 
-Drain running runs before upgrading API, orchestrator, workers, CLI, and workflow
-configuration together. Submissions now use `task_title` and optional
-`task_description`; code agents return `commit_title`. Legacy submission aliases
-and replay/resumption of old in-flight executions are not supported by this
-change. The Claude/shared-event rollout separately clears previous API history
-through migration 000004 as described above.
+Upgrade API, orchestrator, workers, CLI and workflow configuration together.
+There are no compatibility aliases or replay/resumption guarantees for older
+contracts. Migration 000006 clears incompatible API data; see [events](docs/events.md).
 
 The workflow checks CI before review. Every successful review now pushes a new
 commit, including approval without edits. Earlier checks describe the reviewed
@@ -686,4 +681,4 @@ input SHA, and do not certify the final review commit. Post-review CI remains a
 separate workflow decision.
 
 Dashboard Home Screen installation, icon regeneration, and the physical iPhone/iPad
-verification checklist are documented in [internal/dashboard/README.md](internal/dashboard/README.md).
+verification checklist are documented in [internal/api/dashboard/README.md](internal/api/dashboard/README.md).

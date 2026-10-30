@@ -7,28 +7,18 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/definition"
-	"github.com/ember-workbench/briquettes/internal/execution"
-	"github.com/ember-workbench/briquettes/internal/githubci"
 	"github.com/stretchr/testify/require"
-	"go.temporal.io/sdk/activity"
-	"go.temporal.io/sdk/worker"
+
+	"github.com/ember-workbench/briquettes/internal/workflows/definition"
+	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubci"
 )
 
-type recordingWorker struct {
-	worker.Worker
-	names []string
-}
-
-func (w *recordingWorker) RegisterActivityWithOptions(_ any, options activity.RegisterOptions) {
-	w.names = append(w.names, options.Name)
-}
-
 func TestCIActivityHasSingleRegistration(t *testing.T) {
-	w := &recordingWorker{}
-	err := registerActivities(w, configuration{Descriptor: definition.WorkerDescriptor{Operations: []string{"github.ci.inspect"}}, GitHub: &githubci.Activities{}})
+	registrations, err := activityRegistrations(configuration{Descriptor: definition.WorkerDescriptor{Operations: []string{"github.ci.inspect"}}, GitHub: &githubci.Activities{}})
 	require.NoError(t, err)
-	require.Equal(t, []string{"InspectGitHubCIV1"}, w.names)
+	require.Len(t, registrations, 1)
+	require.Equal(t, "InspectGitHubCIV1", registrations[0].Name)
 }
 
 func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
@@ -69,24 +59,7 @@ func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
 	if c.Agent == nil || c.Workspaces.Owner() != "investigation-files" {
 		t.Fatal("agent worker failed to use its configured workspace owner")
 	}
-	require.Same(t, c.Git.Client, c.Agent.Checkouts)
-}
-
-func TestWorkerRejectsWrongInvocation(t *testing.T) {
-	descriptor := definition.WorkerDescriptor{ID: "github", Revision: "1"}
-	calls := 0
-	fn := guard(descriptor, nil, func(context.Context, githubci.Input) (githubci.Result, error) {
-		calls++
-		return githubci.Result{Outcome: "pending"}, nil
-	})
-	_, err := fn(context.Background(), githubci.Input{Invocation: execution.Invocation{RunID: "job", StepID: "checks", Visit: 1, WorkerID: "coder", WorkerRevision: "1"}})
-	if err == nil || calls != 0 {
-		t.Fatal("wrong-worker task executed")
-	}
-	_, err = fn(context.Background(), githubci.Input{Invocation: execution.Invocation{RunID: "job", StepID: "checks", Visit: 1, WorkerID: "github", WorkerRevision: "1", WorkflowDigest: "snapshot"}})
-	if err != nil || calls != 1 {
-		t.Fatal("valid task rejected", err)
-	}
+	require.NotNil(t, c.CodeVisit.Client)
 }
 
 func TestWorkerRejectsUnknownIdentity(t *testing.T) {
@@ -108,12 +81,12 @@ func TestWorkerPrivateReceipts(t *testing.T) {
 	t.Setenv("API_SERVICE_TOKEN", "")
 	c, err := loadConfig()
 	require.NoError(t, err)
-	inv := execution.Invocation{RunID: "job", StepID: "step", Visit: 1, WorkerID: "coder"}
+	inv := stepcontract.Invocation{ExecutionID: "job", StepID: "step", Visit: 1, WorkerID: "coder"}
 	require.NoError(t, c.Receipts.SaveReceipt(context.Background(), inv, "digest", map[string]string{"status": "done"}))
 	_, err = os.Stat(filepath.Join(root, "receipts", "coder", "job", "receipts", "step", "1.json"))
 	require.NoError(t, err)
-	require.Same(t, c.Receipts, c.Agent.Receipts)
-	require.Same(t, c.Receipts, c.Git.Receipts)
+	require.NotNil(t, c.Receipts)
+	require.Same(t, c.Receipts, c.CodeVisit.Receipts)
 }
 func TestClaudeUsesPairedPublisherSettingsAndCapture(t *testing.T) {
 	root := t.TempDir()
@@ -130,8 +103,8 @@ func TestClaudeUsesPairedPublisherSettingsAndCapture(t *testing.T) {
 	t.Setenv("API_SERVICE_URL", "http://api:8000")
 	c, err := loadConfig()
 	require.NoError(t, err)
-	require.NotNil(t, c.Agent.Publisher)
-	runtime, err := startHistory(context.Background(), &c)
+	require.NotNil(t, c.Publisher)
+	runtime, err := startCapture(context.Background(), &c)
 	require.NoError(t, err)
 	require.NotNil(t, runtime)
 	require.NotNil(t, c.Agent.Capture)

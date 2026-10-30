@@ -6,6 +6,7 @@ import (
 	"mime"
 )
 
+// ErrIntegrity identifies an invalid reference or bytes that do not match their immutable identity.
 var ErrIntegrity = errors.New("artifact integrity failure")
 
 // Ref names bytes in a job’s artifact store without exposing a local path.
@@ -16,6 +17,7 @@ type Ref struct {
 	MediaType string `json:"media_type"`
 }
 
+// Validate checks the content-addressed identity, digest and media type.
 func (r Ref) Validate() error {
 	if !digestPattern.MatchString(r.ID) || !digestPattern.MatchString(r.Digest) {
 		return fmt.Errorf("%w: invalid artifact identity", ErrIntegrity)
