@@ -32,7 +32,7 @@ func TestUnknownActivityRemainsOpaque(t *testing.T) {
 	require.Contains(t, string(result.Events[0].Payload), "9007199254740993")
 	require.Equal(t, "measure", result.Events[0].StepID, "retain supplied invocation identity without guessing a different step")
 }
-func transformSampleActivity(t *testing.T, name string) events.TransformResult {
+func transformSampleActivity(t *testing.T, name string, workspaceStep ...bool) events.TransformResult {
 	t.Helper()
 	descriptor := steps.Descriptor{Type: "fixture.measure", Contract: steps.Contract{Outcomes: []string{"ready"}}, Phases: []steps.Phase{{Activity: "MeasureSampleV1", Name: "sampling", Completion: func(_ json.RawMessage, raw json.RawMessage) (steps.Completion, error) {
 		var value struct {
@@ -49,6 +49,9 @@ func transformSampleActivity(t *testing.T, name string) events.TransformResult {
 	registry, err := steps.NewRegistry(descriptor)
 	require.NoError(t, err)
 	snapshot := executionmodel.Snapshot{ExecutionID: "job", Definition: definition.Definition{Steps: []definition.Step{{ID: "measure", Worker: "measurement-worker", Type: "fixture.measure"}}}}
+	if len(workspaceStep) > 0 && workspaceStep[0] {
+		snapshot.Definition.Steps[0].Workspace = "working"
+	}
 	dc := converter.GetDefaultDataConverter()
 	input, err := dc.ToPayloads(snapshot)
 	require.NoError(t, err)
@@ -66,4 +69,10 @@ func transformSampleActivity(t *testing.T, name string) events.TransformResult {
 	result, err := NewTransformer(sources, nil, registry).Transform(context.Background(), completed, *completed.Body.Inline)
 	require.NoError(t, err)
 	return result
+}
+
+func TestWorkspaceBusinessCompletionWaitsForSave(t *testing.T) {
+	result := transformSampleActivity(t, "MeasureSampleV1", true)
+	require.NotNil(t, result.Projection.Visit)
+	require.Empty(t, result.Projection.Visit.State, "business completion alone does not establish a saved workspace")
 }

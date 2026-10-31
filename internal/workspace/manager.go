@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,8 +18,9 @@ type Manager struct{ root, group string }
 // Lease holds the workspace’s OS file lock. Callers must finish or stop writable
 // subprocesses before closing it, so a retry cannot overlap an old writer.
 type Lease struct {
-	path string
-	lock *os.File
+	path  string
+	lock  *os.File
+	state *os.File
 }
 
 // New binds a storage root to one factory-defined workspace group. The caller must
@@ -37,6 +39,9 @@ func New(root, group string) (*Manager, error) {
 	return &Manager{root: absolute, group: group}, nil
 }
 
+// Root returns the local execution storage root.
+func (m *Manager) Root() string { return m.root }
+
 // Group returns the worker workspace group configured for this manager.
 func (m *Manager) Group() string { return m.group }
 
@@ -47,6 +52,16 @@ func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
 	if !stepcontract.ValidID(id.ExecutionID) || id.Group != m.group || !stepcontract.ValidID(id.Name) {
 		return nil, fmt.Errorf("workspace identity does not match worker group")
 	}
+	state, err := AcquireStateRead(ctx, m.root)
+	if err != nil {
+		return nil, err
+	}
+	acquired := false
+	defer func() {
+		if !acquired {
+			state.Close()
+		}
+	}()
 	dir := workspaceDirectory(m.root, id)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
@@ -55,7 +70,7 @@ func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
 	if err != nil {
 		return nil, err
 	}
-	lease := &Lease{path: filepath.Join(dir, WorkspaceDirectory), lock: lock}
+	lease := &Lease{path: filepath.Join(dir, WorkspaceDirectory), lock: lock, state: state}
 	marker := filepath.Join(dir, IdentityFile)
 	data, err := os.ReadFile(marker)
 	if os.IsNotExist(err) {
@@ -105,6 +120,7 @@ func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
 		lease.Close()
 		return nil, err
 	}
+	acquired = true
 	return lease, nil
 }
 
@@ -119,7 +135,7 @@ func (l *Lease) Close() error {
 	if l.lock == nil {
 		return nil
 	}
-	err := l.lock.Close()
+	err := errors.Join(l.lock.Close(), l.state.Close())
 	l.lock = nil
 	return err
 }

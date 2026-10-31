@@ -6,7 +6,7 @@ const (
 	SourceFormat = "temporal.history"
 	// SourceVersion identifies the retained Temporal source payload format version.
 	SourceVersion                   = "1"
-	transformVersion                = 2
+	transformVersion                = 3
 	firstHistoryEventID       int64 = 1
 	sessionCreationActivity         = "internalSessionCreationActivity"
 	sessionCompletionActivity       = "internalSessionCompletionActivity"

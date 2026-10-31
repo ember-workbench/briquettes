@@ -10,10 +10,14 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/codevisit"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubci"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubpr"
+	"github.com/ember-workbench/briquettes/internal/workflows/workspaceflow"
 )
 
 func activityRegistrations(c configuration) ([]workerhost.Registration, error) {
 	var registrations []workerhost.Registration
+	if c.Runtime != nil {
+		registrations = append(registrations, workerhost.Activity(workspaceflow.DescribeActivity, c.describeWorkspaceWorker))
+	}
 	for _, operation := range c.Descriptor.Operations {
 		switch operation {
 		case githubpr.Type:

@@ -22,7 +22,7 @@ func queueDuringAPIOutage(t *testing.T, executionID string) []string {
 	t.Helper()
 	compose(t, "stop", "api")
 	t.Cleanup(func() { compose(t, "start", "api") })
-	script := `const fs=require('fs'),path=require('path');const dir='/workspaces/history-outbox/development/pending';const records=fs.readdirSync(dir).filter(n=>n.endsWith('.json')||n.endsWith('.bundle')).map(n=>JSON.parse(fs.readFileSync(n.endsWith('.bundle')?path.join(dir,n,'record.json'):path.join(dir,n)))).filter(r=>r.execution_id===process.argv[1]);if(!records.some(r=>r.format==='session.started'))process.exit(1);process.stdout.write(JSON.stringify(records.map(r=>r.id)));`
+	script := `const fs=require('fs'),path=require('path');const dir=path.join('/workspaces/executions',process.argv[1],'development','history-outbox','pending');const records=fs.readdirSync(dir).filter(n=>n.endsWith('.json')||n.endsWith('.bundle')).map(n=>JSON.parse(fs.readFileSync(n.endsWith('.bundle')?path.join(dir,n,'record.json'):path.join(dir,n)))).filter(r=>r.execution_id===process.argv[1]);if(!records.some(r=>r.format==='session.started'))process.exit(1);process.stdout.write(JSON.stringify(records.map(r=>r.id)));`
 	var ids []string
 	require.Eventually(t, func() bool {
 		data, err := exec.Command("docker", composeArgs("exec", "-T", "development", "node", "-e", script, executionID)...).CombinedOutput()

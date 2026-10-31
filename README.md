@@ -101,8 +101,9 @@ prepare → implement → commit → push → PR → CI → review → approved
 
 Revisions are bounded. Infrastructure failures retry only the failed step's
 activity. Agent steps leave changes uncommitted; commit and push are explicit
-steps. Implementer and reviewer share the workflow's `working` directory on one
-selected development replica, with separate retained conversations. The graph
+steps. Implementer and reviewer share the workflow's `working` directory and separate
+retained conversations. The manager saves and restores that execution state as
+steps move between development workers. The graph
 controls any publication or CI after review; approval adds no implicit commit.
 CI polls use durable Temporal timers and inspect the exact configured SHA.
 Absent or unfinished checks remain pending; all reported checks must succeed.
@@ -163,6 +164,36 @@ other workflows follow their declared input requirements and defaults. Use
 context; positional task text is no longer accepted. The optional issue URL is
 explicit prompt context. An agent accesses it only through tools supplied by its
 deployment.
+
+Compose starts four independently addressable development workers, a restricted
+SSH/rsync helper for each, and one workspace manager. Development SSH keys are
+automatically generated once into dedicated control volumes. Agent workers do
+not mount these keys. Each worker has one exclusive step session at a time;
+workers run steps in parallel. Only the manager's saved copies are the workspace
+durability boundary. See [storage and recovery](docs/operations/storage-and-recovery.md).
+
+The session-assigned worker supplies its transfer address; the manager has no
+worker inventory or separate configuration file. Optional `WORKSPACE_STORE_ROOT`,
+`WORKSPACE_SSH_KEY_FILE`, `WORKSPACE_SSH_KNOWN_HOSTS_FILE` and `WORKSPACE_SSH_PORT`
+settings override its storage and SSH defaults. Factory definitions remain under
+`config/`; Compose mounts the manager store and SSH files directly.
+Keep `WORKSPACE_ROOT=/workspaces` on every worker so native agent conversation
+paths remain stable. `WORKER_INSTANCE_ID` identifies the physical instance and
+`WORKSPACE_ENDPOINT` names its SSH helper; these do not change logical `WORKER_ID`.
+For Kubernetes, use a StatefulSet/headless Service for stable worker addresses,
+worker `emptyDir` storage, and one manager PVC. Provision SSH Secrets through your
+existing GitOps process; no setup service account or Kubernetes permissions are
+needed. To generate files locally:
+
+```sh
+sh docker/workspace-bootstrap.sh .workspace-ssh/client .workspace-ssh/host \
+  WORKER_HELPER_DNS_NAME
+```
+
+Mount the client directory read-only only in the manager, and the host directory
+only in helpers. Replace the example host with each helper's real DNS name as
+additional arguments. The script generates files only; it does not create
+Kubernetes Secrets or contact the cluster.
 
 Factory API: <http://localhost:8000>; Temporal UI: <http://localhost:8233>.
 

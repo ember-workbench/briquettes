@@ -1,6 +1,8 @@
 package workspace
 
 import (
+	"fmt"
+	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 	"path/filepath"
 )
 
@@ -23,4 +25,12 @@ const (
 
 func workspaceDirectory(root string, id ID) string {
 	return filepath.Join(root, ExecutionsDirectory, id.ExecutionID, id.Group, WorkspacesDirectory, id.Name)
+}
+
+// ExecutionDirectory resolves the complete transferable state for an execution/group.
+func ExecutionDirectory(root, executionID, group string) (string, error) {
+	if !stepcontract.ValidID(executionID) || !stepcontract.ValidID(group) {
+		return "", fmt.Errorf("invalid execution workspace identity")
+	}
+	return filepath.Join(root, ExecutionsDirectory, executionID, group), nil
 }

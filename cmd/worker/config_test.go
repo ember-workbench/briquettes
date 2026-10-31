@@ -9,7 +9,10 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ember-workbench/briquettes/internal/capture"
+	"github.com/ember-workbench/briquettes/internal/events"
 	"github.com/ember-workbench/briquettes/internal/workflows/definition"
+
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubci"
 )
@@ -75,7 +78,7 @@ func TestWorkerPrivateReceipts(t *testing.T) {
 	t.Setenv("WORKER_ID", "development")
 	t.Setenv("FACTORY_CONFIG", "../../config/factory.yaml")
 	t.Setenv("WORKSPACE_ROOT", root)
-	t.Setenv("ARTIFACT_DIR", "")
+	t.Setenv("ARTIFACT_DIR", filepath.Join(root, "api-only"))
 	t.Setenv("AGENT_BACKEND", "mock")
 	t.Setenv("API_SERVICE_URL", "")
 	t.Setenv("API_SERVICE_TOKEN", "")
@@ -83,7 +86,7 @@ func TestWorkerPrivateReceipts(t *testing.T) {
 	require.NoError(t, err)
 	inv := stepcontract.Invocation{ExecutionID: "job", StepID: "step", Visit: 1, WorkerID: "development"}
 	require.NoError(t, c.Receipts.SaveReceipt(context.Background(), inv, "digest", map[string]string{"status": "done"}))
-	_, err = os.Stat(filepath.Join(root, "receipts", "development", "job", "receipts", "step", "1.json"))
+	_, err = os.Stat(filepath.Join(root, "executions", "job", "development", "receipts", "step", "1.json"))
 	require.NoError(t, err)
 	require.NotNil(t, c.Receipts)
 	require.Same(t, c.Receipts, c.CodeVisit.Receipts)
@@ -109,4 +112,36 @@ func TestAgentWorkerUsesPairedPublisherSettingsAndCapture(t *testing.T) {
 	require.NotNil(t, runtime)
 	require.NotNil(t, c.Agent.Capture)
 	require.NoError(t, runtime.Close())
+}
+
+func TestWorkerCaptureLivesInTransferableExecution(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("WORKER_ID", "development")
+	t.Setenv("FACTORY_CONFIG", "../../config/factory.yaml")
+	t.Setenv("WORKSPACE_ROOT", root)
+	t.Setenv("HISTORY_OUTBOX_DIR", "")
+	t.Setenv("AGENT_BACKEND", "mock")
+	t.Setenv("API_SERVICE_URL", "http://127.0.0.1:1")
+	t.Setenv("API_SERVICE_TOKEN", "test")
+	c, err := loadConfig()
+	require.NoError(t, err)
+	runtime, err := startCapture(context.Background(), &c)
+	require.NoError(t, err)
+	session, err := c.Agent.Capture.Begin(context.Background(), capture.SessionInput{
+		Correlation: events.Correlation{ExecutionID: "job"}, Directory: t.TempDir(), Prompt: "task",
+	})
+	require.NoError(t, err)
+	code := 0
+	session.ProcessExited(&code, nil)
+	session.Finish()
+	require.NoError(t, runtime.Close())
+	box, err := capture.OpenOutbox(filepath.Join(root, "executions", "job", "development", "history-outbox"), 1048576)
+	require.NoError(t, err)
+	defer box.Close()
+	records, err := box.Pending(context.Background(), 128, 4194304)
+	require.NoError(t, err)
+	require.NotEmpty(t, records)
+	for _, record := range records {
+		require.Equal(t, "job", record.ExecutionID)
+	}
 }

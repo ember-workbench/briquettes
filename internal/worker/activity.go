@@ -50,6 +50,13 @@ func guard[I invocationInput, O any](descriptor definition.WorkerDescriptor, lif
 				slog.String(logging.TemporalExecutionID, events.TemporalExecutionID(info.WorkflowNamespace, inv.ExecutionID, info.WorkflowExecution.RunID)),
 				slog.String(logging.AttemptID, events.AttemptID(info.WorkflowNamespace, inv.ExecutionID, info.WorkflowExecution.RunID, info.ActivityID, int(info.Attempt))))
 		}
+
+		if lifecycle != nil && lifecycle.initialize != nil {
+			if err := lifecycle.initialize(ctx); err != nil {
+				var zero O
+				return zero, err
+			}
+		}
 		started := time.Now()
 		slog.InfoContext(ctx, "activity started")
 		result, err := call(ctx, input)

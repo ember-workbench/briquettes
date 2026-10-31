@@ -12,12 +12,14 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/ember-workbench/briquettes/internal/workspace"
+
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 )
 
 // Store keeps job-scoped content-addressed objects and invocation receipts under
 // a supplied root. Deployment decides its durability and which consumers can read it.
-type Store struct{ root string }
+type Store struct{ root, group string }
 
 var digestPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
@@ -33,9 +35,26 @@ func New(root string) (*Store, error) {
 	return &Store{root: absolute}, nil
 }
 
+// NewExecutionStore keeps worker receipts and objects beside the execution's
+// named workspaces, so a transfer preserves existing completion semantics.
+func NewExecutionStore(root, group string) (*Store, error) {
+	if _, err := workspace.ExecutionDirectory(root, "validation", group); err != nil {
+		return nil, err
+	}
+	store, err := New(root)
+	if err != nil {
+		return nil, err
+	}
+	store.group = group
+	return store, nil
+}
+
 func (s *Store) jobDir(executionID string) (string, error) {
 	if !stepcontract.ValidID(executionID) {
 		return "", fmt.Errorf("invalid artifact run ID")
+	}
+	if s.group != "" {
+		return workspace.ExecutionDirectory(s.root, executionID, s.group)
 	}
 	return filepath.Join(s.root, executionID), nil
 }

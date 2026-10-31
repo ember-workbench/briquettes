@@ -28,6 +28,9 @@ func run() (resultErr error) {
 	if err != nil {
 		return err
 	}
+	if err := initializeRuntime(context.Background(), &c); err != nil {
+		return err
+	}
 	connection, err := client.Dial(temporalconfig.Options())
 	if err != nil {
 		return err
@@ -45,6 +48,9 @@ func run() (resultErr error) {
 	}
 	host, err := workerhost.New(connection, c.Descriptor, registrations...)
 	if err != nil {
+		return err
+	}
+	if err := host.SetActivityInitializer(captureRuntime.Refresh); err != nil {
 		return err
 	}
 	slog.Info("starting configured worker", logging.WorkerID, c.Descriptor.ID, logging.WorkerRevision, c.Descriptor.Revision, "queue", c.Descriptor.Queue)

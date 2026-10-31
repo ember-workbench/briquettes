@@ -14,12 +14,16 @@ type StepRegistration struct {
 
 // Orchestrator interprets frozen graphs using an immutable registry of supplied step executors.
 type Orchestrator struct {
-	registry  *steps.Registry
-	executors map[string]StepExecutor
+	registry     *steps.Registry
+	executors    map[string]StepExecutor
+	managerQueue string
 }
 
 // New validates step registrations and builds the orchestrator's executor registry.
-func New(registrations ...StepRegistration) (*Orchestrator, error) {
+func New(managerQueue string, registrations ...StepRegistration) (*Orchestrator, error) {
+	if managerQueue == "" {
+		return nil, fmt.Errorf("workspace manager queue is required")
+	}
 	descriptors := make([]steps.Descriptor, 0, len(registrations))
 	executors := map[string]StepExecutor{}
 	for _, r := range registrations {
@@ -33,5 +37,5 @@ func New(registrations ...StepRegistration) (*Orchestrator, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Orchestrator{registry: registry, executors: executors}, nil
+	return &Orchestrator{registry: registry, executors: executors, managerQueue: managerQueue}, nil
 }

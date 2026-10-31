@@ -37,6 +37,7 @@ func TestActivityFailuresStopWorkflowBeforeDownstreamEffects(t *testing.T) {
 				var suite testsuite.WorkflowTestSuite
 				env := suite.NewTestWorkflowEnvironment()
 				env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+				registerWorkspaceManagement(env)
 				s := &configuredScenario{}
 				s.register(env)
 				attempts := 2

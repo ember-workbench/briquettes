@@ -62,7 +62,7 @@ closed. Only the API runtime opens the application database. `migrate` and
 `internal/workflows` contains catalog, definition, plans, executions,
 orchestrator and concrete steps. The orchestrator retains its name and graph
 responsibility. Generic Git/process primitives live in `pkg/git` and
-`pkg/process`; GitHub URL/SHA values live in `pkg/github`. Candidate
+`pkg/process`; generic SSH/rsync transfer lives in `pkg/rsync`. GitHub URL/SHA values live in `pkg/github`. Candidate
 preparation, publication and recovery belong to the shared workflow component
 `workflows/steps/codevisit`.
 
@@ -156,13 +156,22 @@ directories. Shared steps see the same tracked/untracked files across visits.
 Different workspace names select separate directories. Metadata, native homes
 and recovery receipts stay outside each checkout.
 
-The orchestrator lazily creates one native Temporal session per configured
-worker used by workspace steps. Its directories stay on one replica even across
-CI waits and graph loops. Multiple execution sessions can share a worker; native
-queue admission distributes new sessions and the existing business-activity
-concurrency limits execution. Established sessions do not migrate. GitHub steps
-have ordinary queue routing and consume candidate references without directory
-copies.
+For each workspace-using step, the orchestrator creates a short-lived native
+Temporal session. Temporal assigns the business worker; an identity activity in
+that session returns its transfer address. Setup, Save and Cleanup run as
+separate manager activities outside the session. The business activity runs in
+it. One session per worker makes this whole step lifecycle exclusive; the next
+step can land on another worker. Saved copies contain the whole execution/group,
+including all named folders and native conversations. Non-workspace GitHub
+steps keep ordinary queue dispatch.
+
+`cmd/workspace-manager` composes `internal/workspacemanager` with the generic
+`pkg/rsync` adapter and persistent storage. It never selects business workers or
+executes tasks over SSH. `cmd/workspace-transfer` is an SSH forced command beside
+each worker, sharing only that worker's working volume and coordinating copies
+with its filesystem lock. The helper serves restricted rsync file transfers;
+business workers continue polling Temporal and own their normal activity
+results, retries, heartbeats and cancellation.
 
 Each configured step schedules one business activity. For the shipped graph:
 
@@ -203,10 +212,12 @@ separate conversations even when they select the same agent and workspace. After
 unfinished work, retry the same task/feedback against preserved files and
 configured native history. No turn journal or custom recovery prompt is added.
 
-Session completion retains files. Selected process death, expired sessions or
-lost established state fail explicitly rather than silently creating a checkout
-on another worker. Surviving disk and receipts are not automatic
-Temporal-session recovery. See [storage and
+Save collects stopped files after business success or terminal failure. Cleanup
+runs only after Save succeeds, and the session then completes. A failed Save
+retains the source; retries of collection do not rerun business work. A later step
+restores the explicit saved copy to its newly assigned worker. Worker loss during
+an active session remains a session failure, rather than transparent activity
+migration. See [storage and
 recovery](operations/storage-and-recovery.md).
 
 Infrastructure retries, polling and graph revisions remain distinct. Retries

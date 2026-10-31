@@ -80,6 +80,7 @@ func TestAgentStepsShareDirectoryAndExplicitPublicationRecovers(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerLocalWorkspaceLifecycle(env)
 	env.RegisterActivityWithOptions(f.activities.Checkout, activity.RegisterOptions{Name: codevisit.CheckoutActivity})
 	env.RegisterActivityWithOptions(coder.Implement, activity.RegisterOptions{Name: implement.ActivityName})
 	env.RegisterActivityWithOptions(reviewer.Review, activity.RegisterOptions{Name: review.ActivityName})
@@ -194,6 +195,7 @@ func TestWorkflowUsesLocalCleanVerificationWithoutPublication(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerLocalWorkspaceLifecycle(env)
 	env.RegisterActivityWithOptions(func(ctx context.Context, input codevisit.CheckoutInput) (codevisit.CheckoutResult, error) {
 		if input.Source != nil {
 			require.NoError(t, os.WriteFile(filepath.Join(working, "code.txt"), []byte("unfinished source edits"), 0600))

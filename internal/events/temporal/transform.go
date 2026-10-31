@@ -18,6 +18,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/events"
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
+	"github.com/ember-workbench/briquettes/internal/workflows/workspaceflow"
 )
 
 // SourceReader retrieves retained originals needed to correlate a Temporal event.
@@ -156,6 +157,13 @@ func (t *Transformer) Transform(ctx context.Context, record events.Record, body 
 			if facts.ActivityType == sessionCreationActivity || facts.ActivityType == sessionCompletionActivity {
 				return events.TransformResult{}, nil
 			}
+
+			switch facts.ActivityType {
+			case workspaceflow.DescribeActivity, workspaceflow.SetupActivity, workspaceflow.CleanupActivity:
+				return events.TransformResult{}, nil
+			case workspaceflow.SaveActivity:
+				return t.workspaceSaved(ctx, record, &event, attrs, facts)
+			}
 			input, inv, err := t.activityInput(attrs.Input)
 			if err != nil {
 				return events.TransformResult{}, err
@@ -207,7 +215,14 @@ func (t *Transformer) Transform(ctx context.Context, record events.Record, body 
 				if err != nil {
 					return events.TransformResult{}, err
 				}
-				if knownPhase && phase.Completion != nil {
+				workspaceStep := false
+				for _, configured := range snapshot.Definition.Steps {
+					if configured.ID == inv.StepID {
+						workspaceStep = configured.Workspace != ""
+						break
+					}
+				}
+				if knownPhase && !workspaceStep && phase.Completion != nil {
 					if completion, err := phase.Completion(facts.Input, facts.Result); err == nil {
 						pollOutcome := ""
 						for _, configured := range snapshot.Definition.Steps {

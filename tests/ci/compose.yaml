@@ -104,6 +104,8 @@ services:
     environment:
       <<: *worker-env
       WORKER_ID: development
+      WORKER_INSTANCE_ID: development
+      WORKSPACE_ENDPOINT: development-transfer
       AGENT_BACKEND: mock
       GIT_CONFIG_COUNT: '1'
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
@@ -111,6 +113,45 @@ services:
     volumes:
       - development-workspaces:/workspaces
       - mock-git:/fixtures
+
+    healthcheck:
+      test: [CMD, test, -f, /workspaces/.worker.json]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  development-transfer:
+    <<: *worker
+    command: [/usr/sbin/sshd, -D, -e, -f, /opt/factory/docker/workspace-sshd_config]
+    environment: {}
+    depends_on:
+      workspace-keygen:
+        condition: service_completed_successfully
+      development:
+        condition: service_healthy
+    volumes:
+      - development-workspaces:/workspaces
+      - workspace-ssh-host:/workspace-ssh-host:ro
+    healthcheck:
+      test: [CMD, test, -f, /tmp/workspace-sshd.pid]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  workspace-manager:
+    <<: *worker
+    command: [workspace-manager]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+    depends_on:
+      temporal:
+        condition: service_healthy
+      workspace-keygen:
+        condition: service_completed_successfully
+    volumes:
+      - workspace-manager:/workspace-store
+      - workspace-ssh-client:/workspace-ssh-client:ro
 
   github:
     <<: *worker
@@ -127,6 +168,88 @@ services:
       - mock-git:/fixtures:ro
       - mock-ci:/mock-state
 
+  workspace-keygen:
+    image: ${FACTORY_IMAGE:?set FACTORY_IMAGE}
+    entrypoint: [sh, /opt/factory/docker/workspace-bootstrap.sh]
+    command: [/workspace-ssh-client, /workspace-ssh-host, workspace-transfer-a, workspace-transfer-b, development-transfer]
+    volumes:
+      - workspace-ssh-client:/workspace-ssh-client
+      - workspace-ssh-host:/workspace-ssh-host
+
+  workspace-proof-a:
+    <<: *worker
+    command: [workspace-proof-worker]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      WORKSPACE_ROOT: /workspaces
+      WORKSPACE_PROOF_MODEL_KEY: synthetic
+      WORKSPACE_PROOF_ID: worker-a
+      WORKSPACE_PROOF_QUEUE: workspace-proof-a
+      WORKSPACE_PROOF_ENDPOINT: workspace-transfer-a
+    volumes:
+      - workspace-proof-a:/workspaces
+    healthcheck:
+      test: [CMD, test, -f, /workspaces/.workspace-proof.json]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  workspace-proof-b:
+    <<: *worker
+    command: [workspace-proof-worker]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: default
+      WORKSPACE_ROOT: /workspaces
+      WORKSPACE_PROOF_MODEL_KEY: synthetic
+      WORKSPACE_PROOF_ID: worker-b
+      WORKSPACE_PROOF_QUEUE: workspace-proof-b
+      WORKSPACE_PROOF_ENDPOINT: workspace-transfer-b
+    volumes:
+      - workspace-proof-b:/workspaces
+    healthcheck:
+      test: [CMD, test, -f, /workspaces/.workspace-proof.json]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  workspace-transfer-a:
+    <<: *worker
+    command: [/usr/sbin/sshd, -D, -e, -f, /opt/factory/docker/workspace-sshd_config]
+    environment: {}
+    depends_on:
+      workspace-keygen:
+        condition: service_completed_successfully
+      workspace-proof-a:
+        condition: service_healthy
+    volumes:
+      - workspace-proof-a:/workspaces
+      - workspace-ssh-host:/workspace-ssh-host:ro
+    healthcheck:
+      test: [CMD, test, -f, /tmp/workspace-sshd.pid]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
+  workspace-transfer-b:
+    <<: *worker
+    command: [/usr/sbin/sshd, -D, -e, -f, /opt/factory/docker/workspace-sshd_config]
+    environment: {}
+    depends_on:
+      workspace-keygen:
+        condition: service_completed_successfully
+      workspace-proof-b:
+        condition: service_healthy
+    volumes:
+      - workspace-proof-b:/workspaces
+      - workspace-ssh-host:/workspace-ssh-host:ro
+    healthcheck:
+      test: [CMD, test, -f, /tmp/workspace-sshd.pid]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+
   tests:
     image: ${FACTORY_TEST_IMAGE:?set FACTORY_TEST_IMAGE}
     init: true
@@ -141,9 +264,11 @@ services:
       FACTORY_COMPOSE_FILES: ../ci/compose.yaml
       FACTORY_IMAGE: ${FACTORY_IMAGE}
       FACTORY_TEST_IMAGE: ${FACTORY_TEST_IMAGE}
+      WORKSPACE_PROOF_ENABLED: '1'
       DOCKER_HOST: unix:///var/run/docker.sock
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - workspace-ssh-client:/workspace-ssh-client:ro
 
 volumes:
   api-data:
@@ -152,3 +277,8 @@ volumes:
   development-workspaces:
   mock-git:
   mock-ci:
+  workspace-proof-a:
+  workspace-proof-b:
+  workspace-manager:
+  workspace-ssh-client:
+  workspace-ssh-host:

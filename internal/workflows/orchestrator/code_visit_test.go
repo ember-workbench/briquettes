@@ -28,6 +28,7 @@ func TestExplicitStepRetries(t *testing.T) {
 				var suite testsuite.WorkflowTestSuite
 				env := suite.NewTestWorkflowEnvironment()
 				env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+				registerWorkspaceManagement(env)
 				calls := []string{}
 				counts := map[string]int{}
 				inv := stepcontract.Invocation{ExecutionID: "job", StepID: "any-step", Visit: 1, WorkerID: "coder"}

@@ -15,7 +15,11 @@ import (
 )
 
 // Business activity concurrency is independent of native session admission.
-const privateWorkspaceConcurrency = 1
+const (
+	privateWorkspaceConcurrency = 1
+	// One per-step session owns this worker until manager collection and cleanup finish.
+	privateWorkspaceSessionConcurrency = 1
+)
 
 type backend interface {
 	Start() error
@@ -40,6 +44,7 @@ func New(connection client.Client, descriptor definition.WorkerDescriptor, regis
 	sdk := temporalworker.New(connection, descriptor.Queue, temporalworker.Options{
 		MaxConcurrentActivityExecutionSize: privateWorkspaceConcurrency,
 		EnableSessionWorker:                descriptor.WorkspaceGroup != "",
+		MaxConcurrentSessionExecutionSize:  privateWorkspaceSessionConcurrency,
 	})
 	return newHost(sdk, descriptor, registrations...)
 }
@@ -59,6 +64,17 @@ func newHost(sdk backend, descriptor definition.WorkerDescriptor, registrations 
 		sdk.RegisterActivityWithOptions(registration.bind(descriptor, host.activities), activity.RegisterOptions{Name: registration.Name})
 	}
 	return host, nil
+}
+
+// SetActivityInitializer installs local restored-state loading before polling starts.
+func (h *Host) SetActivityInitializer(initialize func(context.Context) error) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.started || h.stopped {
+		return fmt.Errorf("activity initializer must be set before start")
+	}
+	h.activities.initialize = initialize
+	return nil
 }
 
 // Start begins polling once; a failed start cancels and joins any admitted calls.

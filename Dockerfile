@@ -10,12 +10,14 @@ COPY pkg ./pkg
 RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api \
     && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator \
     && CGO_ENABLED=0 go build -o /out/worker ./cmd/worker \
+    && CGO_ENABLED=0 go build -o /out/workspace-manager ./cmd/workspace-manager \
+    && CGO_ENABLED=0 go build -o /out/workspace-transfer ./cmd/workspace-transfer \
     && CGO_ENABLED=0 go build -o /out/submit ./cmd/submit \
     && CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate \
     && CGO_ENABLED=0 go build -o /out/events-reprocess ./cmd/events-reprocess
 
 FROM node:22-bookworm-slim AS runtime
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl rsync openssh-client
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
@@ -34,13 +36,40 @@ ENV PATH=/usr/local/go/bin:$PATH HOME=/home/worker GOCACHE=/tmp/go-cache GOMODCA
 WORKDIR /opt/factory
 COPY tests/fixtures/slug-project ./fixtures/slug-project
 COPY config ./config
+COPY docker/workspace-bootstrap.sh docker/workspace-sshd_config ./docker/
 RUN useradd --uid 10001 --create-home worker \
-    && mkdir -p /workspaces /artifacts /fixtures /mock-state && chown -R worker:worker /workspaces /artifacts /fixtures /mock-state /home/worker
+    && mkdir -p /workspaces /workspace-store /workspace-ssh-client /artifacts /fixtures /mock-state && chown -R worker:worker /workspaces /workspace-store /workspace-ssh-client /artifacts /fixtures /mock-state /home/worker
 USER worker
 CMD ["api"]
 
+# Transfer helpers contain no agent harnesses, model configuration or application role.
+FROM debian:bookworm-slim AS workspace-transfer
+RUN apt-get update && apt-get install -y --no-install-recommends rsync openssh-server python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --create-home worker \
+    && mkdir -p /run/sshd /workspaces /workspace-ssh-client /workspace-ssh-host \
+    && chown -R worker:worker /workspaces /workspace-ssh-client /workspace-ssh-host
+COPY --from=build /out/workspace-transfer /usr/local/bin/workspace-transfer
+COPY docker/workspace-bootstrap.sh /opt/workspace/bootstrap.sh
+COPY docker/workspace-sshd_config /opt/workspace/sshd_config
+USER worker
+CMD ["/usr/sbin/sshd", "-D", "-e", "-f", "/opt/workspace/sshd_config"]
+
+# The proof executable and SSH server belong only to the integration image.
+FROM build AS workspace-proof-build
+COPY tests/fixtures/managedworkspace ./tests/fixtures/managedworkspace
+RUN CGO_ENABLED=0 go build -o /out/workspace-proof-worker ./tests/fixtures/managedworkspace/worker
+
 # The production image stays free of CI controller tools and mock executables.
 FROM runtime AS integration
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends rsync openssh-server python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /run/sshd /workspace-ssh-client /workspace-ssh-host \
+    && chown worker:worker /workspace-ssh-client /workspace-ssh-host
+COPY --from=workspace-proof-build /out/workspace-proof-worker /usr/local/bin/workspace-proof-worker
 COPY tests/integration ./tests/integration
+COPY tests/fixtures/managedworkspace ./tests/fixtures/managedworkspace
+USER worker
 
 FROM runtime AS production

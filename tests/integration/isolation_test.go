@@ -186,7 +186,9 @@ func TestReportUploadRetriesAcceptedAnswerAfterAPIOutage(t *testing.T) {
 	require.Len(t, view.JSON200.Sessions, 1)
 	require.Equal(t, "accepted", view.JSON200.Sessions[0].State)
 	require.Equal(t, "complete", string(view.JSON200.Sessions[0].CaptureStatus))
-	require.Equal(t, acceptedBefore, compose(t, "exec", "-T", "development", "cat", acceptedPath))
+	relative := strings.TrimPrefix(acceptedPath, "/workspaces/executions/"+job+"/development/")
+	archived := latestSavedCopyRoot(t, job) + "/" + relative
+	require.Equal(t, acceptedBefore, compose(t, "exec", "-T", "workspace-manager", "cat", archived))
 }
 
 func stringPointer(value string) *string { return &value }

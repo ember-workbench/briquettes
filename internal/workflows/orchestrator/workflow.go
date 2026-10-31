@@ -12,6 +12,14 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workflows/definition"
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
+	"github.com/ember-workbench/briquettes/internal/workflows/workspaceflow"
+)
+
+const (
+	workspaceManagerActivityTimeout = 5 * time.Minute
+	workspaceManagerScheduleTimeout = 30 * time.Minute
+	// Identity, setup, save and cleanup each have a bounded scheduling budget.
+	workspaceSessionManagementBudget = 4 * workspaceManagerScheduleTimeout
 )
 
 // Workflow interprets the frozen serial graph using Temporal’s deterministic APIs.
@@ -29,8 +37,7 @@ func (o *Orchestrator) Workflow(ctx workflow.Context, snapshot executionmodel.Sn
 	}
 	run, cancel := workflow.WithCancel(ctx)
 	defer cancel()
-	sessions := newWorkerSessions(run, cancel)
-	defer sessions.Complete()
+	savedWorkspaces := map[string]workspaceflow.CopyRef{}
 	steps := map[string]definition.Step{}
 	for _, step := range snapshot.Definition.Steps {
 		steps[step.ID] = step
@@ -64,23 +71,36 @@ func (o *Orchestrator) Workflow(ctx workflow.Context, snapshot executionmodel.Sn
 		visits[step.ID]++
 		invocation := stepcontract.Invocation{ExecutionID: snapshot.ExecutionID, StepID: step.ID, Visit: visits[step.ID], WorkerID: step.Worker, WorkerRevision: snapshot.Workers[step.Worker].Revision, WorkflowDigest: snapshot.Digest}
 		progress.Step, progress.Worker, progress.Visit, progress.Stage = step.ID, step.Worker, invocation.Visit, executionmodel.ProgressStageRunning
-		call := run
+
+		worker := snapshot.Workers[step.Worker]
+		var output stepcontract.Result
+		var err error
 		if step.Workspace != "" {
-			creationTimeout, err := time.ParseDuration(policy.ScheduleTimeout)
-			if err != nil {
-				return result, err
+			creationTimeout, parseErr := time.ParseDuration(policy.ScheduleTimeout)
+			if parseErr != nil {
+				return result, parseErr
 			}
-			call, err = sessions.Context(snapshot.Workers[step.Worker], creationTimeout)
-			if err != nil {
-				progress.Stage = executionmodel.ProgressStageFailed
-				return result, err
+			request := workspaceflow.Request{
+				Setup:          workspaceflow.SetupInput{Invocation: invocation, Group: worker.WorkspaceGroup, Names: localWorkspaces[step.Worker]},
+				ActivityID:     stepcontract.ActivityID(invocation, "1"),
+				WorkerQueue:    worker.Queue,
+				SessionOptions: workflow.SessionOptions{CreationTimeout: creationTimeout, ExecutionTimeout: creationTimeout + workspaceSessionManagementBudget},
+				ManagerOptions: workflow.ActivityOptions{TaskQueue: o.managerQueue, StartToCloseTimeout: workspaceManagerActivityTimeout, ScheduleToCloseTimeout: workspaceManagerScheduleTimeout},
 			}
+			if saved, ok := savedWorkspaces[worker.WorkspaceGroup]; ok {
+				request.Setup.Source = &saved
+			}
+			managed, managedErr := workspaceflow.ExecuteSession(run, request, func(pinned workflow.Context, _ workspaceflow.Target) (stepcontract.Result, error) {
+				return o.executeStep(pinned, step, policy, invocation, state, worker, snapshot.AgentSettings[step.ID], localWorkspaces[step.Worker])
+			})
+			output, err = managed.Output, managedErr
+			if err == nil {
+				savedWorkspaces[worker.WorkspaceGroup] = managed.Saved
+			}
+		} else {
+			output, err = o.executeStep(run, step, policy, invocation, state, worker, snapshot.AgentSettings[step.ID], localWorkspaces[step.Worker])
 		}
-		output, err := o.executeStep(call, step, policy, invocation, state, snapshot.Workers[step.Worker], snapshot.AgentSettings[step.ID], localWorkspaces[step.Worker])
-		if sessions.failure != nil {
-			progress.Stage = executionmodel.ProgressStageFailed
-			return result, sessions.failure
-		}
+
 		if err != nil {
 			progress.Stage = executionmodel.ProgressStageFailed
 			return result, fmt.Errorf("step %s visit %d: %w", step.ID, invocation.Visit, err)

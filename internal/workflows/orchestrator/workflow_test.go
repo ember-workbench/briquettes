@@ -69,6 +69,7 @@ func TestProgressIdentifiesSelectedRepositoryWorkflow(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerWorkspaceManagement(env)
 	scenario := &configuredScenario{}
 	scenario.register(env)
 	snapshot := configuredExecution(t)
@@ -167,6 +168,7 @@ func runConfigured(t *testing.T, s *configuredScenario) (executionmodel.Result, 
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerWorkspaceManagement(env)
 	s.register(env)
 	env.ExecuteWorkflow(Workflow, configuredExecution(t))
 	var result executionmodel.Result
@@ -209,6 +211,7 @@ func TestConfiguredStepNamesDoNotSelectBehavior(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerWorkspaceManagement(env)
 	s := &configuredScenario{}
 	s.register(env)
 	env.ExecuteWorkflow(Workflow, e)
@@ -225,6 +228,7 @@ func TestReportOperationSkipsGitActivities(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerWorkspaceManagement(env)
 	env.RegisterActivityWithOptions(func(_ context.Context, i report.Input) (report.Result, error) {
 		return report.Result{Workspace: i.Workspace, Outcome: "completed", Summary: "done", Report: artifact.Ref{ID: strings.Repeat("a", 64), Digest: strings.Repeat("a", 64), MediaType: "text/plain"}}, nil
 	}, activity.RegisterOptions{Name: "ReportV1"})
@@ -239,6 +243,7 @@ func TestConfiguredInlineInstructions(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerWorkspaceManagement(env)
 	scenario := &configuredScenario{}
 	scenario.register(env)
 	env.ExecuteWorkflow(Workflow, configuredExecution(t))
@@ -329,6 +334,7 @@ func TestConfiguredPollingDeadline(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerWorkspaceManagement(env)
 	s.register(env)
 	e := configuredExecution(t)
 	for n := range e.Definition.Steps {
@@ -351,6 +357,7 @@ func TestConfiguredCancelPolling(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerWorkspaceManagement(env)
 	s.register(env)
 	env.RegisterDelayedCallback(func() { env.CancelWorkflow() }, 10*time.Second)
 	env.ExecuteWorkflow(Workflow, configuredExecution(t))
@@ -394,6 +401,7 @@ func TestConfiguredPRPlacement(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerWorkspaceManagement(env)
 	s.register(env)
 	env.ExecuteWorkflow(Workflow, e)
 	require.NoError(t, env.GetWorkflowError())
@@ -406,6 +414,7 @@ func TestExplicitPublicationHasIndependentRetries(t *testing.T) {
 			var suite testsuite.WorkflowTestSuite
 			env := suite.NewTestWorkflowEnvironment()
 			env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+			registerWorkspaceManagement(env)
 			s := &configuredScenario{}
 			s.register(env)
 			commits := 0
@@ -485,6 +494,7 @@ func TestFrozenAgentSettingsSurviveCodeRetriesAndReview(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerWorkspaceManagement(env)
 	scenario := &configuredScenario{codeFailure: true, reviewFailure: true}
 	scenario.register(env)
 	snapshot := configuredExecution(t)
@@ -508,6 +518,7 @@ func TestFrozenAgentSettingsReachReport(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
+	registerWorkspaceManagement(env)
 	scenario := &configuredScenario{}
 	scenario.register(env)
 	snapshot := configuredExecution(t)

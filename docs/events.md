@@ -65,15 +65,19 @@ payloads.
 
 Each configured step maps to one business activity, with direct registered
 completion metadata. Preparation, agent, commit and push visits remain distinct.
-A successful typed agent activity completes its own visit; it does not wait for
-unconfigured Git operations. Report completion includes publication; PR and CI
+A successful workspace activity completes its business attempt; its visit waits
+for manager Save to succeed. It does not wait for unconfigured Git operations. Report completion includes publication; PR and CI
 use their own validated results. A pending CI result retains the same visit for
 configured polling. Accepted native output alone is not an activity completion.
 
 Native Temporal session creation/completion activities remain retained originals
 for collection and diagnostics, but create no normalized business events,
 visits, attempts or pending operations. Session infrastructure is filtered
-before its non-business payload is decoded as a workflow invocation.
+before its non-business payload is decoded as a workflow invocation. Workspace
+identity, Setup and Cleanup activities likewise add no business attempts or
+visits. Successful Save updates the existing visit using the business result;
+Save retries do not create additional business attempts. A failed business
+activity remains failed even if collecting its files succeeds.
 
 Each activity attempt has its own capture session even when native agent history
 is retained. Native conversation identity is additional correlation, not a

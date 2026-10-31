@@ -33,7 +33,7 @@ func startCapture(ctx context.Context, config *configuration) (*captureRuntime, 
 	if !config.History.Enabled() {
 		return nil, nil
 	}
-	box, err := capture.OpenOutbox(config.History.Directory, config.History.Capacity)
+	box, err := capture.OpenExecutionOutbox(config.Workspaces.Root(), config.Descriptor.WorkspaceGroup, config.History.Directory, config.History.Capacity)
 	if err != nil {
 		return nil, err
 	}
@@ -59,4 +59,13 @@ func (r *captureRuntime) Close() error {
 	r.cancel()
 	<-r.done
 	return r.box.Close()
+}
+
+// Refresh reloads transferred originals once before a business activity starts.
+// Delivery still belongs to the existing worker-wide Sender.
+func (r *captureRuntime) Refresh(ctx context.Context) error {
+	if r == nil {
+		return nil
+	}
+	return r.box.Refresh(ctx)
 }

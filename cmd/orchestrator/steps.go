@@ -8,10 +8,11 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/codevisit"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubci"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubpr"
+	"github.com/ember-workbench/briquettes/internal/workflows/workspaceflow"
 )
 
 func newOrchestrator() (*orchestrator.Orchestrator, error) {
-	return orchestrator.New(
+	return orchestrator.New(workspaceflow.ManagerQueue,
 		orchestrator.StepRegistration{Descriptor: codevisit.PrepareDescriptor(), Executor: codevisit.PrepareExecutor{}},
 		orchestrator.StepRegistration{Descriptor: codevisit.CommitDescriptor(), Executor: codevisit.CommitExecutor{}},
 		orchestrator.StepRegistration{Descriptor: codevisit.PushDescriptor(), Executor: codevisit.PushExecutor{}},

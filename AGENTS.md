@@ -94,6 +94,4 @@ for application persistence and data integrity.
 
 Update the existing guide that owns the behavior. Keep setup in README, architecture
 in `docs/how-it-works.md`, contracts in `docs/workflow-contract.md` and `docs/events.md`,
-and storage/recovery in `docs/operations/storage-and-recovery.md`. Keep temporary
-implementation plans, session notes and test-run logs in the PR or working notes;
-retain a separate document only for an ongoing proposal or durable decision evidence.
+and storage/recovery in `docs/operations/storage-and-recovery.md`.

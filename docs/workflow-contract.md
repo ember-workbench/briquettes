@@ -475,22 +475,31 @@ result without resetting newer files. A local `source_workspace` copies the
 exact committed candidate, excludes dirty/untracked changes, and requires the
 same worker and distinct source/destination names. No push is needed.
 
-Temporal creates one native session per selected worker definition per
-execution, not per workspace name. All its local steps stay on the selected
-replica across graph loops and CI waits, including steps using different
-directories. Initial placement uses native queue/session distribution. Multiple
-executions can have sessions on one worker; its existing activity concurrency
-permits one business activity at a time. Established sessions are not
-rebalanced. There is no new capacity setting: use the native session default,
-the existing workflow execution timeout for lifetime, step schedule timeout for
-creation, and the SDK heartbeat default. Non-workspace GitHub steps use ordinary
-queue dispatch.
+Temporal creates one short-lived native session for each workspace-using step.
+The session identity activity supplies the assigned worker's helper address;
+the manager does not choose workers. Manager Setup runs outside that session,
+then the normal business activity runs inside it. Manager Save and Cleanup run
+outside the session and must finish before it is released. One native session
+per worker makes the entire step lifecycle exclusive. Other workers can run
+steps concurrently, and flows interleave between step runs.
 
-Every activity acquires its workspace lease and stops/joins subprocesses before
-releasing it. Metadata, accepted answers, receipts, intents and conversations
-remain outside the checkout. Session completion does not delete files. Worker
-process death or session loss fails the execution explicitly; there is no
-reassignment, automatic fresh checkout or transparent resume after restart.
+Ordinary business activity retries reuse the current working files. Save and
+Cleanup are independently retryable manager activities and do not repeat the
+business activity. Each Save uses a separate execution/group/run/step/visit
+directory on the manager volume. The next step restores the explicitly saved
+copy on whichever worker Temporal assigns. Different named workspace folders
+stay inside the same execution/group. Application resets do not go before the
+last successful step; no arbitrary historical reset API is added here.
+
+Every business activity acquires its workspace lease and stops/joins subprocesses
+before releasing it. Metadata, accepted answers, receipts, intents, native homes
+and pending capture records are transferred with the checkout. The existing
+worker-wide capture sender and quota remain unchanged. Cleanup does not delete
+unacknowledged capture originals. A failed Save skips Cleanup and keeps the
+source available for collection; worker pod replacement can still lose it.
+Worker death during an active session fails that session. Continuing elsewhere
+requires a new session restored from a successful saved copy; normal activity
+retry does not silently migrate an interrupted workspace.
 
 Implementation/review prompts require the existing branch, uncommitted edits and
 no agent commit/push/PR, branch switching, worktrees, reset, rebase or merge.

@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
@@ -33,13 +34,27 @@ func TestComposeArtifactIsolation(t *testing.T) {
 			}
 			require.NoError(t, yaml.Unmarshal(data, &document))
 			require.Contains(t, document.Services["api"].Volumes, "artifacts:/artifacts")
-			for _, service := range []string{"development", "github", "orchestrator"} {
+			for service := range document.Services {
 				for _, volume := range document.Services[service].Volumes {
-					require.NotContains(t, volume, "artifacts", service+" must not mount API storage")
+					if service != "api" {
+						require.NotContains(t, volume, "artifacts", service+" must not mount API storage")
+					}
 				}
-				require.NotEqual(t, "/artifacts", document.Services[service].Environment["ARTIFACT_DIR"])
+				if service != "api" {
+					require.NotEqual(t, "/artifacts", document.Services[service].Environment["ARTIFACT_DIR"])
+				}
 			}
-			require.Contains(t, document.Services["development"].Volumes, "development-workspaces:/workspaces")
+			if name == "../../compose.yaml" {
+				for i := 0; i < 4; i++ {
+					worker := fmt.Sprintf("development-%d", i)
+					require.Contains(t, document.Services[worker].Volumes, worker+"-workspaces:/workspaces")
+					for _, mount := range document.Services[worker].Volumes {
+						require.NotContains(t, mount, "workspace-ssh", "agents must not mount transfer keys")
+					}
+				}
+			} else {
+				require.Contains(t, document.Services["development"].Volumes, "development-workspaces:/workspaces")
+			}
 			require.NotContains(t, document.Services, "coder")
 			require.NotContains(t, document.Services, "reviewer")
 		})

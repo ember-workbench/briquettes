@@ -1,6 +1,9 @@
 .env
+.DS_Store
 .idea/
 bin/
 output/
 
 node_modules/
+
+/.workspace-ssh/

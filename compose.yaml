@@ -1,6 +1,8 @@
 x-service: &service
   image: local/software-factory
-  build: .
+  build:
+    context: .
+    target: production
   init: true
   restart: unless-stopped
   depends_on:
@@ -94,11 +96,13 @@ services:
     <<: *service
     command: ["orchestrator"]
 
-  development:
+  development-0: &development
     <<: *service
     command: ["worker"]
-    environment:
+    environment: &development-env
       <<: *agent-env
+      WORKER_INSTANCE_ID: development-0
+      WORKSPACE_ENDPOINT: development-transfer-0
       WORKER_ID: development
       FACTORY_CONFIG: /opt/factory/config/factory.yaml
       GIT_AUTHOR_NAME: ${FACTORY_GIT_NAME:-Factory}
@@ -107,8 +111,131 @@ services:
       GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
-      - development-workspaces:/workspaces
+      - development-0-workspaces:/workspaces
       - ./config/factory.yaml:/opt/factory/config/factory.yaml:ro
+
+    healthcheck:
+      test: [CMD, test, -f, /workspaces/.worker.json]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  development-1:
+    <<: *development
+    environment:
+      <<: *development-env
+      WORKER_INSTANCE_ID: development-1
+      WORKSPACE_ENDPOINT: development-transfer-1
+    volumes:
+      - development-1-workspaces:/workspaces
+      - ./config/factory.yaml:/opt/factory/config/factory.yaml:ro
+
+  development-2:
+    <<: *development
+    environment:
+      <<: *development-env
+      WORKER_INSTANCE_ID: development-2
+      WORKSPACE_ENDPOINT: development-transfer-2
+    volumes:
+      - development-2-workspaces:/workspaces
+      - ./config/factory.yaml:/opt/factory/config/factory.yaml:ro
+
+  development-3:
+    <<: *development
+    environment:
+      <<: *development-env
+      WORKER_INSTANCE_ID: development-3
+      WORKSPACE_ENDPOINT: development-transfer-3
+    volumes:
+      - development-3-workspaces:/workspaces
+      - ./config/factory.yaml:/opt/factory/config/factory.yaml:ro
+
+  workspace-keygen:
+    image: local/software-factory-transfer
+    build:
+      context: .
+      target: workspace-transfer
+    entrypoint: [sh, /opt/workspace/bootstrap.sh]
+    command: [/workspace-ssh-client, /workspace-ssh-host, development-transfer-0, development-transfer-1, development-transfer-2, development-transfer-3]
+    volumes:
+      - workspace-ssh-client:/workspace-ssh-client
+      - workspace-ssh-host:/workspace-ssh-host
+
+  workspace-manager:
+    <<: *service
+    command: [workspace-manager]
+    depends_on:
+      temporal:
+        condition: service_healthy
+      workspace-keygen:
+        condition: service_completed_successfully
+    volumes:
+      - workspace-store:/workspace-store
+      - workspace-ssh-client:/workspace-ssh-client:ro
+
+  development-transfer-0:
+    image: local/software-factory-transfer
+    build:
+      context: .
+      target: workspace-transfer
+    init: true
+    restart: unless-stopped
+    depends_on:
+      workspace-keygen:
+        condition: service_completed_successfully
+      development-0:
+        condition: service_healthy
+    volumes:
+      - development-0-workspaces:/workspaces
+      - workspace-ssh-host:/workspace-ssh-host:ro
+
+  development-transfer-1:
+    image: local/software-factory-transfer
+    build:
+      context: .
+      target: workspace-transfer
+    init: true
+    restart: unless-stopped
+    depends_on:
+      workspace-keygen:
+        condition: service_completed_successfully
+      development-1:
+        condition: service_healthy
+    volumes:
+      - development-1-workspaces:/workspaces
+      - workspace-ssh-host:/workspace-ssh-host:ro
+
+  development-transfer-2:
+    image: local/software-factory-transfer
+    build:
+      context: .
+      target: workspace-transfer
+    init: true
+    restart: unless-stopped
+    depends_on:
+      workspace-keygen:
+        condition: service_completed_successfully
+      development-2:
+        condition: service_healthy
+    volumes:
+      - development-2-workspaces:/workspaces
+      - workspace-ssh-host:/workspace-ssh-host:ro
+
+  development-transfer-3:
+    image: local/software-factory-transfer
+    build:
+      context: .
+      target: workspace-transfer
+    init: true
+    restart: unless-stopped
+    depends_on:
+      workspace-keygen:
+        condition: service_completed_successfully
+      development-3:
+        condition: service_healthy
+    volumes:
+      - development-3-workspaces:/workspaces
+      - workspace-ssh-host:/workspace-ssh-host:ro
 
   github:
     <<: *service
@@ -134,4 +261,10 @@ volumes:
   api-data:
   temporal-data:
   artifacts:
-  development-workspaces:
+  development-0-workspaces:
+  development-1-workspaces:
+  development-2-workspaces:
+  development-3-workspaces:
+  workspace-store:
+  workspace-ssh-client:
+  workspace-ssh-host:

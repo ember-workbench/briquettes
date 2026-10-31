@@ -9,6 +9,7 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY pkg ./pkg
 COPY config ./config
+COPY docker ./docker
 COPY tests ./tests
 COPY compose.yaml ./compose.yaml
 
@@ -19,6 +20,8 @@ ENV GO_TEST_TIMEOUT=120s
 CMD ["bash", "-ec", "go test -p 1 -count=1 ./... -timeout \"$GO_TEST_TIMEOUT\"; go test -race -p 1 -count=1 ./internal/... ./pkg/... ./cmd/... -timeout \"$GO_TEST_TIMEOUT\"; go vet ./..."]
 
 FROM go-tests AS integration
+RUN apt-get update && apt-get install -y --no-install-recommends rsync openssh-client \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 CMD ["go", "test", "-count=1", "-v", "./tests/integration", "-timeout", "5m"]

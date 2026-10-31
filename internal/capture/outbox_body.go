@@ -25,6 +25,12 @@ const (
 // AppendContent publishes a complete private entry. Holding the queue mutex while
 // staging reserves all available bytes against concurrent appends and recovery.
 func (b *Outbox) AppendContent(ctx context.Context, record events.Record, media string, source io.Reader, size int64) error {
+	state, err := b.readState(ctx)
+	if err != nil {
+		return err
+	}
+	defer state.Close()
+
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -54,7 +60,11 @@ func (b *Outbox) AppendContent(ctx context.Context, record events.Record, media 
 	if b.used+size > b.capacity {
 		return ErrCapacity
 	}
-	pending := filepath.Join(b.directory, pendingDirectory)
+	location, err := b.recordDirectory(record.ExecutionID)
+	if err != nil {
+		return err
+	}
+	pending := filepath.Join(location, pendingDirectory)
 	staging, err := os.MkdirTemp(pending, recordTempPrefix)
 	if err != nil {
 		return err
@@ -115,13 +125,19 @@ func (b *Outbox) AppendContent(ctx context.Context, record events.Record, media 
 	}
 	// Track a published rename even if directory fsync fails; a retry must not
 	// publish a second entry with the same identity in this process.
-	b.records[record.ID] = queuedRecord{name: name, size: cost, digest: digest}
+	b.records[record.ID] = queuedRecord{directory: location, name: name, size: cost, digest: digest}
 	b.used += cost
 	return syncDirectory(pending)
 }
 
 // OpenBody opens an outbox record body for streaming; the caller must close it.
 func (b *Outbox) OpenBody(ctx context.Context, id string) (io.ReadCloser, bool, error) {
+	state, err := b.readState(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer state.Close()
+
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
@@ -137,7 +153,7 @@ func (b *Outbox) OpenBody(ctx context.Context, id string) (io.ReadCloser, bool, 
 	if !strings.HasSuffix(entry.name, bundleExtension) {
 		return nil, false, nil
 	}
-	path := filepath.Join(b.directory, pendingDirectory, entry.name)
+	path := filepath.Join(entry.directory, pendingDirectory, entry.name)
 	_, record, err := readRecord(path)
 	if err != nil {
 		return nil, true, err

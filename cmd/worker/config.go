@@ -30,6 +30,7 @@ import (
 type configuration struct {
 	Descriptor definition.WorkerDescriptor
 	Workspaces *workspace.Manager
+	Runtime    *workspace.Runtime
 	Receipts   *artifact.Store
 	CodeVisit  *codevisit.Activities
 	Agent      *agentinvocation.Briquettes
@@ -41,8 +42,7 @@ type configuration struct {
 }
 
 const (
-	envWorkerID              = "WORKER_ID"
-	privateReceiptsDirectory = "receipts"
+	envWorkerID = "WORKER_ID"
 )
 
 func loadConfig() (configuration, error) {
@@ -74,7 +74,7 @@ func loadConfig() (configuration, error) {
 		needsAgent = needsAgent || agentRequired
 	}
 	if needsWorkspace {
-		c.Receipts, err = artifact.New(setting(artifact.EnvDirectory, filepath.Join(setting(workspace.EnvRoot, workspace.DefaultRoot), privateReceiptsDirectory, descriptor.ID)))
+		c.Receipts, err = artifact.NewExecutionStore(setting(workspace.EnvRoot, workspace.DefaultRoot), descriptor.WorkspaceGroup)
 		if err != nil {
 			return c, err
 		}

@@ -8,11 +8,12 @@ import (
 // activityLifecycle owns every invocation admitted by this process. SDK Stop
 // stops polling but does not join canceled activity cleanup; this owner does.
 type activityLifecycle struct {
-	mu       sync.Mutex
-	ctx      context.Context
-	cancel   context.CancelFunc
-	stopping bool
-	active   sync.WaitGroup
+	mu         sync.Mutex
+	ctx        context.Context
+	cancel     context.CancelFunc
+	stopping   bool
+	active     sync.WaitGroup
+	initialize func(context.Context) error
 }
 
 func newActivityLifecycle() *activityLifecycle {
