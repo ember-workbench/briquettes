@@ -58,7 +58,7 @@ func run() error {
 		return err
 	}
 	defer connection.Close()
-	host := worker.New(connection, workspaceflow.ManagerQueue, worker.Options{MaxConcurrentActivityExecutionSize: managerConcurrency})
+	host := worker.New(connection, workspaceflow.ManagerQueue, worker.Options{MaxConcurrentActivityExecutionSize: managerConcurrency, MaxHeartbeatThrottleInterval: workspacemanager.HeartbeatInterval})
 	host.RegisterActivityWithOptions(manager.Setup, activity.RegisterOptions{Name: workspaceflow.SetupActivity})
 	host.RegisterActivityWithOptions(manager.Save, activity.RegisterOptions{Name: workspaceflow.SaveActivity})
 	host.RegisterActivityWithOptions(manager.Cleanup, activity.RegisterOptions{Name: workspaceflow.CleanupActivity})

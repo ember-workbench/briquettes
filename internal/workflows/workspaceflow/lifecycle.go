@@ -1,22 +1,32 @@
 package workspaceflow
 
 import (
+	"errors"
 	"fmt"
+	"time"
 
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/ember-workbench/briquettes/internal/workflows/steps"
 )
 
 const (
-	setupSuffix   = "workspace-setup"
-	saveSuffix    = "workspace-save"
-	cleanupSuffix = "workspace-cleanup"
+	setupSuffix             = "workspace-setup"
+	saveSuffix              = "workspace-save"
+	cleanupSuffix           = "workspace-cleanup"
+	managerMaxAttempts      = 3
+	ManagerHeartbeatTimeout = 10 * time.Second
 )
 
 // Execute owns the workspace lifecycle without taking over business execution.
 // The callback schedules the existing Temporal activity on the selected target.
 func Execute(ctx workflow.Context, request Request, run func(workflow.Context, Target) (steps.Result, error)) (Result, error) {
+	return execute(ctx, ctx, request, run)
+}
+
+// Setup can be canceled without canceling collection or releasing the reservation.
+func execute(ctx, setup workflow.Context, request Request, run func(workflow.Context, Target) (steps.Result, error)) (Result, error) {
 	var result Result
 	if run == nil || request.ActivityID == "" || request.ManagerOptions.TaskQueue == "" {
 		return result, fmt.Errorf("workspace lifecycle requires a business callback, activity ID and manager queue")
@@ -25,7 +35,7 @@ func Execute(ctx workflow.Context, request Request, run func(workflow.Context, T
 		return result, fmt.Errorf("workspace lifecycle requires bounded manager activity timeouts")
 	}
 	var target Target
-	if err := workflow.ExecuteActivity(managerContext(ctx, request, setupSuffix), SetupActivity, request.Setup).Get(ctx, &target); err != nil {
+	if err := workflow.ExecuteActivity(managerContext(setup, request, setupSuffix), SetupActivity, request.Setup).Get(setup, &target); err != nil {
 		return result, err
 	}
 	if target.ID == "" || target.Queue == "" || target.Endpoint == "" || target.Generation == "" {
@@ -33,6 +43,10 @@ func Execute(ctx workflow.Context, request Request, run func(workflow.Context, T
 	}
 	var businessErr error
 	result.Output, businessErr = run(ctx, target)
+	result.businessErr = businessErr
+	if errors.Is(businessErr, workflow.ErrSessionFailed) {
+		return result, businessErr
+	}
 
 	// An activity error does not cancel its workflow. Explicit cancellation does;
 	// give collection its own bounded activity context in that case.
@@ -81,6 +95,12 @@ func Execute(ctx workflow.Context, request Request, run func(workflow.Context, T
 
 func managerContext(ctx workflow.Context, request Request, suffix string) workflow.Context {
 	options := request.ManagerOptions
+	if options.HeartbeatTimeout == 0 {
+		options.HeartbeatTimeout = ManagerHeartbeatTimeout
+	}
+	if options.RetryPolicy == nil {
+		options.RetryPolicy = &temporal.RetryPolicy{MaximumAttempts: managerMaxAttempts}
+	}
 	options.ActivityID = request.ActivityID + steps.ActivityIDSeparator + suffix
 	options.WaitForCancellation = true
 	return workflow.WithActivityOptions(ctx, options)

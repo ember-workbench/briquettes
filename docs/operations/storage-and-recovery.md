@@ -65,8 +65,10 @@ exclusive step run. Different flows interleave between steps; separate workers
 run steps in parallel.
 
 Ordinary business retries reuse the prepared working files. Save and Cleanup
-retry independently without repeating business work. If Save reaches its
-configured deadline, Cleanup is not called and the source files remain on that
+retry independently without repeating business work. Manager activities default
+to at most three attempts, also bounded by their scheduling deadline. Invalid
+workspace requests fail immediately; a changed worker generation ends transfer
+retries against that target. If Save exhausts its attempts or deadline, Cleanup is not called and the source files remain on that
 worker. This is retention for collection/recovery, not durable worker storage.
 A container restart within a pod retains `emptyDir`; pod replacement loses
 uncollected files. The usual manager Save path is also used after terminal
@@ -95,9 +97,20 @@ Application resets must respect the last-successful-step boundary. Save retries
 use the same destination; a reset's new saves use its new Temporal Run ID while
 replayed saved references retain their original Run IDs. A partial manager
 directory from an unsuccessful Save is not an authorized restore reference.
-Worker death during an active session still fails that session; recovery needs
-a new session and restoration from a successful saved reference. It is not an
-ordinary native activity retry onto another worker.
+Worker death fails its native session. The step then acquires a new Temporal
+session and restores the last successful saved reference, with at most three
+session attempts in the same graph visit. If a transfer or activity fails before
+Temporal detects session loss, the lifecycle waits up to one session heartbeat
+window for that liveness decision before deciding whether to recover. Unsaved work from the interrupted
+session is discarded; the interrupted step may run again. Ordinary activity
+retries within a healthy session continue using its current files. Once Save
+has returned a valid copy, losing the old worker during Cleanup never repeats
+business work.
+
+Cancellation stops session admission, Setup and business work. Manager activities
+heartbeat so cancellation reaches an active SSH/rsync process. Collection after
+business cancellation retains the reservation through bounded Save/Cleanup;
+Setup does not shield a stuck transfer from the cancellation request.
 
 Before replacing worker pods, stop new execution admission and let active step
 lifecycles finish collection. An ordinary Kubernetes rolling update does not
@@ -126,3 +139,9 @@ This first cut separates manager storage and SSH keys from agent mounts. It does
 not add Temporal authorization or a separate network identity for agent commands:
 they share the business worker's Temporal reachability. Stronger control-plane
 isolation is a follow-up; separate file mounts are not an absolute sandbox.
+
+Claude stdout is captured through an invocation-owned temporary file, tailed
+into the existing log/capture writers while the process runs. This prevents
+nonblocking CLI output bursts from being truncated by pipe backpressure at exit.
+The file is removed after output drains. A missing terminal result remains an
+activity error; narrative output is never substituted for a structured decision.

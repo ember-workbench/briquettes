@@ -2,12 +2,14 @@ package workspacemanager
 
 import (
 	"context"
-	"github.com/ember-workbench/briquettes/pkg/rsync"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/temporal"
 
 	"github.com/ember-workbench/briquettes/internal/workflows/steps"
 	"github.com/ember-workbench/briquettes/internal/workflows/workspaceflow"
-	"github.com/stretchr/testify/require"
+	"github.com/ember-workbench/briquettes/pkg/rsync"
 )
 
 func TestManagerRejectsUnsafeWorkspaceReferencesBeforeTransfer(t *testing.T) {
@@ -21,6 +23,10 @@ func TestManagerRejectsUnsafeWorkspaceReferencesBeforeTransfer(t *testing.T) {
 	} {
 		_, err := manager.Setup(context.Background(), input)
 		require.Error(t, err)
+		var failure *temporal.ApplicationError
+		require.ErrorAs(t, err, &failure)
+		require.True(t, failure.NonRetryable())
+		require.Equal(t, "InvalidExecutionWorkspace", failure.Type())
 	}
 	_, err = manager.Save(context.Background(), workspaceflow.SaveInput{Invocation: steps.Invocation{ExecutionID: "job", WorkerID: "development"}, Group: "development", RunID: "../escape"})
 	require.Error(t, err)

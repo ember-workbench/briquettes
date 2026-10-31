@@ -10,11 +10,13 @@ import (
 )
 
 const (
-	ManagerQueue     = "workspace-manager"
-	DescribeActivity = "DescribeWorkspaceWorkerV1"
-	SetupActivity    = "SetupExecutionWorkspaceV1"
-	SaveActivity     = "SaveExecutionWorkspaceV1"
-	CleanupActivity  = "CleanupExecutionWorkspaceV1"
+	WorkerUnavailableErrorType = "WorkspaceWorkerUnavailable"
+	InvalidWorkspaceErrorType  = "InvalidExecutionWorkspace"
+	ManagerQueue               = "workspace-manager"
+	DescribeActivity           = "DescribeWorkspaceWorkerV1"
+	SetupActivity              = "SetupExecutionWorkspaceV1"
+	SaveActivity               = "SaveExecutionWorkspaceV1"
+	CleanupActivity            = "CleanupExecutionWorkspaceV1"
 )
 
 // CopyRef addresses a saved execution/group copy independently of a worker.
@@ -61,8 +63,9 @@ type Request struct {
 }
 
 type Result struct {
-	Output steps.Result `json:"output"`
-	Saved  CopyRef      `json:"saved"`
+	businessErr error
+	Output      steps.Result `json:"output"`
+	Saved       CopyRef      `json:"saved"`
 }
 
 // DescribeInput is run inside the short-lived business-worker session.

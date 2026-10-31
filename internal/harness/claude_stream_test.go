@@ -2,7 +2,9 @@ package harness
 
 import (
 	"context"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -60,4 +62,22 @@ func TestClaudeResponseAcceptsFragmentedTerminalAndDrainsOversizedRecords(t *tes
 	require.Equal(t, len(large)+1, n)
 	_, err = decodeClaudeResult(response.Bytes(), false)
 	require.Error(t, err)
+}
+
+func TestClaudeFinalResultSurvivesNonblockingOutputBurst(t *testing.T) {
+	// CLI runtimes can exit successfully with pending nonblocking pipe writes.
+	// A regular output file accepts the burst even when capture drains slowly.
+	if os.Getenv("CLAUDE_BURST_PRODUCER") == "1" {
+		_ = syscall.SetNonblock(syscall.Stdout, true)
+		data := strings.Repeat("{\"type\":\"system\",\"subtype\":\"thinking_tokens\"}\n", 30000) + "{\"type\":\"result\",\"is_error\":false,\"structured_output\":{\"summary\":\"approved\"}}\n"
+		_, _ = syscall.Write(syscall.Stdout, []byte(data))
+		os.Exit(0)
+	}
+	t.Setenv("CLAUDE_BURST_PRODUCER", "1")
+	binary := script(t, "exec '"+strings.ReplaceAll(os.Args[0], "'", "'\\''")+"' -test.run=^TestClaudeFinalResultSurvivesNonblockingOutputBurst$ -- \"$@\"\n")
+	briquettes, err := New(Config{Command: binary, PassEnv: []string{"CLAUDE_BURST_PRODUCER"}})
+	require.NoError(t, err)
+	result, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), ResultSchema: []byte(`{"type":"object"}`), Runtime: testRuntime(t, "claude")})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"summary":"approved"}`, result)
 }

@@ -11,6 +11,7 @@ import (
 	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 	"github.com/ember-workbench/briquettes/internal/workflows/definition"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps"
+	"github.com/ember-workbench/briquettes/internal/workflows/workspaceflow"
 )
 
 // executeStep fixes bindings for one visit, delegates effects to its owner and
@@ -47,7 +48,7 @@ func (o *Orchestrator) executeStep(ctx workflow.Context, step definition.Step, p
 		deadline = workflow.Now(ctx).Add(wait)
 	}
 	for poll := 1; ; poll++ {
-		request := steps.ExecutionRequest{Invocation: inv, Input: input, Queue: worker.Queue, WorkspaceGroup: worker.WorkspaceGroup, Timeout: timeout, ScheduleTimeout: schedule, Attempts: policy.Attempts, Runtime: runtime, ActivityID: steps.ActivityID(inv, strconv.Itoa(poll))}
+		request := steps.ExecutionRequest{Invocation: inv, Input: input, Queue: worker.Queue, WorkspaceGroup: worker.WorkspaceGroup, Timeout: timeout, ScheduleTimeout: schedule, Attempts: policy.Attempts, Runtime: runtime, ActivityID: workspaceflow.BusinessActivityID(ctx, steps.ActivityID(inv, strconv.Itoa(poll)))}
 		request.WorkspaceName = step.Workspace
 		request.Conversation = step.Conversation
 		request.LocalWorkspaces = slices.Clone(localWorkspaces)

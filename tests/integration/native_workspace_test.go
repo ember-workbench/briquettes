@@ -49,15 +49,17 @@ func nativeTransfer(ctx workflow.Context, input nativeTransferInput) (workspacef
 }
 
 func nativeTransferStep(ctx workflow.Context, input nativeTransferInput) (workspaceflow.Result, error) {
+	calls := 0
 	return workspaceflow.ExecuteSession(ctx, input.Request, func(ctx workflow.Context, target workspaceflow.Target) (steps.Result, error) {
-		options := workflow.ActivityOptions{TaskQueue: target.Queue, StartToCloseTimeout: time.Minute, ScheduleToCloseTimeout: time.Minute, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 1}, WaitForCancellation: true}
+		calls++
+		options := workflow.ActivityOptions{ActivityID: workspaceflow.BusinessActivityID(ctx, input.Request.ActivityID), TaskQueue: target.Queue, StartToCloseTimeout: time.Minute, ScheduleToCloseTimeout: time.Minute, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 1}, WaitForCancellation: true}
 		if input.Wait {
 			options.HeartbeatTimeout = 3 * time.Second
 		}
 		ctx = workflow.WithActivityOptions(ctx, options)
 		inv := input.Request.Setup.Invocation
 		call := managedworkspace.Input{Invocation: inv, Workspace: workspace.For(inv, "development", "working"), Runtime: &input.Runtime, Value: input.Prompt}
-		call.Expected, call.Wait = input.Expected, input.Wait
+		call.Expected, call.Wait = input.Expected, input.Wait && calls == 1
 		if input.Runtime.Harness == "" {
 			call.Runtime = nil
 		}

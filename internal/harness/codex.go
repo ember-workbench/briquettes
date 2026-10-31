@@ -66,7 +66,7 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request) (st
 		args = append(args, request.ResumeID)
 	}
 	args = append(args, "-")
-	processErr := briquettes.execute(ctx, request, codexCommand, args)
+	processErr := briquettes.execute(ctx, request, codexCommand, args, pipeStdout)
 	answer, err := os.ReadFile(answerPath)
 	if processErr != nil {
 		return string(answer), processErr

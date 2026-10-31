@@ -39,7 +39,7 @@ func (briquettes *Briquettes) runClaude(ctx context.Context, request Request) (s
 	// and the final result, never the accumulated conversation.
 	response := &claudeResponse{}
 	request.Stdout = io.MultiWriter(request.stdoutOrDiscard(), response)
-	if err := briquettes.execute(ctx, request, claudeCommand, args); err != nil {
+	if err := briquettes.execute(ctx, request, claudeCommand, args, fileStdout); err != nil {
 		return "", err
 	}
 	output := response.Bytes()

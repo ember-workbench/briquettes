@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strconv"
 
+	"go.temporal.io/sdk/temporal"
+
 	"github.com/ember-workbench/briquettes/internal/capture"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps"
@@ -85,7 +87,7 @@ func remoteDirectory(executionID, group string) (string, error) {
 func (m *Manager) runtime(ctx context.Context, target workspaceflow.Target) (workspace.Runtime, error) {
 	var runtime workspace.Runtime
 	if err := validateTarget(target); err != nil {
-		return runtime, err
+		return runtime, invalidWorkspace(err)
 	}
 	directory, err := os.MkdirTemp(m.root, ".runtime-")
 	if err != nil {
@@ -111,7 +113,7 @@ func (m *Manager) runtime(ctx context.Context, target workspaceflow.Target) (wor
 		return runtime, err
 	}
 	if runtime.Target != target || !steps.ValidID(runtime.WorkerID) || !steps.ValidID(runtime.Group) || runtime.Revision == "" {
-		return runtime, fmt.Errorf("worker runtime does not match the session-assigned target")
+		return runtime, workerUnavailable("worker runtime does not match the session-assigned target")
 	}
 
 	return runtime, nil
@@ -125,28 +127,30 @@ func validateTarget(target workspaceflow.Target) error {
 }
 
 func (m *Manager) Setup(ctx context.Context, input workspaceflow.SetupInput) (workspaceflow.Target, error) {
+	stop := heartbeat(ctx)
+	defer stop()
 	ctx = managerScope(ctx, input.Invocation, input.Group, input.Target)
 	var zero workspaceflow.Target
 	remote, err := remoteDirectory(input.Invocation.ExecutionID, input.Group)
 	if err != nil {
-		return zero, err
+		return zero, invalidWorkspace(err)
 	}
 	for _, name := range input.Names {
 		if !steps.ValidID(name) {
-			return zero, fmt.Errorf("invalid named workspace")
+			return zero, invalidWorkspace(fmt.Errorf("invalid named workspace"))
 		}
 	}
 	source := ""
 	if input.Source != nil {
 		if input.Source.ExecutionID != input.Invocation.ExecutionID || input.Source.Group != input.Group {
-			return zero, fmt.Errorf("saved workspace belongs to another execution/group")
+			return zero, invalidWorkspace(fmt.Errorf("saved workspace belongs to another execution/group"))
 		}
 		source, err = m.CopyPath(*input.Source)
 		if err != nil {
-			return zero, err
+			return zero, invalidWorkspace(err)
 		}
 		if info, err := os.Stat(source); err != nil || !info.IsDir() {
-			return zero, fmt.Errorf("saved workspace is unavailable: %s", source)
+			return zero, invalidWorkspace(fmt.Errorf("saved workspace is unavailable: %s", source))
 		}
 	}
 	runtime, err := m.runtime(ctx, input.Target)
@@ -154,7 +158,7 @@ func (m *Manager) Setup(ctx context.Context, input workspaceflow.SetupInput) (wo
 		return zero, err
 	}
 	if runtime.WorkerID != input.Invocation.WorkerID || runtime.Group != input.Group || runtime.Revision != input.Invocation.WorkerRevision {
-		return zero, fmt.Errorf("worker runtime does not match invocation")
+		return zero, invalidWorkspace(fmt.Errorf("worker runtime does not match invocation"))
 	}
 	if source == "" {
 		source, err = os.MkdirTemp(m.root, ".empty-")
@@ -170,18 +174,20 @@ func (m *Manager) Setup(ctx context.Context, input workspaceflow.SetupInput) (wo
 }
 
 func (m *Manager) Save(ctx context.Context, input workspaceflow.SaveInput) (workspaceflow.CopyRef, error) {
+	stop := heartbeat(ctx)
+	defer stop()
 	ctx = managerScope(ctx, input.Invocation, input.Group, input.Target)
 	ref := workspaceflow.CopyRef{ExecutionID: input.Invocation.ExecutionID, Group: input.Group, RunID: input.RunID, StepID: input.Invocation.StepID, Visit: input.Invocation.Visit}
 	destination, err := m.CopyPath(ref)
 	if err != nil {
-		return ref, err
+		return ref, invalidWorkspace(err)
 	}
 	runtime, err := m.runtime(ctx, input.Target)
 	if err != nil {
 		return ref, err
 	}
 	if runtime.WorkerID != input.Invocation.WorkerID || runtime.Group != input.Group || runtime.Revision != input.Invocation.WorkerRevision {
-		return ref, fmt.Errorf("worker runtime does not match invocation")
+		return ref, invalidWorkspace(fmt.Errorf("worker runtime does not match invocation"))
 	}
 	source, err := remoteDirectory(ref.ExecutionID, ref.Group)
 	if err != nil {
@@ -198,16 +204,18 @@ func (m *Manager) Save(ctx context.Context, input workspaceflow.SaveInput) (work
 		return ref, err
 	}
 	if runtime.Target != input.Target {
-		return ref, fmt.Errorf("worker lifetime changed during collection")
+		return ref, workerUnavailable("worker lifetime changed during collection")
 	}
 	return ref, nil
 }
 
 func (m *Manager) Cleanup(ctx context.Context, input workspaceflow.CleanupInput) error {
+	stop := heartbeat(ctx)
+	defer stop()
 	ctx = managerScope(ctx, steps.Invocation{ExecutionID: input.Saved.ExecutionID, StepID: input.Saved.StepID, Visit: input.Saved.Visit}, input.Saved.Group, input.Target)
 	saved, err := m.CopyPath(input.Saved)
 	if err != nil {
-		return err
+		return invalidWorkspace(err)
 	}
 	if _, err := os.Stat(saved); err != nil {
 		return fmt.Errorf("saved workspace is unavailable: %w", err)
@@ -217,7 +225,7 @@ func (m *Manager) Cleanup(ctx context.Context, input workspaceflow.CleanupInput)
 		return err
 	}
 	if runtime.Group != input.Saved.Group {
-		return fmt.Errorf("worker workspace group changed; preserve source workspace")
+		return workerUnavailable("worker workspace group changed; preserve source workspace")
 	}
 	destination, err := remoteDirectory(input.Saved.ExecutionID, input.Saved.Group)
 	if err != nil {
@@ -235,4 +243,12 @@ func (m *Manager) Cleanup(ctx context.Context, input workspaceflow.CleanupInput)
 
 func managerScope(ctx context.Context, inv steps.Invocation, group string, target workspaceflow.Target) context.Context {
 	return logging.NewContext(ctx, slog.String(logging.ExecutionID, inv.ExecutionID), slog.String(logging.StepID, inv.StepID), slog.Int(logging.Visit, inv.Visit), slog.String(logging.WorkerID, inv.WorkerID), slog.String("workspace_group", group), slog.String("worker_instance", target.ID))
+}
+
+func invalidWorkspace(err error) error {
+	return temporal.NewNonRetryableApplicationError(err.Error(), workspaceflow.InvalidWorkspaceErrorType, err)
+}
+
+func workerUnavailable(message string) error {
+	return temporal.NewNonRetryableApplicationError(message, workspaceflow.WorkerUnavailableErrorType, nil)
 }

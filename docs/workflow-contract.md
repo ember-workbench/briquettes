@@ -497,9 +497,19 @@ and pending capture records are transferred with the checkout. The existing
 worker-wide capture sender and quota remain unchanged. Cleanup does not delete
 unacknowledged capture originals. A failed Save skips Cleanup and keeps the
 source available for collection; worker pod replacement can still lose it.
-Worker death during an active session fails that session. Continuing elsewhere
-requires a new session restored from a successful saved copy; normal activity
-retry does not silently migrate an interrupted workspace.
+Worker death fails the active session. The workspace lifecycle can acquire a new
+Temporal session and restore the last successful copy, up to three session
+attempts in the same graph visit. The interrupted business activity may run again
+from that saved state. Schedules in recovered sessions have distinct activity IDs;
+normal activity retries keep their existing prepared files. A successful Save is
+never followed by repeating business work merely because the old worker became
+unavailable during Cleanup.
+
+Manager activities default to three attempts within their scheduling deadline.
+Invalid workspace requests fail immediately; a changed worker process identity
+triggers session recovery instead of transfer retries against the stale target.
+Cancellation stops Setup and business work; Save/Cleanup after business
+cancellation retain their bounded collection context and worker reservation.
 
 Implementation/review prompts require the existing branch, uncommitted edits and
 no agent commit/push/PR, branch switching, worktrees, reset, rebase or merge.

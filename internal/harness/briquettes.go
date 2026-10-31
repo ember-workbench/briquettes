@@ -140,7 +140,7 @@ func (briquettes *Briquettes) run(ctx context.Context, request Request) (string,
 	return briquettes.runCodex(ctx, request)
 }
 
-func (briquettes *Briquettes) execute(ctx context.Context, request Request, name string, args []string) (resultErr error) {
+func (briquettes *Briquettes) execute(ctx context.Context, request Request, name string, args []string, output stdoutMode) (resultErr error) {
 	// CommandContext uses the activity's context and deadline. The Go worker
 	// starts the harness; Codex/Claude still owns all model/tool execution.
 	command := exec.CommandContext(ctx, name, args...)
@@ -149,7 +149,7 @@ func (briquettes *Briquettes) execute(ctx context.Context, request Request, name
 	}
 	command.Dir = request.Repo
 	command.Stdin = strings.NewReader(request.Prompt)
-	streams, err := newObservedStreams(request)
+	streams, err := newObservedStreams(request, output)
 	if err != nil {
 		return fmt.Errorf("open process output: %w", err)
 	}

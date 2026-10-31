@@ -2,6 +2,10 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -12,12 +16,17 @@ import (
 	commonpb "go.temporal.io/api/common/v1"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/workflowservice/v1"
+	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/temporal"
+	temporalworker "go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/ember-workbench/briquettes/internal/workflows/steps"
 	"github.com/ember-workbench/briquettes/internal/workflows/workspaceflow"
+	"github.com/ember-workbench/briquettes/internal/workspacemanager"
+	"github.com/ember-workbench/briquettes/pkg/rsync"
 	"github.com/ember-workbench/briquettes/tests/fixtures/managedworkspace"
 )
 
@@ -140,4 +149,115 @@ func TestProductionSessionResetCollectsWithoutRepeatingBusiness(t *testing.T) {
 	finalPath, err := f.manager.CopyPath(final.Saved)
 	require.NoError(t, err)
 	require.Equal(t, "1\n1\n1\n", managedProofRead(t, finalPath, managedworkspace.AttemptFile))
+}
+
+func TestWorkerReplacementRestoresLastSavedCopyWithinSameVisit(t *testing.T) {
+	f := newAffinityFixture(t, 2)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	seedInput := simpleSessionInput(f, f.workflowQueue+"-recover", "seed")
+	seedInput.Prompt = "saved-state"
+	seed := startSessionRun(t, f, seedInput.Request.Setup.Invocation.ExecutionID, seedInput)
+	var seeded workspaceflow.Result
+	require.NoError(t, seed.Get(ctx, &seeded))
+	input := simpleSessionInput(f, seedInput.Request.Setup.Invocation.ExecutionID, "recover")
+	input.Request.Setup.Source = &seeded.Saved
+	input.Expected, input.Prompt, input.Wait = "saved-state", "recovered-state", true
+	// Session liveness expires later than the business heartbeat. Recovery must
+	// wait for that evidence rather than failing on the first collection error.
+	input.Request.SessionOptions.HeartbeatTimeout = 10 * time.Second
+	run := startSessionRun(t, f, seed.GetID()+"-replacement", input)
+	require.Eventually(t, func() bool {
+		described, err := f.connection.DescribeWorkflowExecution(ctx, run.GetID(), run.GetRunID())
+		if err != nil {
+			return false
+		}
+		for _, pending := range described.PendingActivities {
+			if pending.ActivityType.GetName() == managedworkspace.ActivityName && pending.HeartbeatDetails != nil {
+				return true
+			}
+		}
+		return false
+	}, time.Minute, 100*time.Millisecond)
+	var target workspaceflow.Target
+	history := f.connection.GetWorkflowHistory(ctx, run.GetID(), run.GetRunID(), false, enumspb.HISTORY_EVENT_FILTER_TYPE_ALL_EVENT)
+	scheduled := map[int64]string{}
+	for history.HasNext() {
+		event, err := history.Next()
+		require.NoError(t, err)
+		if a := event.GetActivityTaskScheduledEventAttributes(); a != nil {
+			scheduled[event.EventId] = a.ActivityType.GetName()
+		}
+		if a := event.GetActivityTaskCompletedEventAttributes(); a != nil && scheduled[a.ScheduledEventId] == workspaceflow.DescribeActivity {
+			require.NoError(t, converter.GetDefaultDataConverter().FromPayloads(a.Result, &target))
+		}
+	}
+	service := f.replicas[target.ID]
+	require.NotEmpty(t, service)
+	compose(t, "kill", "--signal", "KILL", service)
+	compose(t, "stop", target.Endpoint)
+	t.Cleanup(func() { compose(t, "up", "-d", "--wait", service, target.Endpoint) })
+	var result workspaceflow.Result
+	require.NoError(t, run.Get(ctx, &result))
+	require.Equal(t, "recover", result.Saved.StepID)
+	require.Equal(t, 1, result.Saved.Visit, "session recovery must not consume a graph visit")
+	path, err := f.manager.CopyPath(result.Saved)
+	require.NoError(t, err)
+	require.Equal(t, "recovered-state", managedProofRead(t, path, managedworkspace.ContentFile))
+	// Original worker's partial attempt must not be used as the recovery source.
+	require.Equal(t, "1\n1\n", managedProofRead(t, path, managedworkspace.AttemptFile))
+	var host string
+	require.NoError(t, json.Unmarshal(result.Output.Exports["host"], &host))
+	require.NotEmpty(t, host)
+	require.NotEqual(t, target.ID, host, "a lost pod must recover on another available worker")
+}
+
+func TestCancellationStopsInProgressWorkspaceTransfer(t *testing.T) {
+	f := newAffinityFixture(t, 2)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer listener.Close()
+	accepted := make(chan net.Conn, 1)
+	closed := make(chan struct{})
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		accepted <- conn
+		_, _ = io.Copy(io.Discard, conn) // Accept TCP but never answer SSH's handshake.
+		close(closed)
+	}()
+	manager, err := workspacemanager.New(workspacemanager.Config{Root: t.TempDir(), Transfer: rsync.Client{KeyFile: managedworkspace.SSHClientKey, KnownHosts: managedworkspace.SSHKnownHosts, Port: fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)}})
+	require.NoError(t, err)
+	queue := f.workflowQueue + "-blocked-transfer"
+	management := temporalworker.New(f.connection, queue, temporalworker.Options{MaxHeartbeatThrottleInterval: workspacemanager.HeartbeatInterval})
+	management.RegisterActivityWithOptions(manager.Setup, activity.RegisterOptions{Name: workspaceflow.SetupActivity})
+	require.NoError(t, management.Start())
+	defer management.Stop()
+	businessQueue := f.workflowQueue + "-blocked-business"
+	business := temporalworker.New(f.connection, businessQueue, temporalworker.Options{EnableSessionWorker: true, MaxConcurrentSessionExecutionSize: 1})
+	business.RegisterActivityWithOptions(func(context.Context, workspaceflow.DescribeInput) (workspaceflow.Target, error) {
+		return workspaceflow.Target{ID: "blocked", Queue: businessQueue, Endpoint: "127.0.0.1", Generation: "boot"}, nil
+	}, activity.RegisterOptions{Name: workspaceflow.DescribeActivity})
+	require.NoError(t, business.Start())
+	defer business.Stop()
+	input := simpleSessionInput(f, f.workflowQueue+"-cancel-setup", "setup")
+	input.Request.WorkerQueue, input.Request.ManagerOptions.TaskQueue = businessQueue, queue
+	run := startSessionRun(t, f, input.Request.Setup.Invocation.ExecutionID, input)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	select {
+	case conn := <-accepted:
+		defer conn.Close()
+	case <-ctx.Done():
+		t.Fatal("Setup never opened its SSH connection")
+	}
+	require.NoError(t, f.connection.CancelWorkflow(ctx, run.GetID(), run.GetRunID()))
+	require.True(t, temporal.IsCanceledError(run.Get(ctx, nil)), "cancellation must complete while SSH is blocked")
+	select {
+	case <-closed:
+	case <-ctx.Done():
+		t.Fatal("cancelled Setup left its SSH process running")
+	}
 }
