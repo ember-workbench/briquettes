@@ -12,7 +12,7 @@ func validateBindings(d Definition, registry *steps.Registry) error {
 	specs := map[string]steps.Contract{}
 	pred := map[string][]string{}
 	for _, s := range d.Steps {
-		descriptor, _ := registry.Resolve(s.Operation, s.With)
+		descriptor, _ := registry.Resolve(s.Type)
 		c := descriptor.Contract
 		specs[s.ID] = c
 		for _, target := range s.Routes {

@@ -30,6 +30,9 @@ func ValidateCandidate(candidate CandidateRef) error {
 }
 
 func validateCheckoutInput(input CheckoutInput) error {
+	if (input.SourceWorkspace != "" || input.Source != nil) && input.Candidate == nil {
+		return invalid("local source workspace requires an exact candidate")
+	}
 	if input.Candidate != nil {
 		if err := ValidateCandidate(*input.Candidate); err != nil {
 			return err

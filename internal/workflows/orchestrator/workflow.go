@@ -2,7 +2,9 @@ package orchestrator
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
@@ -25,11 +27,22 @@ func (o *Orchestrator) Workflow(ctx workflow.Context, snapshot executionmodel.Sn
 	if err := workflow.SetQueryHandler(ctx, StatusQuery, func() (executionmodel.Progress, error) { return progress, nil }); err != nil {
 		return result, err
 	}
+	run, cancel := workflow.WithCancel(ctx)
+	defer cancel()
+	sessions := newWorkerSessions(run, cancel)
+	defer sessions.Complete()
 	steps := map[string]definition.Step{}
 	for _, step := range snapshot.Definition.Steps {
 		steps[step.ID] = step
 	}
 	visits := map[string]int{}
+	localWorkspaces := map[string][]string{}
+	for name, ref := range snapshot.Definition.Workspaces {
+		localWorkspaces[ref.Worker] = append(localWorkspaces[ref.Worker], name)
+	}
+	for worker := range localWorkspaces {
+		slices.Sort(localWorkspaces[worker])
+	}
 	state := stepcontract.BindingState{Workflow: snapshot.Request.Workflow, Inputs: snapshot.Inputs, Outputs: map[string]stepcontract.Result{}}
 	next := snapshot.Definition.Start
 	for !strings.HasPrefix(next, definition.TerminalRoutePrefix) {
@@ -51,7 +64,23 @@ func (o *Orchestrator) Workflow(ctx workflow.Context, snapshot executionmodel.Sn
 		visits[step.ID]++
 		invocation := stepcontract.Invocation{ExecutionID: snapshot.ExecutionID, StepID: step.ID, Visit: visits[step.ID], WorkerID: step.Worker, WorkerRevision: snapshot.Workers[step.Worker].Revision, WorkflowDigest: snapshot.Digest}
 		progress.Step, progress.Worker, progress.Visit, progress.Stage = step.ID, step.Worker, invocation.Visit, executionmodel.ProgressStageRunning
-		output, err := o.executeStep(ctx, step, policy, invocation, state, snapshot.Workers[step.Worker], snapshot.AgentSettings[step.ID])
+		call := run
+		if step.Workspace != "" {
+			creationTimeout, err := time.ParseDuration(policy.ScheduleTimeout)
+			if err != nil {
+				return result, err
+			}
+			call, err = sessions.Context(snapshot.Workers[step.Worker], creationTimeout)
+			if err != nil {
+				progress.Stage = executionmodel.ProgressStageFailed
+				return result, err
+			}
+		}
+		output, err := o.executeStep(call, step, policy, invocation, state, snapshot.Workers[step.Worker], snapshot.AgentSettings[step.ID], localWorkspaces[step.Worker])
+		if sessions.failure != nil {
+			progress.Stage = executionmodel.ProgressStageFailed
+			return result, sessions.failure
+		}
 		if err != nil {
 			progress.Stage = executionmodel.ProgressStageFailed
 			return result, fmt.Errorf("step %s visit %d: %w", step.ID, invocation.Visit, err)

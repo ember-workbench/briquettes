@@ -1,0 +1,61 @@
+schema_version: 1
+name: local-verification
+start: prepare
+outcomes: [approved, changes_requested]
+inputs:
+  repository: {type: repository_url, required: true}
+  base_branch: {type: git_branch, required: true}
+  working_branch: {type: git_branch, required: true}
+  task_title: {type: string, required: true}
+defaults:
+  timeout: 1m
+  schedule_timeout: 2m
+  attempts: 1
+  max_visits: 1
+  on_limit: end:changes_requested
+workspaces:
+  working: {worker: development}
+  clean: {worker: development}
+steps:
+  - id: prepare
+    type: workspace.prepare
+    workspace: working
+    with:
+      repository: {from: inputs.repository}
+      base_branch: {from: inputs.base_branch}
+      working_branch: {from: inputs.working_branch}
+    routes: {completed: implement}
+  - id: implement
+    type: agent.implement
+    agent: implementer
+    workspace: working
+    with:
+      repository: {from: inputs.repository}
+      base_branch: {from: inputs.base_branch}
+      working_branch: {from: inputs.working_branch}
+      task_title: {from: inputs.task_title}
+    routes: {completed: commit}
+  - id: commit
+    type: git.commit
+    workspace: working
+    with:
+      commit_title: {from: steps.implement.commit_title}
+      summary: {from: steps.implement.summary}
+    routes: {committed: prepare-clean, unchanged: prepare-clean}
+  - id: prepare-clean
+    type: workspace.prepare
+    workspace: clean
+    with:
+      source_workspace: {value: working}
+      candidate: {from: steps.commit.candidate}
+    routes: {completed: verify}
+  - id: verify
+    type: agent.review
+    agent: reviewer
+    workspace: clean
+    with:
+      task_title: {from: inputs.task_title}
+      candidate: {from: steps.commit.candidate}
+    routes:
+      approved: end:approved
+      changes_requested: end:changes_requested

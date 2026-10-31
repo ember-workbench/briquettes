@@ -94,7 +94,7 @@ services:
     volumes:
       - mock-git:/fixtures
 
-  coder:
+  development:
     <<: *worker
     depends_on:
       temporal:
@@ -103,26 +103,13 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *worker-env
-      WORKER_ID: coder
+      WORKER_ID: development
       AGENT_BACKEND: mock
       GIT_CONFIG_COUNT: '1'
       GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/example/project.git
     volumes:
-      - coder-workspaces:/workspaces
-      - mock-git:/fixtures
-
-  reviewer:
-    <<: *worker
-    environment:
-      <<: *worker-env
-      WORKER_ID: reviewer
-      AGENT_BACKEND: mock
-      GIT_CONFIG_COUNT: '1'
-      GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
-      GIT_CONFIG_VALUE_0: https://github.com/example/project.git
-    volumes:
-      - reviewer-workspaces:/workspaces
+      - development-workspaces:/workspaces
       - mock-git:/fixtures
 
   github:
@@ -162,7 +149,6 @@ volumes:
   api-data:
   temporal-data:
   artifacts:
-  coder-workspaces:
-  reviewer-workspaces:
+  development-workspaces:
   mock-git:
   mock-ci:

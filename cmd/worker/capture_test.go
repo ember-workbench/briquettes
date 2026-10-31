@@ -12,20 +12,21 @@ import (
 	"github.com/ember-workbench/briquettes/internal/harness"
 )
 
-func TestCaptureModelPreservesUnknownDefaultsAndSanitizesProvider(t *testing.T) {
-	model := captureModel(harness.Config{Backend: "codex", BaseURL: "https://user:secret@gateway.example/v1?token=secret#private"})
-	require.Equal(t, "default", model.SelectionPolicy)
+func TestCaptureModelDefersNativeSelectionToActivity(t *testing.T) {
+	model := captureModel("")
+	require.Empty(t, model.Backend)
+	require.Equal(t, "unknown", model.CLIVersion)
+	require.Equal(t, "unknown", model.SelectionPolicy)
 	require.Empty(t, model.RequestedModel)
 	require.Empty(t, model.ReportedModel)
-	require.Equal(t, "https://gateway.example", model.Provider)
-	model = captureModel(harness.Config{Backend: "codex", Model: "explicit-alias", CLIVersion: "0.162.1"})
-	require.Equal(t, "explicit", model.SelectionPolicy)
-	require.Equal(t, "explicit-alias", model.RequestedModel)
-	require.Equal(t, "0.162.1", model.CLIVersion)
+	require.Empty(t, model.Provider)
+	model = captureModel(harness.BackendMock)
+	require.Equal(t, "mock", model.Backend)
+	require.Equal(t, "mock", model.CLIVersion)
 }
 
 func TestWorkerHistoryLifecycleReleasesOutboxAfterStoppingSender(t *testing.T) {
-	for _, backend := range []string{"mock", "claude"} {
+	for _, backend := range []string{"mock", ""} {
 		t.Run(backend, func(t *testing.T) {
 			root := t.TempDir()
 			t.Setenv("WORKER_ID", "investigator")
@@ -35,7 +36,7 @@ func TestWorkerHistoryLifecycleReleasesOutboxAfterStoppingSender(t *testing.T) {
 			t.Setenv("AGENT_BACKEND", backend)
 			t.Setenv("API_SERVICE_URL", "http://127.0.0.1:1")
 			t.Setenv("API_SERVICE_TOKEN", "secret")
-			require.NoError(t, os.WriteFile(filepath.Join(root, "factory.yaml"), []byte("schema_version: 1\nworkers:\n  investigator:\n    queue: investigate\n    revision: '1'\n    workspace_owner: investigation-files\n    operations: [agent.run]\n"), 0600))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "factory.yaml"), []byte("schema_version: 1\nworkers:\n  investigator:\n    queue: investigate\n    revision: '1'\n    workspace_group: investigation-files\n    operations: [agent.implement, agent.review, agent.report]\n"), 0600))
 			config, err := loadConfig()
 			require.NoError(t, err)
 			runtime, err := startCapture(context.Background(), &config)

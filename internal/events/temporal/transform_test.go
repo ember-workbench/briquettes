@@ -19,7 +19,6 @@ import (
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/codevisit"
-	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 type recordedSources map[string]events.SourceDetail
@@ -43,12 +42,12 @@ func providerRecord(t *testing.T, event *historypb.HistoryEvent) events.Record {
 func TestTransformsAcceptedInputAndTypedActivityFacts(t *testing.T) {
 	ctx := context.Background()
 	dc := converter.GetDefaultDataConverter()
-	snapshot := executionmodel.Snapshot{ExecutionID: "job", RepositoryID: "configured-project", Digest: "frozen", Definition: definition.Definition{Name: "code", Steps: []definition.Step{{ID: "implement", Worker: "coder", Operation: "agent.run", With: map[string]stepcontract.Binding{"result_contract": {Value: json.RawMessage(`"implementation"`)}}}}}, Inputs: map[string]string{"repository": "https://github.com/example/repo"}, Source: executionmodel.WorkflowSource{Kind: "configuration", ConfigDigest: "source-configuration"}}
+	snapshot := executionmodel.Snapshot{ExecutionID: "job", RepositoryID: "configured-project", Digest: "frozen", Definition: definition.Definition{Name: "code", Steps: []definition.Step{{ID: "implement", Worker: "coder", Type: "workspace.prepare", With: map[string]stepcontract.Binding{}}}}, Inputs: map[string]string{"repository": "https://github.com/example/repo"}, Source: executionmodel.WorkflowSource{Kind: "configuration", ConfigDigest: "source-configuration"}}
 	startInput, err := dc.ToPayloads(snapshot)
 	require.NoError(t, err)
 	start := providerRecord(t, &historypb.HistoryEvent{EventId: 1, EventType: enumspb.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED, Attributes: &historypb.HistoryEvent_WorkflowExecutionStartedEventAttributes{WorkflowExecutionStartedEventAttributes: &historypb.WorkflowExecutionStartedEventAttributes{Input: startInput}}})
 	inv := stepcontract.Invocation{ExecutionID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "revision"}
-	input, err := dc.ToPayloads(codevisit.CheckoutInput{Invocation: workspace.PhaseInvocation(inv, "checkout"), Repository: "https://github.com/example/repo"})
+	input, err := dc.ToPayloads(codevisit.CheckoutInput{Invocation: inv, Repository: "https://github.com/example/repo"})
 	require.NoError(t, err)
 	scheduled := providerRecord(t, &historypb.HistoryEvent{EventId: 2, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED, Attributes: &historypb.HistoryEvent_ActivityTaskScheduledEventAttributes{ActivityTaskScheduledEventAttributes: &historypb.ActivityTaskScheduledEventAttributes{ActivityId: "implement/1/checkout", ActivityType: &commonpb.ActivityType{Name: "CheckoutV1"}, Input: input}}})
 	started := providerRecord(t, &historypb.HistoryEvent{EventId: 3, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_STARTED, Attributes: &historypb.HistoryEvent_ActivityTaskStartedEventAttributes{ActivityTaskStartedEventAttributes: &historypb.ActivityTaskStartedEventAttributes{ScheduledEventId: 2, Attempt: 2}}})
@@ -84,4 +83,32 @@ func TestSchedulerBookkeepingRemainsRawWithoutFeedNoise(t *testing.T) {
 	result, err := NewTransformer(recordedSources{}, nil, nil).Transform(context.Background(), record, *record.Body.Inline)
 	require.NoError(t, err)
 	require.Empty(t, result.Events)
+}
+
+func TestSessionActivitiesRemainRawWithoutBusinessHistory(t *testing.T) {
+	for _, nativeType := range []string{"internalSessionCreationActivity", "internalSessionCompletionActivity"} {
+		t.Run(nativeType, func(t *testing.T) {
+			input, err := converter.GetDefaultDataConverter().ToPayloads("native-session-input")
+			require.NoError(t, err)
+			lifecycle := []*historypb.HistoryEvent{
+				{EventId: 2, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED, Attributes: &historypb.HistoryEvent_ActivityTaskScheduledEventAttributes{ActivityTaskScheduledEventAttributes: &historypb.ActivityTaskScheduledEventAttributes{ActivityType: &commonpb.ActivityType{Name: nativeType}, Input: input}}},
+				{EventId: 3, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_STARTED, Attributes: &historypb.HistoryEvent_ActivityTaskStartedEventAttributes{ActivityTaskStartedEventAttributes: &historypb.ActivityTaskStartedEventAttributes{ScheduledEventId: 2, Attempt: 1}}},
+				{EventId: 4, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_COMPLETED, Attributes: &historypb.HistoryEvent_ActivityTaskCompletedEventAttributes{ActivityTaskCompletedEventAttributes: &historypb.ActivityTaskCompletedEventAttributes{ScheduledEventId: 2, StartedEventId: 3}}},
+				{EventId: 5, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_FAILED, Attributes: &historypb.HistoryEvent_ActivityTaskFailedEventAttributes{ActivityTaskFailedEventAttributes: &historypb.ActivityTaskFailedEventAttributes{ScheduledEventId: 2, StartedEventId: 3}}},
+				{EventId: 6, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_TIMED_OUT, Attributes: &historypb.HistoryEvent_ActivityTaskTimedOutEventAttributes{ActivityTaskTimedOutEventAttributes: &historypb.ActivityTaskTimedOutEventAttributes{ScheduledEventId: 2, StartedEventId: 3}}},
+				{EventId: 7, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_CANCELED, Attributes: &historypb.HistoryEvent_ActivityTaskCanceledEventAttributes{ActivityTaskCanceledEventAttributes: &historypb.ActivityTaskCanceledEventAttributes{ScheduledEventId: 2, StartedEventId: 3}}},
+				{EventId: 8, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_CANCEL_REQUESTED, Attributes: &historypb.HistoryEvent_ActivityTaskCancelRequestedEventAttributes{ActivityTaskCancelRequestedEventAttributes: &historypb.ActivityTaskCancelRequestedEventAttributes{ScheduledEventId: 2}}},
+			}
+			scheduled := providerRecord(t, lifecycle[0])
+			sources := recordedSources{scheduled.ID: {Record: scheduled}}
+			transform := NewTransformer(sources, nil, testRegistry(t))
+			for _, event := range lifecycle {
+				record := providerRecord(t, event)
+				result, err := transform.Transform(context.Background(), record, *record.Body.Inline)
+				require.NoError(t, err, event.EventType.String())
+				require.Empty(t, result.Events)
+				require.Equal(t, events.Projection{}, result.Projection)
+			}
+		})
+	}
 }

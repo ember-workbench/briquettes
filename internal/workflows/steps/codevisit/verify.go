@@ -7,6 +7,16 @@ import (
 	"github.com/ember-workbench/briquettes/pkg/git"
 )
 
+// CurrentCandidate reads and verifies the checkout's current committed source.
+// Dirty working-tree edits remain available to subsequent agent steps.
+func (c *Client) CurrentCandidate(ctx context.Context, lease *workspace.Lease) (CandidateRef, error) {
+	candidate, err := readCandidate(lease.Path())
+	if err != nil {
+		return candidate, err
+	}
+	return candidate, c.VerifyCheckout(ctx, candidate, lease)
+}
+
 // VerifyCheckout checks the pinned source while allowing partial agent edits.
 func (c *Client) VerifyCheckout(ctx context.Context, expected CandidateRef, lease *workspace.Lease) error {
 	if err := ValidateCandidate(expected); err != nil {

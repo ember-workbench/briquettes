@@ -24,10 +24,10 @@ func New(registrations ...StepRegistration) (*Orchestrator, error) {
 	executors := map[string]StepExecutor{}
 	for _, r := range registrations {
 		if r.Executor == nil {
-			return nil, fmt.Errorf("step %s has no executor", r.Descriptor.Operation)
+			return nil, fmt.Errorf("step %s has no executor", r.Descriptor.Type)
 		}
 		descriptors = append(descriptors, r.Descriptor)
-		executors[r.Descriptor.Key()] = r.Executor
+		executors[r.Descriptor.Type] = r.Executor
 	}
 	registry, err := steps.NewRegistry(descriptors...)
 	if err != nil {

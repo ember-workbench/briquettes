@@ -1,6 +1,6 @@
 schema_version: 1
 description: Implement a software change, open a pull request, and run CI and review. Choose this workflow for a concrete repository task with a reviewable result.
-start: implement
+start: prepare
 outcomes: [approved, changes_requested]
 
 inputs:
@@ -34,17 +34,30 @@ defaults:
   max_visits: 1
   on_limit: end:changes_requested
 
+workspaces:
+  working: {worker: development}
+
 steps:
-  - id: implement
-    operation: agent.run
-    worker: coder
-    max_visits: 3
+  - id: prepare
+    type: workspace.prepare
+    workspace: working
     with:
-      result_contract: {value: implementation}
       repository: {from: inputs.repository}
       base_branch: {from: inputs.base_branch}
       working_branch: {from: inputs.working_branch}
-      candidate: {from: incoming.candidate}
+    routes:
+      completed: implement
+
+  - id: implement
+    type: agent.implement
+    agent: implementer
+    conversation: resume
+    workspace: working
+    max_visits: 3
+    with:
+      repository: {from: inputs.repository}
+      base_branch: {from: inputs.base_branch}
+      working_branch: {from: inputs.working_branch}
       task_title: {from: inputs.task_title}
       task_description: {from: inputs.task_description, default: ""}
       issue_url: {from: inputs.issue_url, default: ""}
@@ -55,22 +68,42 @@ steps:
           and existing conventions. Run the appropriate checks and
           address any supplied review or CI feedback.
     routes:
+      completed: commit
+
+  - id: commit
+    type: git.commit
+    workspace: working
+    max_visits: 3
+    with:
+      commit_title: {from: steps.implement.commit_title}
+      summary: {from: steps.implement.summary}
+    routes:
+      committed: push
+      unchanged: push
+
+  - id: push
+    type: git.push
+    workspace: working
+    max_visits: 3
+    with:
+      candidate: {from: steps.commit.candidate}
+    routes:
       completed: pull-request
 
   - id: pull-request
-    operation: github.pr.create
+    type: github.pr.create
     worker: github
     max_visits: 3
     with:
       candidate: {from: incoming.candidate}
       base_branch: {from: inputs.base_branch}
       title: {from: inputs.task_title}
-      body: {from: incoming.summary}
+      body: {from: steps.implement.summary}
     routes:
       completed: checks
 
   - id: checks
-    operation: github.ci.inspect
+    type: github.ci.inspect
     worker: github
     max_visits: 3
     timeout: 1m
@@ -80,17 +113,18 @@ steps:
       interval: 30s
       timeout: 30m
     with:
-      candidate: {from: steps.implement.candidate}
+      candidate: {from: steps.push.candidate}
     routes:
       passed: review
       failed: implement
 
   - id: review
-    operation: agent.run
-    worker: reviewer
+    type: agent.review
+    agent: reviewer
+    conversation: resume
+    workspace: working
     max_visits: 3
     with:
-      result_contract: {value: review}
       task_title: {from: inputs.task_title}
       task_description: {from: inputs.task_description, default: ""}
       issue_url: {from: inputs.issue_url, default: ""}

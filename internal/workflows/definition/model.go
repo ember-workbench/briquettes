@@ -14,8 +14,14 @@ type Definition struct {
 	Start         string                      `json:"start"`
 	Outcomes      []string                    `json:"outcomes"`
 	Inputs        map[string]InputDeclaration `json:"inputs,omitempty"`
+	Workspaces    map[string]Workspace        `json:"workspaces,omitempty"`
 	Defaults      StepPolicy                  `json:"defaults"`
 	Steps         []Step                      `json:"steps"`
+}
+
+// Workspace selects the factory worker that owns a named execution directory.
+type Workspace struct {
+	Worker string `json:"worker"`
 }
 
 // InputDeclaration limits accepted workflow inputs and declared defaults.
@@ -26,16 +32,19 @@ type InputDeclaration struct {
 	Default     *string `json:"default,omitempty"`
 }
 
-// Step selects an operation and worker, binds its inputs, and routes each allowed
+// Step selects a type and worker, binds its inputs, and routes each allowed
 // outcome. Graph execution is serial.
 type Step struct {
-	Agent     *agentconfig.Settings           `json:"agent,omitempty"`
-	ID        string                          `json:"id"`
-	Operation string                          `json:"operation"`
-	Worker    string                          `json:"worker"`
-	With      map[string]stepcontract.Binding `json:"with,omitempty"`
-	Routes    map[string]string               `json:"routes"`
-	Poll      *PollPolicy                     `json:"poll,omitempty"`
+	Agent          string                          `json:"agent,omitempty"`
+	AgentOverrides *agentconfig.Settings           `json:"agent_overrides,omitempty"`
+	ID             string                          `json:"id"`
+	Type           string                          `json:"type"`
+	Worker         string                          `json:"worker"`
+	Workspace      string                          `json:"workspace,omitempty"`
+	Conversation   string                          `json:"conversation,omitempty"`
+	With           map[string]stepcontract.Binding `json:"with,omitempty"`
+	Routes         map[string]string               `json:"routes"`
+	Poll           *PollPolicy                     `json:"poll,omitempty"`
 	StepPolicy
 }
 
@@ -61,10 +70,9 @@ type PollPolicy struct {
 // WorkerDescriptor advertises a deployment’s queue, revision, and operations.
 // It carries public routing metadata; actual credentials and tools stay private.
 type WorkerDescriptor struct {
-	Agent          *agentconfig.Worker `json:"agent,omitempty"`
-	ID             string              `json:"id"`
-	Queue          string              `json:"queue"`
-	Revision       string              `json:"revision"`
-	Operations     []string            `json:"operations"`
-	WorkspaceOwner string              `json:"workspace_owner,omitempty"`
+	ID             string   `json:"id"`
+	Queue          string   `json:"queue"`
+	Revision       string   `json:"revision"`
+	Operations     []string `json:"operations"`
+	WorkspaceGroup string   `json:"workspace_group,omitempty"`
 }

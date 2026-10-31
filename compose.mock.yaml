@@ -27,7 +27,7 @@ services:
     volumes:
       - mock-git:/fixtures
       - ./tests/integration:/mock:ro
-  coder:
+  development:
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -41,17 +41,6 @@ services:
     volumes:
       - mock-git:/fixtures
       - ./tests/integration/config/factory.yaml:/opt/factory/config/factory.yaml:ro
-  reviewer:
-    environment:
-      AGENT_BACKEND: mock
-      CODEX_API_KEY: ""
-      ANTHROPIC_API_KEY: ""
-      GIT_CONFIG_COUNT: "1"
-      GIT_CONFIG_KEY_0: url./fixtures/repository.git.insteadOf
-      GIT_CONFIG_VALUE_0: https://github.com/example/project.git
-    volumes:
-      - ./tests/integration/config/factory.yaml:/opt/factory/config/factory.yaml:ro
-      - mock-git:/fixtures
   github:
     depends_on:
       seed:

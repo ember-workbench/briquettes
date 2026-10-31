@@ -14,8 +14,8 @@ import (
 func TestComposeUsesRemoteFixtureDefinition(t *testing.T) {
 	t.Setenv("FACTORY_COMPOSE_PROJECT", "isolated-ci-123")
 	t.Setenv("FACTORY_COMPOSE_FILES", "../ci/compose.yaml")
-	want := []string{"compose", "-p", "isolated-ci-123", "-f", "../ci/compose.yaml", "restart", "coder"}
-	if got := composeArgs("restart", "coder"); !reflect.DeepEqual(got, want) {
+	want := []string{"compose", "-p", "isolated-ci-123", "-f", "../ci/compose.yaml", "restart", "development"}
+	if got := composeArgs("restart", "development"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("remote test control used host bind-mount definition: %v", got)
 	}
 }
@@ -33,14 +33,15 @@ func TestComposeArtifactIsolation(t *testing.T) {
 			}
 			require.NoError(t, yaml.Unmarshal(data, &document))
 			require.Contains(t, document.Services["api"].Volumes, "artifacts:/artifacts")
-			for _, service := range []string{"coder", "reviewer", "github", "orchestrator"} {
+			for _, service := range []string{"development", "github", "orchestrator"} {
 				for _, volume := range document.Services[service].Volumes {
 					require.NotContains(t, volume, "artifacts", service+" must not mount API storage")
 				}
 				require.NotEqual(t, "/artifacts", document.Services[service].Environment["ARTIFACT_DIR"])
 			}
-			require.Contains(t, document.Services["coder"].Volumes, "coder-workspaces:/workspaces")
-			require.Contains(t, document.Services["reviewer"].Volumes, "reviewer-workspaces:/workspaces")
+			require.Contains(t, document.Services["development"].Volumes, "development-workspaces:/workspaces")
+			require.NotContains(t, document.Services, "coder")
+			require.NotContains(t, document.Services, "reviewer")
 		})
 	}
 }

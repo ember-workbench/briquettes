@@ -19,9 +19,9 @@ while [ "$i" -lt 18000 ]; do
 done
 printf '%s' '{"type":"result","is_error":false,"structured_output":{"summary":"done"}}'
 `)
-	briquettes, err := New(Config{Backend: "claude", Command: binary, APIKey: "test", KeyVariable: "ANTHROPIC_API_KEY"})
+	briquettes, err := New(Config{Command: binary})
 	require.NoError(t, err)
-	result, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), ResultSchema: []byte(`{"type":"object"}`)})
+	result, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), ResultSchema: []byte(`{"type":"object"}`), Runtime: testRuntime(t, "claude")})
 	require.NoError(t, err)
 	require.JSONEq(t, `{"summary":"done"}`, result)
 }
@@ -35,8 +35,8 @@ func TestClaudeRequiresValidTerminalResult(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			binary := script(t, "cat <<'OUTPUT'\n"+tc.output+"\nOUTPUT\n")
-			briquettes, _ := New(Config{Backend: "claude", Command: binary, APIKey: "test", KeyVariable: "ANTHROPIC_API_KEY"})
-			_, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir()})
+			briquettes, _ := New(Config{Command: binary})
+			_, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Runtime: testRuntime(t, "claude")})
 			require.Error(t, err)
 		})
 	}

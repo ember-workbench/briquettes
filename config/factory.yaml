@@ -41,39 +41,68 @@ mcp_servers:
     tools:
       - ListIssues
 
-workers:
-  coder:
-    agent:
-      harness: codex
-      provider: codex
-      model: gpt-6.1-sol
-      reasoning_effort: medium
-      codex:
-        approval_policy: never
-        sandbox_mode: danger-full-access
-        multi_agent: true
-      tools:
-        trollee:
-          - ListIssues
-    queue: factory-v1-coder
-    revision: "1"
-    workspace_owner: coder
-    operations: [agent.run]
+harnesses:
+  codex-development:
+    type: codex
+    settings:
+      approval_policy: never
+      sandbox_mode: danger-full-access
+      multi_agent: true
+    tools:
+      trollee: [ListIssues]
+  codex-review:
+    type: codex
+    settings:
+      approval_policy: never
+      sandbox_mode: danger-full-access
+      multi_agent: true
+    tools: {}
 
+  claude-development:
+    type: claude
+    settings:
+      tools: [default]
+      permission_mode: bypassPermissions
+    tools: {}
+
+agents:
+  implementer:
+    harness: codex-development
+    provider: codex
+    model: gpt-6.1-sol
+    reasoning_effort: medium
   reviewer:
-    agent:
-      harness: codex
-      provider: codex
-      model: gpt-6.1-sol
-      reasoning_effort: medium
-      codex:
-        approval_policy: never
-        sandbox_mode: danger-full-access
-        multi_agent: true
-    queue: factory-v1-reviewer
+    harness: codex-review
+    provider: codex
+    model: gpt-6.1-sol
+    reasoning_effort: medium
+  reporter:
+    harness: codex-development
+    provider: codex
+    model: gpt-6.1-sol
+    reasoning_effort: medium
+
+  claude-implementer:
+    harness: claude-development
+    provider: claude
+    model: glm-5.3
+    reasoning_effort: medium
+    instructions: |
+      Make focused changes using the repository's conventions.
+      Run appropriate checks and address the supplied feedback.
+
+workers:
+  development:
+    queue: factory-v1-development
     revision: "1"
-    workspace_owner: reviewer
-    operations: [agent.run]
+    workspace_group: development
+    operations:
+      - agent.implement
+      - agent.review
+      - agent.report
+      - workspace.prepare
+      - git.commit
+      - git.push
 
   github:
     queue: factory-v1-github

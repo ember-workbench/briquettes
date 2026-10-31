@@ -9,12 +9,16 @@ inputs:
   issue_url: {type: url}
 defaults:
   on_limit: end:reported
+workspaces:
+  coder-files: {worker: coder}
+
 steps:
   - id: report
-    operation: agent.run
+    type: agent.report
+    agent: reporter
     worker: coder
+    workspace: coder-files
     with:
-      result_contract: {value: report}
       instructions: {value: Investigate the task and return a report.}
       task_title: {from: inputs.task_title}
       issue_url: {from: inputs.issue_url, default: ""}

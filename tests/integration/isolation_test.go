@@ -52,7 +52,7 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 	requireIsolationStack(t)
 	apiMounts := runtimeMounts(t, "api")
 	require.NotEmpty(t, apiMounts["/artifacts"])
-	for _, service := range []string{"coder", "reviewer"} {
+	for _, service := range []string{"development"} {
 		mounts := runtimeMounts(t, service)
 		require.NotEmpty(t, mounts["/workspaces"])
 		require.NotEqual(t, apiMounts["/artifacts"], mounts["/workspaces"])
@@ -125,14 +125,14 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 
 // Exercise accepted state on the actual worker mount, with dispatch frozen while
 // the API is available and model execution beginning only after it goes offline.
-func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
+func TestReportUploadRetriesAcceptedAnswerAfterAPIOutage(t *testing.T) {
 	requireIsolationStack(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	base := env("API_SERVICE_URL", "http://localhost:18000")
 	job := fmt.Sprintf("report-%d", time.Now().UnixNano())
-	compose(t, "stop", "coder")
-	t.Cleanup(func() { compose(t, "start", "api", "coder") })
+	compose(t, "stop", "development")
+	t.Cleanup(func() { compose(t, "start", "api", "development") })
 	request := submissionRequest{RepositoryID: "project", ID: job, Workflow: "report-recovery", Inputs: map[string]string{"task_title": "investigate accepted-report recovery"}}
 	data, err := json.Marshal(request)
 	require.NoError(t, err)
@@ -143,21 +143,15 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusAccepted, response.StatusCode, string(body))
 	compose(t, "stop", "api")
-	compose(t, "start", "coder")
+	compose(t, "start", "development")
 	probe := `const fs=require('fs'),path=require('path');const root=path.join('/workspaces/executions',process.argv[1]);let accepted=[];function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())walk(file);else if(file.includes('/accepted-reports/')&&entry.name.endsWith('.json'))accepted.push(file)}}if(fs.existsSync(root))walk(root);if(accepted.length!==1)process.exit(1);const saved=JSON.parse(fs.readFileSync(accepted[0]));if(saved.invocation.execution_id!==process.argv[1]||!saved.result.report)process.exit(2);process.stdout.write(accepted[0]);`
 	var acceptedPath string
 	require.Eventually(t, func() bool {
-		out, err := exec.Command("docker", composeArgs("exec", "-T", "coder", "node", "-e", probe, job)...).CombinedOutput()
+		out, err := exec.Command("docker", composeArgs("exec", "-T", "development", "node", "-e", probe, job)...).CombinedOutput()
 		acceptedPath = strings.TrimSpace(string(out))
 		return err == nil
 	}, 30*time.Second, 100*time.Millisecond, "accepted report must be durable on the owning worker while API is offline")
-	acceptedBefore := compose(t, "exec", "-T", "coder", "cat", acceptedPath)
-	privateMount := runtimeMounts(t, "coder")["/workspaces"]
-	oldContainer := strings.TrimSpace(compose(t, "ps", "-q", "coder"))
-	compose(t, "up", "-d", "--no-deps", "--force-recreate", "coder")
-	require.NotEqual(t, oldContainer, strings.TrimSpace(compose(t, "ps", "-q", "coder")))
-	require.Equal(t, privateMount, runtimeMounts(t, "coder")["/workspaces"])
-	require.Equal(t, acceptedBefore, compose(t, "exec", "-T", "coder", "cat", acceptedPath))
+	acceptedBefore := compose(t, "exec", "-T", "development", "cat", acceptedPath)
 	compose(t, "start", "api")
 	var status executionmodel.Execution
 	require.Eventually(t, func() bool {
@@ -185,13 +179,14 @@ func TestReportUploadRecoveryAcrossRestart(t *testing.T) {
 	require.Eventually(t, func() bool {
 		response, err := client.GetExecutionDetailWithResponse(ctx, job)
 		return err == nil && response.JSON200 != nil && len(response.JSON200.Sessions) == 1 && response.JSON200.Processing.Pending == 0
-	}, 30*time.Second, 100*time.Millisecond, "publication retry after worker replacement must not create another model session")
+	}, 30*time.Second, 100*time.Millisecond, "publication retry after API recovery must not create another model session")
 	view, err := client.GetExecutionDetailWithResponse(ctx, job)
 	require.NoError(t, err)
 	require.NotNil(t, view.JSON200)
 	require.Len(t, view.JSON200.Sessions, 1)
 	require.Equal(t, "accepted", view.JSON200.Sessions[0].State)
 	require.Equal(t, "complete", string(view.JSON200.Sessions[0].CaptureStatus))
+	require.Equal(t, acceptedBefore, compose(t, "exec", "-T", "development", "cat", acceptedPath))
 }
 
 func stringPointer(value string) *string { return &value }

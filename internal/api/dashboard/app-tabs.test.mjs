@@ -20,7 +20,7 @@ test('agent visit tabs load scoped detail, group retries, isolate streams and re
  const urlDetail={pushState(_s,_t,path){location.pathname=path;},replaceState(...args){this.pushState(...args);}};
  const stored=new Map(),storage={getItem:key=>stored.get(key),setItem:(key,value)=>stored.set(key,value)};
  const visits=[{id:'implement-1',step_id:'implement',visit:1,worker_id:'coder',result:{outcome:'completed',exports:{}}},{id:'checks-1',step_id:'checks',visit:1,worker_id:'github'},{id:'implement-2',step_id:'implement',visit:2,worker_id:'coder'},{id:'review-1',step_id:'review',visit:1,worker_id:'reviewer'}];
- visits.forEach(v=>{v.operation=v.step_id==='checks'?'github.ci.inspect':'agent.run';v.state=v.result?'completed':'running';});
+ visits.forEach(v=>{v.operation=v.step_id==='checks'?'github.ci.inspect':'agent.implement';v.state=v.result?'completed':'running';});
  const sessions=[{id:'first',capture_status:'capturing',visit_id:'implement-1',step_id:'implement',visit:1,worker_id:'coder',state:'failed'},{id:'retry',capture_status:'capturing',visit_id:'implement-1',step_id:'implement',visit:1,worker_id:'coder',state:'accepted'},{id:'second',capture_status:'capturing',visit_id:'implement-2',step_id:'implement',visit:2,worker_id:'coder',state:'running'},{id:'review',capture_status:'capturing',visit_id:'review-1',step_id:'review',visit:1,worker_id:'reviewer',state:'running'}];
  const job={execution_id:'job',state:'running',workflow:'change'};
  const events=[event('first-output',1,'first'),event('retry-output',2,'retry'),event('second-output',3,'second','implement',2),...Array.from({length:2100},(_,i)=>event('review-'+i,i+4,'review','review',1))];

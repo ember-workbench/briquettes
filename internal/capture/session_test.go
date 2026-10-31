@@ -43,7 +43,7 @@ func TestSessionKeepsOnlySemanticHistory(t *testing.T) {
 	box, err := OpenOutbox(filepath.Join(root, "outbox"), 64<<20)
 	require.NoError(t, err)
 	defer box.Close()
-	factory := NewFactory(box, events.Model{Backend: "codex", CLIVersion: "0.162.1", SelectionPolicy: "explicit", RequestedModel: "test-model"})
+	factory := NewFactory(box, events.Model{Backend: "codex", CLIVersion: "0.162.1", SelectionPolicy: "explicit", RequestedModel: "test-model"}, nil)
 	prompt := string(bytes.Repeat([]byte("prompt"), 900000))
 	session, err := factory.Begin(ctx, SessionInput{Correlation: events.Correlation{ExecutionID: "job", WorkerID: "worker"}, Directory: root, Prompt: prompt, Schema: json.RawMessage(`{}`), Context: json.RawMessage(`{"unknown":9007199254740993}`)})
 	require.NoError(t, err)
@@ -104,7 +104,7 @@ func TestSessionKeepsOnlySemanticHistory(t *testing.T) {
 }
 func TestSessionFailsBeforeLaunchAndReportsRecoveredCaptureGaps(t *testing.T) {
 	records := &recordCollector{fail: true}
-	factory := NewFactory(records, events.Model{Backend: "mock"})
+	factory := NewFactory(records, events.Model{Backend: "mock"}, nil)
 	input := SessionInput{Correlation: events.Correlation{ExecutionID: "job"}, Directory: t.TempDir(), Prompt: "task", Schema: json.RawMessage(`{}`)}
 	_, err := factory.Begin(context.Background(), input)
 	require.ErrorIs(t, err, ErrCapacity)
@@ -133,7 +133,7 @@ func TestSessionFailsBeforeLaunchAndReportsRecoveredCaptureGaps(t *testing.T) {
 func TestSessionFlushesAfterActivityCancellation(t *testing.T) {
 	records := &recordCollector{}
 	ctx, cancel := context.WithCancel(context.Background())
-	session, err := NewFactory(records, events.Model{Backend: "mock"}).Begin(ctx, SessionInput{Correlation: events.Correlation{ExecutionID: "job"}, Directory: t.TempDir(), Prompt: "task", Schema: json.RawMessage(`{}`)})
+	session, err := NewFactory(records, events.Model{Backend: "mock"}, nil).Begin(ctx, SessionInput{Correlation: events.Correlation{ExecutionID: "job"}, Directory: t.TempDir(), Prompt: "task", Schema: json.RawMessage(`{}`)})
 	require.NoError(t, err)
 	cancel()
 	session.Output("stdout", []byte("partial"))
@@ -146,7 +146,7 @@ func TestSessionFlushesAfterActivityCancellation(t *testing.T) {
 func TestOversizedFrameResumesAtNextLine(t *testing.T) {
 	records := &recordCollector{}
 	root := t.TempDir()
-	session, err := NewFactory(records, events.Model{Backend: "mock"}).Begin(context.Background(), SessionInput{Correlation: events.Correlation{ExecutionID: "job"}, Directory: root, Prompt: "task", Schema: json.RawMessage(`{}`)})
+	session, err := NewFactory(records, events.Model{Backend: "mock"}, nil).Begin(context.Background(), SessionInput{Correlation: events.Correlation{ExecutionID: "job"}, Directory: root, Prompt: "task", Schema: json.RawMessage(`{}`)})
 	require.NoError(t, err)
 	chunk := bytes.Repeat([]byte("x"), 1<<20)
 	for range 66 {
@@ -181,7 +181,7 @@ func TestContainerOutputDuringDeliveryFailure(t *testing.T) {
 	box, err := OpenOutbox(filepath.Join(root, "outbox"), 1<<20)
 	require.NoError(t, err)
 	defer box.Close()
-	session, err := NewFactory(box, events.Model{Backend: "mock"}).Begin(context.Background(), SessionInput{Correlation: events.Correlation{ExecutionID: "job"}, Directory: root, Prompt: "task", Schema: json.RawMessage(`{}`)})
+	session, err := NewFactory(box, events.Model{Backend: "mock"}, nil).Begin(context.Background(), SessionInput{Correlation: events.Correlation{ExecutionID: "job"}, Directory: root, Prompt: "task", Schema: json.RawMessage(`{}`)})
 	require.NoError(t, err)
 	box.capacity = box.used
 	briquettes, err := harness.New(harness.Config{Backend: "mock", MockResponse: func(harness.Request) (string, error) {
@@ -201,7 +201,7 @@ func TestContainerOutputDuringDeliveryFailure(t *testing.T) {
 
 func TestSessionRecordsFrozenRuntimeWithoutMutatingFactory(t *testing.T) {
 	records := &recordCollector{}
-	factory := NewFactory(records, events.Model{Backend: "codex", CLIVersion: "0.162.1", SelectionPolicy: "explicit", RequestedModel: "legacy"})
+	factory := NewFactory(records, events.Model{Backend: "codex", CLIVersion: "0.162.1", SelectionPolicy: "explicit", RequestedModel: "legacy"}, nil)
 	runtime := &agentconfig.Runtime{Harness: "codex", Model: "frozen", ReasoningEffort: "high", Provider: agentconfig.Provider{URL: "https://gateway.example/v1", APIKeyEnv: "MODEL_KEY"}}
 	for _, r := range []*agentconfig.Runtime{runtime, nil} {
 		session, err := factory.Begin(context.Background(), SessionInput{Runtime: r, Directory: t.TempDir(), Schema: json.RawMessage(`{}`)})
@@ -224,4 +224,32 @@ func TestSessionRecordsFrozenRuntimeWithoutMutatingFactory(t *testing.T) {
 	require.Equal(t, "0.162.1", models[0].CLIVersion)
 	require.Equal(t, "legacy", models[1].RequestedModel)
 	require.Empty(t, models[1].ReasoningEffort)
+}
+
+func TestSessionUsesEachActivityHarnessForNativeHistory(t *testing.T) {
+	records := &recordCollector{}
+	versions := map[string]string{"codex": "0.162.1", "claude": "2.1.287"}
+	factory := NewFactory(records, events.Model{Backend: "codex", CLIVersion: "0.162.1"}, versions)
+	versions["claude"] = "changed-after-construction"
+	session, err := factory.Begin(context.Background(), SessionInput{
+		Runtime:   &agentconfig.Runtime{Harness: "claude", Model: "review-model"},
+		Directory: t.TempDir(), Schema: json.RawMessage(`{}`),
+	})
+	require.NoError(t, err)
+	session.Output("stdout", []byte("{\"type\":\"system\",\"subtype\":\"init\"}\n"))
+	session.ProcessExited(nil, nil)
+	session.Finish()
+	var started events.SessionStart
+	require.NoError(t, json.Unmarshal(*records.records[0].Body.Inline, &started))
+	require.Equal(t, "claude", started.Model.Backend)
+	require.Equal(t, "2.1.287", started.Model.CLIVersion)
+	foundNative := false
+	for _, record := range records.records {
+		if record.Format == "claude.stream-json" {
+			foundNative = true
+			require.Equal(t, "2.1.287", record.FormatVersion)
+			require.Equal(t, "claude", record.Source)
+		}
+	}
+	require.True(t, foundNative, "Claude output must be attributed to the Claude protocol")
 }

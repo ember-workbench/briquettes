@@ -11,7 +11,10 @@ import (
 type ExecutionRequest struct {
 	Invocation               Invocation
 	Input                    any
-	Queue, WorkspaceOwner    string
+	Queue, WorkspaceGroup    string
+	WorkspaceName            string
+	LocalWorkspaces          []string
+	Conversation             string
 	ActivityID               string
 	Timeout, ScheduleTimeout time.Duration
 	Attempts                 int

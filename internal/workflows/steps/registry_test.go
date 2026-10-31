@@ -5,25 +5,25 @@ import (
 	"testing"
 )
 
-func TestRegistryRejectsDuplicateSelection(t *testing.T) {
-	d := Descriptor{Operation: "custom", Contract: Contract{Outcomes: []string{"ready"}}}
+func TestRegistryRejectsDuplicateOperation(t *testing.T) {
+	d := Descriptor{Type: "custom", Contract: Contract{Outcomes: []string{"ready"}}}
 	if _, err := NewRegistry(d, d); err == nil {
 		t.Fatal("duplicate registration accepted")
 	}
 }
 
 func TestUnknownStep(t *testing.T) {
-	r, err := NewRegistry(Descriptor{Operation: "custom", Contract: Contract{Outcomes: []string{"ready"}}})
+	r, err := NewRegistry(Descriptor{Type: "custom", Contract: Contract{Outcomes: []string{"ready"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.Resolve("unknown", nil); err == nil {
+	if _, err = r.Resolve("unknown"); err == nil {
 		t.Fatal("unknown operation accepted")
 	}
 }
 
 func TestInputPresenceAndShape(t *testing.T) {
-	d := Descriptor{Operation: "custom", Contract: Contract{Inputs: map[string]Field{"text": {Type: String}}, Outputs: map[string]ValueType{"answer": String}, Outcomes: []string{"ready"}}, Input: func(_ Invocation, values map[string]json.RawMessage) (any, error) {
+	d := Descriptor{Type: "custom", Contract: Contract{Inputs: map[string]Field{"text": {Type: String}}, Outputs: map[string]ValueType{"answer": String}, Outcomes: []string{"ready"}}, Input: func(_ Invocation, values map[string]json.RawMessage) (any, error) {
 		var text string
 		err := json.Unmarshal(values["text"], &text)
 		return text, err
@@ -46,18 +46,18 @@ func TestInputPresenceAndShape(t *testing.T) {
 	}
 }
 
-func TestSelectorChoosesOwner(t *testing.T) {
-	a := Descriptor{Operation: "custom", Select: map[string]string{"format": "a"}, Contract: Contract{Outcomes: []string{"a"}}}
-	b := Descriptor{Operation: "custom", Select: map[string]string{"format": "b"}, Contract: Contract{Outcomes: []string{"b"}}}
+func TestOperationChoosesOwner(t *testing.T) {
+	a := Descriptor{Type: "custom.a", Contract: Contract{Outcomes: []string{"a"}}}
+	b := Descriptor{Type: "custom.b", Contract: Contract{Outcomes: []string{"b"}}}
 	r, err := NewRegistry(a, b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := r.Resolve("custom", map[string]Binding{"format": {Value: json.RawMessage(`"b"`)}})
+	d, err := r.Resolve("custom.b")
 	if err != nil || d.Contract.Outcomes[0] != "b" {
-		t.Fatalf("selection = %v, %v", d, err)
+		t.Fatalf("operation = %v, %v", d, err)
 	}
-	if _, err = r.Resolve("custom", nil); err == nil {
-		t.Fatal("missing selector accepted")
+	if _, err = r.Resolve("custom"); err == nil {
+		t.Fatal("unregistered operation accepted")
 	}
 }

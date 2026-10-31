@@ -104,13 +104,11 @@ func (c Contract) ValidateInputs(values map[string]json.RawMessage) error {
 	return nil
 }
 
-// Descriptor supplies one owner's typed translation. Select identifies literal
-// configuration choices without teaching shared code the meaning of a variant.
+// Descriptor supplies one step type owner's contract and typed translation.
 type Descriptor struct {
 	OutcomeState      func(string) CompletionState
 	Phases            []Phase
-	Operation         string
-	Select            map[string]string
+	Type              string
 	Contract          Contract
 	Input             func(Invocation, map[string]json.RawMessage) (any, error)
 	ValidateResult    func(Result) error
@@ -123,17 +121,9 @@ func (d Descriptor) DecodeInput(inv Invocation, values map[string]json.RawMessag
 		return nil, err
 	}
 	if d.Input == nil {
-		return nil, fmt.Errorf("step %s has no input decoder", d.Operation)
+		return nil, fmt.Errorf("step %s has no input decoder", d.Type)
 	}
-	values = maps.Clone(values)
-	for name, want := range d.Select {
-		var selected string
-		if err := Decode(values[name], &selected); err != nil || selected != want {
-			return nil, fmt.Errorf("invalid literal selector %s", name)
-		}
-		delete(values, name)
-	}
-	return d.Input(inv, values)
+	return d.Input(inv, maps.Clone(values))
 }
 
 // DecodeResult validates a flat activity result and separates its outcome from exports.

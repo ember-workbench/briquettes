@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"encoding/json"
+	"go.temporal.io/sdk/worker"
 	"testing"
 
 	"go.temporal.io/sdk/activity"
@@ -25,7 +26,7 @@ func (echoExecutor) Execute(ctx workflow.Context, r steps.ExecutionRequest) (ste
 	return steps.Result{Outcome: "ready", Exports: map[string]json.RawMessage{"message": json.RawMessage(`"` + message + `"`)}}, nil
 }
 func TestAdditionalStepNeedsOnlyRegistration(t *testing.T) {
-	d := steps.Descriptor{Operation: "fixture.echo", Contract: steps.Contract{Inputs: map[string]steps.Field{"message": {Type: steps.String}}, Outputs: map[string]steps.ValueType{"message": steps.String}, Outcomes: []string{"ready"}}, Input: func(_ steps.Invocation, fields map[string]json.RawMessage) (any, error) {
+	d := steps.Descriptor{Type: "fixture.echo", Contract: steps.Contract{Inputs: map[string]steps.Field{"message": {Type: steps.String}}, Outputs: map[string]steps.ValueType{"message": steps.String}, Outcomes: []string{"ready"}}, Input: func(_ steps.Invocation, fields map[string]json.RawMessage) (any, error) {
 		var v string
 		err := json.Unmarshal(fields["message"], &v)
 		return v, err
@@ -36,8 +37,9 @@ func TestAdditionalStepNeedsOnlyRegistration(t *testing.T) {
 	}
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
+	env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
 	env.RegisterActivityWithOptions(func(_ context.Context, message string) (string, error) { return "echo:" + message, nil }, activity.RegisterOptions{Name: "EchoTest"})
-	snapshot := executions.Snapshot{ExecutionID: "test", Digest: "digest", Definition: definition.Definition{Name: "echo", Start: "echo", Defaults: definition.StepPolicy{Timeout: "1m", ScheduleTimeout: "1m", Attempts: 1, MaxVisits: 1, OnLimit: "end:done"}, Steps: []definition.Step{{ID: "echo", Operation: "fixture.echo", Worker: "fixture", With: map[string]steps.Binding{"message": {Value: json.RawMessage(`"hello"`)}}, Routes: map[string]string{"ready": "end:done"}}}}, Workers: map[string]definition.WorkerDescriptor{"fixture": {ID: "fixture", Queue: "fixture", Revision: "1"}}}
+	snapshot := executions.Snapshot{ExecutionID: "test", Digest: "digest", Definition: definition.Definition{Name: "echo", Start: "echo", Defaults: definition.StepPolicy{Timeout: "1m", ScheduleTimeout: "1m", Attempts: 1, MaxVisits: 1, OnLimit: "end:done"}, Steps: []definition.Step{{ID: "echo", Type: "fixture.echo", Worker: "fixture", With: map[string]steps.Binding{"message": {Value: json.RawMessage(`"hello"`)}}, Routes: map[string]string{"ready": "end:done"}}}}, Workers: map[string]definition.WorkerDescriptor{"fixture": {ID: "fixture", Queue: "fixture", Revision: "1"}}}
 	env.ExecuteWorkflow(host.Workflow, snapshot)
 	if err := env.GetWorkflowError(); err != nil {
 		t.Fatal(err)

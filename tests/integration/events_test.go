@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"github.com/ember-workbench/briquettes/internal/events"
-	"go.temporal.io/sdk/client"
 	"net/http"
 	"os/exec"
 	"strings"
@@ -13,6 +11,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/client"
+
+	"github.com/ember-workbench/briquettes/internal/events"
 
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
@@ -21,10 +22,10 @@ func queueDuringAPIOutage(t *testing.T, executionID string) []string {
 	t.Helper()
 	compose(t, "stop", "api")
 	t.Cleanup(func() { compose(t, "start", "api") })
-	script := `const fs=require('fs'),path=require('path');const dir='/workspaces/history-outbox/coder/pending';const records=fs.readdirSync(dir).filter(n=>n.endsWith('.json')||n.endsWith('.bundle')).map(n=>JSON.parse(fs.readFileSync(n.endsWith('.bundle')?path.join(dir,n,'record.json'):path.join(dir,n)))).filter(r=>r.execution_id===process.argv[1]);if(!records.some(r=>r.format==='session.started'))process.exit(1);process.stdout.write(JSON.stringify(records.map(r=>r.id)));`
+	script := `const fs=require('fs'),path=require('path');const dir='/workspaces/history-outbox/development/pending';const records=fs.readdirSync(dir).filter(n=>n.endsWith('.json')||n.endsWith('.bundle')).map(n=>JSON.parse(fs.readFileSync(n.endsWith('.bundle')?path.join(dir,n,'record.json'):path.join(dir,n)))).filter(r=>r.execution_id===process.argv[1]);if(!records.some(r=>r.format==='session.started'))process.exit(1);process.stdout.write(JSON.stringify(records.map(r=>r.id)));`
 	var ids []string
 	require.Eventually(t, func() bool {
-		data, err := exec.Command("docker", composeArgs("exec", "-T", "coder", "node", "-e", script, executionID)...).CombinedOutput()
+		data, err := exec.Command("docker", composeArgs("exec", "-T", "development", "node", "-e", script, executionID)...).CombinedOutput()
 		return err == nil && json.Unmarshal(data, &ids) == nil && len(ids) > 0
 	}, 60*time.Second, 250*time.Millisecond, "new session records must remain queued while API is stopped")
 	compose(t, "start", "api")
@@ -80,12 +81,12 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 		require.NotNil(t, session.VisitId)
 		visit, ok := visits[*session.VisitId]
 		require.True(t, ok, "every captured session must belong to an application visit")
-		require.Equal(t, "agent.run", visit.Operation)
+		require.Contains(t, []string{"agent.implement", "agent.review"}, visit.Operation)
 		require.Equal(t, session.VisitId, attempt.VisitId)
 	}
 	retried := false
 	for _, attempt := range view.Attempts {
-		if attempt.Attempt == 2 && attempt.Operation != nil && *attempt.Operation == "agent.run" && attempt.Phase != nil && *attempt.Phase == "push" {
+		if attempt.Attempt == 2 && attempt.Operation != nil && *attempt.Operation == "git.push" {
 			retried = true
 		}
 	}
@@ -133,19 +134,19 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 		_, ok := visits[*event.VisitId]
 		require.True(t, ok, "output must refer to a persisted application visit")
 	}
-	completedPhases := map[string]bool{}
+	completedOperations := map[string]bool{}
 	for _, attempt := range view.Attempts {
-		if attempt.State != "completed" || attempt.Operation == nil || attempt.Phase == nil {
+		if attempt.State != "completed" || attempt.Operation == nil {
 			continue
 		}
 		require.NotNil(t, attempt.VisitId)
 		visit, ok := visits[*attempt.VisitId]
 		require.True(t, ok, "operation attempts must belong to application visits")
 		require.Equal(t, visit.Operation, *attempt.Operation)
-		completedPhases[*attempt.Operation+":"+*attempt.Phase] = true
+		completedOperations[*attempt.Operation] = true
 	}
-	for _, phase := range []string{"github.ci.inspect:inspect", "github.pr.create:create", "agent.run:push"} {
-		require.True(t, completedPhases[phase], "completed application phase %s must survive API restart", phase)
+	for _, operation := range []string{"github.ci.inspect", "github.pr.create", "git.push"} {
+		require.True(t, completedOperations[operation], "completed step %s must survive API restart", operation)
 	}
 	require.GreaterOrEqual(t, len(all), 2, "replay must have an output after the resume cursor")
 	streamCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -188,7 +189,7 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 	}
 	require.NoError(t, scanner.Err())
 	require.True(t, found, "SSE must replay committed output after the resume cursor")
-	logs := compose(t, "logs", "--no-color", "--no-log-prefix", "coder")
+	logs := compose(t, "logs", "--no-color", "--no-log-prefix", "development")
 	require.Contains(t, logs, `"msg":"process output"`)
 	require.Contains(t, logs, `"stream":"stdout"`)
 	require.Contains(t, logs, `"session_id":`)

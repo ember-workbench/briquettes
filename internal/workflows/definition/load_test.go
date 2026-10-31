@@ -15,12 +15,12 @@ func TestParseApprovedExample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.SchemaVersion != 1 || len(d.Steps) != 4 || d.Steps[2].Operation != "github.ci.inspect" || d.Steps[2].Worker != "github" {
+	if d.SchemaVersion != 1 || len(d.Steps) != 8 || d.Steps[5].Type != "github.ci.inspect" || d.Steps[5].Worker != "github" {
 		t.Fatalf("wrong definition: %+v", d)
 	}
 	agents := 0
 	for _, s := range d.Steps {
-		if s.Operation == "agent.run" {
+		if s.Type == "agent.implement" || s.Type == "agent.review" {
 			agents++
 		}
 	}
@@ -30,7 +30,7 @@ func TestParseApprovedExample(t *testing.T) {
 }
 
 func TestRejectAmbiguousYAML(t *testing.T) {
-	valid := "schema_version: 1\nname: tiny\nstart: a\noutcomes: [done]\ndefaults: {on_limit: 'end:done'}\nsteps:\n- id: a\n  operation: agent.run\n  worker: writer\n  with: {}\n  routes: {completed: 'end:done'}\n"
+	valid := "schema_version: 1\nname: tiny\nstart: a\noutcomes: [done]\ndefaults: {on_limit: 'end:done'}\nsteps:\n- id: a\n  type: agent.implement\n  worker: writer\n  with: {}\n  routes: {completed: 'end:done'}\n"
 	for name, data := range map[string]string{
 		"duplicate": valid + "name: other\n",
 		"alias":     valid + "inputs: &x {}\nextra: *x\n",

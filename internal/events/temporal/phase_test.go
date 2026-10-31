@@ -18,7 +18,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workflows/steps"
 )
 
-func TestPhaseMapsToLogicalVisit(t *testing.T) {
+func TestActivityMapsDirectlyToConfiguredVisit(t *testing.T) {
 	result := transformSampleActivity(t, "MeasureSampleV1")
 	require.NotNil(t, result.Projection.Visit)
 	require.Equal(t, "measure", result.Projection.Visit.StepID)
@@ -30,11 +30,11 @@ func TestUnknownActivityRemainsOpaque(t *testing.T) {
 	result := transformSampleActivity(t, "UnknownSampleV1")
 	require.Nil(t, result.Projection.Visit)
 	require.Contains(t, string(result.Events[0].Payload), "9007199254740993")
-	require.Equal(t, "measure-sample", result.Events[0].StepID, "retain supplied invocation identity without guessing a logical phase")
+	require.Equal(t, "measure", result.Events[0].StepID, "retain supplied invocation identity without guessing a different step")
 }
 func transformSampleActivity(t *testing.T, name string) events.TransformResult {
 	t.Helper()
-	descriptor := steps.Descriptor{Operation: "fixture.measure", Contract: steps.Contract{Outcomes: []string{"ready"}}, Phases: []steps.Phase{{Activity: "MeasureSampleV1", Name: "sampling", Invocation: func(inv steps.Invocation) steps.Invocation { inv.StepID += "-sample"; return inv }, Completion: func(_ json.RawMessage, raw json.RawMessage) (steps.Completion, error) {
+	descriptor := steps.Descriptor{Type: "fixture.measure", Contract: steps.Contract{Outcomes: []string{"ready"}}, Phases: []steps.Phase{{Activity: "MeasureSampleV1", Name: "sampling", Completion: func(_ json.RawMessage, raw json.RawMessage) (steps.Completion, error) {
 		var value struct {
 			Reading int64 `json:"reading"`
 		}
@@ -48,7 +48,7 @@ func transformSampleActivity(t *testing.T, name string) events.TransformResult {
 	}}}}
 	registry, err := steps.NewRegistry(descriptor)
 	require.NoError(t, err)
-	snapshot := executionmodel.Snapshot{ExecutionID: "job", Definition: definition.Definition{Steps: []definition.Step{{ID: "measure", Worker: "measurement-worker", Operation: "fixture.measure"}}}}
+	snapshot := executionmodel.Snapshot{ExecutionID: "job", Definition: definition.Definition{Steps: []definition.Step{{ID: "measure", Worker: "measurement-worker", Type: "fixture.measure"}}}}
 	dc := converter.GetDefaultDataConverter()
 	input, err := dc.ToPayloads(snapshot)
 	require.NoError(t, err)
@@ -56,7 +56,7 @@ func transformSampleActivity(t *testing.T, name string) events.TransformResult {
 	input, err = dc.ToPayloads(struct {
 		steps.Invocation
 		Sample string `json:"sample"`
-	}{steps.Invocation{ExecutionID: "job", StepID: "measure-sample", Visit: 1, WorkerID: "measurement-worker"}, "supplied"})
+	}{steps.Invocation{ExecutionID: "job", StepID: "measure", Visit: 1, WorkerID: "measurement-worker"}, "supplied"})
 	require.NoError(t, err)
 	scheduled := providerRecord(t, &historypb.HistoryEvent{EventId: 2, EventType: enumspb.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED, Attributes: &historypb.HistoryEvent_ActivityTaskScheduledEventAttributes{ActivityTaskScheduledEventAttributes: &historypb.ActivityTaskScheduledEventAttributes{ActivityId: "sample/1", ActivityType: &commonpb.ActivityType{Name: name}, Input: input}}})
 	output, err := dc.ToPayloads(json.RawMessage(`{"reading":9007199254740993}`))

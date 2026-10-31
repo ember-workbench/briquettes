@@ -21,9 +21,9 @@ const (
 	claudeMCPFile             = claudeConfigDirectory + "/mcp.json"
 )
 
-// prepareSession copies only the supported native settings into an empty home.
-// It does not copy prior conversations or discover another worker’s home.
-func (briquettes *Briquettes) prepareSession(dir string) error {
+// prepareSession refreshes supported settings inside a new or retained private
+// home. Retained files never select a conversation; only ResumeID does.
+func (briquettes *Briquettes) prepareSession(dir string, retained bool) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
@@ -31,7 +31,7 @@ func (briquettes *Briquettes) prepareSession(dir string) error {
 	if err != nil {
 		return err
 	}
-	if len(entries) != 0 {
+	if len(entries) != 0 && !retained {
 		return fmt.Errorf("agent session directory must be fresh")
 	}
 	for _, name := range []string{codexConfigFile, claudeSettingsFile, claudeManagedSettingsFile, claudeMCPFile} {
@@ -39,17 +39,7 @@ func (briquettes *Briquettes) prepareSession(dir string) error {
 		if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
 			return err
 		}
-		if briquettes.config.NativeConfigDir == "" {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(briquettes.config.NativeConfigDir, name))
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(destination, data, 0600); err != nil {
+		if err := os.Remove(destination); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}
@@ -61,7 +51,7 @@ func (briquettes *Briquettes) sessionEnvironment(dir string) []string {
 	allowed = append(allowed, briquettes.config.PassEnv...)
 	env := []string{}
 	for _, key := range allowed {
-		if briquettes.config.runtimeConfigured && (strings.HasPrefix(key, "ANTHROPIC_") || key == "CLAUDE_CODE_EFFORT_LEVEL") {
+		if briquettes.backend == BackendClaude && (strings.HasPrefix(key, "ANTHROPIC_") || key == "CLAUDE_CODE_EFFORT_LEVEL") {
 			continue
 		}
 		if key == apiauth.EnvToken || key == apiauth.EnvServiceToken || key == envSessionHome || key == envCodexHome || key == envClaudeConfigDirectory {
@@ -72,14 +62,12 @@ func (briquettes *Briquettes) sessionEnvironment(dir string) []string {
 		}
 	}
 	env = append(env, envSessionHome+"="+dir, envCodexHome+"="+filepath.Join(dir, codexConfigDirectory), envClaudeConfigDirectory+"="+filepath.Join(dir, claudeConfigDirectory))
-	if briquettes.config.KeyVariable != "" {
-		env = append(env, briquettes.config.KeyVariable+"="+briquettes.config.APIKey)
-	}
-	if briquettes.config.Backend == BackendClaude && briquettes.config.BaseURL != "" {
-		env = append(env, EnvClaudeBaseURL+"="+briquettes.config.BaseURL)
-	}
-	if briquettes.config.runtimeConfigured {
+	key := briquettes.runtime.Provider.APIKeyEnv
+	if briquettes.backend == BackendClaude {
+		key = EnvClaudeAuthToken
+		env = append(env, EnvClaudeBaseURL+"="+briquettes.runtime.Provider.URL)
 		env = append(env, EnvClaudeAPIKey+"=")
 	}
+	env = append(env, key+"="+briquettes.apiKey)
 	return env
 }

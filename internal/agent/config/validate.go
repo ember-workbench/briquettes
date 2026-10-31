@@ -100,32 +100,28 @@ func (s Settings) Validate() error {
 	return nil
 }
 
-// Resolve validates defaults and overrides against the
-// catalog, returning detached selected connection definitions.
-func Resolve(w Worker, override *Settings, providers map[string]Provider, servers map[string]MCPServer) (*Runtime, error) {
-	if w.Harness != HarnessCodex && w.Harness != HarnessClaude && w.Harness != HarnessMock {
-		return nil, fmt.Errorf("configured agent settings unsupported by harness %q", w.Harness)
-	}
-	if err := validateExecution(w.Harness, w.Claude, w.Codex); err != nil {
+// Resolve returns detached native settings and selected connection definitions.
+func Resolve(a Agent, h Harness, override *Settings, providers map[string]Provider, servers map[string]MCPServer) (*Runtime, error) {
+	if err := h.Validate(servers); err != nil {
 		return nil, err
 	}
-	if err := w.Settings.Validate(); err != nil {
+	if err := ValidateName(a.Harness); err != nil {
 		return nil, err
 	}
-	if w.Model == "" {
-		return nil, fmt.Errorf("worker agent requires a model")
+	selected := Settings{Model: a.Model, ReasoningEffort: a.ReasoningEffort, Tools: h.Tools}
+	if err := selected.Validate(); err != nil {
+		return nil, err
 	}
-	provider, ok := providers[w.Provider]
+	if a.Model == "" {
+		return nil, fmt.Errorf("agent requires a model")
+	}
+	provider, ok := providers[a.Provider]
 	if !ok {
-		return nil, fmt.Errorf("unknown model provider %q", w.Provider)
+		return nil, fmt.Errorf("unknown model provider %q", a.Provider)
 	}
 	if err := provider.Validate(); err != nil {
 		return nil, err
 	}
-	if err := validateSelection(w.Tools, servers); err != nil {
-		return nil, err
-	}
-	selected := w.Settings
 	if override != nil {
 		if err := override.Validate(); err != nil {
 			return nil, err
@@ -143,14 +139,15 @@ func Resolve(w Worker, override *Settings, providers map[string]Provider, server
 	if err := validateSelection(selected.Tools, servers); err != nil {
 		return nil, err
 	}
-	r := &Runtime{Harness: w.Harness, Model: selected.Model, ReasoningEffort: selected.ReasoningEffort, Provider: provider, MCPServers: map[string]MCPServer{}}
-	if w.Harness == HarnessClaude {
-		policy := w.Claude.WithDefaults()
-		r.Claude = &policy
+	r := &Runtime{
+		Harness: h.Type, HarnessName: a.Harness, Instructions: a.Instructions,
+		Model: selected.Model, ReasoningEffort: selected.ReasoningEffort,
+		Provider: provider, MCPServers: map[string]MCPServer{},
 	}
-	if w.Harness == HarnessCodex {
-		policy := w.Codex.WithDefaults()
-		r.Codex = &policy
+	var err error
+	r.Codex, r.Claude, err = h.nativeOptions()
+	if err != nil {
+		return nil, err
 	}
 	for name, tools := range selected.Tools {
 		server := servers[name]

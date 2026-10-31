@@ -18,25 +18,20 @@ func validateWorkerCatalog(workers map[string]definition.WorkerDescriptor, regis
 		if strings.TrimSpace(w.Queue) == "" || strings.TrimSpace(w.Revision) == "" || len(w.Operations) == 0 {
 			return fmt.Errorf("worker %s requires queue, revision and operations", id)
 		}
-		if w.WorkspaceOwner != "" && !steps.ValidID(w.WorkspaceOwner) {
-			return fmt.Errorf("worker %s has invalid workspace owner", id)
+		if w.WorkspaceGroup != "" && !steps.ValidID(w.WorkspaceGroup) {
+			return fmt.Errorf("worker %s has invalid workspace group", id)
 		}
 		if other, ok := queues[w.Queue]; ok {
 			return fmt.Errorf("workers %s and %s share queue %q", other, id, w.Queue)
 		}
-		acceptsAgent := false
 		for _, op := range w.Operations {
-			workspaceRequired, agentSettings, ok := registry.Requirements(op)
+			workspaceRequired, _, ok := registry.Requirements(op)
 			if !ok {
 				return fmt.Errorf("worker %s has unknown operation %q", id, op)
 			}
-			if workspaceRequired && w.WorkspaceOwner == "" {
-				return fmt.Errorf("worker %s requires a workspace owner for %s", id, op)
+			if workspaceRequired && w.WorkspaceGroup == "" {
+				return fmt.Errorf("worker %s requires a workspace group for %s", id, op)
 			}
-			acceptsAgent = acceptsAgent || agentSettings
-		}
-		if w.Agent != nil && !acceptsAgent {
-			return fmt.Errorf("worker %s does not support agent settings", id)
 		}
 		slices.Sort(w.Operations)
 		w.Operations = slices.Compact(w.Operations)

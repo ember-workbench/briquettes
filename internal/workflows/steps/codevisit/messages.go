@@ -8,11 +8,13 @@ import (
 // CheckoutInput selects a branch or exact candidate to prepare in the owning visit workspace.
 type CheckoutInput struct {
 	steps.Invocation
-	Workspace     workspace.ID  `json:"workspace"`
-	Repository    string        `json:"repository,omitempty"`
-	BaseBranch    string        `json:"base_branch,omitempty"`
-	WorkingBranch string        `json:"working_branch,omitempty"`
-	Candidate     *CandidateRef `json:"candidate,omitempty"`
+	Workspace       workspace.ID  `json:"workspace"`
+	Repository      string        `json:"repository,omitempty"`
+	BaseBranch      string        `json:"base_branch,omitempty"`
+	WorkingBranch   string        `json:"working_branch,omitempty"`
+	Candidate       *CandidateRef `json:"candidate,omitempty"`
+	SourceWorkspace string        `json:"source_workspace,omitempty"`
+	Source          *workspace.ID `json:"source,omitempty"`
 }
 
 // CheckoutResult identifies the prepared workspace and pinned source candidate.
@@ -33,6 +35,7 @@ type CommitInput struct {
 type CommitResult struct {
 	Outcome   string       `json:"outcome"`
 	Candidate CandidateRef `json:"candidate"`
+	Workspace workspace.ID `json:"workspace"`
 }
 
 // PushInput selects the committed candidate to publish from the owning workspace.
@@ -44,8 +47,7 @@ type PushInput struct {
 
 // PushResult identifies the repository, branch and exact SHA successfully published.
 type PushResult struct {
-	Outcome       string `json:"outcome"`
-	Repository    string `json:"repository"`
-	WorkingBranch string `json:"working_branch"`
-	Commit        string `json:"commit"`
+	Outcome   string       `json:"outcome"`
+	Candidate CandidateRef `json:"candidate"`
+	Workspace workspace.ID `json:"workspace"`
 }

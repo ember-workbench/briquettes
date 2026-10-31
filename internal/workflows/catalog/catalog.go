@@ -43,6 +43,8 @@ type RepositoryWorkflow struct {
 
 // Catalog is a startup snapshot. Lookups return copies so callers cannot change it.
 type Catalog struct {
+	harnesses    map[string]agentconfig.Harness
+	agents       map[string]agentconfig.Agent
 	providers    map[string]agentconfig.Provider
 	servers      map[string]agentconfig.MCPServer
 	repositories map[string]RepositoryConfig
@@ -96,12 +98,6 @@ func (c *Catalog) Workers() map[string]definition.WorkerDescriptor {
 	result := make(map[string]definition.WorkerDescriptor, len(c.workers))
 	for id, w := range c.workers {
 		w.Operations = slices.Clone(w.Operations)
-		if w.Agent != nil {
-			data, _ := json.Marshal(w.Agent)
-			var copy agentconfig.Worker
-			_ = json.Unmarshal(data, &copy)
-			w.Agent = &copy
-		}
 		result[id] = w
 	}
 	return result

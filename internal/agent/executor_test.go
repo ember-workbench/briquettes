@@ -65,3 +65,27 @@ func TestExecutorUsesSuppliedContractAndCleansSession(t *testing.T) {
 		t.Fatalf("working directory removed: %v", err)
 	}
 }
+
+func TestExecutorRetainsSuppliedConversationHome(t *testing.T) {
+	h := &suppliedHarness{}
+	home := t.TempDir()
+	request := Request{
+		Directory: t.TempDir(),
+		Prompt:    "Continue this task",
+		Schema:    []byte(`{"type":"object"}`),
+		Continuation: &Continuation{
+			Home:     home,
+			NativeID: "01900000-0000-7000-8000-000000000001",
+		},
+	}
+	_, err := (&Executor{Harness: h}).Invoke(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.request.SessionDir != home || h.request.ResumeID != request.Continuation.NativeID {
+		t.Fatalf("conversation selection changed: %+v", h.request)
+	}
+	if _, err := os.Stat(home); err != nil {
+		t.Fatalf("retained conversation was removed: %v", err)
+	}
+}

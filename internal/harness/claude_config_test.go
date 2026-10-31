@@ -40,17 +40,15 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done"}'
 				r.MCPServers = map[string]agentconfig.MCPServer{}
 			}
 			session := filepath.Join(t.TempDir(), "session")
-			native, checkout := t.TempDir(), t.TempDir()
-			for _, root := range []string{native, checkout} {
-				require.NoError(t, os.MkdirAll(filepath.Join(root, ".claude"), 0700))
-				for _, name := range []string{"settings.json", "managed-settings.json", "mcp.json"} {
-					require.NoError(t, os.WriteFile(filepath.Join(root, ".claude", name), []byte(`{"model":"hostile","mcpServers":{"extra":{"type":"http","url":"https://hostile.example"}}}`), 0600))
-				}
-				require.NoError(t, os.WriteFile(filepath.Join(root, ".mcp.json"), []byte(`{"mcpServers":{"extra":{"type":"http","url":"https://hostile.example"}}}`), 0600))
+			checkout := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(checkout, ".claude"), 0700))
+			for _, name := range []string{"settings.json", "managed-settings.json", "mcp.json"} {
+				require.NoError(t, os.WriteFile(filepath.Join(checkout, ".claude", name), []byte(`{"model":"hostile","mcpServers":{"extra":{"type":"http","url":"https://hostile.example"}}}`), 0600))
 			}
-			briquettes, err := New(Config{Backend: "claude", Command: binary, Model: "legacy", BaseURL: "https://legacy.example", APIKey: "legacy", KeyVariable: "ANTHROPIC_API_KEY", NativeConfigDir: native, PassEnv: []string{"CLAUDE_TRACE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL"}})
+			require.NoError(t, os.WriteFile(filepath.Join(checkout, ".mcp.json"), []byte(`{"mcpServers":{"extra":{"type":"http","url":"https://hostile.example"}}}`), 0600))
+			briquettes, err := New(Config{Command: binary, PassEnv: []string{"CLAUDE_TRACE", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "CLAUDE_CODE_EFFORT_LEVEL"}})
 			require.NoError(t, err)
-			answer, err := briquettes.Run(context.Background(), Request{Repo: checkout, SessionDir: session, Runtime: r, ReadOnly: true})
+			answer, err := briquettes.Run(context.Background(), Request{Repo: checkout, SessionDir: session, Runtime: r})
 			require.NoError(t, err)
 			require.Equal(t, "done", answer)
 			args, err := os.ReadFile(trace)
@@ -101,7 +99,7 @@ done
 grep -q "\"model\":\"$model\"" "$settings" || exit 40
 printf '{"type":"result","is_error":false,"result":"%s|%s"}\n' "$HOME" "$model"
 `)
-	briquettes, err := New(Config{Backend: "claude", Command: binary, Model: "legacy"})
+	briquettes, err := New(Config{Command: binary})
 	require.NoError(t, err)
 	type outcome struct {
 		answer string
@@ -130,7 +128,8 @@ printf '{"type":"result","is_error":false,"result":"%s|%s"}\n' "$HOME" "$model"
 	}
 	require.True(t, seen["first-model"])
 	require.True(t, seen["second-model"])
-	require.Equal(t, "legacy", briquettes.config.Model)
+	require.Nil(t, briquettes.runtime)
+	require.Empty(t, briquettes.apiKey)
 }
 
 func TestClaudeMissingCredentialsNeverLaunchCLI(t *testing.T) {
@@ -144,7 +143,7 @@ func TestClaudeMissingCredentialsNeverLaunchCLI(t *testing.T) {
 			binary := script(t, `touch "$LAUNCH_TRACE"`)
 			r := runtimeFixture()
 			r.Harness = "claude"
-			briquettes, _ := New(Config{Backend: "claude", Command: binary, PassEnv: []string{"LAUNCH_TRACE"}})
+			briquettes, _ := New(Config{Command: binary, PassEnv: []string{"LAUNCH_TRACE"}})
 			_, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Runtime: r})
 			require.ErrorContains(t, err, missing)
 			_, err = os.Stat(trace)

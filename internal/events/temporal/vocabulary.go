@@ -5,9 +5,11 @@ const (
 	// SourceFormat identifies retained Temporal history originals.
 	SourceFormat = "temporal.history"
 	// SourceVersion identifies the retained Temporal source payload format version.
-	SourceVersion             = "1"
-	transformVersion          = 2
-	firstHistoryEventID int64 = 1
+	SourceVersion                   = "1"
+	transformVersion                = 2
+	firstHistoryEventID       int64 = 1
+	sessionCreationActivity         = "internalSessionCreationActivity"
+	sessionCompletionActivity       = "internalSessionCompletionActivity"
 	// ExecutionStarted identifies the normalized execution started event derived from Temporal.
 	ExecutionStarted = "execution.started"
 	// ExecutionCompleted identifies the normalized execution completed event derived from Temporal.

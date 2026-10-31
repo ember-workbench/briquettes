@@ -13,7 +13,7 @@ import (
 
 // Descriptor declares the typed pull request reconciliation inputs, outputs and completion evidence.
 func Descriptor() steps.Descriptor {
-	return steps.Descriptor{Phases: activityPhases(), Operation: Operation, Contract: steps.Contract{Inputs: map[string]steps.Field{"candidate": {Type: candidateType}, "base_branch": {Type: steps.String}, "title": {Type: steps.String}, "body": {Type: steps.String}}, Outputs: map[string]steps.ValueType{"url": steps.String}, Outcomes: []string{OutcomeCompleted}}, Input: func(inv steps.Invocation, fields map[string]json.RawMessage) (any, error) {
+	return steps.Descriptor{Phases: activityPhases(), Type: Type, Contract: steps.Contract{Inputs: map[string]steps.Field{"candidate": {Type: candidateType}, "base_branch": {Type: steps.String}, "title": {Type: steps.String}, "body": {Type: steps.String}}, Outputs: map[string]steps.ValueType{"url": steps.String}, Outcomes: []string{OutcomeCompleted}}, Input: func(inv steps.Invocation, fields map[string]json.RawMessage) (any, error) {
 		var input Input
 		data, err := json.Marshal(fields)
 		if err != nil {

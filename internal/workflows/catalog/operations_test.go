@@ -18,8 +18,8 @@ func literal(v any) stepcontract.Binding {
 	return stepcontract.Binding{Value: b}
 }
 func TestCodeInputsDeclareGitSource(t *testing.T) {
-	workers := map[string]definition.WorkerDescriptor{"coder": {WorkspaceOwner: "coder", Operations: []string{"agent.run"}}}
-	step := definition.Step{ID: "implement", Operation: "agent.run", Worker: "coder", With: map[string]stepcontract.Binding{"result_contract": literal("implementation"), "task_title": literal("work"), "repository": literal("https://github.com/a/b.git"), "base_branch": literal("main"), "working_branch": literal("feature")}, Routes: map[string]string{"completed": "end:done"}}
+	workers := map[string]definition.WorkerDescriptor{"coder": {WorkspaceGroup: "coder", Operations: []string{"agent.implement", "agent.review", "agent.report"}}}
+	step := definition.Step{ID: "implement", Type: "agent.implement", Agent: "implementer", Workspace: "files", Worker: "coder", With: map[string]stepcontract.Binding{"task_title": literal("work"), "repository": literal("https://github.com/a/b.git"), "base_branch": literal("main"), "working_branch": literal("feature")}, Routes: map[string]string{"completed": "end:done"}}
 	require.NoError(t, definition.ValidateStep(step, workers, testRegistry(t)))
 	step.With["candidate"] = literal(codevisit.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "000000000000000000000000000000000000000a", Commit: "000000000000000000000000000000000000000b", WorkingBranch: "feature"})
 	require.NoError(t, definition.ValidateStep(step, workers, testRegistry(t)))
@@ -32,7 +32,8 @@ func TestCodeInputsDeclareGitSource(t *testing.T) {
 		require.Error(t, definition.ValidateStep(step, workers, testRegistry(t)))
 		step.With[field] = saved
 	}
-	step.With = map[string]stepcontract.Binding{"result_contract": literal("review"), "task_title": literal("review"), "candidate": literal(codevisit.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "000000000000000000000000000000000000000a", Commit: "000000000000000000000000000000000000000b", WorkingBranch: "feature"})}
+	step.Type = "agent.review"
+	step.With = map[string]stepcontract.Binding{"task_title": literal("review"), "candidate": literal(codevisit.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "000000000000000000000000000000000000000a", Commit: "000000000000000000000000000000000000000b", WorkingBranch: "feature"})}
 	step.Routes = map[string]string{"approved": "end:done", "changes_requested": "end:done"}
 	require.NoError(t, definition.ValidateStep(step, workers, testRegistry(t)))
 	delete(step.With, "candidate")
@@ -40,27 +41,27 @@ func TestCodeInputsDeclareGitSource(t *testing.T) {
 }
 
 func TestAgentInstructionsAreOptional(t *testing.T) {
-	for _, kind := range []string{"implementation", "review", "report"} {
+	for _, kind := range []string{"agent.implement", "agent.review", "agent.report"} {
 		for _, inline := range []string{"", "Follow project guidance"} {
 			t.Run(kind+fmt.Sprint(inline), func(t *testing.T) {
-				step := definition.Step{Worker: "worker", Operation: "agent.run", With: map[string]stepcontract.Binding{
-					"result_contract": literal(kind), "task_title": literal("task_title"),
+				step := definition.Step{Worker: "worker", Type: kind, Agent: "test-agent", Workspace: "files", With: map[string]stepcontract.Binding{
+					"task_title": literal("task_title"),
 				}, Routes: map[string]string{"completed": "end:done"}}
-				if kind != "report" {
-					if kind == "implementation" {
+				if kind != "agent.report" {
+					if kind == "agent.implement" {
 						step.With["repository"] = literal("https://github.com/a/b.git")
 						step.With["base_branch"] = literal("main")
 						step.With["working_branch"] = literal("feature")
 					}
 				}
-				if kind == "review" {
+				if kind == "agent.review" {
 					step.With["candidate"] = literal(codevisit.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "000000000000000000000000000000000000000a", Commit: "000000000000000000000000000000000000000b", WorkingBranch: "feature"})
 					step.Routes = map[string]string{"approved": "end:done", "changes_requested": "end:done"}
 				}
 				if inline != "" {
 					step.With["instructions"] = literal(inline)
 				}
-				workers := map[string]definition.WorkerDescriptor{"worker": {WorkspaceOwner: "files", Operations: []string{"agent.run"}}}
+				workers := map[string]definition.WorkerDescriptor{"worker": {WorkspaceGroup: "files", Operations: []string{"agent.implement", "agent.review", "agent.report"}}}
 				require.NoError(t, definition.ValidateStep(step, workers, testRegistry(t)))
 
 			})
@@ -70,7 +71,7 @@ func TestAgentInstructionsAreOptional(t *testing.T) {
 
 func TestCIRejectsRemovedSelectionFields(t *testing.T) {
 	workers := map[string]definition.WorkerDescriptor{"github": {Operations: []string{"github.ci.inspect"}}}
-	step := definition.Step{Worker: "github", Operation: "github.ci.inspect", With: map[string]stepcontract.Binding{"candidate": literal(codevisit.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "000000000000000000000000000000000000000a", Commit: "000000000000000000000000000000000000000b", WorkingBranch: "feature"})}, Routes: map[string]string{"passed": "end:done", "failed": "end:done", "pending": "end:done"}}
+	step := definition.Step{Worker: "github", Type: "github.ci.inspect", With: map[string]stepcontract.Binding{"candidate": literal(codevisit.CandidateRef{Repository: "https://github.com/a/b.git", BaseCommit: "000000000000000000000000000000000000000a", Commit: "000000000000000000000000000000000000000b", WorkingBranch: "feature"})}, Routes: map[string]string{"passed": "end:done", "failed": "end:done", "pending": "end:done"}}
 	require.NoError(t, definition.ValidateStep(step, workers, testRegistry(t)))
 	for k, v := range map[string]any{"workflow": "ci.yml", "event": "push", "required_jobs": []string{"test"}} {
 		step.With[k] = literal(v)

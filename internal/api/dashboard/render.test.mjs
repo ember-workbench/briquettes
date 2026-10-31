@@ -154,9 +154,9 @@ test('activity groups attempts, sessions and pending work by opaque visit and pr
  state.detail={execution:{execution_id:'job-1'},observation_status:'collecting',current_visit_id:'second',visits:[
   {id:'first',step_id:'implement',visit:1,state:'completed'},
   {id:'second',step_id:'implement',visit:1,state:'running'},
- ],attempts:[{id:'a',visit_id:'second',operation:'agent.run',phase:'run',attempt:2,state:'running',worker_observed:true}],
+ ],attempts:[{id:'a',visit_id:'second',operation:'agent.implement',phase:'run',attempt:2,state:'running',worker_observed:true}],
  sessions:[{id:'retry',visit_id:'second',state:'running',capture_status:'capturing',model:{requested_model:'<script>model</script>'}}],
- pending_operations:[{visit_id:'second',operation:'agent.run',phase:'finalize',attempt:2,state:'queued',observed_at:'2026-10-29T00:00:00Z'}]};
+ pending_operations:[{visit_id:'second',operation:'agent.implement',phase:'finalize',attempt:2,state:'queued',observed_at:'2026-10-29T00:00:00Z'}]};
  paint();
  assert.equal(activity.children[0].children.length,1,'unrelated visit has no retry evidence');
  const lines=activity.children[1].children.map(n=>n.textContent);

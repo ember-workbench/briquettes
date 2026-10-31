@@ -47,7 +47,7 @@ func (c *Catalog) ResolveSubmission(executionID, repositoryID, workflowID string
 	}
 	for i := range d.Steps {
 		if text, exists := binding.Instructions[d.Steps[i].ID]; exists {
-			descriptor, err := c.registry.Resolve(d.Steps[i].Operation, d.Steps[i].With)
+			descriptor, err := c.registry.Resolve(d.Steps[i].Type)
 			if err != nil {
 				return empty, err
 			}

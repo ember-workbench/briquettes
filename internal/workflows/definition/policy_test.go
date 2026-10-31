@@ -16,12 +16,12 @@ func TestEffectivePolicyOwnership(t *testing.T) {
 }
 
 func TestMissingEffectiveLimitDestination(t *testing.T) {
-	_, err := Parse([]byte("schema_version: 1\nname: test\nstart: a\noutcomes: [changes_requested]\nsteps:\n- id: a\n  operation: custom\n  worker: worker\n  routes: {completed: 'end:changes_requested'}\n"))
+	_, err := Parse([]byte("schema_version: 1\nname: test\nstart: a\noutcomes: [changes_requested]\nsteps:\n- id: a\n  type: custom\n  worker: worker\n  routes: {completed: 'end:changes_requested'}\n"))
 	require.Error(t, err)
 }
 
 func TestNonCIPollOutcome(t *testing.T) {
-	d, err := Parse([]byte("schema_version: 1\nname: approval\nstart: a\noutcomes: [done]\ndefaults: {on_limit: 'end:done'}\nsteps:\n- id: a\n  operation: custom\n  worker: worker\n  poll: {outcome: awaiting_approval, interval: 1s, timeout: 1m}\n  routes: {completed: 'end:done'}\n"))
+	d, err := Parse([]byte("schema_version: 1\nname: approval\nstart: a\noutcomes: [done]\ndefaults: {on_limit: 'end:done'}\nsteps:\n- id: a\n  type: custom\n  worker: worker\n  poll: {outcome: awaiting_approval, interval: 1s, timeout: 1m}\n  routes: {completed: 'end:done'}\n"))
 	require.NoError(t, err)
 	require.Equal(t, "awaiting_approval", d.Steps[0].Poll.Outcome)
 }

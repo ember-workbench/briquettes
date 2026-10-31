@@ -10,25 +10,9 @@ import (
 
 func configuredCatalog(t *testing.T) string {
 	t.Helper()
-	text := catalogFixture(t)
-	text = strings.Replace(text, "  coder:\n", `  coder:
-    agent:
-      harness: codex
-      provider: gateway
-      model: coder-model
-      reasoning_effort: medium
-      tools: {trollee: [ListIssues]}
-`, 1)
-	text = strings.Replace(text, "  reviewer:\n", `  reviewer:
-    agent:
-      harness: codex
-      provider: gateway
-      model: reviewer-model
-      tools: {}
-`, 1)
+	text := strings.ReplaceAll(catalogFixture(t), "type: mock", "type: codex")
+	text = strings.Replace(text, "  standard:\n    type: codex\n", "  standard:\n    type: codex\n    tools: {trollee: [ListIssues]}\n", 1)
 	return text + `
-model_providers:
-  gateway: {url: 'https://gateway.example/v1', api_key_env: MODEL_KEY}
 mcp_servers:
   trollee:
     url: https://gateway.example/mcp/trollee
@@ -52,7 +36,7 @@ func TestAgentSettingsResolveAndFreeze(t *testing.T) {
 	require.Empty(t, e.AgentSettings["review"].MCPServers)
 	// Detached catalog worker metadata and snapshots must not mutate later resolutions.
 	workers := c.Workers()
-	workers["coder"].Agent.Tools["trollee"][0] = "GetIssue"
+	workers["coder"] = workers["reviewer"]
 	coder.MCPServers["trollee"].Tools[0] = "GetIssue"
 	again, err := c.ResolveSubmission("job", "homelab", "software-change", inputs)
 	require.NoError(t, err)
@@ -63,7 +47,7 @@ func TestAgentSettingsResolveAndFreeze(t *testing.T) {
 func TestAgentOverridesReplaceToolsAndChangeDigest(t *testing.T) {
 	inputs := map[string]string{"task_title": "task", "working_branch": "feat/task"}
 	var digests []string
-	for _, override := range []string{"", "    agent: {model: step-model, reasoning_effort: high, tools: {}}\n", "    agent: {tools: {trollee: [GetIssue]}}\n"} {
+	for _, override := range []string{"", "    agent_overrides: {model: step-model, reasoning_effort: high, tools: {}}\n", "    agent_overrides: {tools: {trollee: [GetIssue]}}\n"} {
 		c, err := loadTestCatalog(t, configuredCatalog(t), strings.Replace(workflowFixture(t), "  - id: implement\n", "  - id: implement\n"+override, 1))
 		require.NoError(t, err)
 		e, err := c.ResolveSubmission("job", "homelab", "software-change", inputs)
@@ -90,7 +74,7 @@ func TestInvalidAgentConfigurationRejectedAtStartup(t *testing.T) {
 		{"unknown provider", "provider: gateway", "provider: missing"},
 		{"unknown server", "tools: {trollee: [ListIssues]}", "tools: {missing: [ListIssues]}"},
 		{"unknown default tool", "tools: {trollee: [ListIssues]}", "tools: {trollee: [DeleteIssue]}"},
-		{"unsupported harness", "harness: codex", "harness: unknown"},
+		{"unsupported harness", "type: codex", "type: unknown"},
 		{"invalid effort", "reasoning_effort: medium", "reasoning_effort: turbo"},
 		{"credential URL", "https://gateway.example/v1", "https://user:secret@gateway.example/v1"},
 		{"service credential", "api_key_env: MODEL_KEY", "api_key_env: API_SERVICE_TOKEN"},
@@ -102,12 +86,12 @@ func TestInvalidAgentConfigurationRejectedAtStartup(t *testing.T) {
 		})
 	}
 	for _, override := range []string{
-		"agent: {tools: {trollee: [DeleteIssue]}}", "agent: {reasoning_effort: turbo}",
+		"agent_overrides: {tools: {trollee: [DeleteIssue]}}", "agent_overrides: {reasoning_effort: turbo}",
 	} {
 		_, err := loadTestCatalog(t, configuredCatalog(t), strings.Replace(workflowFixture(t), "  - id: implement\n", "  - id: implement\n    "+override+"\n", 1))
 		require.Error(t, err)
 	}
-	_, err := loadTestCatalog(t, configuredCatalog(t), strings.Replace(workflowFixture(t), "  - id: checks\n", "  - id: checks\n    agent: {model: wrong}\n", 1))
+	_, err := loadTestCatalog(t, configuredCatalog(t), strings.Replace(workflowFixture(t), "  - id: checks\n", "  - id: checks\n    agent_overrides: {model: wrong}\n", 1))
 	require.Error(t, err)
 }
 
@@ -129,4 +113,34 @@ func TestDefaultFactoryFreezesRoleSettings(t *testing.T) {
 	require.Equal(t, "gpt-6.1-sol", reviewer.Model)
 	require.Equal(t, "medium", reviewer.ReasoningEffort)
 	require.Empty(t, reviewer.MCPServers)
+}
+
+func TestDefaultFactoryOffersClaudeAgent(t *testing.T) {
+	c, err := Load("../../../config/factory.yaml", "../../../config/workflow-templates", testRegistry(t))
+	require.NoError(t, err)
+	d, ok := c.Template("software-change")
+	require.True(t, ok)
+	for i := range d.Steps {
+		if d.Steps[i].ID == "implement" {
+			d.Steps[i].Agent = "claude-implementer"
+		}
+	}
+	c.workflows["software-change"] = d
+	snapshot, err := c.ResolveSubmission("claude-job", "briquettes-demo", "software-change", map[string]string{
+		"task_title": "Use the Claude example", "working_branch": "feat/claude-example",
+	})
+	require.NoError(t, err)
+	runtime := snapshot.AgentSettings["implement"]
+	require.Equal(t, "claude", runtime.Harness)
+	require.Equal(t, "claude-development", runtime.HarnessName)
+	require.Equal(t, "glm-5.3", runtime.Model)
+	require.Equal(t, "medium", runtime.ReasoningEffort)
+	require.Equal(t, "https://service-01.example.invalid/llm/ollama", runtime.Provider.URL)
+	require.Equal(t, "ANTHROPIC_AUTH_TOKEN", runtime.Provider.APIKeyEnv)
+	require.NotNil(t, runtime.Claude)
+	require.Equal(t, []string{"default"}, runtime.Claude.Tools)
+	require.Equal(t, "bypassPermissions", runtime.Claude.PermissionMode)
+	require.Nil(t, runtime.Codex)
+	require.Empty(t, runtime.MCPServers)
+	require.NotEmpty(t, runtime.Instructions)
 }

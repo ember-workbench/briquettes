@@ -7,12 +7,16 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"go.temporal.io/sdk/activity"
 
 	"github.com/ember-workbench/briquettes/internal/agent"
 	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
+	"github.com/ember-workbench/briquettes/internal/agent/sessions"
+	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/capture"
 	"github.com/ember-workbench/briquettes/internal/events"
 	"github.com/ember-workbench/briquettes/internal/logging"
@@ -35,18 +39,43 @@ type Briquettes struct {
 
 const invocationLogPattern = ".invoke-%s-%d-"
 const heartbeatInterval = 10 * time.Second
+const conversationsDirectory = "conversations"
 
 // Call supplies invocation identity, capture context and the owner's prompt/schema.
 type Call struct {
-	Invocation steps.Invocation
-	Runtime    *agentconfig.Runtime
-	Input      any
-	Prompt     string
-	Schema     []byte
+	Invocation   steps.Invocation
+	Runtime      *agentconfig.Runtime
+	Input        any
+	Prompt       string
+	Schema       []byte
+	Conversation string
 }
 
 // Invoke captures one agent call and applies acceptance while the caller retains its lease.
 func (a *Briquettes) Invoke(ctx context.Context, lease *workspace.Lease, call Call, accept func(string) error) error {
+	if call.Conversation != "" && call.Conversation != sessions.Fresh && call.Conversation != sessions.Resume {
+		return fmt.Errorf("invalid conversation mode %q", call.Conversation)
+	}
+	if call.Runtime != nil && strings.TrimSpace(call.Runtime.Instructions) != "" {
+		call.Prompt = "Agent instructions:\n" + call.Runtime.Instructions + "\n\n" + call.Prompt
+	}
+	var conversation *sessions.Conversation
+	if call.Conversation == sessions.Resume {
+		if !steps.ValidID(call.Invocation.StepID) || call.Invocation.Visit < 1 {
+			return fmt.Errorf("invalid conversation invocation")
+		}
+		identity, err := artifact.InputDigest(struct {
+			Runtime *agentconfig.Runtime `json:"runtime"`
+			Schema  json.RawMessage      `json:"schema"`
+		}{call.Runtime, call.Schema})
+		if err != nil {
+			return err
+		}
+		conversation, err = sessions.Open(ctx, filepath.Join(lease.Dir(), conversationsDirectory, call.Invocation.StepID), identity, call.Invocation.Visit == 1)
+		if err != nil {
+			return err
+		}
+	}
 	logs, err := os.MkdirTemp(lease.Dir(), fmt.Sprintf(invocationLogPattern, call.Invocation.StepID, call.Invocation.Visit))
 	if err != nil {
 		return err
@@ -86,6 +115,15 @@ func (a *Briquettes) Invoke(ctx context.Context, lease *workspace.Lease, call Ca
 	observerRequest.Stderr = logging.NewStreamWriter(ctx, a.StderrLogger, events.StreamStderr)
 	if a.Executor == nil {
 		return fmt.Errorf("agent executor is not configured")
+	}
+	if conversation != nil {
+		observerRequest.Continuation = &agent.Continuation{
+			Home:     conversation.Home(),
+			NativeID: conversation.NativeID(),
+			RecordNativeID: func(id string) error {
+				return conversation.RecordNativeID(ctx, id)
+			},
+		}
 	}
 	response, runErr := a.Executor.Invoke(ctx, observerRequest)
 	if observation != nil && (response != "" || runErr == nil) {

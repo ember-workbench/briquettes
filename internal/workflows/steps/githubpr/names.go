@@ -1,8 +1,8 @@
 package githubpr
 
 const (
-	// Operation creates or reconciles a candidate pull request.
-	Operation = "github.pr.create"
+	// Type creates or reconciles a candidate pull request.
+	Type = "github.pr.create"
 	// ActivityName is the registered Temporal wire name for this step's activity.
 	ActivityName = "CreateGitHubPRV1"
 )

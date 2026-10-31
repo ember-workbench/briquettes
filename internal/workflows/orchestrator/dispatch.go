@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -14,12 +15,12 @@ import (
 
 // executeStep fixes bindings for one visit, delegates effects to its owner and
 // handles only declared polling policy. It knows no concrete step or activity.
-func (o *Orchestrator) executeStep(ctx workflow.Context, step definition.Step, policy definition.StepPolicy, inv steps.Invocation, state steps.BindingState, worker definition.WorkerDescriptor, runtime *agentconfig.Runtime) (steps.Result, error) {
-	descriptor, input, err := definition.BuildInput(step.Operation, step.With, inv, state, o.registry)
+func (o *Orchestrator) executeStep(ctx workflow.Context, step definition.Step, policy definition.StepPolicy, inv steps.Invocation, state steps.BindingState, worker definition.WorkerDescriptor, runtime *agentconfig.Runtime, localWorkspaces []string) (steps.Result, error) {
+	descriptor, input, err := definition.BuildInput(step.Type, step.With, inv, state, o.registry)
 	if err != nil {
 		return steps.Result{}, err
 	}
-	executor := o.executors[descriptor.Key()]
+	executor := o.executors[descriptor.Type]
 	if executor == nil {
 		return steps.Result{}, fmt.Errorf("step %s has no registered executor", step.ID)
 	}
@@ -46,7 +47,10 @@ func (o *Orchestrator) executeStep(ctx workflow.Context, step definition.Step, p
 		deadline = workflow.Now(ctx).Add(wait)
 	}
 	for poll := 1; ; poll++ {
-		request := steps.ExecutionRequest{Invocation: inv, Input: input, Queue: worker.Queue, WorkspaceOwner: worker.WorkspaceOwner, Timeout: timeout, ScheduleTimeout: schedule, Attempts: policy.Attempts, Runtime: runtime, ActivityID: steps.ActivityID(inv, strconv.Itoa(poll))}
+		request := steps.ExecutionRequest{Invocation: inv, Input: input, Queue: worker.Queue, WorkspaceGroup: worker.WorkspaceGroup, Timeout: timeout, ScheduleTimeout: schedule, Attempts: policy.Attempts, Runtime: runtime, ActivityID: steps.ActivityID(inv, strconv.Itoa(poll))}
+		request.WorkspaceName = step.Workspace
+		request.Conversation = step.Conversation
+		request.LocalWorkspaces = slices.Clone(localWorkspaces)
 		if !deadline.IsZero() {
 			remaining := deadline.Sub(workflow.Now(ctx))
 			if remaining <= 0 {

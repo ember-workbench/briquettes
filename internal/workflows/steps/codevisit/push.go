@@ -58,6 +58,6 @@ func (c *Client) push(ctx context.Context, input PushInput, lease *workspace.Lea
 	if err := saveJSON(statePath(repo), state); err != nil {
 		return result, err
 	}
-	result = PushResult{Outcome: OutcomeCompleted, Repository: state.Repository, WorkingBranch: state.WorkingBranch, Commit: input.Candidate.Commit}
+	result = PushResult{Outcome: OutcomeCompleted, Candidate: input.Candidate, Workspace: input.Workspace}
 	return result, nil
 }

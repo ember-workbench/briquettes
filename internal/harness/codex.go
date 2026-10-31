@@ -6,25 +6,18 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
-
-	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 )
 
 const (
-	codexCommand               = "codex"
-	codexTempPattern           = "factory-codex-"
-	codexAnswerFile            = "answer.json"
-	codexSchemaFile            = "review-schema.json"
-	codexSandboxFullAccess     = agentconfig.CodexSandboxFullAccess
-	codexSandboxReadOnly       = agentconfig.CodexSandboxReadOnly
-	codexSandboxWorkspaceWrite = agentconfig.CodexSandboxWorkspaceWrite
-	codexMultiAgentFeature     = "multi_agent"
-	codexProviderID            = "factory_gateway"
-	codexProviderPrefix        = "model_providers." + codexProviderID + "."
+	codexCommand           = "codex"
+	codexTempPattern       = "factory-codex-"
+	codexAnswerFile        = "answer.json"
+	codexSchemaFile        = "review-schema.json"
+	codexMultiAgentFeature = "multi_agent"
+	codexProviderID        = "factory_gateway"
 )
 
-func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, reviewing bool) (string, error) {
+func (briquettes *Briquettes) runCodex(ctx context.Context, request Request) (string, error) {
 	// Codex writes its final answer to a file. Keep protocol output and the
 	// review schema outside the repository being edited or inspected.
 	scratch, err := os.MkdirTemp("", codexTempPattern)
@@ -34,12 +27,8 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 	defer os.RemoveAll(scratch)
 
 	answerPath := filepath.Join(scratch, codexAnswerFile)
-	approval := agentconfig.CodexApprovalNever
-	sandbox := briquettes.codexSandbox(reviewing)
-	if request.Runtime != nil {
-		policy := request.Runtime.Codex.WithDefaults()
-		approval, sandbox = policy.ApprovalPolicy, policy.SandboxMode
-	}
+	policy := request.Runtime.Codex.WithDefaults()
+	approval, sandbox := policy.ApprovalPolicy, policy.SandboxMode
 	args := []string{
 		"-a", approval,
 		"exec",
@@ -48,16 +37,20 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 		"--sandbox", sandbox,
 		"--output-last-message", answerPath,
 	}
-	if request.Runtime != nil {
-		policy := request.Runtime.Codex.WithDefaults()
-		featureFlag := "--disable"
-		if *policy.MultiAgent {
-			featureFlag = "--enable"
+	if request.ResumeID != "" {
+		args = []string{
+			"-a", approval,
+			"-c", "sandbox_mode=" + strconv.Quote(sandbox),
+			"exec", "resume", "--json",
+			"--output-last-message", answerPath,
 		}
-		// Explicit CLI selection wins over configuration in a trusted checkout.
-		args = append(args, featureFlag, codexMultiAgentFeature)
 	}
-	args = append(args, briquettes.codexProviderArgs()...)
+	featureFlag := "--disable"
+	if *policy.MultiAgent {
+		featureFlag = "--enable"
+	}
+	// Explicit CLI selection wins over configuration in a trusted checkout.
+	args = append(args, featureFlag, codexMultiAgentFeature)
 
 	schema := request.ResultSchema
 	if len(schema) > 0 {
@@ -67,11 +60,11 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 		}
 		args = append(args, "--output-schema", schemaPath)
 	}
-	if briquettes.config.Model != "" {
-		args = append(args, "--model", briquettes.config.Model)
-	}
 
 	// '-' reads the task from stdin. Task text is never parsed as CLI options.
+	if request.ResumeID != "" {
+		args = append(args, request.ResumeID)
+	}
 	args = append(args, "-")
 	processErr := briquettes.execute(ctx, request, codexCommand, args)
 	answer, err := os.ReadFile(answerPath)
@@ -82,36 +75,4 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request, rev
 		return "", fmt.Errorf("read Codex final response: %w", err)
 	}
 	return string(answer), nil
-}
-
-func (briquettes *Briquettes) codexSandbox(reviewing bool) string {
-	// Docker is the outer boundary in the default demo. This is appropriate for
-	// trusted local jobs, not mutually untrusted tenants sharing one worker.
-	if briquettes.config.ExternalSandbox {
-		return codexSandboxFullAccess
-	}
-	if reviewing {
-		return codexSandboxReadOnly
-	}
-	return codexSandboxWorkspaceWrite
-}
-
-func (briquettes *Briquettes) codexProviderArgs() []string {
-	baseURL := strings.TrimRight(briquettes.config.BaseURL, "/")
-	if baseURL == "" {
-		return nil
-	}
-
-	// Select a provider explicitly. Merely exporting OPENAI_BASE_URL allowed
-	// this Codex version to use its built-in OpenAI endpoint and auth instead.
-	return []string{
-		"-c", "model_provider=" + strconv.Quote(codexProviderID),
-		"-c", codexProviderPrefix + `name="Factory gateway"`,
-		"-c", codexProviderPrefix + "base_url=" + strconv.Quote(baseURL),
-		"-c", codexProviderPrefix + `wire_api="responses"`,
-		"-c", codexProviderPrefix + "env_key=" + strconv.Quote(EnvCodexAPIKey),
-		"-c", codexProviderPrefix + "requires_openai_auth=false",
-		"-c", codexProviderPrefix + "supports_websockets=false",
-		"-c", `web_search="disabled"`,
-	}
 }

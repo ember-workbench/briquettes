@@ -52,9 +52,6 @@ func writeClaudeJSON(path string, value any) error {
 }
 
 func claudeRuntimeArgs(request Request) []string {
-	if request.Runtime == nil {
-		return nil
-	}
 	args := []string{"--setting-sources", "", "--settings", filepath.Join(request.SessionDir, claudeSettingsFile), "--strict-mcp-config", "--mcp-config", filepath.Join(request.SessionDir, claudeMCPFile)}
 	if request.Runtime.ReasoningEffort != "" {
 		args = append(args, "--effort", request.Runtime.ReasoningEffort)

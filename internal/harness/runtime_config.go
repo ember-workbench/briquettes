@@ -11,33 +11,28 @@ import (
 	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 )
 
-// configuredBriquettes makes a request-local copy. Legacy native settings and
-// model/provider flags cannot compete with a frozen runtime configuration.
+// configuredBriquettes resolves request-local credentials without mutating shared
+// process wiring or the frozen runtime.
 func (briquettes *Briquettes) configuredBriquettes(runtime *agentconfig.Runtime) (*Briquettes, error) {
 	if err := runtime.Validate(); err != nil {
 		return nil, err
 	}
-	if briquettes.config.Backend != BackendMock && briquettes.config.Backend != runtime.Harness {
-		return nil, fmt.Errorf("agent runtime harness %q does not match worker harness %q", runtime.Harness, briquettes.config.Backend)
-	}
 	local := *briquettes
-	local.config = briquettes.config
-	local.config.NativeConfigDir, local.config.Model, local.config.BaseURL = "", "", ""
-	local.config.KeyVariable = runtime.Provider.APIKeyEnv
-	local.config.APIKey = os.Getenv(runtime.Provider.APIKeyEnv)
-	if runtime.Harness == BackendClaude {
-		local.config.Model = runtime.Model
-		local.config.BaseURL = runtime.Provider.URL
-		local.config.KeyVariable = EnvClaudeAuthToken
-		local.config.runtimeConfigured = true
+	local.runtime = runtime
+	if local.backend != BackendMock {
+		local.backend = runtime.Harness
 	}
+	if local.backend == BackendMock && local.config.MockResponse == nil {
+		return nil, fmt.Errorf("mock responder is not configured")
+	}
+	local.apiKey = os.Getenv(runtime.Provider.APIKeyEnv)
 	local.config.PassEnv = slices.Clone(briquettes.config.PassEnv)
-	if local.config.Backend != BackendMock && local.config.APIKey == "" {
+	if local.backend != BackendMock && local.apiKey == "" {
 		return nil, fmt.Errorf("missing model credential %s", runtime.Provider.APIKeyEnv)
 	}
 	for _, server := range runtime.MCPServers {
 		if server.BearerTokenEnv != "" {
-			if local.config.Backend != BackendMock && os.Getenv(server.BearerTokenEnv) == "" {
+			if local.backend != BackendMock && os.Getenv(server.BearerTokenEnv) == "" {
 				return nil, fmt.Errorf("missing MCP credential %s", server.BearerTokenEnv)
 			}
 			local.config.PassEnv = append(local.config.PassEnv, server.BearerTokenEnv)

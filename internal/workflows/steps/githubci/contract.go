@@ -12,7 +12,7 @@ import (
 // Descriptor declares the typed exact-commit CI inspection inputs, outputs and completion evidence.
 func Descriptor() steps.Descriptor {
 	candidate := candidateType
-	return steps.Descriptor{OutcomeState: outcomeState, Phases: activityPhases(), Operation: Operation, Contract: steps.Contract{Inputs: map[string]steps.Field{"candidate": {Type: candidate}}, Outputs: map[string]steps.ValueType{"candidate": candidate, "checks": CheckReportType, "feedback": steps.String}, Outcomes: []string{OutcomePending, OutcomePassed, OutcomeFailed}}, Input: func(inv steps.Invocation, fields map[string]json.RawMessage) (any, error) {
+	return steps.Descriptor{OutcomeState: outcomeState, Phases: activityPhases(), Type: Type, Contract: steps.Contract{Inputs: map[string]steps.Field{"candidate": {Type: candidate}}, Outputs: map[string]steps.ValueType{"candidate": candidate, "checks": CheckReportType, "feedback": steps.String}, Outcomes: []string{OutcomePending, OutcomePassed, OutcomeFailed}}, Input: func(inv steps.Invocation, fields map[string]json.RawMessage) (any, error) {
 		var input Input
 		data, err := json.Marshal(fields)
 		if err != nil {

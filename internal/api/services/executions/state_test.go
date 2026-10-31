@@ -74,10 +74,8 @@ func progressAndPendingDetail() Detail {
 		TemporalExecutions: []events.TemporalExecution{{ID: "current"}},
 		Sessions: []events.Session{
 			{
-				ID: "session",
-				Correlation: events.Correlation{
-					TemporalExecutionID: "current", StepID: "implement", Visit: 1,
-				},
+				ID:                  "session",
+				TemporalExecutionID: "current", StepID: "implement", Visit: 1,
 			},
 		},
 		PendingOperations: map[string]*[]PendingOperation{"current": &pending},

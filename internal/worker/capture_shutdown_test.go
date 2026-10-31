@@ -26,7 +26,7 @@ func TestWorkerShutdownJoinsActiveCaptureBeforeOutboxClose(t *testing.T) {
 	box, err := capture.OpenOutbox(directory, 1048576)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = box.Close() })
-	factory := capture.NewFactory(box, events.Model{Backend: "mock", SelectionPolicy: "unknown"})
+	factory := capture.NewFactory(box, events.Model{Backend: "mock", SelectionPolicy: "unknown"}, nil)
 	lifecycle := newActivityLifecycle()
 	entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once

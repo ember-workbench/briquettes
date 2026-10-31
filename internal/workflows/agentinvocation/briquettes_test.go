@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/agent"
+	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
@@ -22,7 +23,7 @@ func TestBriquettesUsesSuppliedContractWithoutTaskFields(t *testing.T) {
 	manager, err := workspace.New(t.TempDir(), "measurements")
 	require.NoError(t, err)
 	inv := steps.Invocation{ExecutionID: "example", StepID: "measure", Visit: 1, WorkerID: "worker", WorkerRevision: "1", WorkflowDigest: "snapshot"}
-	lease, err := manager.Acquire(context.Background(), workspace.For(inv, manager.Owner()))
+	lease, err := manager.Acquire(context.Background(), workspace.For(inv, manager.Group(), "working"))
 	require.NoError(t, err)
 	defer lease.Close()
 	schema := []byte(`{"type":"number"}`)
@@ -41,4 +42,26 @@ func TestBriquettesUsesSuppliedContractWithoutTaskFields(t *testing.T) {
 	})
 	require.True(t, accepted)
 	require.ErrorIs(t, err, rejected)
+}
+
+func TestBriquettesComposesReusableInstructionsWithTypedTask(t *testing.T) {
+	manager, err := workspace.New(t.TempDir(), "development")
+	require.NoError(t, err)
+	inv := steps.Invocation{ExecutionID: "job", StepID: "implement", Visit: 1, WorkerID: "development"}
+	lease, err := manager.Acquire(context.Background(), workspace.For(inv, manager.Group(), "working"))
+	require.NoError(t, err)
+	defer lease.Close()
+	briquettes := Briquettes{Executor: suppliedInvocation(func(_ context.Context, request agent.Request) (string, error) {
+		require.Contains(t, request.Prompt, "Agent instructions:\nPrefer focused changes.")
+		require.Contains(t, request.Prompt, "Typed task: fix the parser. Leave changes uncommitted.")
+		require.Equal(t, []byte(`{"type":"number"}`), request.Schema)
+		return "1", nil
+	})}
+	err = briquettes.Invoke(context.Background(), lease, Call{
+		Invocation: inv,
+		Runtime:    &agentconfig.Runtime{Instructions: "Prefer focused changes."},
+		Prompt:     "Typed task: fix the parser. Leave changes uncommitted.",
+		Schema:     []byte(`{"type":"number"}`),
+	}, func(string) error { return nil })
+	require.NoError(t, err)
 }

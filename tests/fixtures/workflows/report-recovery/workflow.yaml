@@ -12,12 +12,16 @@ defaults:
   attempts: 10
   max_visits: 1
   on_limit: end:failed
+workspaces:
+  coder-files: {worker: coder}
+
 steps:
   - id: report
-    operation: agent.run
+    type: agent.report
+    agent: reporter
     worker: coder
+    workspace: coder-files
     with:
-      result_contract: {value: report}
       instructions: {value: Investigate the supplied task and return a report.}
       task_title: {from: inputs.task_title}
     routes:

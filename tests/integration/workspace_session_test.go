@@ -1,0 +1,396 @@
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/temporal"
+	temporalworker "go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
+
+	workerhost "github.com/ember-workbench/briquettes/internal/worker"
+	"github.com/ember-workbench/briquettes/internal/workflows/definition"
+	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
+	"github.com/ember-workbench/briquettes/internal/workflows/orchestrator"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps"
+	"github.com/ember-workbench/briquettes/internal/workspace"
+)
+
+const (
+	affinityWorkspaceType     = "fixture.workspace"
+	affinityExternalType      = "fixture.external"
+	affinityWorkspaceActivity = "WorkspaceAffinityProbeV1"
+	affinityExternalActivity  = "ExternalAffinityProbeV1"
+	affinityWorkflowName      = "WorkspaceAffinityProbeWorkflow"
+	affinityMarkerFile        = "marker.txt"
+	affinityWrite             = "write"
+	affinityRead              = "read"
+	affinityHostField         = "host"
+	affinityActionField       = "action"
+	affinityWorkspaceField    = "workspace"
+	affinityEventBuffer       = 16
+	affinityWorkflowTimeout   = 2 * time.Minute
+	affinityWaitTimeout       = time.Minute
+)
+
+type affinityInput struct {
+	steps.Invocation
+	Workspace *workspace.ID `json:"workspace,omitempty"`
+	Action    string        `json:"action,omitempty"`
+}
+
+type affinityResult struct {
+	Outcome   string        `json:"outcome"`
+	Host      string        `json:"host"`
+	Workspace *workspace.ID `json:"workspace,omitempty"`
+}
+
+type affinityExecutor struct{ files bool }
+
+func (e affinityExecutor) Execute(ctx workflow.Context, r steps.ExecutionRequest) (steps.Result, error) {
+	input := r.Input.(affinityInput)
+	input.Invocation = r.Invocation
+	if e.files {
+		id := workspace.For(r.Invocation, r.WorkspaceGroup, r.WorkspaceName)
+		input.Workspace = &id
+	}
+	name := affinityExternalActivity
+	if e.files {
+		name = affinityWorkspaceActivity
+	}
+	call := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+		ActivityID:             r.ActivityID,
+		TaskQueue:              r.Queue,
+		StartToCloseTimeout:    r.Timeout,
+		ScheduleToCloseTimeout: r.ScheduleTimeout,
+		RetryPolicy:            &temporal.RetryPolicy{MaximumAttempts: int32(r.Attempts)},
+		WaitForCancellation:    true,
+	})
+	var raw json.RawMessage
+	if err := workflow.ExecuteActivity(call, name, input).Get(ctx, &raw); err != nil {
+		return steps.Result{}, err
+	}
+	return affinityDescriptor(e.files).DecodeResult(raw)
+}
+
+func affinityDescriptor(files bool) steps.Descriptor {
+	stepType, name := affinityExternalType, affinityExternalActivity
+	outputs := map[string]steps.ValueType{affinityHostField: steps.String}
+	if files {
+		stepType, name = affinityWorkspaceType, affinityWorkspaceActivity
+		outputs[affinityWorkspaceField] = workspace.ValueType
+	}
+	return steps.Descriptor{
+		Type: stepType,
+		Contract: steps.Contract{
+			RequiresWorkspace: files,
+			Inputs: map[string]steps.Field{
+				affinityActionField: {Type: steps.String, Optional: true},
+			},
+			Outputs:  outputs,
+			Outcomes: []string{"completed"},
+		},
+		Phases: steps.ActivityPhases(name, func() steps.Descriptor {
+			return affinityDescriptor(files)
+		}),
+		Input: func(inv steps.Invocation, fields map[string]json.RawMessage) (any, error) {
+			input := affinityInput{Invocation: inv}
+			if raw, ok := fields[affinityActionField]; ok {
+				if err := json.Unmarshal(raw, &input.Action); err != nil {
+					return nil, err
+				}
+			}
+			return input, nil
+		},
+	}
+}
+
+type affinityEvent struct{ execution, host, workspace string }
+type affinityFixture struct {
+	connection    client.Client
+	workflowQueue string
+	workerQueue   string
+	externalQueue string
+	replicas      map[string]*workerhost.Host
+	roots         map[string]string
+	waiting       chan string
+	release       chan struct{}
+	observed      chan affinityEvent
+}
+
+func newAffinityFixture(t *testing.T, replicas int) *affinityFixture {
+	t.Helper()
+	if os.Getenv("FACTORY_INTEGRATION") != "1" {
+		t.Skip("requires isolated Temporal integration stack")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), affinityWaitTimeout)
+	defer cancel()
+	connection, err := client.DialContext(ctx, client.Options{
+		HostPort:  env("TEMPORAL_ADDRESS", "localhost:17233"),
+		Namespace: env("TEMPORAL_NAMESPACE", "default"),
+	})
+	require.NoError(t, err)
+	t.Cleanup(connection.Close)
+	suffix := fmt.Sprintf("affinity-%d", time.Now().UnixNano())
+	f := &affinityFixture{
+		connection:    connection,
+		workflowQueue: suffix + "-workflow",
+		workerQueue:   suffix + "-workspace",
+		externalQueue: suffix + "-external",
+		replicas:      map[string]*workerhost.Host{},
+		roots:         map[string]string{},
+		waiting:       make(chan string, affinityEventBuffer),
+		release:       make(chan struct{}, affinityEventBuffer),
+		observed:      make(chan affinityEvent, affinityEventBuffer),
+	}
+	for n := 0; n < replicas; n++ {
+		hostID := fmt.Sprintf("replica-%d", n)
+		root := t.TempDir()
+		f.roots[hostID] = root
+		manager, err := workspace.New(root, "development")
+		require.NoError(t, err)
+		record := func(ctx context.Context, input affinityInput) (affinityResult, error) {
+			lease, err := manager.Acquire(ctx, *input.Workspace)
+			if err != nil {
+				return affinityResult{}, err
+			}
+			defer lease.Close()
+			marker := filepath.Join(lease.Path(), affinityMarkerFile)
+			switch input.Action {
+			case affinityWrite:
+				err = os.WriteFile(marker, []byte(input.ExecutionID), 0600)
+			case affinityRead:
+				var data []byte
+				data, err = os.ReadFile(marker)
+				if err == nil && string(data) != input.ExecutionID {
+					err = fmt.Errorf("workspace contents crossed executions")
+				}
+			default:
+				err = fmt.Errorf("unknown fixture action %q", input.Action)
+			}
+			if err != nil {
+				return affinityResult{}, err
+			}
+			select {
+			case f.observed <- affinityEvent{input.ExecutionID, hostID, input.Workspace.Name}:
+			case <-ctx.Done():
+				return affinityResult{}, ctx.Err()
+			}
+			return affinityResult{Outcome: "completed", Host: hostID, Workspace: input.Workspace}, nil
+		}
+		descriptor := definition.WorkerDescriptor{
+			ID:             "development",
+			Queue:          f.workerQueue,
+			Revision:       "1",
+			WorkspaceGroup: "development",
+		}
+		host, err := workerhost.New(connection, descriptor,
+			workerhost.Activity(affinityWorkspaceActivity, record))
+		require.NoError(t, err)
+		require.NoError(t, host.Start())
+		f.replicas[hostID] = host
+		t.Cleanup(host.Stop)
+	}
+	external := func(ctx context.Context, input affinityInput) (affinityResult, error) {
+		select {
+		case f.waiting <- input.ExecutionID:
+		case <-ctx.Done():
+			return affinityResult{}, ctx.Err()
+		}
+		select {
+		case <-f.release:
+			return affinityResult{Outcome: "completed", Host: "github"}, nil
+		case <-ctx.Done():
+			return affinityResult{}, ctx.Err()
+		}
+	}
+	externalDescriptor := definition.WorkerDescriptor{
+		ID:       "github",
+		Queue:    f.externalQueue,
+		Revision: "1",
+	}
+	externalHost, err := workerhost.New(connection, externalDescriptor,
+		workerhost.Activity(affinityExternalActivity, external))
+	require.NoError(t, err)
+	require.NoError(t, externalHost.Start())
+	t.Cleanup(externalHost.Stop)
+	host, err := orchestrator.New(
+		orchestrator.StepRegistration{
+			Descriptor: affinityDescriptor(true),
+			Executor:   affinityExecutor{files: true},
+		},
+		orchestrator.StepRegistration{
+			Descriptor: affinityDescriptor(false),
+			Executor:   affinityExecutor{files: false},
+		},
+	)
+	require.NoError(t, err)
+	workflowWorker := temporalworker.New(connection, f.workflowQueue, temporalworker.Options{})
+	workflowWorker.RegisterWorkflowWithOptions(host.Workflow, workflow.RegisterOptions{Name: affinityWorkflowName})
+	require.NoError(t, workflowWorker.Start())
+	t.Cleanup(workflowWorker.Stop)
+	return f
+}
+
+func (f *affinityFixture) start(t *testing.T, id string) client.WorkflowRun {
+	t.Helper()
+	binding := func(action string) map[string]steps.Binding {
+		raw, err := json.Marshal(action)
+		require.NoError(t, err)
+		return map[string]steps.Binding{affinityActionField: {Value: raw}}
+	}
+	snapshot := executionmodel.Snapshot{
+		ExecutionID: id,
+		Digest:      "affinity",
+		Definition: definition.Definition{
+			Name:     "affinity",
+			Start:    "write",
+			Outcomes: []string{"done"},
+			Defaults: definition.StepPolicy{
+				Timeout:         "30s",
+				ScheduleTimeout: "1m",
+				Attempts:        1,
+				MaxVisits:       1,
+				OnLimit:         "end:done",
+			},
+			Workspaces: map[string]definition.Workspace{
+				"working": {Worker: "development"},
+				"clean":   {Worker: "development"},
+			},
+			Steps: []definition.Step{
+				{
+					ID: "write", Type: affinityWorkspaceType,
+					Worker: "development", Workspace: "working",
+					With:   binding(affinityWrite),
+					Routes: map[string]string{"completed": "clean"},
+				},
+				{
+					ID: "clean", Type: affinityWorkspaceType,
+					Worker: "development", Workspace: "clean",
+					With:   binding(affinityWrite),
+					Routes: map[string]string{"completed": "external"},
+				},
+				{
+					ID: "external", Type: affinityExternalType,
+					Worker: "github",
+					Routes: map[string]string{"completed": "read"},
+				},
+				{
+					ID: "read", Type: affinityWorkspaceType,
+					Worker: "development", Workspace: "working",
+					With:   binding(affinityRead),
+					Routes: map[string]string{"completed": "end:done"},
+				},
+			},
+		},
+		Workers: map[string]definition.WorkerDescriptor{
+			"development": {
+				ID: "development", Queue: f.workerQueue,
+				Revision: "1", WorkspaceGroup: "development",
+			},
+			"github": {ID: "github", Queue: f.externalQueue, Revision: "1"},
+		},
+	}
+	options := client.StartWorkflowOptions{
+		ID:                       id,
+		TaskQueue:                f.workflowQueue,
+		WorkflowExecutionTimeout: affinityWorkflowTimeout,
+	}
+	run, err := f.connection.ExecuteWorkflow(
+		context.Background(), options, affinityWorkflowName, snapshot)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), affinityWaitTimeout)
+		defer cancel()
+		_ = f.connection.CancelWorkflow(ctx, run.GetID(), run.GetRunID())
+	})
+	return run
+}
+
+func awaitAffinityWait(t *testing.T, f *affinityFixture, want string) {
+	t.Helper()
+	select {
+	case got := <-f.waiting:
+		require.Equal(t, want, got)
+	case <-time.After(affinityWaitTimeout):
+		t.Fatal("workflow did not reach external wait")
+	}
+}
+
+func affinityHostResult(t *testing.T, visit steps.VisitResult) string {
+	t.Helper()
+	var host string
+	require.NoError(t, json.Unmarshal(visit.Result.Exports[affinityHostField], &host))
+	return host
+}
+
+func TestAffinityAcrossReplicasAndDirectories(t *testing.T) {
+	f := newAffinityFixture(t, 2)
+	id := f.workflowQueue + "-first"
+	run := f.start(t, id)
+	awaitAffinityWait(t, f, id)
+	f.release <- struct{}{}
+	ctx, cancel := context.WithTimeout(context.Background(), affinityWaitTimeout)
+	defer cancel()
+	var result executionmodel.Result
+	require.NoError(t, run.Get(ctx, &result))
+	require.Len(t, result.Visits, 4)
+	selected := affinityHostResult(t, result.Visits[0])
+	require.Equal(t, selected, affinityHostResult(t, result.Visits[1]))
+	require.Equal(t, "github", affinityHostResult(t, result.Visits[2]))
+	require.Equal(t, selected, affinityHostResult(t, result.Visits[3]))
+}
+
+func TestOneWorkerInterleavesWorkflowSessions(t *testing.T) {
+	f := newAffinityFixture(t, 1)
+	firstID, secondID := f.workflowQueue+"-first", f.workflowQueue+"-second"
+	first := f.start(t, firstID)
+	awaitAffinityWait(t, f, firstID)
+	second := f.start(t, secondID)
+	ready := false
+	deadline := time.After(affinityWaitTimeout)
+	for !ready {
+		select {
+		case observed := <-f.observed:
+			ready = observed.execution == secondID && observed.workspace == "clean"
+		case <-deadline:
+			t.Fatal("second workflow could not use the worker while the first session was waiting")
+		}
+	}
+	f.release <- struct{}{}
+	f.release <- struct{}{}
+	ctx, cancel := context.WithTimeout(context.Background(), affinityWaitTimeout)
+	defer cancel()
+	for _, run := range []client.WorkflowRun{first, second} {
+		var result executionmodel.Result
+		require.NoError(t, run.Get(ctx, &result))
+		require.Equal(t, "done", result.Outcome)
+	}
+}
+
+func TestSessionLossFailsWithoutReassignment(t *testing.T) {
+	f := newAffinityFixture(t, 2)
+	id := f.workflowQueue + "-loss"
+	run := f.start(t, id)
+	awaitAffinityWait(t, f, id)
+	observed := <-f.observed
+	f.replicas[observed.host].Stop()
+	ctx, cancel := context.WithTimeout(context.Background(), affinityWaitTimeout)
+	defer cancel()
+	var result executionmodel.Result
+	err := run.Get(ctx, &result)
+	require.ErrorContains(t, err, "workspace session for worker development failed")
+	for host, root := range f.roots {
+		if host != observed.host {
+			_, err := os.Stat(filepath.Join(root, "executions", id))
+			require.True(t, os.IsNotExist(err), "failed execution was reassigned to another replica")
+		}
+	}
+}

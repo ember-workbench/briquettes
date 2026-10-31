@@ -70,17 +70,40 @@ repositories:
     url: https://github.com/example/homelab.git
     base_branch: main
     workflows: {software-change: {template: software-change}}
+model_providers:
+  gateway: {url: 'https://gateway.example/v1', api_key_env: MODEL_KEY}
+harnesses:
+  standard:
+    type: mock
+  inspection:
+    type: mock
+agents:
+  implementer:
+    harness: standard
+    provider: gateway
+    model: coder-model
+    reasoning_effort: medium
+    instructions: Make focused changes.
+  reviewer:
+    harness: inspection
+    provider: gateway
+    model: reviewer-model
+    instructions: Explain review findings with evidence.
+  reporter:
+    harness: standard
+    provider: gateway
+    model: report-model
 workers:
   coder:
     queue: factory-v1-coder
     revision: "1"
-    workspace_owner: coder
-    operations: [agent.run]
+    workspace_group: coder
+    operations: [agent.implement, agent.review, agent.report, workspace.prepare, git.commit, git.push]
   reviewer:
     queue: factory-v1-reviewer
     revision: "1"
-    workspace_owner: reviewer
-    operations: [agent.run]
+    workspace_group: reviewer
+    operations: [agent.implement, agent.review, agent.report, workspace.prepare, git.commit, git.push]
   github:
     queue: factory-v1-github
     revision: "1"
@@ -118,14 +141,14 @@ func TestLoad(t *testing.T) {
 		t.Fatalf("repository: %+v", r)
 	}
 	d, ok := c.Template("software-change")
-	if !ok || d.Name != "software-change" || len(d.Steps) != 4 {
+	if !ok || d.Name != "software-change" || len(d.Steps) != 8 {
 		t.Fatalf("workflow: %+v", d)
 	}
 	r.Workflows["software-change"] = RepositoryWorkflow{Template: "changed"}
-	d.Steps[0].With["instructions"] = stepcontract.Binding{Value: json.RawMessage(`"changed"`)}
+	d.Steps[1].With["instructions"] = stepcontract.Binding{Value: json.RawMessage(`"changed"`)}
 	r, _ = c.Repository("homelab")
 	d, _ = c.Template("software-change")
-	if r.Workflows["software-change"].Template != "software-change" || string(d.Steps[0].With["instructions"].Value) != `"Implement the task."` {
+	if r.Workflows["software-change"].Template != "software-change" || string(d.Steps[1].With["instructions"].Value) != `"Implement the task."` {
 		t.Fatal("catalog can be mutated through lookup results")
 	}
 }
@@ -260,18 +283,18 @@ func TestNamedWorkflowsResolveDistinctInstructions(t *testing.T) {
 			t.Fatalf("identities: %+v", e)
 		}
 		var actual string
-		if err := json.Unmarshal(e.Definition.Steps[0].With["instructions"].Value, &actual); err != nil {
+		if err := json.Unmarshal(e.Definition.Steps[1].With["instructions"].Value, &actual); err != nil {
 			t.Fatal(err)
 		}
 		if actual != want {
 			t.Fatalf("%s instructions: %q", name, actual)
 		}
-		if string(e.Definition.Steps[3].With["instructions"].Value) != `"Review the task."` {
+		if string(e.Definition.Steps[7].With["instructions"].Value) != `"Review the task."` {
 			t.Fatal("lost default review guidance")
 		}
 	}
 	d, _ := c.Template("software-change")
-	if string(d.Steps[0].With["instructions"].Value) != `"Implement the task."` {
+	if string(d.Steps[1].With["instructions"].Value) != `"Implement the task."` {
 		t.Fatal("mutated shared template")
 	}
 	for _, step := range []string{"missing", "pull-request"} {

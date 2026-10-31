@@ -31,7 +31,7 @@ func TestBrowserDetailContainsApplicationIdentityOnly(t *testing.T) {
 			{
 				ID: "stored-visit", TemporalExecutionID: "engine-execution",
 				StepID: "implement", Visit: 1, WorkerID: "coder",
-				Operation: "agent.run", State: "running",
+				Operation: "agent.implement", State: "running",
 			},
 		},
 	}

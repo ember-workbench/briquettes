@@ -63,10 +63,10 @@ printf 'diagnostic\n' >&2
 printf '%s' '{"summary":"partial"}' > "$answer"
 exit 7
 `)
-	briquettes, err := New(Config{Backend: "codex", APIKey: "test", Command: binary})
+	briquettes, err := New(Config{Command: binary})
 	require.NoError(t, err)
 	observed := &observedProcess{}
-	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", Observer: observed})
+	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", Observer: observed, Runtime: testRuntime(t, "codex")})
 	var exit *exec.ExitError
 	require.True(t, errors.As(err, &exit))
 	require.Equal(t, 7, exit.ExitCode())
@@ -120,10 +120,10 @@ done
 printf 'complete output'
 printf '%s' '{"summary":"accepted"}' > "$answer"
 `)
-	briquettes, err := New(Config{Backend: "codex", APIKey: "test", Command: binary})
+	briquettes, err := New(Config{Command: binary})
 	require.NoError(t, err)
 	observed := &slowObservation{}
-	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", Observer: observed})
+	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", Observer: observed, Runtime: testRuntime(t, "codex")})
 	require.NoError(t, err)
 	require.Equal(t, `{"summary":"accepted"}`, response)
 	require.Equal(t, "complete output", observed.stdout.String())

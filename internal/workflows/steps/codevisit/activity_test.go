@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -46,27 +47,9 @@ func fixture(t *testing.T) (*Activities, string) {
 	return a, remote
 }
 func invocation(step string) stepcontract.Invocation {
-	inv := stepcontract.Invocation{ExecutionID: "job", StepID: "implement", Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
-	phase := ""
-	switch step {
-	case "commit":
-		phase = workspace.PhaseCommit
-	case "push":
-		phase = workspace.PhasePush
-	case "checkout-coder":
-		phase = workspace.PhaseCheckout
-	case "checkout-reviewer":
-		inv.StepID = "review"
+	inv := stepcontract.Invocation{ExecutionID: "job", StepID: step, Visit: 1, WorkerID: "coder", WorkerRevision: "1", WorkflowDigest: "workflow"}
+	if step == "checkout-reviewer" {
 		inv.WorkerID = "reviewer"
-		phase = workspace.PhaseCheckout
-	case "checkout-revision":
-		inv.StepID = "revision"
-		phase = workspace.PhaseCheckout
-	default:
-		inv.StepID = step
-	}
-	if phase != "" {
-		return workspace.PhaseInvocation(inv, phase)
 	}
 	return inv
 }
@@ -79,7 +62,11 @@ func testWorkspace(step string) workspace.ID {
 	if step == "checkout-revision" {
 		inv.StepID = "revision"
 	}
-	return workspace.For(inv, inv.WorkerID)
+	name := "working"
+	if step == "checkout-revision" {
+		name = "revision"
+	}
+	return workspace.For(inv, inv.WorkerID, name)
 }
 func preparedSource(t *testing.T, a *Activities, repo string) CandidateRef {
 	t.Helper()
@@ -218,7 +205,7 @@ func TestGitRecoveryRecordFormats(t *testing.T) {
 	require.NoError(t, err)
 	defer lease.Close()
 	for name, keys := range map[string][]string{
-		"initialization.json":  {"input_digest", "source", "state", "initialized"},
+		filepath.Join("preparations", "checkout-coder", "1", "initialization.json"): {"input_digest", "source", "state", "initialized"},
 		"prepared-source.json": {"repository", "base_commit", "commit", "working_branch"},
 		"factory-state.json":   {"repository", "base_branch", "base_commit", "working_branch"},
 		filepath.Join("intents", "standalone", invocation("commit").StepID+"-1.json"): {"InputDigest", "Parent", "Commit"},
@@ -306,7 +293,7 @@ func TestRejectInvalidCommitMessages(t *testing.T) {
 }
 
 func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T) {
-	a, _ := fixture(t)
+	a, remote := fixture(t)
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
@@ -315,6 +302,7 @@ func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	removeCompletion(t, remote, input.Invocation)
 	lease, err := a.Workspaces.Acquire(ctx, testWorkspace("implement"))
 	if err != nil {
 		t.Fatal(err)
@@ -337,7 +325,7 @@ func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T)
 }
 
 func TestCommitRetryRejectsNewEditsWithoutErasingThem(t *testing.T) {
-	a, _ := fixture(t)
+	a, remote := fixture(t)
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
@@ -346,6 +334,7 @@ func TestCommitRetryRejectsNewEditsWithoutErasingThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	removeCompletion(t, remote, input.Invocation)
 	lease, err := a.Workspaces.Acquire(ctx, testWorkspace("implement"))
 	if err != nil {
 		t.Fatal(err)
@@ -367,7 +356,7 @@ func TestCommitRetryRejectsNewEditsWithoutErasingThem(t *testing.T) {
 }
 
 func TestCommitRetryPreservesUnexpectedStagedChanges(t *testing.T) {
-	a, _ := fixture(t)
+	a, remote := fixture(t)
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
@@ -376,6 +365,7 @@ func TestCommitRetryPreservesUnexpectedStagedChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	removeCompletion(t, remote, input.Invocation)
 	lease, err := a.Workspaces.Acquire(ctx, testWorkspace("implement"))
 	if err != nil {
 		t.Fatal(err)
@@ -402,7 +392,7 @@ func TestCommitRetryPreservesUnexpectedStagedChanges(t *testing.T) {
 }
 
 func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
-	a, _ := fixture(t)
+	a, remote := fixture(t)
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
@@ -411,6 +401,7 @@ func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	removeCompletion(t, remote, input.Invocation)
 	lease, err := a.Workspaces.Acquire(ctx, testWorkspace("implement"))
 	if err != nil {
 		t.Fatal(err)
@@ -435,7 +426,7 @@ func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
 }
 
 func TestCommitOperationalDiffFailureRemainsRetryable(t *testing.T) {
-	a, _ := fixture(t)
+	a, remote := fixture(t)
 	checkoutCodingRepository(t, a)
 	changeWorkspace(t, a)
 	ctx := context.Background()
@@ -443,6 +434,7 @@ func TestCommitOperationalDiffFailureRemainsRetryable(t *testing.T) {
 	if _, err := a.Commit(ctx, input); err != nil {
 		t.Fatal(err)
 	}
+	removeCompletion(t, remote, input.Invocation)
 	binary, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
@@ -463,37 +455,25 @@ func TestCommitOperationalDiffFailureRemainsRetryable(t *testing.T) {
 	}
 }
 
-func TestCommitUnchangedTreeCreatesOneChild(t *testing.T) {
-	for _, recovery := range []string{"reply-lost", "before-branch-update"} {
-		t.Run(recovery, func(t *testing.T) {
-			a, remote := fixture(t)
-			prepared := checkoutCodingRepository(t, a)
-			ctx := context.Background()
-			input := CommitInput{Invocation: invocation("commit"), Workspace: prepared.Workspace, CommitMessage: "chore: record review\n\nSummary:\nReviewed 第二行 $(literal) `text`."}
-			first, err := a.Commit(ctx, input)
-			require.NoError(t, err)
-			require.NotEqual(t, prepared.Candidate.Commit, first.Candidate.Commit)
-			lease, err := a.Workspaces.Acquire(ctx, prepared.Workspace)
-			require.NoError(t, err)
-			repo := lease.Path()
-			require.Equal(t, prepared.Candidate.Commit, testGit(t, repo, "rev-parse", "HEAD^"))
-			require.Equal(t, testGit(t, repo, "rev-parse", "HEAD^{tree}"), testGit(t, repo, "rev-parse", "HEAD^^{tree}"))
-			require.Equal(t, input.CommitMessage, testGit(t, repo, "show", "-s", "--format=%B", "HEAD"))
-			if recovery == "before-branch-update" {
-				testGit(t, repo, "update-ref", "refs/heads/"+prepared.Candidate.WorkingBranch, prepared.Candidate.Commit)
-				a.Client.AuthorName = "Changed identity"
-			}
-			require.NoError(t, lease.Close())
-			second, err := a.Commit(ctx, input)
-			require.NoError(t, err)
-			require.Equal(t, first, second)
-			require.Equal(t, "1", testGit(t, repo, "rev-list", "--count", prepared.Candidate.Commit+"..HEAD"))
-			push := PushInput{Invocation: invocation("push"), Workspace: prepared.Workspace, Candidate: first.Candidate}
-			_, err = a.Push(ctx, push)
-			require.NoError(t, err)
-			_, err = a.Push(ctx, push)
-			require.NoError(t, err)
-			require.Equal(t, first.Candidate.Commit, testGit(t, remote, "rev-parse", "refs/heads/factory/job"))
-		})
-	}
+func TestCommitUnchangedTreeKeepsHEADAcrossRetries(t *testing.T) {
+	a, remote := fixture(t)
+	prepared := checkoutCodingRepository(t, a)
+	ctx := context.Background()
+	input := CommitInput{Invocation: invocation("commit"), Workspace: prepared.Workspace, CommitMessage: "chore: record review"}
+	first, err := a.Commit(ctx, input)
+	require.NoError(t, err)
+	require.Equal(t, "unchanged", first.Outcome)
+	require.Equal(t, prepared.Candidate, first.Candidate)
+	removeCompletion(t, remote, input.Invocation)
+	second, err := a.Commit(ctx, input)
+	require.NoError(t, err)
+	require.Equal(t, first, second)
+	_, err = a.Push(ctx, PushInput{Invocation: invocation("push"), Workspace: prepared.Workspace, Candidate: first.Candidate})
+	require.NoError(t, err)
+	require.Equal(t, prepared.Candidate.Commit, testGit(t, remote, "rev-parse", "refs/heads/factory/job"))
+}
+
+func removeCompletion(t *testing.T, remote string, inv stepcontract.Invocation) {
+	t.Helper()
+	require.NoError(t, os.Remove(filepath.Join(filepath.Dir(remote), "artifacts", inv.ExecutionID, "receipts", inv.StepID, strconv.Itoa(inv.Visit)+".json")))
 }

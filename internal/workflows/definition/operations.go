@@ -11,20 +11,32 @@ import (
 // ValidateStep checks a configured use against its owner's declared contract.
 // Graph-wide reference availability is checked separately.
 func ValidateStep(step Step, workers map[string]WorkerDescriptor, registry *steps.Registry) error {
-	d, err := registry.Resolve(step.Operation, step.With)
+	d, err := registry.Resolve(step.Type)
 	if err != nil {
 		return err
 	}
 	c := d.Contract
-	if step.Agent != nil && !c.AcceptsAgentSettings {
+	if step.Conversation != "" && !c.AcceptsAgentSettings {
+		return fmt.Errorf("step %s does not accept conversation settings", step.ID)
+	}
+	if c.RequiresWorkspace && step.Workspace == "" {
+		return fmt.Errorf("step %s requires a named workspace", step.ID)
+	}
+	if !c.RequiresWorkspace && step.Workspace != "" {
+		return fmt.Errorf("step %s does not accept a workspace", step.ID)
+	}
+	if (step.Agent != "" || step.AgentOverrides != nil) && !c.AcceptsAgentSettings {
 		return fmt.Errorf("step %s does not accept agent settings", step.ID)
 	}
-	w, ok := workers[step.Worker]
-	if !ok || !slices.Contains(w.Operations, step.Operation) {
-		return fmt.Errorf("worker %s cannot run %s", step.Worker, step.Operation)
+	if c.AcceptsAgentSettings && !steps.ValidID(step.Agent) {
+		return fmt.Errorf("step %s requires a named agent", step.ID)
 	}
-	if c.RequiresWorkspace && !steps.ValidID(w.WorkspaceOwner) {
-		return fmt.Errorf("worker %s requires a workspace owner for %s", step.Worker, step.Operation)
+	w, ok := workers[step.Worker]
+	if !ok || !slices.Contains(w.Operations, step.Type) {
+		return fmt.Errorf("worker %s cannot run %s", step.Worker, step.Type)
+	}
+	if c.RequiresWorkspace && !steps.ValidID(w.WorkspaceGroup) {
+		return fmt.Errorf("worker %s requires a workspace group for %s", step.Worker, step.Type)
 	}
 	for name, field := range c.Inputs {
 		if _, ok := step.With[name]; !ok && !field.Optional {

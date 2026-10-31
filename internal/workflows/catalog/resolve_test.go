@@ -9,7 +9,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workflows/definition"
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
-	"github.com/ember-workbench/briquettes/internal/workflows/steps/implement"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/agent/implement"
 )
 
 type fixtureCatalog struct {
@@ -20,11 +20,11 @@ type fixtureCatalog struct {
 
 func testCatalog(t *testing.T) *fixtureCatalog {
 	t.Helper()
-	workers, err := LoadFactoryWorkers("../../../config/factory.yaml", testRegistry(t))
+	configured, err := loadTestCatalog(t, catalogFixture(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &fixtureCatalog{registry: testRegistry(t), workers: workers, workflows: map[string]definition.Definition{}}
+	c := &fixtureCatalog{registry: testRegistry(t), workers: configured.Workers(), workflows: map[string]definition.Definition{}}
 	for _, name := range []string{"software-change", "report-fixture"} {
 		path := "../../../tests/fixtures/workflows/" + name + "/workflow.yaml"
 		if name == "report-fixture" {
@@ -70,9 +70,9 @@ func TestResolveExplicitBranch(t *testing.T) {
 	}
 	oldDigest := e.Digest
 	d := c.workflows["software-change"]
-	d.Steps[0].With["task_title"] = stepcontract.Binding{Value: json.RawMessage(`"changed"`)}
+	d.Steps[1].With["task_title"] = stepcontract.Binding{Value: json.RawMessage(`"changed"`)}
 	c.workflows[d.Name] = d
-	if string(e.Definition.Steps[0].With["task_title"].Value) != "" || e.Digest != oldDigest {
+	if string(e.Definition.Steps[1].With["task_title"].Value) != "" || e.Digest != oldDigest {
 		t.Fatal("snapshot mutated")
 	}
 }
@@ -83,8 +83,8 @@ func TestIncomingFeedback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := stepcontract.BindingState{Workflow: e.Request.Workflow, Inputs: e.Inputs, Outputs: map[string]stepcontract.Result{"checkout-coder": {Exports: map[string]json.RawMessage{"workspace": json.RawMessage(`{"execution_id":"job","owner_id":"coder"}`)}}}}
-	_, input, err := definition.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, stepcontract.Invocation{ExecutionID: "job"}, state, testRegistry(t))
+	state := stepcontract.BindingState{Workflow: e.Request.Workflow, Inputs: e.Inputs, Outputs: map[string]stepcontract.Result{"checkout-coder": {Exports: map[string]json.RawMessage{"workspace": json.RawMessage(`{"execution_id":"job","group":"coder"}`)}}}}
+	_, input, err := definition.BuildInput(e.Definition.Steps[1].Type, e.Definition.Steps[1].With, stepcontract.Invocation{ExecutionID: "job"}, state, testRegistry(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestIncomingFeedback(t *testing.T) {
 		t.Fatal(first)
 	}
 	state.Incoming = stepcontract.Result{Outcome: "failed", Exports: map[string]json.RawMessage{"feedback": json.RawMessage(`"test failed: see CI run"`)}}
-	_, input, err = definition.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, stepcontract.Invocation{ExecutionID: "job"}, state, testRegistry(t))
+	_, input, err = definition.BuildInput(e.Definition.Steps[1].Type, e.Definition.Steps[1].With, stepcontract.Invocation{ExecutionID: "job"}, state, testRegistry(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestResolveRejectsInvalidContract(t *testing.T) {
 			case "capability":
 				delete(c.workers, "github")
 			case "binding":
-				d.Steps[0].With["task_title"] = stepcontract.Binding{From: "steps.review.feedback"}
+				d.Steps[1].With["task_title"] = stepcontract.Binding{From: "steps.review.feedback"}
 			case "route":
 				for n := range d.Steps {
 					if d.Steps[n].ID == "checks" {
@@ -128,9 +128,9 @@ func TestResolveRejectsInvalidContract(t *testing.T) {
 					}
 				}
 			case "bounds":
-				d.Steps[0].MaxVisits = 101
+				d.Steps[1].MaxVisits = 101
 			case "message_type":
-				d.Steps[2].With["candidate"] = stepcontract.Binding{Value: json.RawMessage(`42`)}
+				d.Steps[5].With["candidate"] = stepcontract.Binding{Value: json.RawMessage(`42`)}
 			}
 			c.workflows[d.Name] = d
 			if _, err := c.Resolve("job", d.Name, in); err == nil {

@@ -8,7 +8,7 @@ import {
 
 const visit = (step = "implement", number = 1, execution = "e1", worker = "coder") => ({
   id: JSON.stringify([execution, step, number, worker]), step_id: step, visit: number, worker_id: worker,
-  operation: step === "checks" ? "command.execution" : "agent.run", state: "waiting",
+  operation: step === "checks" ? "command.execution" : step === "review" ? "agent.review" : "agent.implement", state: "waiting",
 });
 const session = (id, state, identity = visit()) => ({ ...identity, visit_id: identity.id, id, state });
 const detail = (visits, sessions = []) => ({ visits, sessions });
@@ -109,4 +109,10 @@ test("tab reading memory preserves viewport anchors and isolates returned positi
   assert.equal(restored.reading("repo", "job", "tab").position.top, 320);
   restored.setReading("repo", "job", "tab", { position: null });
   assert.equal(restored.reading("repo", "job", "tab").position, null);
+});
+
+
+test("report steps expose agent tabs without a contract selector", () => {
+ const value = {...visit("investigate"), operation: "agent.report"};
+ assert.deepEqual(buildAgentTabs(detail([value])).map(tab => tab.stepID), ["investigate"]);
 });

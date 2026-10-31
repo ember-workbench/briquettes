@@ -10,7 +10,8 @@ import (
 )
 
 // presentDetail translates authoritative execution and phase observations.
-// An accepted response or a completed intermediate activity cannot finish a visit.
+// An accepted response alone cannot finish a visit. Each typed activity completes
+// its own step independently of later configured Git operations.
 func presentDetail(value *Detail, registry *steps.Registry) {
 	var snapshot executionmodel.Snapshot
 	_ = json.Unmarshal(value.Execution.AcceptedSnapshot, &snapshot)
@@ -25,11 +26,14 @@ func presentDetail(value *Detail, registry *steps.Registry) {
 	for i := range value.Attempts {
 		attempt := &value.Attempts[i]
 		step := configured[attempt.StepID]
-		attempt.Operation = step.Operation
-		if descriptor, err := registry.Resolve(step.Operation, step.With); err == nil {
+		attempt.Operation = step.Type
+		attempt.Phase = ""
+		if descriptor, err := registry.Resolve(step.Type); err == nil {
 			for _, phase := range descriptor.Phases {
 				if phase.Activity == attempt.ActivityType {
-					attempt.Phase = phase.Name
+					if phase.Name != steps.ActivityPhase {
+						attempt.Phase = phase.Name
+					}
 					break
 				}
 			}
@@ -38,8 +42,8 @@ func presentDetail(value *Detail, registry *steps.Registry) {
 	for i := range value.Visits {
 		visit := &value.Visits[i]
 		step := configured[visit.StepID]
-		visit.Operation = step.Operation
-		descriptor, _ := registry.Resolve(step.Operation, step.With)
+		visit.Operation = step.Type
+		descriptor, _ := registry.Resolve(step.Type)
 		visit.State = visitState(*visit, *value, descriptor, step.Poll)
 	}
 }
@@ -91,7 +95,7 @@ func visitState(visit executionmodel.Visit, value Detail, descriptor steps.Descr
 			latest[attempt.ActivityID] = attempt
 		}
 	}
-	// The owner's pure completion rule checks the actual terminal phase payloads.
+	// The owner's pure completion rule validates the direct activity result.
 	for _, attempt := range latest {
 		if attempt.State != events.StateCompleted {
 			continue

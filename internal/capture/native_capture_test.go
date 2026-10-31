@@ -18,7 +18,7 @@ func TestNativeCaptureLabelsAndPreservesOriginal(t *testing.T) {
 	} {
 		t.Run(tc.backend, func(t *testing.T) {
 			records := &recordCollector{}
-			session, err := NewFactory(records, events.Model{Backend: tc.backend, CLIVersion: tc.version}).Begin(context.Background(), SessionInput{Correlation: events.Correlation{ExecutionID: "job"}, Directory: t.TempDir()})
+			session, err := NewFactory(records, events.Model{Backend: tc.backend, CLIVersion: tc.version}, nil).Begin(context.Background(), SessionInput{Correlation: events.Correlation{ExecutionID: "job"}, Directory: t.TempDir()})
 			require.NoError(t, err)
 			raw := []byte("{\"type\":\"assistant\",\"extra\":9007199254740993}\n")
 			session.Output("stdout", raw[:11])

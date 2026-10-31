@@ -27,20 +27,10 @@ const (
 	CompletionFailed CompletionState = "failed"
 )
 
-// Phase describes how an activity contributes to a logical step visit.
+// Phase describes the direct activity observation for a configured step visit.
 // A nil Completion means that finishing this activity cannot finish the step.
 type Phase struct {
 	Activity   string
 	Name       string
-	Invocation func(Invocation) Invocation
 	Completion func(input, result json.RawMessage) (Completion, error)
-}
-
-// Matches reports whether an actual activity invocation belongs to the logical step phase.
-func (p Phase) Matches(logical, actual Invocation) bool {
-	expected := logical
-	if p.Invocation != nil {
-		expected = p.Invocation(logical)
-	}
-	return expected.StepID == actual.StepID && expected.WorkerID == actual.WorkerID
 }

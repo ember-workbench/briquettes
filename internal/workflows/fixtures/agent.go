@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/harness"
-	"github.com/ember-workbench/briquettes/internal/workflows/steps/implement"
-	"github.com/ember-workbench/briquettes/internal/workflows/steps/report"
-	"github.com/ember-workbench/briquettes/internal/workflows/steps/review"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/agent/implement"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/agent/report"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/agent/review"
 )
 
 //go:embed slugify_broken.go.txt

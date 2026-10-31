@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/url"
 	"sync"
 	"time"
@@ -33,13 +34,14 @@ type RecordAppender interface {
 
 // Factory begins capture sessions using caller-owned outbox storage and default model metadata.
 type Factory struct {
-	records RecordAppender
-	model   events.Model
+	records  RecordAppender
+	model    events.Model
+	versions map[string]string
 }
 
 // NewFactory binds capture storage to the default model metadata.
-func NewFactory(records RecordAppender, model events.Model) *Factory {
-	return &Factory{records: records, model: model}
+func NewFactory(records RecordAppender, model events.Model, versions map[string]string) *Factory {
+	return &Factory{records: records, model: model, versions: maps.Clone(versions)}
 }
 
 // SessionInput supplies resolved runtime, correlation and original prompt/schema/context bytes.
@@ -97,6 +99,15 @@ func (f *Factory) Begin(ctx context.Context, input SessionInput) (session *Sessi
 	input.Correlation.SessionID = rand.Text()
 	model := f.model
 	if input.Runtime != nil {
+		if model.Backend != harness.BackendMock {
+			if model.Backend != input.Runtime.Harness {
+				model.CLIVersion = events.ModelUnknown
+			}
+			model.Backend = input.Runtime.Harness
+			if version := f.versions[model.Backend]; version != "" {
+				model.CLIVersion = version
+			}
+		}
 		model.RequestedModel = input.Runtime.Model
 		model.ReasoningEffort = input.Runtime.ReasoningEffort
 		model.ReportedModel, model.ReportedSource = "", ""

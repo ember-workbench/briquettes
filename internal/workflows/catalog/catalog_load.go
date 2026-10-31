@@ -15,14 +15,15 @@ import (
 )
 
 type workerSettings struct {
-	Agent          *agentconfig.Worker `json:"agent,omitempty"`
-	Queue          string              `json:"queue"`
-	Revision       string              `json:"revision"`
-	WorkspaceOwner string              `json:"workspace_owner,omitempty"`
-	Operations     []string            `json:"operations"`
+	Queue          string   `json:"queue"`
+	Revision       string   `json:"revision"`
+	WorkspaceGroup string   `json:"workspace_group,omitempty"`
+	Operations     []string `json:"operations"`
 }
 
 type factoryConfig struct {
+	Harnesses      map[string]agentconfig.Harness   `json:"harnesses,omitempty"`
+	Agents         map[string]agentconfig.Agent     `json:"agents,omitempty"`
 	ModelProviders map[string]agentconfig.Provider  `json:"model_providers,omitempty"`
 	MCPServers     map[string]agentconfig.MCPServer `json:"mcp_servers,omitempty"`
 	SchemaVersion  int                              `json:"schema_version"`
@@ -44,7 +45,7 @@ func loadFactory(path string, registry *steps.Registry) (factoryConfig, map[stri
 	}
 	workers := make(map[string]definition.WorkerDescriptor, len(f.Workers))
 	for id, w := range f.Workers {
-		workers[id] = definition.WorkerDescriptor{Agent: w.Agent, ID: id, Queue: w.Queue, Revision: w.Revision, WorkspaceOwner: w.WorkspaceOwner, Operations: w.Operations}
+		workers[id] = definition.WorkerDescriptor{ID: id, Queue: w.Queue, Revision: w.Revision, WorkspaceGroup: w.WorkspaceGroup, Operations: w.Operations}
 	}
 	if err := validateWorkerCatalog(workers, registry); err != nil {
 		return f, nil, err
@@ -65,13 +66,24 @@ func loadFactory(path string, registry *steps.Registry) (factoryConfig, map[stri
 			return f, nil, fmt.Errorf("MCP server %s: %w", name, err)
 		}
 	}
-	for id, w := range workers {
-		if w.Agent == nil {
-			continue
+	for name, harness := range f.Harnesses {
+		if err := agentconfig.ValidateName(name); err != nil {
+			return f, nil, err
 		}
-
-		if _, err := agentconfig.Resolve(*w.Agent, nil, f.ModelProviders, f.MCPServers); err != nil {
-			return f, nil, fmt.Errorf("worker %s: %w", id, err)
+		if err := harness.Validate(f.MCPServers); err != nil {
+			return f, nil, fmt.Errorf("harness %s: %w", name, err)
+		}
+	}
+	for name, agent := range f.Agents {
+		if err := agentconfig.ValidateName(name); err != nil {
+			return f, nil, err
+		}
+		harness, ok := f.Harnesses[agent.Harness]
+		if !ok {
+			return f, nil, fmt.Errorf("agent %s: unknown harness %q", name, agent.Harness)
+		}
+		if _, err := agentconfig.Resolve(agent, harness, nil, f.ModelProviders, f.MCPServers); err != nil {
+			return f, nil, fmt.Errorf("agent %s: %w", name, err)
 		}
 	}
 	return f, workers, nil
@@ -92,7 +104,7 @@ func Load(path, workflowDir string, registry *steps.Registry) (*Catalog, error) 
 	if err != nil {
 		return nil, err
 	}
-	c := &Catalog{registry: registry, providers: f.ModelProviders, servers: f.MCPServers, repositories: f.Repositories, workers: workers, workflows: map[string]definition.Definition{}}
+	c := &Catalog{registry: registry, harnesses: f.Harnesses, agents: f.Agents, providers: f.ModelProviders, servers: f.MCPServers, repositories: f.Repositories, workers: workers, workflows: map[string]definition.Definition{}}
 	entries, err := os.ReadDir(workflowDir)
 	if err != nil {
 		return nil, fmt.Errorf("read workflow directory: %w", err)
@@ -161,7 +173,7 @@ func Load(path, workflowDir string, registry *steps.Registry) (*Catalog, error) 
 				found := false
 				for _, step := range d.Steps {
 					if step.ID == stepID {
-						descriptor, err := registry.Resolve(step.Operation, step.With)
+						descriptor, err := registry.Resolve(step.Type)
 						if err != nil {
 							return nil, err
 						}

@@ -1,9 +1,6 @@
 package workspace
 
 import (
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
 	"path/filepath"
 )
 
@@ -14,21 +11,16 @@ const (
 	DefaultRoot = "output/workspaces"
 	// ExecutionsDirectory groups private workspaces by application execution identity.
 	ExecutionsDirectory = "executions"
-	// VisitsDirectory groups a workspace owner's separately addressed step visits.
-	VisitsDirectory = "visits"
+	// WorkspacesDirectory groups independently selected execution directories.
+	WorkspacesDirectory = "workspaces"
 	// WorkspaceDirectory contains the leased repository or report working files.
 	WorkspaceDirectory = "workspace"
 	// IdentityFile stores the full workspace identity used to detect addressing mismatches.
 	IdentityFile = "identity.json"
-	// LockFile names the file used to hold the exclusive visit lease.
+	// LockFile names the file used to hold the exclusive workspace lease.
 	LockFile = ".lock"
-	// VisitHashLength bounds the hexadecimal identity hash used in visit directory names.
-	VisitHashLength = 16
 )
 
-func visitDirectory(root string, id ID) string {
-	data, _ := json.Marshal(id)
-	sum := sha256.Sum256(data)
-	hash := fmt.Sprintf("%x", sum)
-	return filepath.Join(root, ExecutionsDirectory, id.ExecutionID, id.OwnerID, VisitsDirectory, hash[:VisitHashLength])
+func workspaceDirectory(root string, id ID) string {
+	return filepath.Join(root, ExecutionsDirectory, id.ExecutionID, id.Group, WorkspacesDirectory, id.Name)
 }

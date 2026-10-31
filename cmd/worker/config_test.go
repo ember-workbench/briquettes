@@ -42,7 +42,7 @@ func TestNonAgentWorkerNeedsNoHarnessConfiguration(t *testing.T) {
 
 func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
 	root := t.TempDir()
-	descriptor := "queue: investigate\nrevision: '1'\nworkspace_owner: investigation-files\noperations: [agent.run]\n"
+	descriptor := "queue: investigate\nrevision: '1'\nworkspace_group: investigation-files\noperations: [agent.implement, agent.review, agent.report]\n"
 	if err := os.WriteFile(filepath.Join(root, "factory.yaml"), []byte("schema_version: 1\nworkers:\n  investigator:\n    "+strings.ReplaceAll(strings.TrimSpace(descriptor), "\n", "\n    ")+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -56,8 +56,8 @@ func TestAgentWorkerNeedsNoPersonaConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Agent == nil || c.Workspaces.Owner() != "investigation-files" {
-		t.Fatal("agent worker failed to use its configured workspace owner")
+	if c.Agent == nil || c.Workspaces.Group() != "investigation-files" {
+		t.Fatal("agent worker failed to use its configured workspace group")
 	}
 	require.NotNil(t, c.CodeVisit.Client)
 }
@@ -72,7 +72,7 @@ func TestWorkerRejectsUnknownIdentity(t *testing.T) {
 
 func TestWorkerPrivateReceipts(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("WORKER_ID", "coder")
+	t.Setenv("WORKER_ID", "development")
 	t.Setenv("FACTORY_CONFIG", "../../config/factory.yaml")
 	t.Setenv("WORKSPACE_ROOT", root)
 	t.Setenv("ARTIFACT_DIR", "")
@@ -81,20 +81,20 @@ func TestWorkerPrivateReceipts(t *testing.T) {
 	t.Setenv("API_SERVICE_TOKEN", "")
 	c, err := loadConfig()
 	require.NoError(t, err)
-	inv := stepcontract.Invocation{ExecutionID: "job", StepID: "step", Visit: 1, WorkerID: "coder"}
+	inv := stepcontract.Invocation{ExecutionID: "job", StepID: "step", Visit: 1, WorkerID: "development"}
 	require.NoError(t, c.Receipts.SaveReceipt(context.Background(), inv, "digest", map[string]string{"status": "done"}))
-	_, err = os.Stat(filepath.Join(root, "receipts", "coder", "job", "receipts", "step", "1.json"))
+	_, err = os.Stat(filepath.Join(root, "receipts", "development", "job", "receipts", "step", "1.json"))
 	require.NoError(t, err)
 	require.NotNil(t, c.Receipts)
 	require.Same(t, c.Receipts, c.CodeVisit.Receipts)
 }
-func TestClaudeUsesPairedPublisherSettingsAndCapture(t *testing.T) {
+func TestAgentWorkerUsesPairedPublisherSettingsAndCapture(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("WORKER_ID", "coder")
+	t.Setenv("WORKER_ID", "development")
 	t.Setenv("FACTORY_CONFIG", "../../config/factory.yaml")
 	t.Setenv("WORKSPACE_ROOT", root)
 	t.Setenv("ARTIFACT_DIR", "")
-	t.Setenv("AGENT_BACKEND", "claude")
+	t.Setenv("AGENT_BACKEND", "")
 	t.Setenv("ANTHROPIC_API_KEY", "test")
 	t.Setenv("API_SERVICE_URL", "")
 	t.Setenv("API_SERVICE_TOKEN", "token")

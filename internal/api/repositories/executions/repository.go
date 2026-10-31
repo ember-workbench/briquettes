@@ -2,9 +2,7 @@
 package executions
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -23,12 +21,4 @@ func translate(err error) error {
 		return events.ErrNotFound
 	}
 	return err
-}
-
-func encode(value any) ([]byte, error) {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return nil, fmt.Errorf("encode history persistence value: %w", err)
-	}
-	return data, nil
 }

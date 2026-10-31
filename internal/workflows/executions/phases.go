@@ -6,16 +6,16 @@ import "github.com/ember-workbench/briquettes/internal/workflows/steps"
 // any concrete step or activity names. Unknown activities remain observations.
 func ResolveActivity(snapshot Snapshot, actual steps.Invocation, name string, registry *steps.Registry) (steps.Invocation, steps.Phase, bool) {
 	for _, configured := range snapshot.Definition.Steps {
-		descriptor, err := registry.Resolve(configured.Operation, configured.With)
+		descriptor, err := registry.Resolve(configured.Type)
 		if err != nil {
 			continue
 		}
-		logical := actual
-		logical.StepID = configured.ID
-		logical.WorkerID = configured.Worker
+		if configured.ID != actual.StepID || configured.Worker != actual.WorkerID {
+			continue
+		}
 		for _, phase := range descriptor.Phases {
-			if phase.Activity == name && phase.Matches(logical, actual) {
-				return logical, phase, true
+			if phase.Activity == name {
+				return actual, phase, true
 			}
 		}
 	}

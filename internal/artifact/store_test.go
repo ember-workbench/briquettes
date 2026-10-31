@@ -10,7 +10,7 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/artifact"
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
-	"github.com/ember-workbench/briquettes/internal/workflows/steps/implement"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/agent/implement"
 )
 
 func TestArtifactIntegrityAndOwnership(t *testing.T) {

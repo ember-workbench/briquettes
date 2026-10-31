@@ -16,10 +16,7 @@ x-agent-env: &agent-env
   API_SERVICE_URL: http://api:8000
   API_SERVICE_TOKEN: ${API_TOKEN:-local-development-api}
   CODEX_API_KEY: ${CODEX_API_KEY:-placeholder}
-  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   ANTHROPIC_AUTH_TOKEN: ${ANTHROPIC_AUTH_TOKEN:-ollama}
-  ANTHROPIC_BASE_URL: ${CLAUDE_BASE_URL:-}
-  CODEX_EXTERNAL_SANDBOX: ${CODEX_EXTERNAL_SANDBOX:-true}
 
 services:
   api-db:
@@ -97,13 +94,12 @@ services:
     <<: *service
     command: ["orchestrator"]
 
-  coder:
+  development:
     <<: *service
     command: ["worker"]
     environment:
       <<: *agent-env
-      AGENT_BACKEND: ${CODER_BACKEND:-codex}
-      WORKER_ID: coder
+      WORKER_ID: development
       FACTORY_CONFIG: /opt/factory/config/factory.yaml
       GIT_AUTHOR_NAME: ${FACTORY_GIT_NAME:-Factory}
       GIT_AUTHOR_EMAIL: ${FACTORY_GIT_EMAIL:-factory@example.invalid}
@@ -111,22 +107,7 @@ services:
       GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
       GIT_CONFIG_VALUE_0: https://github.com/
     volumes:
-      - coder-workspaces:/workspaces
-      - ./config/factory.yaml:/opt/factory/config/factory.yaml:ro
-
-  reviewer:
-    <<: *service
-    command: ["worker"]
-    environment:
-      <<: *agent-env
-      AGENT_BACKEND: ${REVIEWER_BACKEND:-codex}
-      WORKER_ID: reviewer
-      FACTORY_CONFIG: /opt/factory/config/factory.yaml
-      GIT_CONFIG_COUNT: "1"
-      GIT_CONFIG_KEY_0: url.${GIT_PROXY_BASE_URL:-https://service-01.example.invalid/git/}.insteadOf
-      GIT_CONFIG_VALUE_0: https://github.com/
-    volumes:
-      - reviewer-workspaces:/workspaces
+      - development-workspaces:/workspaces
       - ./config/factory.yaml:/opt/factory/config/factory.yaml:ro
 
   github:
@@ -153,5 +134,4 @@ volumes:
   api-data:
   temporal-data:
   artifacts:
-  coder-workspaces:
-  reviewer-workspaces:
+  development-workspaces:

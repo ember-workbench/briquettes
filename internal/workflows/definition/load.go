@@ -1,5 +1,5 @@
 // Package definition parses, validates, and resolves workflow and worker
-// configuration. It uses operation declarations and domain validation without
+// configuration. It uses step type declarations and domain validation without
 // performing Git, network, or Temporal operations.
 package definition
 
@@ -20,6 +20,11 @@ const MaxFileSize = 256 * 1024
 func Parse(data []byte) (Definition, error) {
 	var d Definition
 	if err := DecodeYAML(data, &d); err != nil {
+		return d, err
+	}
+	var err error
+	d, err = ResolveWorkspaces(d)
+	if err != nil {
 		return d, err
 	}
 	return d, validate(d)

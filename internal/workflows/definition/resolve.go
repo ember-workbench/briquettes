@@ -78,7 +78,15 @@ func ValidateInputs(inputs map[string]string, d Definition) (map[string]string, 
 
 // Validate checks the graph and typed bindings against advertised workers and registered steps.
 func Validate(d Definition, workers map[string]WorkerDescriptor, registry *steps.Registry) error {
+	var err error
+	d, err = ResolveWorkspaces(d)
+	if err != nil {
+		return err
+	}
 	if err := validate(d); err != nil {
+		return err
+	}
+	if err := validateWorkspaces(d, workers); err != nil {
 		return err
 	}
 	for name, input := range d.Inputs {

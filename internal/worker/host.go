@@ -14,7 +14,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workflows/definition"
 )
 
-// One queue owns one private workspace identity; replicas require storage fencing.
+// Business activity concurrency is independent of native session admission.
 const privateWorkspaceConcurrency = 1
 
 type backend interface {
@@ -37,7 +37,10 @@ func New(connection client.Client, descriptor definition.WorkerDescriptor, regis
 	if descriptor.Queue == "" {
 		return nil, fmt.Errorf("worker queue is required")
 	}
-	sdk := temporalworker.New(connection, descriptor.Queue, temporalworker.Options{MaxConcurrentActivityExecutionSize: privateWorkspaceConcurrency})
+	sdk := temporalworker.New(connection, descriptor.Queue, temporalworker.Options{
+		MaxConcurrentActivityExecutionSize: privateWorkspaceConcurrency,
+		EnableSessionWorker:                descriptor.WorkspaceGroup != "",
+	})
 	return newHost(sdk, descriptor, registrations...)
 }
 func newHost(sdk backend, descriptor definition.WorkerDescriptor, registrations ...Registration) (*Host, error) {

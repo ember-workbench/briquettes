@@ -6,8 +6,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 const (
@@ -45,7 +43,7 @@ func validate(d Definition) error {
 		seen[TerminalRoutePrefix+o] = true
 	}
 	for _, s := range d.Steps {
-		if !namePattern.MatchString(s.ID) || strings.HasPrefix(s.ID, workspace.InternalStepPrefix) || seen[s.ID] {
+		if !namePattern.MatchString(s.ID) || seen[s.ID] {
 			return fmt.Errorf("invalid or duplicate step %q", s.ID)
 		}
 		seen[s.ID] = true
@@ -54,8 +52,8 @@ func validate(d Definition) error {
 		return fmt.Errorf("unknown starting step %q", d.Start)
 	}
 	for _, s := range d.Steps {
-		if s.Operation == "" || s.Worker == "" {
-			return fmt.Errorf("step %s needs operation and worker", s.ID)
+		if s.Type == "" || s.Worker == "" {
+			return fmt.Errorf("step %s needs type and worker", s.ID)
 		}
 		p := EffectivePolicy(d.Defaults, s.StepPolicy)
 		if p.Attempts < 1 || p.Attempts > MaxActivityAttempts || p.MaxVisits < 1 || p.MaxVisits > MaxStepVisits {

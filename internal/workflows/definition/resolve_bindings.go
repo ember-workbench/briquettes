@@ -48,7 +48,7 @@ func ResolveBinding(b steps.Binding, state steps.BindingState) (json.RawMessage,
 
 // BuildInput resolves bindings and asks the selected descriptor to construct its typed input.
 func BuildInput(operation string, bindings map[string]steps.Binding, inv steps.Invocation, state steps.BindingState, registry *steps.Registry) (steps.Descriptor, any, error) {
-	descriptor, err := registry.Resolve(operation, bindings)
+	descriptor, err := registry.Resolve(operation)
 	if err != nil {
 		return descriptor, nil, err
 	}

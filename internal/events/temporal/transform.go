@@ -153,6 +153,9 @@ func (t *Transformer) Transform(ctx context.Context, record events.Record, body 
 				return events.TransformResult{}, fmt.Errorf("%w: scheduled activity reference", events.ErrInvalid)
 			}
 			facts.ActivityType = attrs.GetActivityType().GetName()
+			if facts.ActivityType == sessionCreationActivity || facts.ActivityType == sessionCompletionActivity {
+				return events.TransformResult{}, nil
+			}
 			input, inv, err := t.activityInput(attrs.Input)
 			if err != nil {
 				return events.TransformResult{}, err

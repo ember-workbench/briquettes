@@ -1,13 +1,56 @@
 package harness
 
-import _ "embed"
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+
+	"github.com/google/uuid"
+)
 
 //go:embed fixtures/mock-session.jsonl
 var mockSessionOutput []byte
 
-func runObservedMock(request Request, respond func(Request) (string, error)) (string, error) {
+func runObservedMock(ctx context.Context, request Request, respond func(Request) (string, error)) (string, error) {
+	transcript := mockSessionOutput
+	if request.NativeSession != nil || request.ResumeID != "" {
+		id := request.ResumeID
+		if id == "" {
+			id = uuid.NewString()
+		}
+		dir := filepath.Join(request.SessionDir, mockHistoryDirectory)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return "", err
+		}
+		file, err := os.OpenFile(filepath.Join(dir, id+nativeHistoryExtension), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			return "", err
+		}
+		defer file.Close()
+		header, err := json.Marshal(map[string]string{"type": nativeThreadStarted, "thread_id": id})
+		if err != nil {
+			return "", err
+		}
+		header = append(header, '\n')
+		if _, err := file.Write(header); err != nil {
+			return "", err
+		}
+		if err := file.Sync(); err != nil {
+			return "", err
+		}
+		_, _ = (streamOutput{destination: request.Stdout, observer: request.Observer, stream: streamStdout}).Write(header)
+		if err := context.Cause(ctx); err != nil {
+			return "", err
+		}
+		_, transcript, _ = bytes.Cut(mockSessionOutput, []byte{'\n'})
+	}
 	response, err := respond(request)
-	_, _ = (streamOutput{destination: request.Stdout, observer: request.Observer, stream: streamStdout}).Write(mockSessionOutput)
+	_, writeErr := (streamOutput{destination: request.Stdout, observer: request.Observer, stream: streamStdout}).Write(transcript)
+	err = errors.Join(err, writeErr)
 	if request.Observer != nil {
 		code := 0
 		if err != nil {

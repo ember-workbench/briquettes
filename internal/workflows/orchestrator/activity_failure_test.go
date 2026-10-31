@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"errors"
+	"go.temporal.io/sdk/worker"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
@@ -10,11 +11,11 @@ import (
 	"go.temporal.io/sdk/testsuite"
 
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/agent/implement"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/agent/review"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/codevisit"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubci"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubpr"
-	"github.com/ember-workbench/briquettes/internal/workflows/steps/implement"
-	"github.com/ember-workbench/briquettes/internal/workflows/steps/review"
 )
 
 func TestActivityFailuresStopWorkflowBeforeDownstreamEffects(t *testing.T) {
@@ -35,6 +36,7 @@ func TestActivityFailuresStopWorkflowBeforeDownstreamEffects(t *testing.T) {
 			t.Run(test.activity+"/"+mode, func(t *testing.T) {
 				var suite testsuite.WorkflowTestSuite
 				env := suite.NewTestWorkflowEnvironment()
+				env.SetWorkerOptions(worker.Options{EnableSessionWorker: true})
 				s := &configuredScenario{}
 				s.register(env)
 				attempts := 2

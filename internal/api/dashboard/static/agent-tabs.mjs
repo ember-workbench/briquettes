@@ -1,4 +1,4 @@
-const AGENT_OPERATION = "agent.run";
+const AGENT_TYPES = new Set(["agent.implement", "agent.review", "agent.report"]);
 const STORAGE_KEY = "briquettes:agent-tabs:v1";
 const DEFAULT_READING = Object.freeze({ follow: true, position: null, newMessages: 0 });
 
@@ -25,7 +25,7 @@ export function buildAgentTabs(detail) {
     const id = visit.id;
     if (seen.has(id)) continue;
     const matching = sessionsByVisit.get(id) ?? [];
-    if (visit.operation !== AGENT_OPERATION) continue;
+    if (!AGENT_TYPES.has(visit.operation)) continue;
     seen.add(id);
     const number = (stepCounts.get(visit.step_id) ?? 0) + 1;
     stepCounts.set(visit.step_id, number);

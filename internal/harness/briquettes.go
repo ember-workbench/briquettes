@@ -4,6 +4,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -16,26 +17,17 @@ import (
 
 const sessionTempPattern = "factory-session-"
 
-// Config selects the native CLI and its process environment defaults.
+// Config supplies process wiring and optional isolated-test mock substitution.
+// Native model, provider, tools and permissions come from each request Runtime.
 type Config struct {
-	MockResponse      func(Request) (string, error)
-	Backend           string
-	Model             string
-	CLIVersion        string
-	BaseURL           string
-	APIKey            string
-	KeyVariable       string
-	ExternalSandbox   bool
-	Command           string
-	NativeConfigDir   string
-	PassEnv           []string
-	ReadOnly          bool
-	runtimeConfigured bool
+	MockResponse func(Request) (string, error)
+	Backend      string
+	Command      string
+	PassEnv      []string
 }
 
-// Request describes one fresh harness invocation. No conversation is resumed
-// after a worker crash; the activity retries with the existing workspace files.
-// Repo may survive retries; SessionDir must start empty and must not be resumed.
+// Request supplies one invocation and optional exact native continuation.
+// The caller owns the workspace and any retained home across invocations.
 type Request struct {
 	Runtime        *agentconfig.Runtime
 	Prompt         string
@@ -43,8 +35,9 @@ type Request struct {
 	Stdout, Stderr io.Writer
 	SessionDir     string
 	ResultSchema   []byte
-	ReadOnly       bool
 	Observer       Observer
+	ResumeID       string
+	NativeSession  func(string) error
 }
 
 // Observer receives original stream bytes before the final process outcome.
@@ -58,29 +51,43 @@ type Observer interface {
 // Briquettes adapts a configured native CLI. Temporal scheduling, workspace locking,
 // result validation, and commit recovery remain with the caller.
 type Briquettes struct {
-	config Config
+	config  Config
+	backend string
+	runtime *agentconfig.Runtime
+	apiKey  string
 }
 
-// New validates the selected backend and constructs a native harness briquettes.
+// New constructs a briquettes; an empty backend selects the native CLI per request.
 func New(config Config) (*Briquettes, error) {
 	if config.Backend == BackendMock && config.MockResponse == nil {
 		return nil, fmt.Errorf("mock responder is not configured")
 	}
 	switch config.Backend {
-	case BackendCodex, BackendClaude, BackendMock:
+	case "", BackendMock:
 	default:
 		return nil, fmt.Errorf("unsupported harness backend %q", config.Backend)
 	}
-	return &Briquettes{config: config}, nil
+	return &Briquettes{config: config, backend: config.Backend}, nil
 }
 
-// Run starts a new conversation while leaving the caller's repository intact.
-// The temporary home contains approved native configuration, never old sessions.
+// Run invokes the configured CLI in a fresh or retained private home.
+// Only an explicit native ID selects a conversation to resume.
 func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string, error) {
 	var err error
+	if request.Runtime == nil && briquettes.backend != BackendMock {
+		return "", fmt.Errorf("agent runtime is required to select a harness")
+	}
 	if request.Runtime != nil {
 		briquettes, err = briquettes.configuredBriquettes(request.Runtime)
 		if err != nil {
+			return "", err
+		}
+	}
+	if request.ResumeID != "" {
+		if request.SessionDir == "" {
+			return "", fmt.Errorf("native history requires a retained private home")
+		}
+		if err := validateNativeHistory(ctx, request.SessionDir, briquettes.backend, request.ResumeID); err != nil {
 			return "", err
 		}
 	}
@@ -91,29 +98,46 @@ func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string,
 		}
 		defer os.RemoveAll(request.SessionDir)
 	}
-	if err := briquettes.prepareSession(request.SessionDir); err != nil {
+	retained := request.ResumeID != "" || request.NativeSession != nil
+	if err := briquettes.prepareSession(request.SessionDir, retained); err != nil {
 		return "", err
 	}
-	if request.Runtime != nil && briquettes.config.Backend != BackendMock {
+	if briquettes.backend != BackendMock {
 		if err := writeRuntimeConfig(request.SessionDir, request.Runtime); err != nil {
 			return "", err
 		}
 	}
-	return briquettes.run(ctx, request, request.ReadOnly || briquettes.config.ReadOnly)
+	if request.NativeSession == nil && request.ResumeID == "" {
+		return briquettes.run(ctx, request)
+	}
+	call, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	identity := &nativeIdentityOutput{
+		backend: briquettes.backend, expected: request.ResumeID,
+		record: request.NativeSession, cancel: cancel,
+	}
+	request.Stdout = io.MultiWriter(identity, request.stdoutOrDiscard())
+	response, err := briquettes.run(call, request)
+	if len(identity.line) > 0 && identity.id == "" && identity.err == nil {
+		identity.consumeLine()
+	}
+	if identity.err != nil {
+		return response, errors.Join(err, identity.err)
+	}
+	if err == nil && identity.id == "" {
+		return response, fmt.Errorf("native agent did not emit a conversation identity")
+	}
+	return response, err
 }
 
-func (briquettes *Briquettes) run(ctx context.Context, request Request, reviewing bool) (string, error) {
-	if briquettes.config.Backend == BackendMock {
-		return runObservedMock(request, briquettes.config.MockResponse)
+func (briquettes *Briquettes) run(ctx context.Context, request Request) (string, error) {
+	if briquettes.backend == BackendMock {
+		return runObservedMock(ctx, request, briquettes.config.MockResponse)
 	}
-	if briquettes.config.APIKey == "" {
-		return "", fmt.Errorf("set %s for the %s backend", briquettes.config.KeyVariable, briquettes.config.Backend)
-	}
-
-	if briquettes.config.Backend == BackendClaude {
+	if briquettes.backend == BackendClaude {
 		return briquettes.runClaude(ctx, request)
 	}
-	return briquettes.runCodex(ctx, request, reviewing)
+	return briquettes.runCodex(ctx, request)
 }
 
 func (briquettes *Briquettes) execute(ctx context.Context, request Request, name string, args []string) (resultErr error) {
@@ -185,5 +209,3 @@ func (w streamOutput) Write(data []byte) (int, error) {
 	}
 	return len(data), nil
 }
-
-// Result selectors identify the structured response requested from the harness.

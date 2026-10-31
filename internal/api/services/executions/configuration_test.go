@@ -25,7 +25,7 @@ func TestConfiguredDuplicatePreservesFirstSubmission(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, string(first), string(after), "duplicate changed the first accepted snapshot")
 	require.Equal(t, "configuration", capture.executions["job"].Source.Kind)
-	require.Equal(t, "factory-v1-coder", capture.executions["job"].Workers["coder"].Queue)
+	require.Equal(t, "factory-v1-development", capture.executions["job"].Workers["development"].Queue)
 	if capture.executions["job"].Inputs["task_title"] != "fix" {
 		t.Fatal("duplicate replaced original")
 	}

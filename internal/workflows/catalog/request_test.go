@@ -8,7 +8,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workflows/definition"
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
-	"github.com/ember-workbench/briquettes/internal/workflows/steps/report"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/agent/report"
 )
 
 func TestInputBindingsAndFrozenSource(t *testing.T) {
@@ -48,7 +48,7 @@ func TestInputNamesAreWorkflowDefined(t *testing.T) {
 	id, workflow, inputs := "job", d.Name, map[string]string{"request": "investigate"}
 	e, err := Resolve(id, workflow, inputs, d, executionmodel.WorkflowSource{}, c.workers, testRegistry(t))
 	require.NoError(t, err)
-	_, input, err := definition.BuildInput(e.Definition.Steps[0].Operation, e.Definition.Steps[0].With, stepcontract.Invocation{}, stepcontract.BindingState{Inputs: e.Inputs}, testRegistry(t))
+	_, input, err := definition.BuildInput(e.Definition.Steps[0].Type, e.Definition.Steps[0].With, stepcontract.Invocation{}, stepcontract.BindingState{Inputs: e.Inputs}, testRegistry(t))
 	require.NoError(t, err)
 	require.Equal(t, "investigate", input.(report.Input).TaskTitle)
 	inputs = map[string]string{"task_title": "undeclared"}

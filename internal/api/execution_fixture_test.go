@@ -92,6 +92,14 @@ func configuredExecutions(t *testing.T) (*executionapp.Service, *captureTemporal
 		require.NoError(t, err)
 		d, err := definition.Parse(data)
 		require.NoError(t, err)
+		for workspaceName := range d.Workspaces {
+			d.Workspaces[workspaceName] = definition.Workspace{Worker: "development"}
+		}
+		for i := range d.Steps {
+			if d.Steps[i].Workspace != "" {
+				d.Steps[i].Worker = "development"
+			}
+		}
 		if name == "custom-report" {
 			d.Inputs = map[string]definition.InputDeclaration{"issue_url": {Type: "url", Required: true}, "repository": {Type: "repository_url"}, "base_branch": {Type: "git_branch"}}
 			d.Steps[0].With["task_title"] = stepcontract.Binding{From: "inputs.issue_url"}

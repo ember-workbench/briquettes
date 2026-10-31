@@ -320,8 +320,8 @@ func visitAssociationCases() []visitAssociationCase {
 			table: "agent_sessions",
 			projection: func(step string, number int) events.Projection {
 				return events.Projection{Session: &events.Session{
-					ID:          "entity",
-					Correlation: events.Correlation{StepID: step, Visit: number},
+					ID:     "entity",
+					StepID: step, Visit: number,
 				}}
 			},
 		},

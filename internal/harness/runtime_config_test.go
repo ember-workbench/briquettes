@@ -39,16 +39,14 @@ func TestRuntimeGeneratesIsolatedConfigWithoutLegacyOverrides(t *testing.T) {
  done
  cat "$HOME/config-captured" > "$answer"
  `)
-	briquettes, err := New(Config{Backend: "codex", Model: "legacy-env-model", APIKey: "legacy-key", KeyVariable: "CODEX_API_KEY", BaseURL: "https://legacy.example/v1", NativeConfigDir: native, Command: binary})
+	briquettes, err := New(Config{Command: binary})
 	require.NoError(t, err)
-	var sessions []string
 	for _, model := range []string{"first-model", "second-model"} {
 		runtime := runtimeFixture()
 		runtime.Model = model
 		session := filepath.Join(t.TempDir(), "session")
-		sessions = append(sessions, session)
 		// Explicit session lifecycle is owned by the activity; tests inspect its output.
-		answer, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), SessionDir: session, Runtime: runtime})
+		answer, err := briquettes.Run(context.Background(), Request{Repo: native, SessionDir: session, Runtime: runtime})
 		require.NoError(t, err)
 		require.Contains(t, answer, `model = "`+model+`"`)
 		require.Contains(t, answer, `model_reasoning_effort = "high"`)
@@ -63,24 +61,25 @@ func TestRuntimeGeneratesIsolatedConfigWithoutLegacyOverrides(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, os.FileMode(0600), stat.Mode().Perm())
 	}
-	require.Equal(t, "legacy-env-model", briquettes.config.Model)
-	require.Equal(t, native, briquettes.config.NativeConfigDir)
+	require.Nil(t, briquettes.runtime)
+	require.Empty(t, briquettes.apiKey)
 }
 
 func TestRuntimeRejectsUnsupportedHarnessAndMissingCredentials(t *testing.T) {
 	for _, tc := range []struct {
-		name, backend string
-		mutate        func(*agentconfig.Runtime)
+		name   string
+		mutate func(*agentconfig.Runtime)
 	}{
-		{"harness mismatch", "claude", func(r *agentconfig.Runtime) {}},
-		{"missing credential", "codex", func(r *agentconfig.Runtime) {}},
-		{"reserved credential", "codex", func(r *agentconfig.Runtime) { r.Provider.APIKeyEnv = "API_SERVICE_TOKEN" }},
-		{"invalid URL", "codex", func(r *agentconfig.Runtime) { r.Provider.URL = "https://user:secret@example.com" }},
+		{"unsupported harness", func(r *agentconfig.Runtime) { r.Harness = "unknown" }},
+		{"unconfigured mock", func(r *agentconfig.Runtime) { r.Harness = "mock" }},
+		{"missing credential", func(r *agentconfig.Runtime) {}},
+		{"reserved credential", func(r *agentconfig.Runtime) { r.Provider.APIKeyEnv = "API_SERVICE_TOKEN" }},
+		{"invalid URL", func(r *agentconfig.Runtime) { r.Provider.URL = "https://user:secret@example.com" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := runtimeFixture()
 			tc.mutate(r)
-			briquettes, err := New(Config{Backend: tc.backend})
+			briquettes, err := New(Config{})
 			require.NoError(t, err)
 			_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Runtime: r})
 			require.Error(t, err)
@@ -99,7 +98,7 @@ func TestRuntimeParallelInvocationsAndAutomaticCleanup(t *testing.T) {
  printf '%s\n' "$HOME" > "$answer"
  cat "$CODEX_HOME/config.toml" >> "$answer"
  `)
-	briquettes, err := New(Config{Backend: "codex", Command: binary})
+	briquettes, err := New(Config{Command: binary})
 	require.NoError(t, err)
 	var wg sync.WaitGroup
 	for _, model := range []string{"alpha", "beta"} {

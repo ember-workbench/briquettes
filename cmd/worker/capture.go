@@ -3,32 +3,22 @@ package main
 import (
 	"context"
 	"errors"
-	"net/url"
+	"os"
 
 	"github.com/ember-workbench/briquettes/internal/capture"
 	"github.com/ember-workbench/briquettes/internal/events"
 	"github.com/ember-workbench/briquettes/internal/harness"
 )
 
-func captureModel(config harness.Config) events.Model {
+func captureModel(backend string) events.Model {
 	model := events.Model{
-		Backend:         config.Backend,
-		CLIVersion:      config.CLIVersion,
-		SelectionPolicy: events.ModelDefault,
-		RequestedModel:  config.Model,
+		Backend:         backend,
+		CLIVersion:      events.ModelUnknown,
+		SelectionPolicy: events.ModelUnknown,
 	}
-	if model.CLIVersion == "" {
-		model.CLIVersion = events.ModelUnknown
-	}
-	if config.Model != "" {
-		model.SelectionPolicy = events.ModelExplicit
-	}
-	if config.Backend == harness.BackendMock {
+	if backend == harness.BackendMock {
 		model.CLIVersion = harness.BackendMock
 		model.SelectionPolicy = events.ModelUnknown
-	}
-	if provider, err := url.Parse(config.BaseURL); err == nil && provider.Host != "" {
-		model.Provider = provider.Scheme + "://" + provider.Host
 	}
 	return model
 }
@@ -53,7 +43,10 @@ func startCapture(ctx context.Context, config *configuration) (*captureRuntime, 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	runtime := &captureRuntime{box: box, cancel: cancel, done: make(chan struct{})}
-	config.Agent.Capture = capture.NewFactory(box, config.Model)
+	config.Agent.Capture = capture.NewFactory(box, config.Model, map[string]string{
+		harness.BackendCodex:  os.Getenv(harness.EnvCodexVersion),
+		harness.BackendClaude: os.Getenv(harness.EnvClaudeVersion),
+	})
 	go func() { defer close(runtime.done); _ = sender.Run(ctx) }() // Run exits only on owned cancellation.
 	return runtime, nil
 }

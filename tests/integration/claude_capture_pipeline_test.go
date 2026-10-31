@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 	"github.com/ember-workbench/briquettes/internal/api"
 	"github.com/ember-workbench/briquettes/internal/api/database/migrations"
 	"github.com/ember-workbench/briquettes/internal/api/handlers/rest"
@@ -77,16 +78,21 @@ func TestClaudeCLIThroughGeneratedIngestionAndProcessor(t *testing.T) {
 		CLIVersion:      "2.1.287",
 		RequestedModel:  "glm-5.3",
 		SelectionPolicy: "explicit",
-	}).Begin(ctx, capture.SessionInput{
+	}, nil).Begin(ctx, capture.SessionInput{
 		Correlation: events.Correlation{ExecutionID: "job"},
 		Directory:   t.TempDir(),
 		Prompt:      "read the file",
 		Schema:      json.RawMessage(`{"type":"object"}`),
 	})
 	require.NoError(t, err)
-	briquettes, err := harness.New(harness.Config{Backend: "claude", Command: binary, APIKey: "synthetic", KeyVariable: "ANTHROPIC_API_KEY"})
+	t.Setenv("CAPTURE_MODEL_KEY", "synthetic")
+	briquettes, err := harness.New(harness.Config{Command: binary})
 	require.NoError(t, err)
 	answer, err := briquettes.Run(ctx, harness.Request{
+		Runtime: &agentconfig.Runtime{
+			Harness: "claude", Model: "glm-5.3",
+			Provider: agentconfig.Provider{URL: "https://model.example/v1", APIKeyEnv: "CAPTURE_MODEL_KEY"},
+		},
 		Repo:         t.TempDir(),
 		Prompt:       "read the file",
 		Observer:     session,

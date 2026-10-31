@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-
-	agentconfig "github.com/ember-workbench/briquettes/internal/agent/config"
 )
 
 const (
@@ -26,19 +24,16 @@ type claudeResult struct {
 }
 
 func (briquettes *Briquettes) runClaude(ctx context.Context, request Request) (string, error) {
-	var configured *agentconfig.ClaudeOptions
-	if request.Runtime != nil {
-		configured = request.Runtime.Claude
-	}
-	policy := configured.WithDefaults()
+	policy := request.Runtime.Claude.WithDefaults()
 	args := []string{"--print", "--output-format", "stream-json", "--verbose", "--permission-mode", policy.PermissionMode, "--tools", strings.Join(policy.Tools, ",")}
 	args = append(args, claudeRuntimeArgs(request)...)
 
 	if len(request.ResultSchema) > 0 {
 		args = append(args, "--json-schema", string(request.ResultSchema))
 	}
-	if briquettes.config.Model != "" {
-		args = append(args, "--model", briquettes.config.Model)
+	args = append(args, "--model", request.Runtime.Model)
+	if request.ResumeID != "" {
+		args = append(args, "--resume", request.ResumeID)
 	}
 	// Capture drains the complete transcript; this writer keeps one bounded line
 	// and the final result, never the accumulated conversation.

@@ -1,9 +1,10 @@
 # How briquettes works
 
-The API resolves a configured repository workflow, validates its inputs and saves
-a plan plus a frozen execution snapshot before starting Temporal. The orchestrator
-walks that frozen graph. Workers perform the configured steps through typed
-activities. The API also collects observations and serves the dashboard.
+The API resolves a configured repository workflow, validates its inputs and
+saves a plan plus a frozen execution snapshot before starting Temporal. The
+orchestrator walks that frozen graph. Workers perform the configured steps
+through typed activities. The API also collects observations and serves the
+dashboard.
 
 ## Package and process boundaries
 
@@ -45,24 +46,25 @@ flowchart LR
   Capture -->|authenticated HTTP publication| EventServices
 ```
 
-The boxes show process ownership, not a second orchestration layer. The orchestrator
-schedules activities through Temporal; it does not call worker activity methods
-directly. Worker publications reach the API over HTTP, and only the API opens
-application PostgreSQL. Temporal has its own persistence, outside this application
-database boundary. API, orchestrator and worker composition roots register the
-concrete step contracts/dependencies needed by their process.
+The boxes show process ownership, not a second orchestration layer. The
+orchestrator schedules activities through Temporal; it does not call worker
+activity methods directly. Worker publications reach the API over HTTP, and only
+the API opens application PostgreSQL. Temporal has its own persistence, outside
+this application database boundary. API, orchestrator and worker composition
+roots register the concrete step contracts/dependencies needed by their process.
 
 Executable roots under `cmd` construct dependencies and own resource closure.
-`internal/worker` owns Temporal admission, execution context and shutdown. It stops
-accepting work and joins admitted calls before dependent resources are closed.
-Only the API runtime opens the application database. `migrate` and
+`internal/worker` owns Temporal admission, execution context and shutdown. It
+stops accepting work and joins admitted calls before dependent resources are
+closed. Only the API runtime opens the application database. `migrate` and
 `events-reprocess` are explicit maintenance commands that also access it.
 
-`internal/workflows` contains catalog, definition, plans, executions, orchestrator
-and concrete steps. The orchestrator retains its name and graph responsibility.
-Generic Git/process primitives live in `pkg/git` and `pkg/process`; GitHub URL/SHA
-values live in `pkg/github`. Candidate preparation, publication and recovery belong
-to the shared workflow component `workflows/steps/codevisit`.
+`internal/workflows` contains catalog, definition, plans, executions,
+orchestrator and concrete steps. The orchestrator retains its name and graph
+responsibility. Generic Git/process primitives live in `pkg/git` and
+`pkg/process`; GitHub URL/SHA values live in `pkg/github`. Candidate
+preparation, publication and recovery belong to the shared workflow component
+`workflows/steps/codevisit`.
 
 Agent settings and their validation/resolution live in `internal/agent/config`.
 The catalog imports this child package without importing the agent executor or
@@ -72,140 +74,178 @@ package without making clients import the API server implementation.
 
 ## Workflow, plan and execution
 
-A workflow is a reusable definition with declared inputs, steps and routes. A plan
-records submitted intent. An execution records a frozen resolved snapshot and its
-result; multiple executions may reference one plan. The API application service
-under `internal/api/services/executions` owns submission, status, cancellation and detail
-presentation. HTTP handlers under `internal/api/handlers/rest` and `a2a` translate transport types
-into those operations. The catalog service owns configured repository/workflow
-listing, ordering and pagination. The application-owned `Engine` interface exposes
-start, observe, cancel and health operations. `internal/api/adapters/temporal`
-implements it with SDK calls; the services do not depend on Temporal client types.
-This boundary does not change workflow scheduling, activity registration or retries.
+A workflow is a reusable definition with declared inputs, steps and routes. A
+plan records submitted intent. An execution records a frozen resolved snapshot
+and its result; multiple executions may reference one plan. The API application
+service under `internal/api/services/executions` owns submission, status,
+cancellation and detail presentation. HTTP handlers under
+`internal/api/handlers/rest` and `a2a` translate transport types into those
+operations. The catalog service owns configured repository/workflow listing,
+ordering and pagination. The application-owned `Engine` interface exposes start,
+observe, cancel and health operations. `internal/api/adapters/temporal`
+implements it with SDK calls; the services do not depend on Temporal client
+types. This boundary does not change workflow scheduling, activity registration
+or retries.
 
 `internal/api/repositories/executions` owns atomic plan/execution submission and
-execution/detail reads. `repositories/events` owns ingestion, collection checkpoints
-and publication, including every projection written in its transaction. Both use
-the caller-owned pool and a shared transactional publication counter; neither closes
-it. `internal/api/database` contains connection infrastructure and migrations.
-The API root only composes handlers, middleware and the embedded dashboard.
+execution/detail reads. `repositories/events` owns ingestion, collection
+checkpoints and publication, including every projection written in its
+transaction. Both use the caller-owned pool and a shared transactional
+publication counter; neither closes it. `internal/api/database` contains
+connection infrastructure and migrations. The API root only composes handlers,
+middleware and the embedded dashboard.
 
 Catalog resolution supplies repository URL/base branch only through declared
 inputs. Workflow input validation checks required/defaulted strings and rejects
 unknown inputs. Registered step contracts validate bindings, typed values and
-outputs. Missing required step configuration fails explicitly. There is no hidden
-review-loop wiring or role-based prompt switch in the generic agent.
+outputs. Missing required step configuration fails explicitly. There is no
+hidden review-loop wiring or role-based prompt switch in the generic agent.
 
-See [the workflow contract](workflow-contract.md) and the
-[software-change template](../config/workflow-templates/software-change.yaml).
+See [the workflow contract](workflow-contract.md) and the [software-change
+template](../config/workflow-templates/software-change.yaml).
 
 ## Steps, activities and agents
 
-Each package under `internal/workflows/steps` owns its input/result types,
-validation, executor, activity registration and phase metadata. Agent-backed steps
-also own prompt construction, response schema and answer acceptance. The packages
-are `implement`, `review`, `report`, `githubci` and `githubpr`.
+Each registered step type owns its input/result types, validation, executor,
+activity registration, and observation metadata. Workflow `type` selects that
+contract; `id` identifies one configured instance. Agent step modules live under
+`internal/workflows/steps/agent/{implement,review,report}` and own their prompt
+construction, response schema, and answer acceptance.
 
 A step receives the dependencies required to execute its responsibility. Steps
 compose through typed bindings: review feedback or CI diagnostics can satisfy an
-implementation input, while candidate references carry an exact published SHA.
-The shared registry knows contracts and dispatch mechanics rather than business roles.
+implementation input, while candidate references carry an exact committed SHA.
+The shared registry resolves a type directly to its contract and executor. There
+is no separate result-contract selector.
 
-A step is a graph node. An activity is a Temporal retry boundary within that
-step. Implementation and review use checkout → agent → commit → push. Their
-private sequence is shared without making those phases public YAML operations.
-Report has its own invocation/publication lifecycle. PR creation and CI inspection
-are standalone steps and use GitHub/Git support through their explicit dependencies.
+Each configured step invokes one business activity. Preparation, agent work,
+commit, push, PR creation, and CI inspection are separate steps; the workflow
+chooses their ordering and routing. Retries repeat only that step's activity.
 
-`workflows/steps/codevisit` owns the published `CandidateRef` contract, preparation,
-commit/push recovery, phase activity envelopes, receipts/leases and Temporal error
-mapping. It uses `pkg/git` for commands and `pkg/github` for repository/SHA values.
-There is no intermediate `internal/gitops` package. Checkout, commit and push
-remain implementation phases of implementation/review, rather than public YAML
-step types. CI and PR steps consume the explicit published candidate contract.
+`workflows/steps/codevisit` owns the `CandidateRef` contract and the public
+`workspace.prepare`, `git.commit`, and `git.push` types. It also owns Git
+recovery records, receipts/leases, and Temporal error mapping. It uses `pkg/git`
+for commands and `pkg/github` for repository/SHA values. PR and CI steps consume
+the published candidate chosen by the workflow.
 
-The generic `internal/agent` accepts a complete prompt, schema and runtime/directory
-settings. Task title and description belong to the steps that use them. The
-`workflows/agentinvocation` briquettes supplies capture and heartbeat around one call;
-the caller owns its workspace lease and response acceptance.
+The generic `internal/agent` accepts a complete prompt, schema and
+runtime/directory settings. Task title and description belong to the steps that
+use them. The `workflows/agentinvocation` briquettes supplies capture and heartbeat
+around one call; the caller owns its workspace lease and response acceptance.
+
+## Agent composition and placement
+
+The factory's named harnesses own native settings, MCP configuration/tools and
+native permissions. Named agents reference a harness plus provider/model/effort
+and reusable instructions. The workflow step selects an agent, typed contract,
+task inputs and workspace independently. A worker supplies its deployment
+resources, credentials and actual OS/container permissions. It selects the
+native adapter per activity, so Codex and Claude can use the same directory in
+turn.
+
+The catalog validates all references and freezes detached effective settings at
+submission. Later configuration edits affect new executions. The worker resolves
+credential values at invocation time. Agent instructions accompany the step's
+typed prompt; workflow/repository task instructions retain their own role.
 
 ## Retry and workspace lifecycle
 
-A new step visit receives a fresh directory. A retry addresses the same
-`(execution_id, owner_id, step_id, visit)` workspace, so partial edits and recovery
-records survive. Native agent sessions are fresh per invocation. Worker volumes
-remain private; workers exchange published candidates rather than filesystem paths.
+A workspace has identity `(execution_id, group, name)`. `workspace_group`
+selects the worker's storage grouping; the workflow names individual
+directories. Shared steps see the same tracked/untracked files across visits.
+Different workspace names select separate directories. Metadata, native homes
+and recovery receipts stay outside each checkout.
 
-Checkout pins the candidate before agent execution. Agents leave edits uncommitted.
-Once an answer is durably accepted, commit and push retry independently without
-rerunning the model. A prepared commit intent identifies the same commit after a
-lost reply. Unexpected edits or remote branch movement fail instead of overwriting
-work. PR creation reconciles a matching open PR after an uncertain response.
+The orchestrator lazily creates one native Temporal session per configured
+worker used by workspace steps. Its directories stay on one replica even across
+CI waits and graph loops. Multiple execution sessions can share a worker; native
+queue admission distributes new sessions and the existing business-activity
+concurrency limits execution. Established sessions do not migrate. GitHub steps
+have ordinary queue routing and consume candidate references without directory
+copies.
+
+Each configured step schedules one business activity. For the shipped graph:
 
 ```mermaid
 sequenceDiagram
-  participant E as Step executor
-  participant T as Temporal
-  participant G as Shared Git activities
-  participant A as Owning agent activity
-  E->>T: Schedule checkout
-  T->>G: Acquire lease and prepare candidate
-  G-->>T: Pinned candidate; release lease
-  E->>T: Schedule agent activity
-  T->>A: Acquire same visit lease
-  A->>A: Verify checkout; invoke fresh agent session
-  A->>A: Validate answer; persist acceptance
-  A-->>T: Accepted answer; release lease
-  Note over E,A: Acceptance is not step completion
-  E->>T: Schedule commit
-  T->>G: Recover or create accepted commit
-  G-->>T: Committed candidate; release lease
-  E->>T: Schedule push
-  T->>G: Reconcile and publish exact SHA
-  G-->>T: Published candidate; release lease
-  E->>E: Validate final result and route outcome
+  participant W as Workflow
+  participant D as Pinned development worker
+  participant G as GitHub worker
+  W->>D: workspace.prepare in working
+  W->>D: agent.implement using implementer
+  D-->>W: Accepted answer and workspace
+  W->>D: git.commit in working
+  D-->>W: Exact committed candidate
+  W->>D: git.push in working
+  W->>G: github.pr.create
+  W->>G: github.ci.inspect exact candidate
+  G-->>W: Passed checks
+  W->>D: agent.review using reviewer in working
+  D-->>W: Approved answer
+  Note over W,D: No implicit commit, push or CI after review
 ```
 
-Every activity acquires/releases its own lease. A retry of a phase reuses its visit
-identity and recovery records. Cancellation joins the native subprocess before
-releasing its lease; worker shutdown joins admitted calls before closing capture
-storage. A commit/push retry does not repeat an accepted model invocation.
+This is example configuration, not an engine-imposed sequence. Workflows may
+omit publication, add checks, or explicitly prepare a clean named directory from
+an exact local commit. Local clean preparation excludes dirty/untracked source
+changes and requires no push. A new prepare visit authorizes destination
+refresh; a retry of an old prepare never resets later work.
 
-Infrastructure retries, polling and graph revisions are distinct. An activity
-retry repeats an effect within the visit; a polling timer repeats an inspection;
-a configured route creates the next visit. Limits and their outcome routes belong
-to workflow configuration. CI inspects an exact candidate and echoes it in results.
-Review may publish a new candidate, so earlier CI does not certify its output SHA;
-a post-review CI step remains a workflow decision.
+Every activity holds a workspace lease and joins its native process tree before
+releasing it. Accepted answers and completed receipts reconcile lost replies
+without another agent invocation. Commit intents and push reconciliation belong
+to their explicit steps. An unchanged commit reuses HEAD; unexpected remote
+movement fails without force push.
+
+Fresh agent mode deletes its temporary home. Resume mode retains an exact native
+ID and home per execution/workspace/step/effective runtime. Different steps keep
+separate conversations even when they select the same agent and workspace. After
+unfinished work, retry the same task/feedback against preserved files and
+configured native history. No turn journal or custom recovery prompt is added.
+
+Session completion retains files. Selected process death, expired sessions or
+lost established state fail explicitly rather than silently creating a checkout
+on another worker. Surviving disk and receipts are not automatic
+Temporal-session recovery. See [storage and
+recovery](operations/storage-and-recovery.md).
+
+Infrastructure retries, polling and graph revisions remain distinct. Retries
+repeat the same activity in the same visit. A polling timer repeats inspection
+within its visit; a graph route creates the next visit. Workflow configuration
+owns their limits. CI certifies only its exact SHA.
 
 ## Events and presentation
 
 Worker capture sends immutable originals through an outbox to the API.
-`internal/events/temporal` collects workflow/activity observations and interprets
-phases through registered metadata. This collector is separate from the command
-adapter under `internal/api/adapters/temporal`. An accepted agent answer is not
-step completion; the backend read model does not control execution outcomes.
+`internal/events/temporal` collects workflow/activity observations and
+interprets direct step activities through registered metadata. Native Temporal
+session management remains raw infrastructure history and creates no business
+visits. This collector is separate from the command adapter under
+`internal/api/adapters/temporal`. A successful typed agent activity can complete
+its own visit; explicit Git steps complete separately. The backend read model
+does not control execution outcomes.
 
 Captured originals and normalized observations update a persisted application
 read model. The browser receives that state and agent output through one SSE
-connection; engine correlation stays internal. See [execution state and output](events.md)
-for visit identities, capture status, cursor behavior and occurrence ordering.
+connection; engine correlation stays internal. See [execution state and
+output](events.md) for visit identities, capture status, cursor behavior and
+occurrence ordering.
 
 Delivery uses HTTP and PostgreSQL with a private worker outbox. The API is the
 single central ingestion owner; a broker is not currently part of this boundary.
 Provider transforms retain immutable source bytes separately from interpreted
-records so normalization can be corrected without losing original evidence.
-The [parser evaluation](research/2026-10-21-agentexec-review.md) records why a
+records so normalization can be corrected without losing original evidence. The
+[parser evaluation](research/2026-10-21-agentexec-review.md) records why a
 previously considered dependency was not adopted.
 
 ## Verification
 
-The Go suite covers typed contracts, graph dispatch, synthetic step registration,
-resource shutdown, event projection and database atomicity. Focused repository I/O
-tests remain with the repositories. Cross-layer HTTP/database, capture-processing
-and workflow/Git scenarios live in `tests/integration`, using PostgreSQL 17 through
-Testcontainers where needed.
-Dashboard checks cover routing and presentation. Opt-in Compose scenarios exercise
-the mock workflow, recovery and Temporal replay without model or GitHub credentials.
-Run `go test -p 1 ./...` with Docker available for database tests;
+The Go suite covers typed contracts, graph dispatch, synthetic step
+registration, resource shutdown, event projection and database atomicity.
+Focused repository I/O tests remain with the repositories. Cross-layer
+HTTP/database, capture-processing and workflow/Git scenarios live in
+`tests/integration`, using PostgreSQL 17 through Testcontainers where needed.
+Dashboard checks cover routing and presentation. Opt-in Compose scenarios
+exercise the mock workflow, recovery and Temporal replay without model or GitHub
+credentials. Run `go test -p 1 ./...` with Docker available for database tests;
 `scripts/ci-integration.sh` runs the isolated Compose suite.

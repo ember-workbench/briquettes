@@ -2,6 +2,8 @@
 // configuration files and CLI arguments belong to harness adapters.
 package config
 
+import "encoding/json"
+
 const (
 	// HarnessCodex selects the codex native agent backend.
 	HarnessCodex = "codex"
@@ -31,13 +33,20 @@ type Settings struct {
 	Tools           map[string][]string `json:"tools"`
 }
 
-// Worker declares a worker's harness, provider and native execution policy.
-type Worker struct {
-	Settings
-	Harness  string         `json:"harness"`
-	Provider string         `json:"provider"`
-	Claude   *ClaudeOptions `json:"claude,omitempty"`
-	Codex    *CodexOptions  `json:"codex,omitempty"`
+// Harness is a reusable native adapter configuration and tool selection.
+type Harness struct {
+	Type     string              `json:"type"`
+	Settings json.RawMessage     `json:"settings,omitempty"`
+	Tools    map[string][]string `json:"tools,omitempty"`
+}
+
+// Agent composes a harness with model configuration and reusable instructions.
+type Agent struct {
+	Harness         string `json:"harness"`
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	Instructions    string `json:"instructions,omitempty"`
 }
 
 // Provider declares a model endpoint and its deployment-owned credential reference.
@@ -56,6 +65,8 @@ type MCPServer struct {
 // Runtime is the resolved, immutable configuration passed across Temporal.
 // Environment references carry names only, never credential values.
 type Runtime struct {
+	HarnessName     string               `json:"harness_name,omitempty"`
+	Instructions    string               `json:"instructions,omitempty"`
 	Harness         string               `json:"harness"`
 	Model           string               `json:"model"`
 	ReasoningEffort string               `json:"reasoning_effort,omitempty"`

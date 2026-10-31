@@ -19,7 +19,6 @@ import (
 	workflowcatalog "github.com/ember-workbench/briquettes/internal/workflows/catalog"
 	"github.com/ember-workbench/briquettes/internal/workflows/definition"
 	"github.com/ember-workbench/briquettes/internal/workflows/fixtures"
-	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/codevisit"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubci"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubpr"
@@ -65,33 +64,31 @@ func loadConfig() (configuration, error) {
 		return c, fmt.Errorf("unknown worker %q", id)
 	}
 	c.Descriptor = descriptor
-	needsWorkspace := false
+	needsWorkspace, needsAgent := false, false
 	for _, operation := range descriptor.Operations {
-		switch operation {
-		case stepcontract.OperationAgentRun:
-			needsWorkspace = true
-		case githubci.Operation, githubpr.Operation:
-		default:
+		workspaceRequired, agentRequired, known := registry.Requirements(operation)
+		if !known {
 			return c, fmt.Errorf("unknown worker operation %s", operation)
 		}
+		needsWorkspace = needsWorkspace || workspaceRequired
+		needsAgent = needsAgent || agentRequired
 	}
 	if needsWorkspace {
 		c.Receipts, err = artifact.New(setting(artifact.EnvDirectory, filepath.Join(setting(workspace.EnvRoot, workspace.DefaultRoot), privateReceiptsDirectory, descriptor.ID)))
 		if err != nil {
 			return c, err
 		}
-		c.Workspaces, err = workspace.New(setting(workspace.EnvRoot, workspace.DefaultRoot), descriptor.WorkspaceOwner)
+		c.Workspaces, err = workspace.New(setting(workspace.EnvRoot, workspace.DefaultRoot), descriptor.WorkspaceGroup)
 		if err != nil {
 			return c, err
 		}
 		c.CodeVisit = &codevisit.Activities{Workspaces: c.Workspaces, Receipts: c.Receipts, Client: &codevisit.Client{AuthorName: os.Getenv(codevisit.EnvAuthorName), AuthorEmail: os.Getenv(codevisit.EnvAuthorEmail)}}
 	}
-	if slices.Contains(descriptor.Operations, stepcontract.OperationAgentRun) {
+	if needsAgent {
 		native, err := harness.LoadConfig()
 		if err != nil {
 			return c, err
 		}
-		native.NativeConfigDir = os.Getenv(harness.EnvNativeConfigDirectory)
 		native.PassEnv = strings.FieldsFunc(os.Getenv(harness.EnvPassEnv), func(r rune) bool { return r == ',' || r == ' ' })
 		native.Command = os.Getenv(harness.EnvCommand)
 		if native.Backend == harness.BackendMock {
@@ -115,13 +112,13 @@ func loadConfig() (configuration, error) {
 				return c, err
 			}
 		}
-		c.Model = captureModel(native)
+		c.Model = captureModel(native.Backend)
 
 	}
-	if slices.Contains(descriptor.Operations, githubci.Operation) {
+	if slices.Contains(descriptor.Operations, githubci.Type) {
 		c.GitHub = &githubci.Activities{Client: &githubci.Client{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}}
 	}
-	if slices.Contains(descriptor.Operations, githubpr.Operation) {
+	if slices.Contains(descriptor.Operations, githubpr.Type) {
 		c.PR = &githubpr.Activities{Command: githubci.CLI{Binary: os.Getenv(githubci.EnvCommand)}}
 	}
 	return c, nil

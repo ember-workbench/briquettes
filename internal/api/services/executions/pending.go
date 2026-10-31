@@ -65,15 +65,22 @@ func pendingOperations(raw json.RawMessage, snapshots *[]events.ActivitySnapshot
 			state = pendingCancelRequested
 		}
 		phaseName := ""
-		if descriptor, err := registry.Resolve(step.Operation, step.With); err == nil {
+		knownActivity := false
+		if descriptor, err := registry.Resolve(step.Type); err == nil {
 			for _, phase := range descriptor.Phases {
 				if phase.Activity == item.ActivityType {
-					phaseName = phase.Name
+					knownActivity = true
+					if phase.Name != steps.ActivityPhase {
+						phaseName = phase.Name
+					}
 					break
 				}
 			}
+			if !knownActivity {
+				continue
+			}
 		}
-		result = append(result, PendingOperation{StepID: step.ID, Visit: int64(visit), Operation: step.Operation, Phase: phaseName, State: state, Attempt: item.Attempt, ObservedAt: item.ObservedAt, LastHeartbeatAt: item.LastHeartbeatAt})
+		result = append(result, PendingOperation{StepID: step.ID, Visit: int64(visit), Operation: step.Type, Phase: phaseName, State: state, Attempt: item.Attempt, ObservedAt: item.ObservedAt, LastHeartbeatAt: item.LastHeartbeatAt})
 	}
 	return &result
 }

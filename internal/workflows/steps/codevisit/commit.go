@@ -56,31 +56,42 @@ func (c *Client) commit(ctx context.Context, input CommitInput, lease *workspace
 		if err != nil {
 			return result, err
 		}
-		message, err := os.CreateTemp(lease.Dir(), commitMessagePattern)
+		parentTree, err := c.git(ctx, repo, "rev-parse", parent+"^{tree}")
 		if err != nil {
 			return result, err
 		}
-		defer os.Remove(message.Name())
-		if _, err := message.WriteString(input.CommitMessage); err != nil {
-			message.Close()
-			return result, err
-		}
-		if err := message.Close(); err != nil {
-			return result, err
-		}
-		commit, err := c.git(ctx, repo, "commit-tree", tree, "-p", parent, "-F", message.Name())
-		if err != nil {
-			return result, err
-		}
-		// Pin the prepared commit before recording its identity or advancing HEAD.
-		// Git reuses unchanged objects; no archive or second worktree is created.
-		ref := fmt.Sprintf("refs/factory/intents/%s/%s/%d", commitIntentScope, input.StepID, input.Visit)
-		if _, err := c.git(ctx, repo, "update-ref", ref, commit); err != nil {
-			return result, err
-		}
-		intent = commitIntent{InputDigest: digest, Parent: parent, Commit: commit}
-		if err := saveJSON(intentPath, intent); err != nil {
-			return result, err
+		if tree == parentTree {
+			intent = commitIntent{InputDigest: digest, Parent: parent, Commit: parent}
+			if err := saveJSON(intentPath, intent); err != nil {
+				return result, err
+			}
+		} else {
+			message, err := os.CreateTemp(lease.Dir(), commitMessagePattern)
+			if err != nil {
+				return result, err
+			}
+			defer os.Remove(message.Name())
+			if _, err := message.WriteString(input.CommitMessage); err != nil {
+				message.Close()
+				return result, err
+			}
+			if err := message.Close(); err != nil {
+				return result, err
+			}
+			commit, err := c.git(ctx, repo, "commit-tree", tree, "-p", parent, "-F", message.Name())
+			if err != nil {
+				return result, err
+			}
+			// Pin the prepared commit before recording its identity or advancing HEAD.
+			// Git reuses unchanged objects; no archive or second worktree is created.
+			ref := fmt.Sprintf("refs/factory/intents/%s/%s/%d", commitIntentScope, input.StepID, input.Visit)
+			if _, err := c.git(ctx, repo, "update-ref", ref, commit); err != nil {
+				return result, err
+			}
+			intent = commitIntent{InputDigest: digest, Parent: parent, Commit: commit}
+			if err := saveJSON(intentPath, intent); err != nil {
+				return result, err
+			}
 		}
 	}
 	if !git.ValidCommit(intent.Parent) || !git.ValidCommit(intent.Commit) {
@@ -122,8 +133,15 @@ func (c *Client) commit(ctx context.Context, input CommitInput, lease *workspace
 			return result, err
 		}
 	}
-	result = CommitResult{Outcome: OutcomeCompleted, Candidate: CandidateRef{Repository: state.Repository, BaseCommit: state.BaseCommit, Commit: intent.Commit, WorkingBranch: state.WorkingBranch}}
-	return result, c.verifyCandidate(ctx, result.Candidate, lease)
+	outcome := OutcomeCommitted
+	if intent.Commit == intent.Parent {
+		outcome = OutcomeUnchanged
+	}
+	result = CommitResult{Workspace: input.Workspace, Outcome: outcome, Candidate: CandidateRef{Repository: state.Repository, BaseCommit: state.BaseCommit, Commit: intent.Commit, WorkingBranch: state.WorkingBranch}}
+	if err := c.verifyCandidate(ctx, result.Candidate, lease); err != nil {
+		return result, err
+	}
+	return result, saveJSON(candidateStatePath(repo), result.Candidate)
 }
 
 func (c *Client) requireNoDiff(ctx context.Context, repo, reason string, args ...string) error {

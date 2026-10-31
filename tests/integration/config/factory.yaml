@@ -33,19 +33,29 @@ repositories:
     workflows:
       maintenance: {template: software-change}
 workers:
-  coder:
-    queue: factory-v1-coder
+  development:
+    queue: factory-v1-development
     revision: "1"
-    workspace_owner: coder
-    operations: [agent.run]
-
-  reviewer:
-    queue: factory-v1-reviewer
-    revision: "1"
-    workspace_owner: reviewer
-    operations: [agent.run]
+    workspace_group: development
+    operations:
+      - agent.implement
+      - agent.review
+      - agent.report
+      - workspace.prepare
+      - git.commit
+      - git.push
 
   github:
     queue: factory-v1-github
     revision: "1"
     operations: [github.pr.create, github.ci.inspect]
+
+model_providers:
+  fixture: {url: 'https://model.example/v1', api_key_env: MODEL_KEY}
+harnesses:
+  mock:
+    type: mock
+agents:
+  implementer: {harness: mock, provider: fixture, model: fixture-model}
+  reviewer: {harness: mock, provider: fixture, model: fixture-model}
+  reporter: {harness: mock, provider: fixture, model: fixture-model}

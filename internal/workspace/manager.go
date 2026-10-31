@@ -12,7 +12,7 @@ import (
 
 // Manager owns one workflow-assigned workspace storage root. It never infers
 // identity from a pod name or deletes a workspace during an activity retry.
-type Manager struct{ root, owner string }
+type Manager struct{ root, group string }
 
 // Lease holds the workspace’s OS file lock. Callers must finish or stop writable
 // subprocesses before closing it, so a retry cannot overlap an old writer.
@@ -21,11 +21,11 @@ type Lease struct {
 	lock *os.File
 }
 
-// New binds a storage root to one workflow-declared workspace owner. The caller must
+// New binds a storage root to one factory-defined workspace group. The caller must
 // provide durable storage and enforce its access/fencing across worker instances.
-func New(root, owner string) (*Manager, error) {
-	if !stepcontract.ValidID(owner) {
-		return nil, fmt.Errorf("invalid workspace owner")
+func New(root, group string) (*Manager, error) {
+	if !stepcontract.ValidID(group) {
+		return nil, fmt.Errorf("invalid workspace group")
 	}
 	absolute, err := filepath.Abs(root)
 	if err != nil {
@@ -34,20 +34,20 @@ func New(root, owner string) (*Manager, error) {
 	if err := os.MkdirAll(absolute, 0700); err != nil {
 		return nil, err
 	}
-	return &Manager{root: absolute, owner: owner}, nil
+	return &Manager{root: absolute, group: group}, nil
 }
 
-// Owner returns the worker workspace owner configured for this manager.
-func (m *Manager) Owner() string { return m.owner }
+// Group returns the worker workspace group configured for this manager.
+func (m *Manager) Group() string { return m.group }
 
 // Acquire waits for exclusive access and verifies the saved workspace identity.
 // Existing files are retained; an established but missing checkout is an error,
 // not permission to silently recreate lost work.
 func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
-	if !stepcontract.ValidID(id.ExecutionID) || id.OwnerID != m.owner || !stepcontract.ValidID(id.StepID) || id.Visit < 1 {
-		return nil, fmt.Errorf("workspace identity does not match worker owner")
+	if !stepcontract.ValidID(id.ExecutionID) || id.Group != m.group || !stepcontract.ValidID(id.Name) {
+		return nil, fmt.Errorf("workspace identity does not match worker group")
 	}
-	dir := visitDirectory(m.root, id)
+	dir := workspaceDirectory(m.root, id)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -111,10 +111,10 @@ func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
 // Path returns the leased repository/work directory.
 func (l *Lease) Path() string { return l.path }
 
-// Dir returns the visit directory containing the workspace and recovery metadata.
+// Dir returns the workspace directory containing the workspace and recovery metadata.
 func (l *Lease) Dir() string { return filepath.Dir(l.path) }
 
-// Close releases the exclusive visit lease; callers must first stop all writers.
+// Close releases the exclusive workspace lease; callers must first stop all writers.
 func (l *Lease) Close() error {
 	if l.lock == nil {
 		return nil

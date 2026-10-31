@@ -20,10 +20,15 @@ printf '%s' '{"type":"result","is_error":false,"structured_output":{"summary":"r
 printf 'diagnostic\n' >&2
 if [ -n "$answer" ]; then printf '%s' '{"summary":"report","report":"details"}' > "$answer"; fi
 `)
-			briquettes, err := New(Config{Backend: backend, APIKey: "test", Command: binary, MockResponse: func(Request) (string, error) { return `{"answer":"fixture"}`, nil }})
+			config := Config{Command: binary}
+			if backend == "mock" {
+				config.Backend = BackendMock
+				config.MockResponse = func(Request) (string, error) { return `{"answer":"fixture"}`, nil }
+			}
+			briquettes, err := New(config)
 			require.NoError(t, err)
 			var stdout, stderr bytes.Buffer
-			_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", ResultSchema: []byte(`{}`), Stdout: &stdout, Stderr: &stderr})
+			_, err = briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", ResultSchema: []byte(`{}`), Stdout: &stdout, Stderr: &stderr, Runtime: testRuntime(t, backend)})
 			require.NoError(t, err)
 			require.NotEmpty(t, stdout.Bytes())
 			if backend != "mock" {

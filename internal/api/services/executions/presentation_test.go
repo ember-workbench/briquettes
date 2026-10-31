@@ -24,7 +24,7 @@ func presentationSnapshot(t *testing.T, configuredSteps ...definition.Step) json
 }
 
 func TestVisitPresentationMatchesExecutionState(t *testing.T) {
-	snapshot := presentationSnapshot(t, definition.Step{ID: "implement", Operation: "agent.run"})
+	snapshot := presentationSnapshot(t, definition.Step{ID: "implement", Type: "agent.implement"})
 	cases := []struct {
 		name   string
 		state  string
@@ -61,7 +61,7 @@ func TestVisitPresentationMatchesExecutionState(t *testing.T) {
 
 			presentDetail(&value, testRegistry(t))
 
-			require.Equal(t, "agent.run", value.Visits[0].Operation)
+			require.Equal(t, "agent.implement", value.Visits[0].Operation)
 			require.Equal(t, tc.want, value.Visits[0].State)
 		})
 	}
@@ -72,7 +72,7 @@ func TestCompletedInspectionPreservesFailedCIOutcome(t *testing.T) {
 		Execution: executionmodel.Execution{
 			State: "completed",
 			AcceptedSnapshot: presentationSnapshot(t,
-				definition.Step{ID: "checks", Operation: "github.ci.inspect"},
+				definition.Step{ID: "checks", Type: "github.ci.inspect"},
 			),
 		},
 		Visits: []executionmodel.Visit{
@@ -91,10 +91,8 @@ func TestCompletedInspectionPreservesFailedCIOutcome(t *testing.T) {
 func acceptedReviewDetail(t *testing.T) Detail {
 	t.Helper()
 	step := definition.Step{
-		ID: "review", Worker: "reviewer", Operation: "agent.run",
-		With: map[string]stepcontract.Binding{
-			"result_contract": {Value: json.RawMessage(`"review"`)},
-		},
+		ID: "review", Worker: "reviewer", Type: "agent.review",
+		With: map[string]stepcontract.Binding{},
 	}
 	return Detail{
 		Execution: executionmodel.Execution{
@@ -118,31 +116,41 @@ func acceptedReviewDetail(t *testing.T) Detail {
 	}
 }
 
-func TestAcceptedReviewIsNotCompletedDuringPublication(t *testing.T) {
-	cases := []struct {
-		phase        string
-		activityType string
-	}{
-		{phase: "commit", activityType: "CommitWorkspaceV1"},
-		{phase: "push", activityType: "PushCandidateV1"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.phase, func(t *testing.T) {
-			value := acceptedReviewDetail(t)
-			value.Attempts = []executionmodel.Attempt{
-				{
-					VisitID: "stored-visit", TemporalExecutionID: "temporal",
-					StepID: "review", Visit: 1, WorkerID: "reviewer",
-					ActivityID: "review/1/" + tc.phase, ActivityType: tc.activityType,
-					State: "running",
-				},
-			}
+func TestAcceptedReviewWaitsForItsOwnActivityCompletion(t *testing.T) {
+	value := acceptedReviewDetail(t)
+	value.Attempts = []executionmodel.Attempt{{
+		VisitID: "stored-visit", TemporalExecutionID: "temporal",
+		StepID: "review", Visit: 1, WorkerID: "reviewer",
+		ActivityID: "review/1/activity", ActivityType: "ReviewV1", State: "running",
+	}}
+	presentDetail(&value, testRegistry(t))
+	require.Equal(t, "running", value.Visits[0].State)
+}
 
-			presentDetail(&value, testRegistry(t))
-
-			require.Equal(t, "running", value.Visits[0].State)
-		})
+func TestCompletedReviewDoesNotWaitForSeparateGitStep(t *testing.T) {
+	value := acceptedReviewDetail(t)
+	value.Execution.AcceptedSnapshot = presentationSnapshot(t,
+		definition.Step{ID: "review", Worker: "reviewer", Type: "agent.review"},
+		definition.Step{ID: "publish", Worker: "reviewer", Type: "git.commit"},
+	)
+	value.Visits = append(value.Visits, executionmodel.Visit{
+		ID: "commit-visit", TemporalExecutionID: "temporal", StepID: "publish", Visit: 1,
+	})
+	value.Attempts = []executionmodel.Attempt{
+		{
+			VisitID: "stored-visit", TemporalExecutionID: "temporal", StepID: "review",
+			ActivityID: "review/1/activity", ActivityType: "ReviewV1", State: "completed",
+			Details: json.RawMessage(`{"result":{"outcome":"approved","summary":"accepted","feedback":"","commit_title":"review: complete","workspace":{"execution_id":"job","group":"reviewer","name":"working"}}}`),
+		},
+		{
+			VisitID: "commit-visit", TemporalExecutionID: "temporal", StepID: "publish",
+			ActivityID: "publish/1/activity", ActivityType: "CommitWorkspaceV1", State: "running",
+		},
 	}
+	presentDetail(&value, testRegistry(t))
+	require.Equal(t, "completed", value.Visits[0].State)
+	require.Empty(t, value.Attempts[0].Phase)
+	require.Equal(t, "running", value.Visits[1].State)
 }
 
 func TestAttemptFailureWaitsForWorkflowOutcome(t *testing.T) {
@@ -162,7 +170,7 @@ func TestAttemptFailureWaitsForWorkflowOutcome(t *testing.T) {
 				{
 					VisitID: "stored-visit", TemporalExecutionID: "temporal",
 					StepID: "review", Visit: 1, WorkerID: "reviewer",
-					ActivityType: "PushCandidateV1", State: "failed",
+					ActivityType: "ReviewV1", State: "failed",
 				},
 			}
 
@@ -188,8 +196,8 @@ func TestRegisteredPhaseCompletionAndConfiguredPolling(t *testing.T) {
 		return stepcontract.Completion{State: stepcontract.CompletionCompleted, Outcome: result.Outcome}, nil
 	}
 	descriptor := stepcontract.Descriptor{
-		Operation: "fixture.measure",
-		Contract:  stepcontract.Contract{Outcomes: []string{"sampling", "ready"}},
+		Type:     "fixture.measure",
+		Contract: stepcontract.Contract{Outcomes: []string{"sampling", "ready"}},
 		Phases: []stepcontract.Phase{
 			{Activity: "MeasureV1", Name: "sampling", Completion: completeMeasurement},
 		},
@@ -197,7 +205,7 @@ func TestRegisteredPhaseCompletionAndConfiguredPolling(t *testing.T) {
 	registry, err := stepcontract.NewRegistry(descriptor)
 	require.NoError(t, err)
 	snapshot := presentationSnapshot(t, definition.Step{
-		ID: "measure", Worker: "measurement-worker", Operation: "fixture.measure",
+		ID: "measure", Worker: "measurement-worker", Type: "fixture.measure",
 		Poll: &definition.PollPolicy{Outcome: "sampling"},
 	})
 	cases := []struct {
@@ -247,7 +255,7 @@ func TestRegisteredPhaseCompletionAndConfiguredPolling(t *testing.T) {
 }
 
 func TestFailedAttemptWithPendingRetryKeepsVisitRunning(t *testing.T) {
-	snapshot := presentationSnapshot(t, definition.Step{ID: "implement", Operation: "agent.run"})
+	snapshot := presentationSnapshot(t, definition.Step{ID: "implement", Type: "agent.implement"})
 	pending := []events.ActivitySnapshot{
 		{
 			ActivityID: "implement/1/agent", ActivityType: "ImplementV1",
@@ -297,7 +305,7 @@ func TestPresentationCorrelatesAttemptsByPersistedVisitID(t *testing.T) {
 				Execution: executionmodel.Execution{
 					State: "running",
 					AcceptedSnapshot: presentationSnapshot(t,
-						definition.Step{ID: "implement", Operation: "agent.run"},
+						definition.Step{ID: "implement", Type: "agent.implement"},
 					),
 				},
 				Visits: []executionmodel.Visit{

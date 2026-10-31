@@ -27,7 +27,7 @@ import (
 )
 
 // Run against an isolated compose.mock.yaml stack, never a live repository.
-func TestFactoryMockRecovery(t *testing.T) {
+func TestFactorySharedWorkspaceAndPublicationRecovery(t *testing.T) {
 	if os.Getenv("FACTORY_INTEGRATION") != "1" {
 		t.Skip("requires isolated mock Compose stack")
 	}
@@ -56,7 +56,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.Equal(t, accepted, recovered, "duplicate submission reuses the saved plan/run")
 
 	var status executionmodel.Execution
-	restarted := false
+	observedWait := false
 	originalWorkspace := ""
 	var queuedRecordIDs []string
 	for ctx.Err() == nil {
@@ -65,13 +65,12 @@ func TestFactoryMockRecovery(t *testing.T) {
 		err = json.NewDecoder(response.Body).Decode(&status)
 		response.Body.Close()
 		require.NoError(t, err)
-		if !restarted && status.ExecutionProgress != nil && status.ExecutionProgress.Step == "checks" {
-			originalWorkspace = visitWorkspace(t, "coder", workspace.ID{ExecutionID: id, OwnerID: "coder", StepID: "implement", Visit: 1})
-			compose(t, "exec", "-T", "coder", "sh", "-c", "printf preserved > "+originalWorkspace+"/recovery-marker")
-			compose(t, "restart", "coder")
-			require.Equal(t, "preserved", compose(t, "exec", "-T", "coder", "cat", originalWorkspace+"/recovery-marker"))
+		if !observedWait && status.ExecutionProgress != nil && status.ExecutionProgress.Step == "checks" {
+			originalWorkspace = visitWorkspace(t, "development", workspace.ID{ExecutionID: id, Group: "development", Name: "working"})
+			compose(t, "exec", "-T", "development", "sh", "-c", "printf preserved > "+originalWorkspace+"/recovery-marker")
+			require.Equal(t, "preserved", compose(t, "exec", "-T", "development", "cat", originalWorkspace+"/recovery-marker"))
 			queuedRecordIDs = queueDuringAPIOutage(t, id)
-			restarted = true
+			observedWait = true
 		}
 		if status.State != "running" {
 			break
@@ -79,7 +78,7 @@ func TestFactoryMockRecovery(t *testing.T) {
 		time.Sleep(200 * time.Millisecond)
 	}
 	require.NoError(t, ctx.Err(), "last status: %+v", status)
-	require.True(t, restarted, "must observe pending CI and restart the worker")
+	require.True(t, observedWait, "must observe pending CI while retaining the shared workspace")
 	require.Equal(t, "completed", status.State, "%+v", status)
 	require.Equal(t, accepted.PlanID, status.PlanID)
 	require.NotNil(t, status.ExecutionResult)
@@ -101,22 +100,20 @@ func TestFactoryMockRecovery(t *testing.T) {
 		if visit.Invocation.StepID == "implement" {
 			implementations++
 		}
-		if visit.Invocation.StepID == "implement" || visit.Invocation.StepID == "review" {
+		if visit.Invocation.StepID == "push" {
 			require.NoError(t, json.Unmarshal(visit.Result.Exports["candidate"], &candidate))
 		}
 	}
 	require.Equal(t, 2, implementations)
 	require.Len(t, prURLs, 2)
 	require.Equal(t, prURLs[0], prURLs[1])
-	require.Equal(t, candidate.Commit, trim(compose(t, "exec", "-T", "coder", "git", "--git-dir=/fixtures/repository.git", "rev-parse", "refs/heads/factory/"+id)))
-	gitArgs := []string{"exec", "-T", "coder", "git", "--git-dir=/fixtures/repository.git"}
+	require.Equal(t, candidate.Commit, trim(compose(t, "exec", "-T", "development", "git", "--git-dir=/fixtures/repository.git", "rev-parse", "refs/heads/factory/"+id)))
+	gitArgs := []string{"exec", "-T", "development", "git", "--git-dir=/fixtures/repository.git"}
 	gitOutput := func(args ...string) string {
 		return trim(compose(t, append(append([]string{}, gitArgs...), args...)...))
 	}
-	require.Equal(t, "fix: address review findings\n\nSummary:\nReviewed the candidate\n\nReview feedback:\nMock review approved the candidate after CI.", gitOutput("show", "-s", "--format=%B", candidate.Commit))
-	require.Equal(t, gitOutput("rev-parse", candidate.Commit+"^{tree}"), gitOutput("rev-parse", candidate.Commit+"^^{tree}"))
-	require.Equal(t, "3", gitOutput("rev-list", "--count", "main.."+candidate.Commit))
-	require.Equal(t, "fix: implement slugify requirements\n\nSummary:\nImplemented the fixture task", gitOutput("show", "-s", "--format=%B", candidate.Commit+"^"))
+	require.Equal(t, "fix: implement slugify requirements\n\nSummary:\nImplemented the fixture task", gitOutput("show", "-s", "--format=%B", candidate.Commit))
+	require.Equal(t, "2", gitOutput("rev-list", "--count", "main.."+candidate.Commit), "review approval must not add an implicit commit")
 	prData := compose(t, "exec", "-T", "github", "node", "-e", `const fs=require('fs');const file='/mock-state/pr-'+Buffer.from(process.argv[1]).toString('base64url')+'.json';process.stdout.write(fs.readFileSync(file,'utf8'));`, "factory/"+id)
 	var pr struct {
 		Title string `json:"title"`
@@ -125,13 +122,12 @@ func TestFactoryMockRecovery(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(prData), &pr))
 	require.Equal(t, "Implement Slugify", pr.Title)
 	require.Equal(t, "Implemented the fixture task", pr.Body)
-	finalWorkspace := visitWorkspace(t, "coder", workspace.ID{ExecutionID: id, OwnerID: "coder", StepID: "implement", Visit: implementations})
-	require.NotEqual(t, originalWorkspace, finalWorkspace)
-	compose(t, "exec", "-T", "coder", "test", "!", "-e", finalWorkspace+"/recovery-marker")
-	require.Equal(t, "preserved", compose(t, "exec", "-T", "coder", "cat", originalWorkspace+"/recovery-marker"))
-	require.Contains(t, compose(t, "exec", "-T", "coder", "sh", "-c", "cd "+finalWorkspace+" && go test ./..."), "ok")
+	finalWorkspace := visitWorkspace(t, "development", workspace.ID{ExecutionID: id, Group: "development", Name: "working"})
+	require.Equal(t, originalWorkspace, finalWorkspace)
+	require.Equal(t, "preserved", compose(t, "exec", "-T", "development", "cat", originalWorkspace+"/recovery-marker"))
+	require.Contains(t, compose(t, "exec", "-T", "development", "sh", "-c", "cd "+finalWorkspace+" && go test ./..."), "ok")
 	// The remote rejects the first push. Temporal retries only push, not implement.
-	require.Equal(t, "rejected-once", trim(compose(t, "exec", "-T", "coder", "cat", "/fixtures/rejected-"+id)))
+	require.Equal(t, "rejected-once", trim(compose(t, "exec", "-T", "development", "cat", "/fixtures/rejected-"+id)))
 	temporalClient, err := client.Dial(client.Options{HostPort: env("TEMPORAL_ADDRESS", "localhost:17233"), Namespace: env("TEMPORAL_NAMESPACE", "default")})
 	require.NoError(t, err)
 	defer temporalClient.Close()
@@ -198,22 +194,22 @@ func TestContainerReplacementStopsChildren(t *testing.T) {
 	// worker. Harness tests separately verify graceful subprocess cancellation.
 	script := `flock /workspaces/container-probe.lock sh -c 'touch /workspaces/probe-started; while :; do echo alive >> /workspaces/probe-heartbeats; sleep 0.1; done'`
 	done := make(chan error, 1)
-	args := composeArgs("exec", "-T", "coder", "sh", "-c", script)
+	args := composeArgs("exec", "-T", "development", "sh", "-c", script)
 	go func() { done <- exec.Command("docker", args...).Run() }()
 	require.Eventually(t, func() bool {
-		return exec.Command("docker", composeArgs("exec", "-T", "coder", "test", "-f", "/workspaces/probe-started")...).Run() == nil
+		return exec.Command("docker", composeArgs("exec", "-T", "development", "test", "-f", "/workspaces/probe-started")...).Run() == nil
 	}, 10*time.Second, 100*time.Millisecond)
-	compose(t, "kill", "-s", "SIGKILL", "coder")
+	compose(t, "kill", "-s", "SIGKILL", "development")
 	select {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("child transport survived container termination")
 	}
-	compose(t, "start", "coder")
-	before := compose(t, "exec", "-T", "coder", "wc", "-l", "/workspaces/probe-heartbeats")
+	compose(t, "start", "development")
+	before := compose(t, "exec", "-T", "development", "wc", "-l", "/workspaces/probe-heartbeats")
 	time.Sleep(300 * time.Millisecond)
-	require.Equal(t, before, compose(t, "exec", "-T", "coder", "wc", "-l", "/workspaces/probe-heartbeats"), "old child must stop writing")
-	require.Equal(t, "acquired", compose(t, "exec", "-T", "coder", "flock", "-n", "/workspaces/container-probe.lock", "printf", "acquired"))
+	require.Equal(t, before, compose(t, "exec", "-T", "development", "wc", "-l", "/workspaces/probe-heartbeats"), "old child must stop writing")
+	require.Equal(t, "acquired", compose(t, "exec", "-T", "development", "flock", "-n", "/workspaces/container-probe.lock", "printf", "acquired"))
 }
 
 func composeArgs(args ...string) []string {
@@ -227,11 +223,11 @@ func composeArgs(args ...string) []string {
 
 const fixtureTask = "Implement Slugify(text string) string in slugify.go according to the README."
 
-// Discover the visit by its persisted full identity; do not duplicate its hash algorithm.
+// Resolve the named directory and verify its persisted full identity.
 func visitWorkspace(t *testing.T, service string, id workspace.ID) string {
 	t.Helper()
 	encoded, err := json.Marshal(id)
 	require.NoError(t, err)
-	script := `const fs=require("fs"),path=require("path");const expected=JSON.parse(process.argv[1]);const root=path.join("/workspaces/executions",expected.execution_id,expected.owner_id,"visits");const matches=fs.readdirSync(root).filter(name=>{const saved=JSON.parse(fs.readFileSync(path.join(root,name,"identity.json")));return Object.keys(expected).every(key=>saved[key]===expected[key]);});if(matches.length!==1)throw Error("visit identity is missing or ambiguous");process.stdout.write(path.join(root,matches[0],"workspace"));`
+	script := `const fs=require("fs"),path=require("path");const expected=JSON.parse(process.argv[1]);const dir=path.join("/workspaces/executions",expected.execution_id,expected.group,"workspaces",expected.name);const saved=JSON.parse(fs.readFileSync(path.join(dir,"identity.json")));if(!Object.keys(expected).every(key=>saved[key]===expected[key]))throw Error("workspace identity mismatch");process.stdout.write(path.join(dir,"workspace"));`
 	return trim(compose(t, "exec", "-T", service, "node", "-e", script, string(encoded)))
 }

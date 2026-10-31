@@ -25,10 +25,6 @@ func TestFreshSession(t *testing.T) {
 	trace := filepath.Join(t.TempDir(), "sessions")
 	t.Setenv("SESSION_TRACE", trace)
 	t.Setenv("UNAPPROVED_SECRET", "do-not-inherit")
-	native := t.TempDir()
-	os.Mkdir(filepath.Join(native, ".codex"), 0700)
-	os.WriteFile(filepath.Join(native, ".codex", "config.toml"), []byte("# approved settings\n"), 0600)
-	os.WriteFile(filepath.Join(native, ".codex", "events.jsonl"), []byte("old conversation"), 0600)
 	binary := script(t, `printf '%s|%s|%s\n' "$HOME" "${UNAPPROVED_SECRET-unset}" "$CODEX_HOME" >> "$SESSION_TRACE"
 test ! -e "$CODEX_HOME/events.jsonl"
 test -e "$CODEX_HOME/config.toml"
@@ -39,12 +35,12 @@ while [ "$#" -gt 0 ]; do
 done
 printf '%s' '{"summary":"done","commit_title":"fix: task"}' > "$answer"
 `)
-	briquettes, err := New(Config{Backend: "codex", APIKey: "test", KeyVariable: "CODEX_API_KEY", Command: binary, NativeConfigDir: native, PassEnv: []string{"SESSION_TRACE"}, BaseURL: "https://service-01.example.invalid/llm/codex/v1"})
+	briquettes, err := New(Config{Command: binary, PassEnv: []string{"SESSION_TRACE"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		out, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", ResultSchema: []byte(`{"type":"object"}`)})
+		out, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "task", ResultSchema: []byte(`{"type":"object"}`), Runtime: testRuntime(t, "codex")})
 		if err != nil || !strings.Contains(out, "commit_title") {
 			t.Fatalf("%q %v", out, err)
 		}
@@ -67,12 +63,16 @@ func TestCancelStopsProcessTree(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "child")
 	t.Setenv("CHILD_PID_FILE", pidFile)
 	binary := script(t, "sleep 300 &\necho $! > \"$CHILD_PID_FILE\"\nwait\n")
-	briquettes, _ := New(Config{Backend: "codex", APIKey: "test", KeyVariable: "CODEX_API_KEY", Command: binary, PassEnv: []string{"CHILD_PID_FILE"}})
+	briquettes, _ := New(Config{Command: binary, PassEnv: []string{"CHILD_PID_FILE"}})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
 	repo := t.TempDir()
-	go func() { _, err := briquettes.Run(ctx, Request{Repo: repo, Prompt: "task"}); done <- err }()
+	runtime := testRuntime(t, "codex")
+	go func() {
+		_, err := briquettes.Run(ctx, Request{Repo: repo, Prompt: "task", Runtime: runtime})
+		done <- err
+	}()
 	var data []byte
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
@@ -114,9 +114,9 @@ func TestClaudeUsesRequestedSchemaAndFreshReviewSession(t *testing.T) {
 	binary := script(t, `printf '%s\n' "$@" > "$ARG_TRACE"
 printf '%s' '{"type":"result","is_error":false,"structured_output":{"summary":"report","report":"details"}}'
 `)
-	briquettes, _ := New(Config{Backend: "claude", APIKey: "test", KeyVariable: "ANTHROPIC_API_KEY", Command: binary, PassEnv: []string{"ARG_TRACE"}, ReadOnly: true})
+	briquettes, _ := New(Config{Command: binary, PassEnv: []string{"ARG_TRACE"}})
 	schema := []byte(`{"type":"object","properties":{"report":{"type":"string"}}}`)
-	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "report", ResultSchema: schema})
+	response, err := briquettes.Run(context.Background(), Request{Repo: t.TempDir(), Prompt: "report", ResultSchema: schema, Runtime: testRuntime(t, "claude")})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,8 +1,10 @@
 package steps
 
+import "strings"
+
 const (
-	// OperationAgentRun identifies the common operation selected by agent-backed step contracts.
-	OperationAgentRun = "agent.run"
+	// AgentTypePrefix identifies the namespace of agent step types.
+	AgentTypePrefix = "agent."
 	// ReferenceRequest selects request metadata in a workflow binding reference.
 	ReferenceRequest = "request"
 	// ReferenceInputs selects resolved workflow inputs in a binding reference.
@@ -18,3 +20,9 @@ const (
 	// ValueKindString identifies the string workflow-input declaration kind.
 	ValueKindString = "string"
 )
+
+// IsAgentType recognizes the namespace used by explicit agent step types.
+// Registry validation separately rejects types that are not registered.
+func IsAgentType(stepType string) bool {
+	return strings.HasPrefix(stepType, AgentTypePrefix)
+}

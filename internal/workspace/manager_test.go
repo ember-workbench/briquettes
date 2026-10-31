@@ -15,13 +15,13 @@ func TestWorkspaceRetryPreservesFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := ID{ExecutionID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{ExecutionID: "job", Group: "coder", Name: "implement"}
 	lease, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	original := lease.Path()
-	if want := filepath.Join("executions", "job", "coder", "visits", "b07bcf5b4b40e659", "workspace"); !strings.HasSuffix(original, want) {
+	if want := filepath.Join("executions", "job", "coder", "workspaces", "implement", "workspace"); !strings.HasSuffix(original, want) {
 		t.Fatalf("path %s must end in %s", original, want)
 	}
 	if err := os.WriteFile(filepath.Join(original, "partial"), []byte("unfinished change"), 0600); err != nil {
@@ -37,7 +37,7 @@ func TestWorkspaceRetryPreservesFiles(t *testing.T) {
 	if err != nil || lease.Path() != original || string(data) != "unfinished change" {
 		t.Fatalf("%q %v", data, err)
 	}
-	other, err := manager.Acquire(context.Background(), ID{ExecutionID: "other", OwnerID: "coder", StepID: "implement", Visit: 1})
+	other, err := manager.Acquire(context.Background(), ID{ExecutionID: "other", Group: "coder", Name: "implement"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestWorkspaceRetryPreservesFiles(t *testing.T) {
 
 func TestWorkspaceWaitCancellation(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	id := ID{ExecutionID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{ExecutionID: "job", Group: "coder", Name: "implement"}
 	first, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestWorkspaceWaitCancellation(t *testing.T) {
 
 func TestWorkspaceRejectsOwnerAndPathTraversal(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	for _, id := range []ID{{ExecutionID: "job", OwnerID: "reviewer"}, {ExecutionID: "../outside", OwnerID: "coder", StepID: "implement", Visit: 1}} {
+	for _, id := range []ID{{ExecutionID: "job", Group: "reviewer"}, {ExecutionID: "../outside", Group: "coder", Name: "implement"}} {
 		if _, err := manager.Acquire(context.Background(), id); err == nil {
 			t.Fatal("accepted invalid workspace", id)
 		}
@@ -78,7 +78,7 @@ func TestWorkspaceRejectsOwnerAndPathTraversal(t *testing.T) {
 
 func TestWorkspaceDoesNotRecreateMissingEstablishedFiles(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	id := ID{ExecutionID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{ExecutionID: "job", Group: "coder", Name: "implement"}
 	first, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -94,15 +94,15 @@ func TestWorkspaceDoesNotRecreateMissingEstablishedFiles(t *testing.T) {
 	}
 }
 
-func TestDifferentVisitsAreIndependent(t *testing.T) {
+func TestDifferentNamesAreIndependent(t *testing.T) {
 	m, _ := New(t.TempDir(), "coder")
-	id := ID{ExecutionID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{ExecutionID: "job", Group: "coder", Name: "implement"}
 	first, err := m.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	for _, other := range []ID{{ExecutionID: "job", OwnerID: "coder", StepID: "implement", Visit: 2}, {ExecutionID: "job", OwnerID: "coder", StepID: "other", Visit: 1}} {
+	for _, other := range []ID{{ExecutionID: "job", Group: "coder", Name: "clean"}, {ExecutionID: "job", Group: "coder", Name: "other"}} {
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 		lease, err := m.Acquire(ctx, other)
 		cancel()
@@ -118,14 +118,14 @@ func TestDifferentVisitsAreIndependent(t *testing.T) {
 
 func TestWorkspaceRejectsTamperedIdentity(t *testing.T) {
 	m, _ := New(t.TempDir(), "coder")
-	id := ID{ExecutionID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{ExecutionID: "job", Group: "coder", Name: "implement"}
 	lease, err := m.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(lease.Dir(), "identity.json")
 	lease.Close()
-	if err := os.WriteFile(marker, []byte(`{"execution_id":"job","owner_id":"coder","step_id":"other","visit":1}`), 0600); err != nil {
+	if err := os.WriteFile(marker, []byte(`{"execution_id":"job","group":"coder","name":"other"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if lease, err := m.Acquire(context.Background(), id); err == nil {
@@ -136,7 +136,7 @@ func TestWorkspaceRejectsTamperedIdentity(t *testing.T) {
 
 func TestWorkspaceRejectsMissingEstablishedIdentity(t *testing.T) {
 	manager, _ := New(t.TempDir(), "coder")
-	id := ID{ExecutionID: "job", OwnerID: "coder", StepID: "implement", Visit: 1}
+	id := ID{ExecutionID: "job", Group: "coder", Name: "implement"}
 	lease, err := manager.Acquire(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)

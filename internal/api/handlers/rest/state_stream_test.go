@@ -69,10 +69,8 @@ func TestStreamMultiplexesStateAndOutputWithoutSharingResumeIDs(t *testing.T) {
 		Items: []events.Event{
 			{
 				ID: "message", VisitID: "stored-visit", Cursor: "1",
-				Correlation: events.Correlation{
-					ExecutionID: "execution", TemporalExecutionID: "private",
-					SessionID: "session", StepID: "step", Visit: 1,
-				},
+				ExecutionID: "execution", TemporalExecutionID: "private",
+				SessionID: "session", StepID: "step", Visit: 1,
 				Source: "codex", Type: "message.completed",
 				Payload: json.RawMessage(`{"item":{"id":"one","text":"hello"}}`),
 			},

@@ -2,7 +2,6 @@ package integration
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -24,7 +23,8 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workflows/definition"
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
-	"github.com/ember-workbench/briquettes/internal/workflows/steps/report"
+	"github.com/ember-workbench/briquettes/internal/workflows/steps/agent/report"
+	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
 func TestCompletedVisitSurvivesLaterWorkflowFailureAndReprocessing(t *testing.T) {
@@ -38,18 +38,19 @@ func TestCompletedVisitSurvivesLaterWorkflowFailureAndReprocessing(t *testing.T)
 		Definition: definition.Definition{
 			Name: "investigate",
 			Steps: []definition.Step{{
-				ID:        "report",
-				Worker:    "coder",
-				Operation: "agent.run",
-				With:      map[string]stepcontract.Binding{"result_contract": {Value: json.RawMessage(`"report"`)}},
+				ID:     "report",
+				Worker: "coder",
+				Type:   "agent.report",
+				With:   map[string]stepcontract.Binding{},
 			}},
 		},
 		Inputs: map[string]string{"repository": "https://github.com/example/repo"},
 	})
 	require.NoError(t, err)
-	input, err := dc.ToPayloads(report.Input{ExecutionID: "job", StepID: "report", Visit: 1, WorkerID: "coder"})
+	id := workspace.ID{ExecutionID: "job", Group: "coder", Name: "report-files"}
+	input, err := dc.ToPayloads(report.Input{ExecutionID: "job", StepID: "report", Visit: 1, WorkerID: "coder", Workspace: id})
 	require.NoError(t, err)
-	output, err := dc.ToPayloads(report.Result{Outcome: "completed", Summary: "keep this completed report", Report: validReportReference(t)})
+	output, err := dc.ToPayloads(report.Result{Workspace: id, Outcome: "completed", Summary: "keep this completed report", Report: validReportReference(t)})
 	require.NoError(t, err)
 	events := []*historypb.HistoryEvent{
 		{
@@ -125,16 +126,16 @@ func TestSchedulerHistoryRetainsJourneyOrderFromProviderEvidence(t *testing.T) {
 					Name: "loop",
 					Steps: []definition.Step{
 						{
-							ID:        "implement",
-							Worker:    "coder",
-							Operation: "agent.run",
-							With:      map[string]stepcontract.Binding{"result_contract": {Value: json.RawMessage(`"report"`)}},
+							ID:     "implement",
+							Worker: "coder",
+							Type:   "agent.report",
+							With:   map[string]stepcontract.Binding{},
 						},
 						{
-							ID:        "checks",
-							Worker:    "coder",
-							Operation: "agent.run",
-							With:      map[string]stepcontract.Binding{"result_contract": {Value: json.RawMessage(`"report"`)}},
+							ID:     "checks",
+							Worker: "coder",
+							Type:   "agent.report",
+							With:   map[string]stepcontract.Binding{},
 						},
 					},
 				},

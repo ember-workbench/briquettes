@@ -54,7 +54,7 @@ func TestCandidateCheckoutRetriesPreserveFilesAndNewVisitsAreFresh(t *testing.T)
 	// A later visit has its own checkout and metadata.
 	require.NoError(t, os.WriteFile(filepath.Join(checkout, "stale.txt"), []byte("old candidate"), 0600))
 	in.Visit++
-	in.Workspace.Visit++
+	in.Workspace.Name = "next"
 	in.Candidate = &CandidateRef{Repository: committed.Candidate.Repository, BaseCommit: committed.Candidate.BaseCommit, Commit: newer, WorkingBranch: committed.Candidate.WorkingBranch}
 	_, err = reviewer.Checkout(ctx, in)
 	require.NoError(t, err)
@@ -217,17 +217,18 @@ func TestPreparationRecoveryPinsSourceAndRejectsChangedInputs(t *testing.T) {
 	input := CheckoutInput{Invocation: invocation("checkout-coder"), Workspace: testWorkspace("implement"), Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job"}
 	out, err := a.Checkout(context.Background(), input)
 	require.NoError(t, err)
+	removeCompletion(t, remote, invocation("checkout-coder"))
 	lease, err := a.Workspaces.Acquire(context.Background(), input.Workspace)
 	require.NoError(t, err)
 	repo, dir := lease.Path(), lease.Dir()
 	lease.Close()
 	// Model a crash after the pinned initialization intent was persisted but before publication.
 	var prep preparation
-	data, err := os.ReadFile(filepath.Join(dir, preparationFile))
+	data, err := os.ReadFile(filepath.Join(dir, "preparations", "checkout-coder", "1", preparationFile))
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(data, &prep))
 	prep.Initialized = false
-	require.NoError(t, saveJSON(filepath.Join(dir, preparationFile), prep))
+	require.NoError(t, saveJSON(filepath.Join(dir, "preparations", "checkout-coder", "1", preparationFile), prep))
 	require.NoError(t, os.RemoveAll(repo))
 	require.NoError(t, os.Mkdir(repo, 0700))
 	require.NoError(t, os.Remove(statePath(repo)))
@@ -239,20 +240,21 @@ func TestPreparationRecoveryPinsSourceAndRejectsChangedInputs(t *testing.T) {
 	require.Equal(t, out, retry)
 	input.BaseBranch = "other"
 	_, err = a.Checkout(context.Background(), input)
-	require.ErrorContains(t, err, "inputs changed")
+	require.ErrorContains(t, err, "different identity or inputs")
 }
 
 func TestPreparationRecoveryReplacesDestinationLink(t *testing.T) {
-	a, _ := fixture(t)
+	a, remote := fixture(t)
 	out := checkoutCodingRepository(t, a)
+	removeCompletion(t, remote, invocation("checkout-coder"))
 	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
 	require.NoError(t, err)
-	data, err := os.ReadFile(filepath.Join(lease.Dir(), "initialization.json"))
+	data, err := os.ReadFile(filepath.Join(lease.Dir(), "preparations", "checkout-coder", "1", "initialization.json"))
 	require.NoError(t, err)
 	var prep preparation
 	require.NoError(t, json.Unmarshal(data, &prep))
 	prep.Initialized = false
-	require.NoError(t, saveJSON(filepath.Join(lease.Dir(), "initialization.json"), prep))
+	require.NoError(t, saveJSON(filepath.Join(lease.Dir(), "preparations", "checkout-coder", "1", "initialization.json"), prep))
 	require.NoError(t, os.Remove(filepath.Join(lease.Dir(), "factory-state.json")))
 	outside := filepath.Join(t.TempDir(), "sentinel")
 	require.NoError(t, os.WriteFile(outside, []byte("untouched"), 0600))
@@ -270,11 +272,11 @@ func TestPreparationRecoveryReplacesDestinationLink(t *testing.T) {
 	require.Equal(t, "baseline", string(data))
 }
 
-func TestPrivateGitRejectsAnotherVisit(t *testing.T) {
+func TestPrivateGitRejectsInvalidWorkspace(t *testing.T) {
 	a, _ := fixture(t)
 	checkoutCodingRepository(t, a)
 	wrong := testWorkspace("implement")
-	wrong.Visit++
+	wrong.Name = "../outside"
 	_, err := a.Commit(context.Background(), CommitInput{Invocation: invocation("commit"), Workspace: wrong, CommitMessage: "wrong visit"})
 	require.Error(t, err)
 	_, err = a.Push(context.Background(), PushInput{Invocation: invocation("push"), Workspace: wrong})
@@ -282,19 +284,20 @@ func TestPrivateGitRejectsAnotherVisit(t *testing.T) {
 }
 
 func TestPreparationRecoversStageWithObjectsButNoCheckout(t *testing.T) {
-	a, _ := fixture(t)
+	a, remote := fixture(t)
 	out := checkoutCodingRepository(t, a)
+	removeCompletion(t, remote, invocation("checkout-coder"))
 	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
 	require.NoError(t, err)
 	repo, dir := lease.Path(), lease.Dir()
 	lease.Close()
 	var prep preparation
-	data, err := os.ReadFile(filepath.Join(dir, preparationFile))
+	data, err := os.ReadFile(filepath.Join(dir, "preparations", "checkout-coder", "1", preparationFile))
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(data, &prep))
 	prep.Initialized = false
-	require.NoError(t, saveJSON(filepath.Join(dir, preparationFile), prep))
-	stage := filepath.Join(dir, initializationDirectory)
+	require.NoError(t, saveJSON(filepath.Join(dir, "preparations", "checkout-coder", "1", preparationFile), prep))
+	stage := filepath.Join(dir, "preparations", "checkout-coder", "1", initializationDirectory)
 	testGit(t, dir, "clone", "--no-checkout", repo, stage)
 	require.NoError(t, os.RemoveAll(repo))
 	require.NoError(t, os.Mkdir(repo, 0700))
@@ -310,7 +313,33 @@ func TestCandidatePreparationRejectsWorkingOnDeclaredBase(t *testing.T) {
 	candidate := first.Candidate
 	candidate.WorkingBranch = "main"
 	inv := invocation("implement-on-base")
-	input := CheckoutInput{Invocation: workspace.PhaseInvocation(inv, workspace.PhaseCheckout), Workspace: workspace.For(inv, "coder"), Repository: candidate.Repository, BaseBranch: "main", WorkingBranch: "main", Candidate: &candidate}
+	input := CheckoutInput{Invocation: inv, Workspace: workspace.For(inv, "coder", "working"), Repository: candidate.Repository, BaseBranch: "main", WorkingBranch: "main", Candidate: &candidate}
 	_, err := a.Checkout(context.Background(), input)
 	require.ErrorContains(t, err, "invalid base or working branch")
+}
+
+func TestPreparationRecoversPublishedDirectoryWithoutFetching(t *testing.T) {
+	a, remote := fixture(t)
+	input := CheckoutInput{
+		Invocation: invocation("checkout-coder"), Workspace: testWorkspace("implement"),
+		Repository: "https://github.com/example/project.git", BaseBranch: "main", WorkingBranch: "factory/job",
+	}
+	first, err := a.Checkout(context.Background(), input)
+	require.NoError(t, err)
+	removeCompletion(t, remote, input.Invocation)
+	lease, err := a.Workspaces.Acquire(context.Background(), input.Workspace)
+	require.NoError(t, err)
+	record, _, _ := preparationPaths(input, lease)
+	data, err := os.ReadFile(record)
+	require.NoError(t, err)
+	var prep preparation
+	require.NoError(t, json.Unmarshal(data, &prep))
+	// The directory rename succeeded, but durable finalization/reply was lost.
+	prep.Initialized = false
+	require.NoError(t, saveJSON(record, prep))
+	require.NoError(t, lease.Close())
+	require.NoError(t, os.Rename(remote, remote+".offline"))
+	recovered, err := a.Checkout(context.Background(), input)
+	require.NoError(t, err, "published invocation evidence must avoid another fetch")
+	require.Equal(t, first, recovered)
 }
