@@ -137,7 +137,7 @@ func TestProductionSessionResetCollectsWithoutRepeatingBusiness(t *testing.T) {
 	earlierPath, err := f.manager.CopyPath(earlier)
 	require.NoError(t, err)
 	require.NotEqual(t, filepath.Clean(path), filepath.Clean(earlierPath))
-	require.Equal(t, "first-state", managedProofRead(t, earlierPath, managedworkspace.ContentFile))
+	require.NoDirExists(t, earlierPath, "the superseded payload is retired after replacement")
 	input.SecondStep = false
 	input.Request.Setup.Source = &recovered.Saved
 	input.Request.Setup.Invocation.Visit = 3
@@ -210,6 +210,53 @@ func TestWorkerReplacementRestoresLastSavedCopyWithinSameVisit(t *testing.T) {
 	require.NoError(t, json.Unmarshal(result.Output.Exports["host"], &host))
 	require.NotEmpty(t, host)
 	require.NotEqual(t, target.ID, host, "a lost pod must recover on another available worker")
+}
+
+func TestPublishedSaveLostReplySurvivesSessionReplacement(t *testing.T) {
+	f := newAffinityFixture(t, 2)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	input := simpleSessionInput(f, f.workflowQueue+"-lost-save-reply", "save-recovery")
+	// Logical result is stable across workers, as for receipt-backed production
+	// activities. Transfer target identity is deliberately different on recovery.
+	input.StableOutput = true
+	gate := &collectionGate{step: "save-recovery", entered: make(chan workspaceflow.SaveInput, 1), release: make(chan struct{})}
+	var release sync.Once
+	t.Cleanup(func() { release.Do(func() { close(gate.release) }) })
+	f.saveReplyGate.Store(gate)
+	run := startSessionRun(t, f, input.Request.Setup.Invocation.ExecutionID, input)
+	var completed workspaceflow.SaveInput
+	select {
+	case completed = <-gate.entered:
+	case <-ctx.Done():
+		t.Fatal("Save did not reach published-but-unacknowledged boundary")
+	}
+	service := f.replicas[completed.Target.ID]
+	require.NotEmpty(t, service)
+	compose(t, "kill", "--signal", "KILL", service)
+	compose(t, "stop", completed.Target.Endpoint)
+	t.Cleanup(func() { compose(t, "up", "-d", "--wait", service, completed.Target.Endpoint) })
+	release.Do(func() { close(gate.release) })
+	var result workspaceflow.Result
+	require.NoError(t, run.Get(ctx, &result))
+	require.Equal(t, "completed", result.Output.Outcome)
+	require.Equal(t, 1, result.Saved.Visit)
+	path, err := f.manager.CopyPath(result.Saved)
+	require.NoError(t, err)
+	require.Equal(t, input.Prompt, managedProofRead(t, path, managedworkspace.ContentFile))
+	require.Equal(t, "1\n", managedProofRead(t, path, managedworkspace.AttemptFile), "acknowledgement from the replacement must not overwrite completed state")
+	targets := map[string]bool{}
+	history := f.connection.GetWorkflowHistory(ctx, run.GetID(), run.GetRunID(), false, enumspb.HISTORY_EVENT_FILTER_TYPE_ALL_EVENT)
+	for history.HasNext() {
+		event, err := history.Next()
+		require.NoError(t, err)
+		if scheduled := event.GetActivityTaskScheduledEventAttributes(); scheduled != nil && scheduled.ActivityType.GetName() == workspaceflow.SaveActivity {
+			var call workspaceflow.SaveInput
+			require.NoError(t, converter.GetDefaultDataConverter().FromPayloads(scheduled.Input, &call))
+			targets[call.Target.ID] = true
+		}
+	}
+	require.Len(t, targets, 2, "the completed Save must be acknowledged from a different worker session")
 }
 
 func TestCancellationStopsInProgressWorkspaceTransfer(t *testing.T) {

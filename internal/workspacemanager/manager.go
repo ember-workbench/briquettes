@@ -9,10 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 
 	"go.temporal.io/sdk/temporal"
 
+	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/capture"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps"
@@ -73,7 +73,11 @@ func (m *Manager) CopyPath(ref workspaceflow.CopyRef) (string, error) {
 	if !steps.ValidID(ref.RunID) || !steps.ValidID(ref.StepID) || ref.Visit < 1 {
 		return "", fmt.Errorf("invalid saved workspace reference")
 	}
-	return filepath.Join(group, CopiesDirectory, ref.RunID, ref.StepID, strconv.Itoa(ref.Visit)), nil
+	key, err := artifact.InputDigest(ref)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(group, CopiesDirectory, key), nil
 }
 
 func remoteDirectory(executionID, group string) (string, error) {
@@ -140,18 +144,14 @@ func (m *Manager) Setup(ctx context.Context, input workspaceflow.SetupInput) (wo
 			return zero, invalidWorkspace(fmt.Errorf("invalid named workspace"))
 		}
 	}
-	source := ""
-	if input.Source != nil {
-		if input.Source.ExecutionID != input.Invocation.ExecutionID || input.Source.Group != input.Group {
-			return zero, invalidWorkspace(fmt.Errorf("saved workspace belongs to another execution/group"))
-		}
-		source, err = m.CopyPath(*input.Source)
-		if err != nil {
-			return zero, invalidWorkspace(err)
-		}
-		if info, err := os.Stat(source); err != nil || !info.IsDir() {
-			return zero, invalidWorkspace(fmt.Errorf("saved workspace is unavailable: %s", source))
-		}
+	lock, err := workspace.AcquireStateRead(ctx, m.root)
+	if err != nil {
+		return zero, err
+	}
+	defer lock.Close()
+	source, err := m.setupSource(ctx, input)
+	if err != nil {
+		return zero, err
 	}
 	runtime, err := m.runtime(ctx, input.Target)
 	if err != nil {
@@ -177,48 +177,24 @@ func (m *Manager) Save(ctx context.Context, input workspaceflow.SaveInput) (work
 	stop := heartbeat(ctx)
 	defer stop()
 	ctx = managerScope(ctx, input.Invocation, input.Group, input.Target)
-	ref := workspaceflow.CopyRef{ExecutionID: input.Invocation.ExecutionID, Group: input.Group, RunID: input.RunID, StepID: input.Invocation.StepID, Visit: input.Invocation.Visit}
-	destination, err := m.CopyPath(ref)
-	if err != nil {
-		return ref, invalidWorkspace(err)
-	}
-	runtime, err := m.runtime(ctx, input.Target)
-	if err != nil {
-		return ref, err
-	}
-	if runtime.WorkerID != input.Invocation.WorkerID || runtime.Group != input.Group || runtime.Revision != input.Invocation.WorkerRevision {
-		return ref, invalidWorkspace(fmt.Errorf("worker runtime does not match invocation"))
-	}
-	source, err := remoteDirectory(ref.ExecutionID, ref.Group)
-	if err != nil {
-		return ref, err
-	}
-	if err := os.MkdirAll(destination, privateDirectoryMode); err != nil {
-		return ref, err
-	}
-	if err := m.transfer.Sync(ctx, input.Target.Endpoint, source, destination+"/", false, retainedCredentialFilter, freshCredentialFilter); err != nil {
-		return ref, err
-	}
-	runtime, err = m.runtime(ctx, input.Target)
-	if err != nil {
-		return ref, err
-	}
-	if runtime.Target != input.Target {
-		return ref, workerUnavailable("worker lifetime changed during collection")
-	}
-	return ref, nil
+	return m.save(ctx, input)
 }
 
 func (m *Manager) Cleanup(ctx context.Context, input workspaceflow.CleanupInput) error {
 	stop := heartbeat(ctx)
 	defer stop()
 	ctx = managerScope(ctx, steps.Invocation{ExecutionID: input.Saved.ExecutionID, StepID: input.Saved.StepID, Visit: input.Saved.Visit}, input.Saved.Group, input.Target)
-	saved, err := m.CopyPath(input.Saved)
+	lock, err := workspace.AcquireStateRead(ctx, m.root)
 	if err != nil {
-		return invalidWorkspace(err)
+		return err
 	}
-	if _, err := os.Stat(saved); err != nil {
-		return fmt.Errorf("saved workspace is unavailable: %w", err)
+	defer lock.Close()
+	current, found, err := m.readCurrent(ctx, input.Saved.ExecutionID, input.Saved.Group)
+	if err != nil {
+		return err
+	}
+	if !found || current != input.Saved {
+		return invalidWorkspace(fmt.Errorf("cleanup Save is missing or superseded"))
 	}
 	runtime, err := m.runtime(ctx, input.Target)
 	if err != nil {

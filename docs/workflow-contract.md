@@ -485,11 +485,22 @@ steps concurrently, and flows interleave between step runs.
 
 Ordinary business activity retries reuse the current working files. Save and
 Cleanup are independently retryable manager activities and do not repeat the
-business activity. Each Save uses a separate execution/group/run/step/visit
-directory on the manager volume. The next step restores the explicitly saved
-copy on whichever worker Temporal assigns. Different named workspace folders
-stay inside the same execution/group. Application resets do not go before the
-last successful step; no arbitrary historical reset API is added here.
+business activity. The manager keeps one evolving current workspace per
+execution/group. Save collects a replacement with unchanged files shared from
+the current generation, then publishes it before retiring the old payload.
+Business failure does not prevent a completed Save from becoming current.
+Interrupted collection leaves the previous complete save available. Lost Save
+responses reconcile through manager receipts without repeating collection from
+a cleaned worker. Failure to retire old payloads warns without failing Save.
+
+The next step or retry restores the manager's latest complete state on whichever
+worker Temporal assigns. Saved references carry identity and detect missing
+established state; they do not promise historical restore points. Different named
+folders and continuing native conversations remain inside the execution/group.
+Earlier-phase rewind is unsupported. The latest manager directory remains after
+normal completion, failure or cancellation; scheduled execution retention and
+workspace archive download are separate future features. No new activity or
+terminal-state cleanup branch is introduced.
 
 Every business activity acquires its workspace lease and stops/joins subprocesses
 before releasing it. Metadata, accepted answers, receipts, intents, native homes
@@ -498,7 +509,7 @@ worker-wide capture sender and quota remain unchanged. Cleanup does not delete
 unacknowledged capture originals. A failed Save skips Cleanup and keeps the
 source available for collection; worker pod replacement can still lose it.
 Worker death fails the active session. The workspace lifecycle can acquire a new
-Temporal session and restore the last successful copy, up to three session
+Temporal session and restore the latest complete save, up to three session
 attempts in the same graph visit. The interrupted business activity may run again
 from that saved state. Schedules in recovered sessions have distinct activity IDs;
 normal activity retries keep their existing prepared files. A successful Save is

@@ -5,15 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ember-workbench/briquettes/internal/workflows/workspaceflow"
-	enumspb "go.temporal.io/api/enums/v1"
-	"go.temporal.io/sdk/converter"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,10 +20,12 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/ember-workbench/briquettes/internal/artifact"
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 	"github.com/ember-workbench/briquettes/internal/workflows/orchestrator"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/codevisit"
 	"github.com/ember-workbench/briquettes/internal/workflows/steps/githubci"
+	"github.com/ember-workbench/briquettes/internal/workflows/workspaceflow"
 	"github.com/ember-workbench/briquettes/internal/workspace"
 )
 
@@ -63,6 +61,7 @@ func TestFactorySharedWorkspaceAndPublicationRecovery(t *testing.T) {
 	var status executionmodel.Execution
 	observedWait := false
 	originalWorkspace := ""
+	originalGoMod := ""
 	var queuedRecordIDs []string
 	for ctx.Err() == nil {
 		response, err = apiGet(api + "/api/executions/" + id)
@@ -72,7 +71,8 @@ func TestFactorySharedWorkspaceAndPublicationRecovery(t *testing.T) {
 		require.NoError(t, err)
 		if !observedWait && status.ExecutionProgress != nil && status.ExecutionProgress.Step == "checks" {
 			originalWorkspace = visitWorkspace(t, "workspace-manager", workspace.ID{ExecutionID: id, Group: "development", Name: "working"})
-			require.Contains(t, compose(t, "exec", "-T", "workspace-manager", "cat", originalWorkspace+"/go.mod"), "module")
+			originalGoMod = compose(t, "exec", "-T", "workspace-manager", "cat", originalWorkspace+"/go.mod")
+			require.Contains(t, originalGoMod, "module")
 			queuedRecordIDs = queueDuringAPIOutage(t, id)
 			observedWait = true
 		}
@@ -127,8 +127,9 @@ func TestFactorySharedWorkspaceAndPublicationRecovery(t *testing.T) {
 	require.Equal(t, "Implement Slugify", pr.Title)
 	require.Equal(t, "Implemented the fixture task", pr.Body)
 	finalWorkspace := visitWorkspace(t, "workspace-manager", workspace.ID{ExecutionID: id, Group: "development", Name: "working"})
-	require.NotEqual(t, originalWorkspace, finalWorkspace, "each completed step has its own saved directory copy")
-	require.Equal(t, compose(t, "exec", "-T", "workspace-manager", "cat", originalWorkspace+"/go.mod"), compose(t, "exec", "-T", "workspace-manager", "cat", finalWorkspace+"/go.mod"))
+	require.NotEqual(t, originalWorkspace, finalWorkspace, "publication replaces the payload generation")
+	require.Equal(t, "false", trim(compose(t, "exec", "-T", "workspace-manager", "node", "-e", `process.stdout.write(String(require("fs").existsSync(process.argv[1])))`, originalWorkspace)), "superseded workspace payload is removed")
+	require.Equal(t, originalGoMod, compose(t, "exec", "-T", "workspace-manager", "cat", finalWorkspace+"/go.mod"))
 	require.Contains(t, compose(t, "exec", "-T", "workspace-manager", "sh", "-c", "cd "+finalWorkspace+" && go test ./..."), "ok")
 	// The remote rejects the first push. Temporal retries only push, not implement.
 	require.Equal(t, "rejected-once", trim(compose(t, "exec", "-T", "development", "cat", "/fixtures/rejected-"+id)))
@@ -236,28 +237,17 @@ func visitWorkspace(t *testing.T, service string, id workspace.ID) string {
 	return trim(compose(t, "exec", "-T", service, "node", "-e", script, string(encoded), latestSavedCopyRoot(t, id.ExecutionID)))
 }
 
-// Select a successful Save from Temporal history, never filesystem timestamps or
-// an incomplete manager directory left by a failed transfer.
+// The manager manifest is the published current state. Tests need not reconstruct
+// workspace storage from every scheduled/completed Temporal activity anymore.
 func latestSavedCopyRoot(t *testing.T, executionID string) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	connection, err := client.DialContext(ctx, client.Options{HostPort: env("TEMPORAL_ADDRESS", "localhost:17233"), Namespace: env("TEMPORAL_NAMESPACE", "default")})
-	require.NoError(t, err)
-	defer connection.Close()
-	history := connection.GetWorkflowHistory(ctx, executionID, "", false, enumspb.HISTORY_EVENT_FILTER_TYPE_ALL_EVENT)
-	saves := map[int64]bool{}
+	group := filepath.Join("/workspace-store/executions", executionID, "development")
+	data := compose(t, "exec", "-T", "workspace-manager", "cat", filepath.Join(group, "current.json"))
 	var latest workspaceflow.CopyRef
-	for history.HasNext() {
-		event, err := history.Next()
-		require.NoError(t, err)
-		if scheduled := event.GetActivityTaskScheduledEventAttributes(); scheduled != nil && scheduled.GetActivityType().GetName() == workspaceflow.SaveActivity {
-			saves[event.EventId] = true
-		}
-		if completed := event.GetActivityTaskCompletedEventAttributes(); completed != nil && saves[completed.ScheduledEventId] {
-			require.NoError(t, converter.GetDefaultDataConverter().FromPayloads(completed.Result, &latest))
-		}
-	}
-	require.Equal(t, executionID, latest.ExecutionID, "workflow must have a completed workspace Save")
-	return filepath.ToSlash(filepath.Join("/workspace-store/executions", latest.ExecutionID, latest.Group, "copies", latest.RunID, latest.StepID, strconv.Itoa(latest.Visit)))
+	require.NoError(t, json.Unmarshal([]byte(data), &latest))
+	require.Equal(t, executionID, latest.ExecutionID)
+	require.Equal(t, "development", latest.Group)
+	key, err := artifact.InputDigest(latest)
+	require.NoError(t, err)
+	return filepath.ToSlash(filepath.Join(group, "copies", key))
 }

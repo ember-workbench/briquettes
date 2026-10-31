@@ -28,12 +28,13 @@ import (
 const nativeTransferWorkflow = "NativeWorkspaceTransferProof"
 
 type nativeTransferInput struct {
-	Request    workspaceflow.Request
-	Runtime    agentconfig.Runtime
-	Prompt     string
-	Expected   string
-	Wait       bool
-	SecondStep bool
+	Request      workspaceflow.Request
+	Runtime      agentconfig.Runtime
+	Prompt       string
+	Expected     string
+	Wait         bool
+	SecondStep   bool
+	StableOutput bool
 }
 
 func nativeTransfer(ctx workflow.Context, input nativeTransferInput) (workspaceflow.Result, error) {
@@ -66,6 +67,9 @@ func nativeTransferStep(ctx workflow.Context, input nativeTransferInput) (worksp
 		var output managedworkspace.Output
 		if err := workflow.ExecuteActivity(ctx, managedworkspace.ActivityName, call).Get(ctx, &output); err != nil {
 			return steps.Result{}, err
+		}
+		if input.StableOutput {
+			return steps.Result{Outcome: output.Outcome}, nil
 		}
 		host, _ := json.Marshal(output.Host)
 		nativeID, _ := json.Marshal(output.NativeID)

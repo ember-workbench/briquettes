@@ -152,6 +152,7 @@ type affinityFixture struct {
 	managerQueue    string
 	manager         *workspacemanager.Manager
 	saveGate        atomic.Pointer[collectionGate]
+	saveReplyGate   atomic.Pointer[collectionGate]
 	rejectSaveVisit atomic.Int32
 	replicas        map[string]string
 	waiting         chan affinityEvent
@@ -208,7 +209,19 @@ func newAffinityFixture(t *testing.T, replicas int) *affinityFixture {
 				return workspaceflow.CopyRef{}, ctx.Err()
 			}
 		}
-		return manager.Save(ctx, input)
+		saved, err := manager.Save(ctx, input)
+		if err == nil {
+			if gate := f.saveReplyGate.Load(); gate != nil && gate.step == input.Invocation.StepID && f.saveReplyGate.CompareAndSwap(gate, nil) {
+				gate.entered <- input
+				select {
+				case <-gate.release:
+					return workspaceflow.CopyRef{}, errors.New("injected lost Save response")
+				case <-ctx.Done():
+					return workspaceflow.CopyRef{}, ctx.Err()
+				}
+			}
+		}
+		return saved, err
 	}, activity.RegisterOptions{Name: workspaceflow.SaveActivity})
 	management.RegisterActivityWithOptions(manager.Cleanup, activity.RegisterOptions{Name: workspaceflow.CleanupActivity})
 	require.NoError(t, management.Start())

@@ -215,7 +215,12 @@ configured native history. No turn journal or custom recovery prompt is added.
 Save collects stopped files after business success or terminal failure. Cleanup
 runs only after Save succeeds, and the session then completes. A failed Save
 retains the source; retries of collection do not rerun business work. A later step
-restores the explicit saved copy to its newly assigned worker. Worker loss during
+restores the current saved state to its newly assigned worker. Save publishes
+a replacement using the current immutable files as its rsync basis, then retires
+the old payload. This applies after collected business failure as well as success.
+The manager keeps the latest workspace after every execution outcome; scheduled
+retention is separate future work. Native conversations and receipts move with
+that workspace, while centrally published evidence retains its own lifetime. Worker loss during
 an active session remains a session failure, rather than transparent activity
 migration. See [storage and
 recovery](operations/storage-and-recovery.md).

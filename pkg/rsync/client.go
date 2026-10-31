@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -28,8 +29,21 @@ type Client struct {
 }
 
 func (r Client) Sync(ctx context.Context, endpoint, source, destination string, upload bool, excludes ...string) error {
+	return r.sync(ctx, endpoint, source, destination, upload, "", excludes)
+}
+
+// SyncWithBasis downloads a tree, sharing unchanged destination files with an
+// immutable local basis. The caller owns publication and basis lifetime.
+func (r Client) SyncWithBasis(ctx context.Context, endpoint, source, destination, basis string, excludes ...string) error {
+	return r.sync(ctx, endpoint, source, destination, false, basis, excludes)
+}
+
+func (r Client) arguments(endpoint, source, destination string, upload bool, basis string, excludes []string) ([]string, error) {
 	if r.User == "" || endpoint == "" || strings.ContainsAny(endpoint, " \t\r\n/@:") || strings.HasPrefix(endpoint, "-") {
-		return fmt.Errorf("rsync requires a user and a plain SSH host name")
+		return nil, fmt.Errorf("rsync requires a user and a plain SSH host name")
+	}
+	if basis != "" && (upload || !filepath.IsAbs(basis)) {
+		return nil, fmt.Errorf("rsync basis must be an absolute local download path")
 	}
 	port := r.Port
 	if port == "" {
@@ -41,6 +55,9 @@ func (r Client) Sync(ctx context.Context, endpoint, source, destination string, 
 		ssh[i] = "'" + strings.ReplaceAll(ssh[i], "'", "'\\''") + "'"
 	}
 	args := []string{"-a", "--no-devices", "--no-specials", "--delete", "--mkpath", "-e", strings.Join(ssh, " ")}
+	if basis != "" {
+		args = append(args, "--link-dest="+basis)
+	}
 	for _, exclude := range excludes {
 		args = append(args, "--exclude="+exclude)
 	}
@@ -51,6 +68,17 @@ func (r Client) Sync(ctx context.Context, endpoint, source, destination string, 
 		source = remote + source
 	}
 	args = append(args, "--", source, destination)
+	return args, nil
+}
+
+func (r Client) sync(ctx context.Context, endpoint, source, destination string, upload bool, basis string, excludes []string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	args, err := r.arguments(endpoint, source, destination, upload, basis, excludes)
+	if err != nil {
+		return err
+	}
 	command := exec.CommandContext(ctx, "rsync", args...)
 	var output diagnosticBuffer
 	command.Stdout = io.Discard

@@ -129,7 +129,7 @@ func TestSessionRecoveryAndManagerRetriesAreBounded(t *testing.T) {
 			}, activity.RegisterOptions{Name: DescribeActivity})
 			env.RegisterActivityWithOptions(func(_ context.Context, input SetupInput) (Target, error) {
 				setups++
-				require.Equal(t, source, *input.Source, "recovery must use the last successful copy")
+				require.Equal(t, source, *input.Source, "recovery must retain the established workspace identity")
 				return input.Target, tc.failure(setups)
 			}, activity.RegisterOptions{Name: SetupActivity})
 			env.RegisterActivityWithOptions(func(_ context.Context, input SaveInput) (CopyRef, error) {

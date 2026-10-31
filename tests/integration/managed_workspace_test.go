@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -52,18 +51,9 @@ type managedProofInput struct {
 	FailAttempts  int
 	QueueOverride string
 	Wait          bool
-	SecondStep    bool
 }
 
 func managedProofWorkflow(ctx workflow.Context, input managedProofInput) (workspaceflow.Result, error) {
-	first, err := managedProofStep(ctx, input)
-	if err != nil || !input.SecondStep {
-		return first, err
-	}
-	input.Request.Setup.Source = &first.Saved
-	input.Request.Setup.Invocation.Visit++
-	input.Request.ActivityID = steps.ActivityID(input.Request.Setup.Invocation, "1")
-	input.Value = "second"
 	return managedProofStep(ctx, input)
 }
 
@@ -99,8 +89,9 @@ func managedProofStep(ctx workflow.Context, input managedProofInput) (workspacef
 	})
 }
 
-// This manager is a real Temporal worker with real rsync/SSH side effects.
-// Selection is fixed by each test; it does not introduce a pool scheduler.
+// This transfer-only fixture runs real Temporal/rsync side effects against one
+// current directory. Production publication/recovery uses Manager in the session
+// and workspace_manager tests; this fixture only injects transfer faults.
 type managedProofManager struct {
 	root               string
 	seed               string
@@ -109,13 +100,12 @@ type managedProofManager struct {
 	interruptSaveOnce  bool
 	partialInterrupted atomic.Bool
 	rejectSaves        atomic.Bool
-	rejectSaveVisit    atomic.Int32
 	saveCalls          atomic.Int32
 	cleanupCalls       atomic.Int32
 }
 
 func (m *managedProofManager) copyPath(ref workspaceflow.CopyRef) string {
-	return filepath.Join(m.root, ref.ExecutionID, ref.Group, "copies", ref.RunID, ref.StepID, strconv.Itoa(ref.Visit))
+	return filepath.Join(m.root, ref.ExecutionID, ref.Group, "current")
 }
 
 func managedProofRemote(inv steps.Invocation, group string) string {
@@ -163,8 +153,7 @@ func (m *managedProofManager) save(ctx context.Context, input workspaceflow.Save
 		return ref, err
 	}
 	port := managedworkspace.SSHPort
-	rejectVisit := m.rejectSaveVisit.Load()
-	if (m.failSaveOnce && call == 1) || m.rejectSaves.Load() || (rejectVisit > 0 && input.Invocation.Visit >= int(rejectVisit)) {
+	if (m.failSaveOnce && call == 1) || m.rejectSaves.Load() {
 		port = managedProofInvalidPort
 	}
 	if m.interruptSaveOnce && call == 1 {
@@ -300,9 +289,6 @@ func (f *managedProofFixture) run(t *testing.T, input managedProofInput) (worksp
 	err = run.Get(ctx, &result)
 	if err != nil {
 		result.Saved = workspaceflow.CopyRef{ExecutionID: f.id, Group: managedworkspace.Group, RunID: run.GetRunID(), StepID: "implement", Visit: input.Request.Setup.Invocation.Visit}
-		if input.SecondStep {
-			result.Saved.Visit++
-		}
 	}
 	return result, err
 }
@@ -329,7 +315,6 @@ func TestManagedWorkspaceTransfersBetweenNativeWorkers(t *testing.T) {
 	require.JSONEq(t, `"worker-b"`, string(second.Output.Exports["host"]))
 	require.Equal(t, "continued", managedProofRead(t, f.manager.copyPath(second.Saved), "content.txt"))
 	require.Equal(t, "1\n1\n", managedProofRead(t, f.manager.copyPath(second.Saved), "attempts.txt"))
-	require.Equal(t, "after", managedProofRead(t, f.manager.copyPath(first.Saved), "content.txt"), "earlier copies must remain unchanged")
 }
 
 func TestManagedWorkspaceRsyncRetryDoesNotRerunBusiness(t *testing.T) {
@@ -461,43 +446,4 @@ func TestManagedWorkspaceResetRetriesCollectionWithoutBusiness(t *testing.T) {
 	require.Equal(t, "1\n", managedProofRead(t, f.manager.copyPath(recovered.Saved), "attempts.txt"))
 	require.Equal(t, int32(3), f.manager.saveCalls.Load())
 	require.Equal(t, int32(1), f.manager.cleanupCalls.Load())
-}
-
-func TestManagedWorkspaceResetReplaysEarlierSavedCopies(t *testing.T) {
-	f := newManagedProofFixture(t, managedworkspace.EndpointA)
-	f.manager.rejectSaveVisit.Store(2)
-	input := f.input(1)
-	input.SecondStep = true
-	failed, err := f.run(t, input)
-	require.ErrorContains(t, err, "rsync workspace")
-	ctx, cancel := context.WithTimeout(context.Background(), managedProofTimeout)
-	defer cancel()
-	workflowID := f.id + "-1"
-	history := f.connection.GetWorkflowHistory(ctx, workflowID, failed.Saved.RunID, false, enumspb.HISTORY_EVENT_FILTER_TYPE_ALL_EVENT)
-	var resetPoint int64
-	for history.HasNext() {
-		event, err := history.Next()
-		require.NoError(t, err)
-		if event.GetWorkflowTaskCompletedEventAttributes() != nil {
-			resetPoint = event.GetEventId()
-		}
-		if scheduled := event.GetActivityTaskScheduledEventAttributes(); scheduled != nil && scheduled.GetActivityId() == "implement/2/1/workspace-save" {
-			break
-		}
-	}
-	require.Positive(t, resetPoint)
-	f.manager.rejectSaveVisit.Store(0)
-	reset, err := f.connection.WorkflowService().ResetWorkflowExecution(ctx, &workflowservice.ResetWorkflowExecutionRequest{
-		Namespace: env("TEMPORAL_NAMESPACE", "default"), WorkflowExecution: &commonpb.WorkflowExecution{WorkflowId: workflowID, RunId: failed.Saved.RunID},
-		Reason: "retry second collection while retaining first checkpoint", WorkflowTaskFinishEventId: resetPoint, RequestId: uuid.NewString(),
-	})
-	require.NoError(t, err)
-	var recovered workspaceflow.Result
-	require.NoError(t, f.connection.GetWorkflow(ctx, workflowID, reset.GetRunId()).Get(ctx, &recovered))
-	require.Equal(t, reset.GetRunId(), recovered.Saved.RunID)
-	require.Equal(t, "1\n1\n", managedProofRead(t, f.manager.copyPath(recovered.Saved), "attempts.txt"))
-	firstCopy := recovered.Saved
-	firstCopy.RunID = failed.Saved.RunID
-	firstCopy.Visit = 1
-	require.Equal(t, "after", managedProofRead(t, f.manager.copyPath(firstCopy), "content.txt"))
 }

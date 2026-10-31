@@ -19,7 +19,8 @@ const (
 	CleanupActivity            = "CleanupExecutionWorkspaceV1"
 )
 
-// CopyRef addresses a saved execution/group copy independently of a worker.
+// CopyRef identifies a completed Save independently of a worker. The manager
+// retains current state per execution/group, not historical restore points.
 type CopyRef struct {
 	ExecutionID string `json:"execution_id"`
 	Group       string `json:"group"`
@@ -36,7 +37,9 @@ type SetupInput struct {
 	Invocation steps.Invocation `json:"invocation"`
 	Group      string           `json:"group"`
 	Names      []string         `json:"names"`
-	Source     *CopyRef         `json:"source,omitempty"`
+	// Source signals established state and must match execution/group. Setup
+	// restores the manager's latest complete save, not this historical version.
+	Source *CopyRef `json:"source,omitempty"`
 }
 
 type SaveInput struct {

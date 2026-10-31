@@ -67,7 +67,7 @@ func ExecuteSession(ctx workflow.Context, request Request, run func(workflow.Con
 		if attempt == maxSessionAttempts {
 			break
 		}
-		workflow.GetLogger(ctx).Warn("Workspace session lost; restoring last successful copy", "session_attempt", attempt, "error", err)
+		workflow.GetLogger(ctx).Warn("Workspace session lost; restoring current saved state", "session_attempt", attempt, "error", err)
 		if waitErr := workflow.Sleep(ctx, sessionRecoveryDelay); waitErr != nil {
 			return result, waitErr
 		}

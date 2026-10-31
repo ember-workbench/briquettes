@@ -13,10 +13,15 @@ Tables use PostgreSQL's `public` schema.
 - `ARTIFACT_DIR` on the API contains immutable uploaded originals and reports.
 PostgreSQL stores references for bodies above 4 MiB. Keep database and artifact
 backups consistent so referenced bytes remain retrievable.
-- The workspace manager owns persistent saved directory copies at
-`<manager-root>/executions/<execution>/<group>/copies/<Temporal-run>/<step>/<visit>`.
-Each successful Save returns that explicit reference to the workflow. Keep the
-manager volume when replacing its process. Saved-copy pruning is deferred.
+- The workspace manager retains one current saved workspace per execution/group
+at `<manager-root>/executions/<execution>/<group>/copies/<save-id>`. The save ID
+is a SHA-256 of the Save reference; run, step and visit identity stay in metadata.
+`current.json` selects the complete published generation. `.staging/<save-id>`
+is temporary collection state; `saves/<save-id>.json` contains small idempotency
+receipts retained after old payloads are removed. Keep the manager volume when
+replacing its process. The latest saved workspace remains after success, failure
+or cancellation. Scheduled retention and workspace archive downloads are future
+features; this change does not remove old executions automatically.
 - Workers use private working storage at `WORKSPACE_ROOT`. Kubernetes workers use
 `emptyDir`, without PVCs; Compose gives each worker its own working volume. The
 API and other workers do not mount these directories. The manager accesses them
@@ -90,15 +95,39 @@ stay outside saved execution directories. SSH client keys are mounted only in
 the manager and host keys only in helpers; neither belongs to agent mounts or
 saved execution files.
 
-A later step can restore the saved execution/group on another worker. Setup
-uses a clean working copy so later files cannot leak into a reset. Existing
-named folders, native histories, receipts and Git intents move together.
-Application resets must respect the last-successful-step boundary. Save retries
-use the same destination; a reset's new saves use its new Temporal Run ID while
-replayed saved references retain their original Run IDs. A partial manager
-directory from an unsuccessful Save is not an authorized restore reference.
+A later step restores the current execution/group on another worker. Named
+folders, native histories, receipts, Git intents and pending capture move together.
+Setup uses a clean worker destination and the manager's latest complete save,
+including partial business work collected after a failed step. A supplied saved
+reference establishes execution/group identity, not a historical rollback point.
+Missing established current state fails explicitly; it never becomes an empty
+first-use workspace.
+
+Save rsyncs into a separate staging tree using the immutable current generation
+as `--link-dest`, so unchanged files share storage and need not be transferred
+again. It checks the worker generation before and after collection, finalizes the
+new payload, then atomically replaces `current.json`. The previous complete save
+remains usable until publication. Old payload removal is best-effort after
+publication: failures log a warning and do not invalidate Save; subsequent Saves
+can retry removal. Published files are never updated in place. This provides
+process-restart recovery, not a hardware power-loss guarantee for every payload.
+
+A retry of an already-published Save returns its original identity without
+contacting a cleaned or lost worker. Durable ready receipts reconcile completed
+collection interrupted before publication. Older superseded Save attempts cannot
+rewind current. Completed Save identity/input mismatches fail explicitly; an
+incomplete collection on the same basis may retry from a replacement worker.
+Physical transfer targets are excluded from logical Save identity; a replacement
+session can acknowledge the same completed save without overwriting its bytes.
+Retirement leaves unpublished successor data intact while it is still based on
+current, so a late duplicate request cannot erase collection awaiting publication.
+Retried worker
+Cleanup also rejects a superseded Save. No new workflow activities are added.
+Earlier-phase resets are unsupported; retry the interrupted step from current
+state, or start a new execution for an earlier phase. New Saves after a supported
+collection reset use its Temporal Run ID; replayed references keep their IDs.
 Worker death fails its native session. The step then acquires a new Temporal
-session and restores the last successful saved reference, with at most three
+session and restores the latest complete saved state, with at most three
 session attempts in the same graph visit. If a transfer or activity fails before
 Temporal detects session loss, the lifecycle waits up to one session heartbeat
 window for that liveness decision before deciding whether to recover. Unsaved work from the interrupted
@@ -119,7 +148,9 @@ permanent API artifact-volume loss loses uploaded content despite database
 references. Neither the API nor the manager needs Kubernetes API credentials.
 
 This is a clean configuration/interpreter cutover for new executions. Deploy the
-API, orchestrator, workers and configuration together. Do not resume
+API, orchestrator, workers, manager and configuration together. Drain existing
+executions before changing manager storage semantics; old per-step layouts are
+not migrated or selected as current automatically. Do not resume
 old-contract histories on the changed interpreter. The application does not
 terminate old runs, reset databases or delete histories as part of this feature.
 
