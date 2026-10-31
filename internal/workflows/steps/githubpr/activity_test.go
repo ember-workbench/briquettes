@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -31,6 +32,7 @@ type fake struct {
 	err        error
 	moved      bool
 	createArgs []string
+	lookupURLs []string
 }
 
 func (f *fake) Output(ctx context.Context, args ...string) ([]byte, error) {
@@ -55,11 +57,22 @@ func (f *fake) Output(ctx context.Context, args ...string) ([]byte, error) {
 		}
 		return json.Marshal(map[string]any{"commit": map[string]string{"sha": sha}})
 	case strings.Contains(endpoint, "/pulls?"):
-		return json.Marshal([]any{f.existing})
+		f.lookupURLs = append(f.lookupURLs, endpoint)
+		u, err := url.Parse(endpoint)
+		if err != nil {
+			return nil, err
+		}
+		var matches []map[string]any
+		for _, p := range f.existing {
+			if state := u.Query().Get("state"); state == "all" || p["state"] == state {
+				matches = append(matches, p)
+			}
+		}
+		return json.Marshal([]any{matches})
 	case strings.HasSuffix(endpoint, "/pulls"):
 		f.creates++
 		f.createArgs = args
-		f.existing = []map[string]any{pr()}
+		f.existing = append(f.existing, pr())
 		if f.uncertain {
 			return nil, fmt.Errorf("connection lost after creation")
 		}
@@ -95,8 +108,66 @@ func TestCreateReconcilesPR(t *testing.T) {
 		})
 	}
 }
+
+func TestCreateReconcilesWithHistoricalPR(t *testing.T) {
+	for _, merged := range []bool{false, true} {
+		for _, mode := range []string{"new", "existing", "lost-response", "retry-after-lost-response"} {
+			t.Run(fmt.Sprintf("merged=%t/%s", merged, mode), func(t *testing.T) {
+				historical := pr()
+				historical["number"] = 6
+				historical["html_url"] = "https://github.com/example/project/pull/6"
+				historical["state"] = "closed"
+				// A deleted/recreated branch points at headSHA, but the old PR
+				// retains the previous execution's commit.
+				historical["head"].(map[string]any)["sha"] = strings.Repeat("b", 40)
+				if merged {
+					historical["merged_at"] = "2026-10-17T00:00:00Z"
+				}
+				f := &fake{existing: []map[string]any{historical}, uncertain: mode == "lost-response"}
+				if mode == "existing" {
+					f.existing = append(f.existing, pr())
+				}
+				var command Commander = f
+				if mode == "retry-after-lost-response" {
+					retry := &duplicateThenTransient{fake: *f}
+					command = retry
+					f = &retry.fake
+				}
+				a := Activities{Command: command}
+				if mode == "retry-after-lost-response" {
+					_, err := a.Create(context.Background(), input())
+					require.Error(t, err)
+					var app *temporal.ApplicationError
+					require.False(t, errors.As(err, &app) && app.NonRetryable())
+				}
+				for attempt := 0; attempt < 2; attempt++ {
+					r, err := a.Create(context.Background(), input())
+					require.NoError(t, err)
+					require.Equal(t, "completed", r.Outcome)
+					require.Equal(t, prURL, r.URL)
+				}
+				wantCreates := 1
+				if mode == "existing" {
+					wantCreates = 0
+				}
+				require.Equal(t, wantCreates, f.creates)
+				require.NotEmpty(t, f.lookupURLs)
+				for _, endpoint := range f.lookupURLs {
+					u, err := url.Parse(endpoint)
+					require.NoError(t, err)
+					require.Equal(t, "repos/example/project/pulls", u.Path)
+					require.Equal(t, url.Values{
+						"state": {"open"}, "head": {"example:factory/job"},
+						"base": {"main"}, "per_page": {"100"},
+					}, u.Query())
+				}
+			})
+		}
+	}
+}
+
 func TestCreateRejectsMismatch(t *testing.T) {
-	for _, tc := range []string{"head-sha", "head-repo", "base-repo", "base", "head", "closed", "merged", "ambiguous", "branch-moved"} {
+	for _, tc := range []string{"head-sha", "head-repo", "base-repo", "base", "head", "merged", "ambiguous", "branch-moved"} {
 		t.Run(tc, func(t *testing.T) {
 			p := pr()
 			f := &fake{existing: []map[string]any{p}}
@@ -111,8 +182,6 @@ func TestCreateRejectsMismatch(t *testing.T) {
 				p["base"].(map[string]any)["ref"] = "other"
 			case "head":
 				p["head"].(map[string]any)["ref"] = "other"
-			case "closed":
-				p["state"] = "closed"
 			case "merged":
 				p["merged_at"] = "2026-10-17T00:00:00Z"
 			case "ambiguous":
@@ -124,6 +193,13 @@ func TestCreateRejectsMismatch(t *testing.T) {
 			r, err := (Activities{Command: f}).Create(context.Background(), input())
 			require.Error(t, err)
 			require.Empty(t, r.URL)
+			var app *temporal.ApplicationError
+			require.ErrorAs(t, err, &app)
+			require.Equal(t, "InvalidGitHubPR", app.Type())
+			require.True(t, app.NonRetryable())
+			if tc != "branch-moved" {
+				require.Zero(t, f.creates)
+			}
 		})
 	}
 }

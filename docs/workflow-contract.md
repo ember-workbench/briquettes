@@ -540,7 +540,9 @@ continuation. There is no turn journal or special recovery prompt.
 
 `github.pr.create` verifies the candidate branch's SHA and reuses a matching
 open repository/head/base PR or creates one. Lost replies reconcile through
-lookup. Closed, merged, ambiguous, or mismatched PRs fail. The title uses the
+lookup restricted to open PRs. Historical closed or merged PRs do not block branch
+reuse, including after branch deletion and recreation. Ambiguous or mismatched
+open PRs fail, and returned PRs must be open and unmerged. The title uses the
 first nonblank line of the bound `title`, capped at 256 runes. Placement belongs
 to the workflow; there is no automatic merge or workflow dispatch.
 

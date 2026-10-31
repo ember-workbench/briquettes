@@ -118,7 +118,9 @@ func (a Activities) verifyBranch(ctx context.Context, repo string, c codevisit.C
 	return nil
 }
 func (a Activities) find(ctx context.Context, repo, owner string, i Input) (*pullRequest, error) {
-	q := url.Values{"state": {"all"}, "head": {owner + ":" + i.Candidate.WorkingBranch}, "base": {i.BaseBranch}, "per_page": {"100"}}
+	// Closed PRs retain their old head SHA even after branch deletion and reuse.
+	// Only open PRs can reconcile publication of the current candidate.
+	q := url.Values{"state": {prStateOpen}, "head": {owner + ":" + i.Candidate.WorkingBranch}, "base": {i.BaseBranch}, "per_page": {"100"}}
 	var pages [][]pullRequest
 	if err := a.read(ctx, &pages, "api", "--paginate", "--slurp", "repos/"+repo+"/pulls?"+q.Encode()); err != nil {
 		return nil, err
@@ -142,7 +144,7 @@ func validatePR(repo string, i Input, p pullRequest) error {
 	if p.Head.SHA != i.Candidate.Commit || p.Head.Ref != i.Candidate.WorkingBranch || p.Base.Ref != i.BaseBranch || !strings.EqualFold(p.Head.Repo.FullName, repo) || !strings.EqualFold(p.Base.Repo.FullName, repo) {
 		return invalid("PR identity does not match candidate repository, branches, and SHA")
 	}
-	if p.State != "open" || p.MergedAt != nil {
+	if p.State != prStateOpen || p.MergedAt != nil {
 		return invalid("matching PR is closed or merged")
 	}
 	expected := fmt.Sprintf("https://github.com/%s/pull/%d", repo, p.Number)
@@ -184,3 +186,5 @@ func (a Activities) read(ctx context.Context, out any, args ...string) error {
 
 // maxResponseBytes bounds PR CLI JSON independently of the CI reader.
 const maxResponseBytes = 16 * 1024 * 1024
+
+const prStateOpen = "open"
