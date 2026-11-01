@@ -193,9 +193,9 @@ The CLI binds its token to the configured origin and refuses redirects.
 See [REST API and Go client](docs/workflow-contract.md#rest-api-and-go-client)
 for generated clients, response ownership and route compatibility.
 
-## Run checks with Docker
+## Run checks
 
-From the repository root, with Docker running:
+From the repository root, with Go 1.27.1 and Docker available:
 
 ```sh
 scripts/ci-go.sh
@@ -204,6 +204,7 @@ scripts/ci-integration.sh
 
 These are the same scripts CI uses: the first runs vet, Go tests and race checks;
 the second builds an isolated stack and verifies integration, recovery and
-Temporal replay. Both run tests in Docker and clean up their own resources.
-Host Go and Node.js installs are not required. See [development](docs/development.md)
+Temporal replay. Go checks run directly on the host, with Testcontainers using
+Docker for database tests. The integration script runs its stack and tests in
+Docker and cleans up its own resources. See [development](docs/development.md)
 for individual checks, quality checks and resource settings.

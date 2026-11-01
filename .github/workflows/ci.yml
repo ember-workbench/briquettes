@@ -72,9 +72,9 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-go@v6
-        if: matrix.check == 'quality'
         with:
           go-version-file: go.mod
+          cache: true
           cache-dependency-path: go.sum
       - name: Check formatting
         if: matrix.check == 'quality'
@@ -94,10 +94,10 @@ jobs:
             echo 'Run go generate ./api and commit the generated output.'
             exit 1
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         if: matrix.check == 'quality'
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Verify dashboard state
         if: matrix.check == 'quality'
         run: node --test internal/api/dashboard/*.test.mjs
@@ -132,14 +132,10 @@ jobs:
             scripts/ci-go.sh "$CI_CHECK"
           fi
       - name: Clean resources after cancellation or failure
-        if: always() && matrix.check != 'quality'
+        if: always() && matrix.check == 'integration'
         shell: bash
         run: |
-          if [[ "$CI_CHECK" == integration ]]; then
-            scripts/ci-integration.sh cleanup
-          else
-            scripts/ci-go.sh cleanup
-          fi
+          scripts/ci-integration.sh cleanup
 
   # Keep the existing required check name and reject failed/cancelled branches.
   test:

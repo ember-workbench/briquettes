@@ -1,10 +1,10 @@
 # Development and verification
 
-## Run local tests with Docker
+## Run local tests
 
 From the repository root, use the same Bash scripts as CI. You need Bash,
-a running Docker daemon and Docker Compose 2.24.4 or newer. Host Go and Node.js
-installs are not required for these test scripts.
+Go 1.27.1, a running Docker daemon and Docker Compose 2.24.4 or newer.
+Node.js is only needed for the additional quality checks.
 
 ```sh
 scripts/ci-go.sh
@@ -13,14 +13,15 @@ scripts/ci-integration.sh
 
 | Script | What it runs |
 | --- | --- |
-| [ci-go.sh](../scripts/ci-go.sh) | Builds a Go test image, then runs vet, the full Go suite and race checks |
+| [ci-go.sh](../scripts/ci-go.sh) | Runs vet, the full Go suite and race checks directly on the host |
 | [ci-integration.sh](../scripts/ci-integration.sh) | Builds application/test images, starts an isolated stack, runs integration tests including mock recovery and Temporal replay, then cleans up |
 
-The Go controller uses the Docker daemon's socket so Testcontainers can start
-PostgreSQL. Integration services and tests run beside that daemon, including when
-Docker is remote; no host checkout mounts or port forwarding are needed. The
-scripts propagate failures and clean up their own resources automatically. They
-need no model, GitHub or registry credentials.
+Go checks use the host Go toolchain; Testcontainers starts PostgreSQL using the
+host Docker daemon. Integration services and their test controller run in Docker,
+including when Docker is remote; no host checkout mounts or port forwarding are
+needed for that stack. The scripts propagate failures, and the integration script
+cleans up its own resources automatically. They need no model, GitHub or registry
+credentials.
 
 To select just one Go check:
 
@@ -35,7 +36,7 @@ scripts/ci-go.sh vet
 The test scripts cover Go and integration verification. CI also runs formatting,
 OpenAPI generation, dashboard/asset checks and golangci-lint in its quality job.
 When working on those areas, run the relevant checks below from the repository
-root. These direct commands require host Go 1.27.1, Node.js 22/npm and
+root. These direct commands require host Go 1.27.1, Node.js 24/npm and
 golangci-lint v2.15.0 as applicable.
 
 ```sh
@@ -56,7 +57,10 @@ the standard way to run the suites.
 ## Continuous integration
 
 The [CI workflow](../.github/workflows/ci.yml) runs on PR creation, updates and
-reopening, and pushes to `main`, on the GitHub-hosted `ubuntu-24.04` briquettes.
+reopening, and pushes to `main`. Change detection, quality checks, Go tests, race
+checks, Compose integration tests and the required `test` gate run on GitHub-hosted
+`ubuntu-24.04` runners. Only the image publication job uses the
+GitHub-hosted `ubuntu-24.04` briquettes.
 
 - PRs changing only `docs/` report a passing `test` check after change detection,
   skipping tests and image builds. `README.md` changes and all main pushes run
@@ -103,24 +107,25 @@ supported interactive-demo command.
 
 ### Test resources, output and caches
 
-Each run/job owns separate images, volumes and networks; cleanup never prunes
-the shared daemon. `TEST_NAMESPACE` overrides the generated run namespace when
+Each integration run/job owns separate images, volumes and networks; cleanup
+never prunes the shared daemon. `TEST_NAMESPACE` overrides its run namespace when
 you need a predictable resource name. Scripts omit passing Go package summaries
 and integration `-v` output, retaining failure diagnostics. Build/integration logs
 print on failure. Mock GitHub CI polls every second; the recovery fixture holds
 its branch pending until the API stops, preserving the outage/outbox scenario.
 
-Both controllers keep compiled packages in Docker volume
+Host Go checks use the briquettes's Go build cache, restored by `actions/setup-go`.
+The integration controller keeps compiled packages in Docker volume
 `briquettes-go-build-cache` (`GO_BUILD_CACHE_VOLUME` overrides the name).
-Integration Compose treats it as external so cleanup preserves it. `-count=1`
-still executes tests every run. Application builds have a separate BuildKit
-cache. Switching daemons/builders or pruning caches makes the next build cold.
+Integration Compose treats it as external so cleanup preserves it within the
+briquettes's lifetime. `-count=1` still executes tests every run. Application builds
+have a separate BuildKit cache. Switching daemons/builders or pruning caches makes the next build cold.
 
 ### Resource budgets
 
 | Scope | Default | Override |
 | --- | --- | --- |
-| Go test controller | 2 CPUs, 3 GiB RAM, swap disabled | `GO_TEST_CPUS`, `GO_TEST_MEMORY` |
+| Integration test controller | 2 CPUs, 3 GiB RAM, swap disabled | `GO_TEST_CPUS`, `GO_TEST_MEMORY` |
 | Go runtime per test process | `768MiB` soft target | `GO_TEST_GOMEMLIMIT` |
 | Vet package concurrency | 2 | `GO_VET_PARALLELISM` |
 | Image Go compilation | 2 packages, `GOMAXPROCS=2` | `GO_BUILD_PARALLELISM` build argument for packages |
@@ -130,7 +135,8 @@ cache. Switching daemons/builders or pruning caches makes the next build cold.
 | Workspace manager | 1 CPU, 512 MiB | `CI_WORKSPACE_CPUS`, `CI_WORKSPACE_MEMORY` |
 | Testcontainers PostgreSQL | 0.5 CPU, 256 MiB each | Defined by test fixtures |
 
-Budgets apply per container, not across concurrent workflow runs. Compiler
+Container budgets apply per container, not across concurrent workflow runs.
+Host Go checks use the GitHub runner's CPU and memory limits. Compiler
 settings reduce demand without imposing a hard BuildKit limit. Supply Actions
 resource overrides through job/workflow environment settings.
 
