@@ -1,4 +1,6 @@
 FROM golang:1.27.1-bookworm AS build
+ARG GO_BUILD_PARALLELISM=2
+ENV GOMAXPROCS=2 GOMEMLIMIT=768MiB
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -7,14 +9,15 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY pkg ./pkg
 # Each service has its own executable and startup wiring.
-RUN CGO_ENABLED=0 go build -o /out/api ./cmd/api \
-    && CGO_ENABLED=0 go build -o /out/orchestrator ./cmd/orchestrator \
-    && CGO_ENABLED=0 go build -o /out/worker ./cmd/worker \
-    && CGO_ENABLED=0 go build -o /out/workspace-manager ./cmd/workspace-manager \
-    && CGO_ENABLED=0 go build -o /out/workspace-transfer ./cmd/workspace-transfer \
-    && CGO_ENABLED=0 go build -o /out/submit ./cmd/submit \
-    && CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate \
-    && CGO_ENABLED=0 go build -o /out/events-reprocess ./cmd/events-reprocess
+RUN --mount=type=cache,id=briquettes-go-build,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/api ./cmd/api \
+    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/orchestrator ./cmd/orchestrator \
+    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/worker ./cmd/worker \
+    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/workspace-manager ./cmd/workspace-manager \
+    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/workspace-transfer ./cmd/workspace-transfer \
+    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/submit ./cmd/submit \
+    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/migrate ./cmd/migrate \
+    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/events-reprocess ./cmd/events-reprocess
 
 FROM node:22-bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl rsync openssh-client
@@ -58,7 +61,8 @@ CMD ["/usr/sbin/sshd", "-D", "-e", "-f", "/opt/workspace/sshd_config"]
 # The proof executable and SSH server belong only to the integration image.
 FROM build AS workspace-proof-build
 COPY tests/fixtures/managedworkspace ./tests/fixtures/managedworkspace
-RUN CGO_ENABLED=0 go build -o /out/workspace-proof-worker ./tests/fixtures/managedworkspace/worker
+RUN --mount=type=cache,id=briquettes-go-build,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/workspace-proof-worker ./tests/fixtures/managedworkspace/worker
 
 # The production image stays free of CI controller tools and mock executables.
 FROM runtime AS integration

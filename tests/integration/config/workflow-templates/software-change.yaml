@@ -103,7 +103,7 @@ steps:
     schedule_timeout: 5m
     poll:
       outcome: pending
-      interval: 30s
+      interval: 1s
       timeout: 30m
     with:
       candidate: {from: steps.push.candidate}

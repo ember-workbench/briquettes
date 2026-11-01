@@ -53,5 +53,7 @@ trap 'exit 143' TERM
 
 docker build --target integration -t "$FACTORY_IMAGE" .
 docker build -f tests/ci/Dockerfile -t "$FACTORY_TEST_IMAGE" .
+# External to the project so down --volumes preserves compiled Go packages.
+docker volume create "${GO_BUILD_CACHE_VOLUME:-briquettes-go-build-cache}" >/dev/null
 compose up -d --wait --wait-timeout 180
-compose run --rm -T tests
+compose run --rm -T tests | sed -E '/^(ok|\?)[[:space:]]/d'

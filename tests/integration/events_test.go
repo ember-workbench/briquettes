@@ -18,10 +18,12 @@ import (
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
 )
 
-func queueDuringAPIOutage(t *testing.T, executionID string) []string {
+func queueDuringAPIOutage(t *testing.T, executionID string, afterStop func()) []string {
 	t.Helper()
 	compose(t, "stop", "api")
 	t.Cleanup(func() { compose(t, "start", "api") })
+	// Resume CI only after intake is offline, so the next session exercises the outbox.
+	afterStop()
 	script := `const fs=require('fs'),path=require('path');const dir=path.join('/workspaces/executions',process.argv[1],'development','history-outbox','pending');const records=fs.readdirSync(dir).filter(n=>n.endsWith('.json')||n.endsWith('.bundle')).map(n=>JSON.parse(fs.readFileSync(n.endsWith('.bundle')?path.join(dir,n,'record.json'):path.join(dir,n)))).filter(r=>r.execution_id===process.argv[1]);if(!records.some(r=>r.format==='session.started'))process.exit(1);process.stdout.write(JSON.stringify(records.map(r=>r.id)));`
 	var ids []string
 	require.Eventually(t, func() bool {

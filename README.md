@@ -613,9 +613,11 @@ not stay pending. Changes to `README.md` or any other path run the full
 pipeline; pushes to `main` do too. Each PR update has its own concurrency group,
 so a newer push, including a docs-only push, does not cancel running CI or
 replace queued work from earlier updates. Main pushes retain their shared
-concurrency group. After change detection, frontend checks,
-formatting/generated-contract checks plus vet, Go tests, Go race checks, and
-integration tests run in parallel. The `test` check collects all results and
+concurrency group. Formatting, generated-contract checks, frontend checks and
+one full vet pass run first in the quality job. Only after they pass do Go
+tests, race checks and integration tests fan out in one fail-fast matrix;
+a failed matrix entry cancels the other entries. Test commands disable their
+implicit vet pass. The `test` check collects all results and
 fails if any required branch fails or is cancelled; image publication waits for
 that check. Go package execution remains serialized within each test job because
 database-owning packages share a Testcontainers reaper session. Cross-layer
@@ -624,12 +626,40 @@ focused repository I/O tests remain with the repositories. `scripts/ci-go.sh`
 runs Go tests, race checks and vet in a Go container beside the Docker daemon,
 with its Unix socket mounted for Testcontainers, matching Trollee's backend
 tests. With no arguments it runs the full suite; `test`, `race`, and `vet`
-select individual checks for CI. Formatting and generation checks run on the
+select individual checks for CI. Test scripts omit passing Go package summaries;
+integration tests run without `-v`, retaining diagnostics on failure. Formatting and generation checks run on the
 Actions briquettes. The [integration script](scripts/ci-integration.sh) builds the
 application and runs mock recovery/replay beside the Docker daemon, so remote
 Docker needs no checkout bind mounts or host port forwarding. Each run and
 Docker job owns separate images, volumes and network resources; cleanup never
-prunes the shared daemon.
+prunes the shared daemon. Mock GitHub CI polls every second; the recovery test
+explicitly holds its branch pending until the API is stopped, preserving the
+outage/outbox scenario without a fixed 30-second window.
+
+Both test controllers retain compiled Go packages in the Docker volume
+`briquettes-go-build-cache` (`GO_BUILD_CACHE_VOLUME` overrides its name).
+The integration Compose project treats this volume as external, so ordinary
+cleanup preserves it. `-count=1` still executes tests on every run. Application
+image compilation uses a separate BuildKit cache mount. Caches stay on their
+respective daemon/builder; switching builders or pruning caches makes the next
+build cold.
+
+Go test controllers default to 2 CPUs and 3 GiB RAM, with swap disabled. Override
+these with `GO_TEST_CPUS` and `GO_TEST_MEMORY`; `GO_TEST_GOMEMLIMIT` defaults to
+`768MiB` per Go process and is a soft runtime memory target. Vet uses at most
+two concurrent package operations (`GO_VET_PARALLELISM`). Image builds also
+limit Go package compilation to two (`GO_BUILD_PARALLELISM` build argument)
+and use `GOMAXPROCS=2`. These compiler settings reduce demand but are not a
+hard limit on BuildKit itself.
+
+Integration services default to 0.5 CPU and 256 MiB each (`CI_SERVICE_CPUS`,
+`CI_SERVICE_MEMORY`). API and development workers use 512 MiB
+(`CI_API_MEMORY`, `CI_DEVELOPMENT_MEMORY`); Temporal uses 1 CPU/768 MiB
+(`CI_TEMPORAL_CPUS`, `CI_TEMPORAL_MEMORY`), and the workspace manager uses
+1 CPU/512 MiB (`CI_WORKSPACE_CPUS`, `CI_WORKSPACE_MEMORY`). Testcontainers
+PostgreSQL instances use 0.5 CPU/256 MiB. These are per-container budgets, not
+an aggregate host limit across concurrent workflow runs. Resource overrides
+for Actions can be supplied through job/workflow environment settings.
 
 After tests pass, same-repository PRs publish the shared runtime image with
 `dev-pr-<number>-<short-sha>` and `sha-<short-sha>` tags. Main publishes

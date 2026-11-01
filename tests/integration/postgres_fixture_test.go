@@ -8,11 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/moby/moby/api/types/container"
+	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 )
 
 const (
 	testPostgresImage           = "postgres:17"
+	testPostgresMemoryBytes     = 256 * 1024 * 1024
+	testPostgresNanoCPUs        = 500_000_000
 	testDatabaseName            = "briquettes_api"
 	testDatabaseUser            = "briquettes_api"
 	testDatabasePassword        = "synthetic-service-test"
@@ -38,7 +42,12 @@ func postgresAddress(t *testing.T) string {
 		ctx, cancel := context.WithTimeout(context.Background(), testContainerStartupTimeout)
 		defer cancel()
 		postgresContainer, postgresError = tcpostgres.Run(ctx, testPostgresImage,
-			tcpostgres.WithDatabase(testDatabaseName), tcpostgres.WithUsername(testDatabaseUser), tcpostgres.WithPassword(testDatabasePassword), tcpostgres.BasicWaitStrategies())
+			tcpostgres.WithDatabase(testDatabaseName), tcpostgres.WithUsername(testDatabaseUser), tcpostgres.WithPassword(testDatabasePassword), tcpostgres.BasicWaitStrategies(),
+			testcontainers.WithHostConfigModifier(func(config *container.HostConfig) {
+				config.Memory = testPostgresMemoryBytes
+				config.MemorySwap = testPostgresMemoryBytes
+				config.NanoCPUs = testPostgresNanoCPUs
+			}))
 		if postgresError != nil {
 			return
 		}

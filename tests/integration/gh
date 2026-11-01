@@ -2,15 +2,21 @@
 // Deterministic GitHub boundary backed by fixture Git and CI-worker-local state.
 const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
+const path = require('node:path');
 const args = process.argv.slice(2);
+const stateRoot = '/mock-state';
 const git = (...a) => execFileSync('git', ['--git-dir=/fixtures/repository.git', ...a], {encoding:'utf8'}).trim();
 const id = sha => parseInt(sha.slice(0,10),16);
 const shaFor = run => git('rev-list','--all').split('\n').find(sha => id(sha)===Number(run));
 const conclusion = sha => git('show',`${sha}:slugify.go`).includes('strings.ReplaceAll') ? 'failure' : 'success';
 const emit = value => process.stdout.write(JSON.stringify(value));
-const prPath = branch => '/mock-state/pr-'+Buffer.from(branch).toString('base64url')+'.json';
+const prPath = branch => path.join(stateRoot, 'pr-'+Buffer.from(branch).toString('base64url')+'.json');
+const holdPath = branch => path.join(stateRoot, 'hold-'+Buffer.from(branch).toString('base64url'));
 const pull = data => ({number:data.number,html_url:`https://github.com/example/project/pull/${data.number}`,state:'open',merged_at:null,head:{sha:git('rev-parse','refs/heads/'+data.head),ref:data.head,repo:{full_name:'example/project'}},base:{ref:data.base,repo:{full_name:'example/project'}}});
-if (args[0]==='api') {
+if (args[0]==='fixture' && args.length===3 && ['hold','release'].includes(args[1])) {
+ if (args[1]==='hold') fs.writeFileSync(holdPath(args[2]), 'held');
+ else fs.rmSync(holdPath(args[2]), {force:true});
+} else if (args[0]==='api') {
  const endpoint=args.find(a=>a.startsWith('repos/'));
  if (endpoint.includes('/branches/')) {
   const branch=decodeURIComponent(endpoint.split('/branches/')[1]);emit({commit:{sha:git('rev-parse','refs/heads/'+branch)}});
@@ -25,7 +31,10 @@ if (args[0]==='api') {
  } else if (endpoint.includes('/commits/')) {
   const sha=endpoint.split('/commits/')[1].split('/')[0],run=id(sha),result=conclusion(sha);
   if (endpoint.includes('/check-runs?')) {
-   const marker=`/mock-state/${sha}`;if(!fs.existsSync(marker)){fs.writeFileSync(marker,'seen');emit([{check_runs:[]}]);}
+   const marker=path.join(stateRoot,sha),firstPoll=!fs.existsSync(marker);
+   fs.writeFileSync(marker,'seen');
+   const held=git('for-each-ref','--format=%(refname:short)','--points-at='+sha,'refs/heads').split('\n').some(branch=>fs.existsSync(holdPath(branch)));
+   if(firstPoll||held){emit([{check_runs:[]}]);}
    else emit([{check_runs:[{id:run,name:'test',head_sha:sha,status:'completed',conclusion:result,started_at:'2026-10-17T00:00:00Z',html_url:`https://github.com/example/project/actions/runs/${run}/job/1`,app:{id:1,slug:'github-actions'},check_suite:{id:run},output:{title:'test',summary:result==='failure'?'Slugify must collapse punctuation and trim separators.':'Passed',annotations_count:0}}]}]);
   } else if(endpoint.includes('/check-suites?')) emit([{check_suites:[]}]);
   else if(endpoint.includes('/status?')) emit([{sha,statuses:[]}]);

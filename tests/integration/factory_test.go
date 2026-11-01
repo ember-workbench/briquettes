@@ -38,6 +38,12 @@ func TestFactorySharedWorkspaceAndPublicationRecovery(t *testing.T) {
 	defer cancel()
 	api := env("API_SERVICE_URL", "http://localhost:18000")
 	id := fmt.Sprintf("recovery-%d", time.Now().UnixNano())
+	branch := "factory/" + id
+	controlCI := func(action string) {
+		compose(t, "exec", "-T", "github", "sh", "-c", `"$GH_COMMAND" fixture "$1" "$2"`, "fixture-ci", action, branch)
+	}
+	controlCI("hold")
+	t.Cleanup(func() { controlCI("release") })
 	job := submissionRequest{RepositoryID: "project", ID: id, Workflow: "software-change", Inputs: map[string]string{"working_branch": "factory/" + id, "task_title": "Implement Slugify", "task_description": fixtureTask}}
 	data, err := json.Marshal(job)
 	require.NoError(t, err)
@@ -73,7 +79,7 @@ func TestFactorySharedWorkspaceAndPublicationRecovery(t *testing.T) {
 			originalWorkspace = visitWorkspace(t, "workspace-manager", workspace.ID{ExecutionID: id, Group: "development", Name: "working"})
 			originalGoMod = compose(t, "exec", "-T", "workspace-manager", "cat", originalWorkspace+"/go.mod")
 			require.Contains(t, originalGoMod, "module")
-			queuedRecordIDs = queueDuringAPIOutage(t, id)
+			queuedRecordIDs = queueDuringAPIOutage(t, id, func() { controlCI("release") })
 			observedWait = true
 		}
 		if status.State != "running" {

@@ -55,25 +55,6 @@ jobs:
         if: steps.changes.outputs.run_ci == 'false'
         run: echo 'Only docs/ changed. Tests and image builds are not needed.' >> "$GITHUB_STEP_SUMMARY"
 
-  frontend:
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Verify dashboard state
-        run: node --test internal/api/dashboard/*.test.mjs
-      - name: Verify generated dashboard icons
-        run: |
-          npm --prefix internal/api/dashboard/artwork ci --ignore-scripts
-          npm --prefix internal/api/dashboard/artwork run check
-
   quality:
     needs: changes
     if: needs.changes.outputs.run_ci == 'true'
@@ -105,65 +86,66 @@ jobs:
             echo 'Run go generate ./api and commit the generated output.'
             exit 1
           fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify dashboard state
+        run: node --test internal/api/dashboard/*.test.mjs
+      - name: Verify generated dashboard icons
+        run: |
+          npm --prefix internal/api/dashboard/artwork ci --ignore-scripts
+          npm --prefix internal/api/dashboard/artwork run check
+
       - name: Run Go vet
         run: scripts/ci-go.sh vet
       - name: Clean Go vet resources
         if: always()
         run: scripts/ci-go.sh cleanup
 
-  go:
-    needs: changes
+  checks:
+    needs: [changes, quality]
     if: needs.changes.outputs.run_ci == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
-        check: [test, race]
+        check: [test, race, integration]
     env:
-      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-go-${{ matrix.check }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Run Go ${{ matrix.check }} checks
-        run: scripts/ci-go.sh ${{ matrix.check }}
-      - name: Clean Go test resources
-        if: always()
-        run: scripts/ci-go.sh cleanup
-
-  integration:
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-integration
+      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.check }}
+      CI_CHECK: ${{ matrix.check }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: docker/setup-compose-action@v2
-      - name: Build image and verify recovery and replay
+        if: matrix.check == 'integration'
+      - name: Run ${{ matrix.check }} checks
+        shell: bash
         run: |
-          log_file="${RUNNER_TEMP}/factory-integration.log"
-          if ! scripts/ci-integration.sh >"$log_file" 2>&1; then
-            cat "$log_file"
-            exit 1
+          if [[ "$CI_CHECK" == integration ]]; then
+            log_file="${RUNNER_TEMP}/factory-integration.log"
+            if ! scripts/ci-integration.sh >"$log_file" 2>&1; then
+              cat "$log_file"
+              exit 1
+            fi
+            echo 'Image build and integration tests passed.'
+          else
+            scripts/ci-go.sh "$CI_CHECK"
           fi
-          echo 'Image build and integration tests passed.'
-      - name: Clean integration resources
+      - name: Clean resources after cancellation or failure
         if: always()
+        shell: bash
         run: |
-          log_file="${RUNNER_TEMP}/factory-cleanup.log"
-          if ! scripts/ci-integration.sh cleanup >"$log_file" 2>&1; then
-            cat "$log_file"
-            exit 1
+          if [[ "$CI_CHECK" == integration ]]; then
+            scripts/ci-integration.sh cleanup
+          else
+            scripts/ci-go.sh cleanup
           fi
 
   # Keep the existing required check name and reject failed/cancelled branches.
   test:
-    needs: [changes, frontend, quality, go, integration]
+    needs: [changes, quality, checks]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -174,10 +156,8 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           RUN_CI: ${{ needs.changes.outputs.run_ci }}
-          FRONTEND_RESULT: ${{ needs.frontend.result }}
           QUALITY_RESULT: ${{ needs.quality.result }}
-          GO_RESULT: ${{ needs.go.result }}
-          INTEGRATION_RESULT: ${{ needs.integration.result }}
+          CHECKS_RESULT: ${{ needs.checks.result }}
         run: |
           set -euo pipefail
           if [[ "$CHANGES_RESULT" != success ]]; then
@@ -191,7 +171,7 @@ jobs:
               echo 'Change detection did not select a valid CI mode.' >&2
               exit 1
             fi
-            for result in "$FRONTEND_RESULT" "$QUALITY_RESULT" "$GO_RESULT" "$INTEGRATION_RESULT"; do
+            for result in "$QUALITY_RESULT" "$CHECKS_RESULT"; do
               if [[ "$result" != success ]]; then
                 echo "A required CI branch did not pass: $result" >&2
                 exit 1

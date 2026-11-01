@@ -1,5 +1,11 @@
 # No checkout bind mounts or host ports: works with a remote Docker daemon.
+x-service-limits: &service-limits
+  cpus: ${CI_SERVICE_CPUS:-0.5}
+  mem_limit: ${CI_SERVICE_MEMORY:-256m}
+  memswap_limit: ${CI_SERVICE_MEMORY:-256m}
+
 x-worker: &worker
+  <<: *service-limits
   image: ${FACTORY_IMAGE:?set FACTORY_IMAGE}
   init: true
   command: [worker]
@@ -16,6 +22,7 @@ x-worker: &worker
 
 services:
   api-db:
+    <<: *service-limits
     image: postgres:17
     environment:
       POSTGRES_DB: briquettes_api
@@ -24,12 +31,14 @@ services:
     volumes:
       - api-data:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD-SHELL, 'pg_isready -U briquettes_api -d briquettes_api']
+      # initdb's temporary server accepts Unix sockets before TCP is ready.
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U briquettes_api -d briquettes_api']
       interval: 2s
       timeout: 5s
       retries: 30
 
   migrate:
+    <<: *service-limits
     image: ${FACTORY_IMAGE:?set FACTORY_IMAGE}
     command: [migrate]
     environment:
@@ -39,6 +48,9 @@ services:
         condition: service_healthy
 
   temporal:
+    cpus: ${CI_TEMPORAL_CPUS:-1}
+    mem_limit: ${CI_TEMPORAL_MEMORY:-768m}
+    memswap_limit: ${CI_TEMPORAL_MEMORY:-768m}
     image: temporalio/temporal:latest
     command: [server, start-dev, --ip, 0.0.0.0, --db-filename, /home/temporal/temporal.db]
     volumes:
@@ -51,6 +63,8 @@ services:
 
   api:
     <<: *worker
+    mem_limit: ${CI_API_MEMORY:-512m}
+    memswap_limit: ${CI_API_MEMORY:-512m}
     command: [api]
     environment:
       TEMPORAL_ADDRESS: temporal:7233
@@ -89,6 +103,7 @@ services:
     volumes: []
 
   seed:
+    <<: *service-limits
     image: ${FACTORY_IMAGE:?set FACTORY_IMAGE}
     entrypoint: [sh, /opt/factory/tests/integration/seed.sh]
     volumes:
@@ -96,6 +111,8 @@ services:
 
   development:
     <<: *worker
+    mem_limit: ${CI_DEVELOPMENT_MEMORY:-512m}
+    memswap_limit: ${CI_DEVELOPMENT_MEMORY:-512m}
     depends_on:
       temporal:
         condition: service_healthy
@@ -140,6 +157,9 @@ services:
 
   workspace-manager:
     <<: *worker
+    cpus: ${CI_WORKSPACE_CPUS:-1}
+    mem_limit: ${CI_WORKSPACE_MEMORY:-512m}
+    memswap_limit: ${CI_WORKSPACE_MEMORY:-512m}
     command: [workspace-manager]
     environment:
       TEMPORAL_ADDRESS: temporal:7233
@@ -169,6 +189,7 @@ services:
       - mock-ci:/mock-state
 
   workspace-keygen:
+    <<: *service-limits
     image: ${FACTORY_IMAGE:?set FACTORY_IMAGE}
     entrypoint: [sh, /opt/factory/docker/workspace-bootstrap.sh]
     command: [/workspace-ssh-client, /workspace-ssh-host, workspace-transfer-a, workspace-transfer-b, development-transfer]
@@ -252,6 +273,9 @@ services:
 
   tests:
     image: ${FACTORY_TEST_IMAGE:?set FACTORY_TEST_IMAGE}
+    cpus: ${GO_TEST_CPUS:-2}
+    mem_limit: ${GO_TEST_MEMORY:-3g}
+    memswap_limit: ${GO_TEST_MEMORY:-3g}
     init: true
     profiles: [tools]
     environment:
@@ -266,11 +290,17 @@ services:
       FACTORY_TEST_IMAGE: ${FACTORY_TEST_IMAGE}
       WORKSPACE_PROOF_ENABLED: '1'
       DOCKER_HOST: unix:///var/run/docker.sock
+      GOCACHE: /go-build-cache
+      GOMEMLIMIT: ${GO_TEST_GOMEMLIMIT:-768MiB}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - workspace-ssh-client:/workspace-ssh-client:ro
+      - go-build-cache:/go-build-cache
 
 volumes:
+  go-build-cache:
+    external: true
+    name: ${GO_BUILD_CACHE_VOLUME:-briquettes-go-build-cache}
   api-data:
   temporal-data:
   artifacts:
