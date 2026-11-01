@@ -105,6 +105,9 @@ Sources: [submission](../internal/api/services/executions/submission.go),
 ## REST API and Go client
 
 Edit the [OpenAPI contract](../api/openapi.yaml) before changing REST behavior.
+Keep it compatible with OpenAPI 3.0 consumers, including Agentgateway's
+OpenAPI-to-MCP adapter. Nullable fields use a scalar `type` and `nullable: true`
+rather than a type array containing `null`.
 Regenerate the checked-in Go types, strict server interfaces/routing, embedded
 specification, and public client with the pinned tool using Go 1.27.1, matching
 `go.mod`, CI and the container builds:

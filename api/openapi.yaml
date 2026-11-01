@@ -1,4 +1,4 @@
-openapi: 3.1.0
+openapi: 3.0.3
 info:
   title: Briquettes REST API
   version: 3.0.0
@@ -682,9 +682,8 @@ components:
           pattern: "^[A-Za-z0-9_-]{1,80}$"
           description: Stable configured repository ID.
         execution_id:
-          type:
-            - string
-            - 'null'
+          type: string
+          nullable: true
           description: Optional; an omitted, null or empty value requests a generated ID.
         workflow:
           type: string
@@ -799,9 +798,8 @@ components:
           type: string
           description: Business outcome from the selected workflow.
         visits:
-          type:
-            - array
-            - 'null'
+          type: array
+          nullable: true
           items:
             "$ref": "#/components/schemas/VisitResult"
     VisitResult:
@@ -848,9 +846,8 @@ components:
         outcome:
           type: string
         exports:
-          type:
-            - object
-            - 'null'
+          type: object
+          nullable: true
           description: Operation-defined exports, preserving arbitrary JSON values.
           additionalProperties:
             "$ref": "#/components/schemas/JSONValue"

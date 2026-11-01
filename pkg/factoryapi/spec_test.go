@@ -3,11 +3,13 @@ package factoryapi
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"slices"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 func TestPendingOperationsUseApplicationFields(t *testing.T) {
@@ -60,7 +62,35 @@ func TestOpenAPIContract(t *testing.T) {
 	}
 	slices.Sort(operations)
 	require.Equal(t, []string{"CancelExecution", "DownloadArtifact", "GetExecution", "GetExecutionDetail", "GetExecutionEvents", "GetHealth", "GetServiceInfo", "GetSourceRecord", "IngestEvents", "ListExecutions", "ListRepositories", "ListRepositoryWorkflows", "StreamExecutionEvents", "SubmitExecution", "UploadArtifact"}, operations)
-	require.Equal(t, "3.1.0", embedded.OpenAPI)
+	require.Equal(t, "3.0.3", embedded.OpenAPI)
+}
+
+func TestOpenAPI30NullableFields(t *testing.T) {
+	// Decode type as a scalar, as OpenAPI 3.0 consumers such as Agentgateway do.
+	var contract struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Type     string `yaml:"type"`
+					Nullable bool   `yaml:"nullable"`
+				} `yaml:"properties"`
+			} `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	source, err := os.ReadFile("../../api/openapi.yaml")
+	require.NoError(t, err)
+	require.NoError(t, yaml.Unmarshal(source, &contract))
+	for _, field := range []struct{ schema, property, kind string }{
+		{"ExecutionRequest", "execution_id", "string"},
+		{"ExecutionResult", "visits", "array"},
+		{"StepResult", "exports", "object"},
+	} {
+		t.Run(field.schema+"/"+field.property, func(t *testing.T) {
+			property := contract.Components.Schemas[field.schema].Properties[field.property]
+			require.Equal(t, field.kind, property.Type)
+			require.True(t, property.Nullable)
+		})
+	}
 }
 
 func TestHistoryContract(t *testing.T) {
