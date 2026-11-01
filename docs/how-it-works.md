@@ -6,115 +6,83 @@ orchestrator walks that frozen graph. Workers perform the configured steps
 through typed activities. The API also collects observations and serves the
 dashboard.
 
-## Package and process boundaries
+## Processes and ownership
 
 ```mermaid
 flowchart LR
-  Client[HTTP / A2A client] --> Transport
-  subgraph APIProcess[API process]
-    Transport[api/handlers REST and A2A] --> Application[api/services/executions]
-    Transport --> CatalogService[api/services/catalog]
-    CatalogService --> Catalog
-    Composition[api composition and middleware] --> Transport
-    Composition --> Dashboard[api/dashboard]
-    Application --> Catalog[workflows/catalog]
-    Catalog --> Definition[workflows/definition]
-    Application --> ExecutionRepository[api/repositories/executions]
-    Application -->|Engine interface| EngineAdapter[api/adapters/temporal]
-    EventServices[events ingestion / queries / processing] --> EventRepository[api/repositories/events]
-    Transport --> EventServices
-    Database[api/database connection and migrations] --> PostgreSQL
-    Collector[events/temporal collector] --> EventServices
-  end
-  ExecutionRepository --> PostgreSQL[(Application PostgreSQL)]
-  EventRepository --> PostgreSQL
-  EngineAdapter -->|start / observe / cancel| Temporal[Temporal service]
-  Collector -->|discover / read history| Temporal
-  subgraph OrchestratorProcess[Orchestrator process]
-    Graph[workflows/orchestrator] --> Executors[registered step executors]
-  end
-  Temporal -->|workflow tasks| Graph
-  Executors -->|schedule activities| Temporal
-  subgraph WorkerProcess[Worker process]
-    Host[worker host] --> Activities[typed step activities]
-    Host --> GitActivities[codevisit Git activities]
-    GitActivities --> Git[generic pkg/git commands]
-    Activities --> Invocation[agentinvocation / agent / harness]
-    Invocation --> Capture[capture outbox / factoryclient]
-  end
-  Temporal -->|activity tasks| Host
-  Capture -->|authenticated HTTP publication| EventServices
+  Client[Dashboard / HTTP / A2A] --> API[API]
+  API --> Database[(Application PostgreSQL)]
+  API --> Artifacts[(Uploaded originals / reports)]
+  API --> Temporal[Temporal]
+  Temporal --> Orchestrator[Graph orchestrator]
+  Orchestrator -->|schedule activities| Temporal
+  Temporal --> Worker[Business workers]
+  Worker -->|capture / reports over HTTP| API
+  Temporal --> Manager[Workspace manager]
+  Manager --> Saved[(Saved execution files)]
+  Manager -->|SSH / rsync| Helper[Restricted helper beside worker]
+  Helper --> Working[(Worker working files)]
+  Worker --> Working
 ```
 
-The boxes show process ownership, not a second orchestration layer. The
-orchestrator schedules activities through Temporal; it does not call worker
-activity methods directly. Worker publications reach the API over HTTP, and only
-the API opens application PostgreSQL. Temporal has its own persistence, outside
-this application database boundary. API, orchestrator and worker composition
-roots register the concrete step contracts/dependencies needed by their process.
+Temporal dispatches workflow and activity tasks. The orchestrator schedules
+activities through Temporal; workers perform their effects. The manager transfers
+files, while workers own business execution. Only the API runtime opens
+application PostgreSQL; Temporal has separate persistence. `migrate` and
+`events-reprocess` are explicit maintenance commands that also access the
+application database.
 
-Executable roots under `cmd` construct dependencies and own resource closure.
-`internal/worker` owns Temporal admission, execution context and shutdown. It
-stops accepting work and joins admitted calls before dependent resources are
-closed. Only the API runtime opens the application database. `migrate` and
-`events-reprocess` are explicit maintenance commands that also access it.
+Executable roots under `cmd` construct dependencies, register process-specific
+contracts and own resource closure. The worker host stops admission and joins
+active calls before closing dependent resources.
 
-`internal/workflows` contains catalog, definition, plans, executions,
-orchestrator and concrete steps. The orchestrator retains its name and graph
-responsibility. Generic Git/process primitives live in `pkg/git` and
-`pkg/process`; generic SSH/rsync transfer lives in `pkg/rsync`. GitHub URL/SHA values live in `pkg/github`. Candidate
-preparation, publication and recovery belong to the shared workflow component
-`workflows/steps/codevisit`.
+| Package under `internal/` unless otherwise shown | Responsibility |
+| --- | --- |
+| `api/handlers/{rest,a2a}` | Translate transport types into application operations |
+| `api/services/executions` | Submission, status, cancellation and detail presentation |
+| `api/services/catalog` | Configured repository/workflow listing, ordering and pagination |
+| `api/adapters/temporal` | Implement the application `Engine` interface: start, observe, cancel and health |
+| `api/repositories/executions` | Atomic plan/execution persistence and execution/detail reads |
+| `api/repositories/events` | Ingestion, checkpoints, event publication and projections |
+| `api/database` | Connections, schema checks and migrations |
+| `workflows/{catalog,definition,plans,executions,orchestrator}` | Resolve configuration, validate definitions, model accepted work and interpret the graph |
+| `workflows/steps` | Typed step contracts, bindings and registration |
+| `agent/config` | Agent setting validation/resolution without importing the executor or native harnesses |
+| `api/auth` | Shared bearer protocol and credential setting names, without importing the server |
+| `worker` | Temporal admission, activity context and shutdown |
+| `pkg/{git,github,process,rsync}` | Generic Git commands, GitHub URL/SHA values, process execution and file transfer |
 
-Agent settings and their validation/resolution live in `internal/agent/config`.
-The catalog imports this child package without importing the agent executor or
-native harness implementation. Shared bearer protocol/credential setting names
-live in `internal/api/auth`; API middleware and outgoing clients use the child
-package without making clients import the API server implementation.
+Repositories borrow the caller-owned pool; they do not close it. Services use
+behavioral interfaces rather than Temporal SDK client types. The API root
+composes handlers, middleware and the embedded dashboard.
 
 ## Workflow, plan and execution
 
-A workflow is a reusable definition with declared inputs, steps and routes. A
-plan records submitted intent. An execution records a frozen resolved snapshot
-and its result; multiple executions may reference one plan. The API application
-service under `internal/api/services/executions` owns submission, status,
-cancellation and detail presentation. HTTP handlers under
-`internal/api/handlers/rest` and `a2a` translate transport types into those
-operations. The catalog service owns configured repository/workflow listing,
-ordering and pagination. The application-owned `Engine` interface exposes start,
-observe, cancel and health operations. `internal/api/adapters/temporal`
-implements it with SDK calls; the services do not depend on Temporal client
-types. This boundary does not change workflow scheduling, activity registration
-or retries.
+A **workflow** is a reusable definition of inputs, steps and routes. A **plan**
+records submitted intent. An **execution** runs a frozen resolved snapshot and
+records its result; multiple executions may reference a plan.
 
-`internal/api/repositories/executions` owns atomic plan/execution submission and
-execution/detail reads. `repositories/events` owns ingestion, collection
-checkpoints and publication, including every projection written in its
-transaction. Both use the caller-owned pool and a shared transactional
-publication counter; neither closes it. `internal/api/database` contains
-connection infrastructure and migrations. The API root only composes handlers,
-middleware and the embedded dashboard.
+The API validates the requested repository/workflow and inputs, then saves the
+plan and execution atomically before starting Temporal. Catalog resolution
+injects the repository URL/base branch only through declared inputs. Registered
+step contracts validate bindings, typed values and outputs. Missing required
+configuration and unknown inputs fail explicitly. Configuration edits affect new
+submissions; accepted executions keep their snapshot.
 
-Catalog resolution supplies repository URL/base branch only through declared
-inputs. Workflow input validation checks required/defaulted strings and rejects
-unknown inputs. Registered step contracts validate bindings, typed values and
-outputs. Missing required step configuration fails explicitly. There is no
-hidden review-loop wiring or role-based prompt switch in the generic agent.
-
-See [the workflow contract](workflow-contract.md) and the [software-change
-template](../config/workflow-templates/software-change.yaml).
+See the [workflow contract](workflow-contract.md) and the
+[software-change template](../config/workflow-templates/software-change.yaml).
 
 ## Steps, activities and agents
 
-Each registered step type owns its input/result types, validation, executor,
-activity registration, and observation metadata. Workflow `type` selects that
-contract; `id` identifies one configured instance. Agent step modules live under
+A **step** is a configured graph node; a **step type** owns its input/result
+types, validation, executor, activity registration and observation metadata.
+An **activity** performs one independently retried effect. Workflow `type`
+selects that contract; `id` identifies one configured instance. Agent step modules live under
 `internal/workflows/steps/agent/{implement,review,report}` and own their prompt
 construction, response schema, and answer acceptance.
 
-A step receives the dependencies required to execute its responsibility. Steps
-compose through typed bindings: review feedback or CI diagnostics can satisfy an
-implementation input, while candidate references carry an exact committed SHA.
+Steps compose through typed bindings: review feedback or CI diagnostics can
+satisfy an implementation input, while candidate references carry an exact committed SHA.
 The shared registry resolves a type directly to its contract and executor. There
 is no separate result-contract selector.
 
@@ -150,36 +118,30 @@ typed prompt; workflow/repository task instructions retain their own role.
 
 ## Retry and workspace lifecycle
 
-A workspace has identity `(execution_id, group, name)`. `workspace_group`
-selects the worker's storage grouping; the workflow names individual
-directories. Shared steps see the same tracked/untracked files across visits.
-Different workspace names select separate directories. Metadata, native homes
-and recovery receipts stay outside each checkout.
+A workspace has identity `(execution_id, group, name)`. Steps selecting the same
+name share tracked/untracked files across visits; different names select separate
+checkouts. Metadata, native homes and recovery receipts stay outside checkouts.
 
-For each workspace-using step, the orchestrator creates a short-lived native
-Temporal session. Temporal assigns the business worker; an identity activity in
-that session returns its transfer address. Setup, Save and Cleanup run as
-separate manager activities outside the session. The business activity runs in
-it. One session per worker makes this whole step lifecycle exclusive; the next
-step can land on another worker. Saved copies contain the whole execution/group,
-including all named folders and native conversations. Non-workspace GitHub
-steps keep ordinary queue dispatch.
+Each workspace step reserves one business worker through a short-lived Temporal
+session. The manager restores that execution/group before business work, saves
+it afterward (including after terminal business failure), then cleans the worker
+only after Save succeeds. One session per worker makes the lifecycle exclusive;
+other workers can run concurrently and the next step can use another replica.
+GitHub steps use ordinary queue dispatch.
 
-`cmd/workspace-manager` composes `internal/workspacemanager` with the generic
-`pkg/rsync` adapter and persistent storage. It never selects business workers or
-executes tasks over SSH. `cmd/workspace-transfer` is an SSH forced command beside
-each worker, sharing only that worker's working volume and coordinating copies
-with its filesystem lock. The helper serves restricted rsync file transfers;
-business workers continue polling Temporal and own their normal activity
-results, retries, heartbeats and cancellation.
+`cmd/workspace-manager` composes `internal/workspacemanager` and `pkg/rsync` with
+persistent storage. It performs transfers, while Temporal assigns business work.
+`cmd/workspace-transfer` runs as a restricted SSH forced command beside each
+worker, sharing that worker's working volume and filesystem lock.
 
 Each configured step schedules one business activity. For the shipped graph:
 
 ```mermaid
 sequenceDiagram
   participant W as Workflow
-  participant D as Pinned development worker
+  participant D as Assigned development worker
   participant G as GitHub worker
+  Note over W,D: Each workspace step gets its own session; worker assignment may change
   W->>D: workspace.prepare in working
   W->>D: agent.implement using implementer
   D-->>W: Accepted answer and workspace
@@ -194,13 +156,12 @@ sequenceDiagram
   Note over W,D: No implicit commit, push or CI after review
 ```
 
-This is example configuration, not an engine-imposed sequence. Workflows may
-omit publication, add checks, or explicitly prepare a clean named directory from
+Workflows may omit publication, add checks, or explicitly prepare a clean named directory from
 an exact local commit. Local clean preparation excludes dirty/untracked source
 changes and requires no push. A new prepare visit authorizes destination
 refresh; a retry of an old prepare never resets later work.
 
-Every activity holds a workspace lease and joins its native process tree before
+Every workspace activity holds a lease and joins its native process tree before
 releasing it. Accepted answers and completed receipts reconcile lost replies
 without another agent invocation. Commit intents and push reconciliation belong
 to their explicit steps. An unchanged commit reuses HEAD; unexpected remote
@@ -210,25 +171,25 @@ Fresh agent mode deletes its temporary home. Resume mode retains an exact native
 ID and home per execution/workspace/step/effective runtime. Different steps keep
 separate conversations even when they select the same agent and workspace. After
 unfinished work, retry the same task/feedback against preserved files and
-configured native history. No turn journal or custom recovery prompt is added.
+configured native history. Retries add no custom recovery prompt or turn journal.
 
-Save collects stopped files after business success or terminal failure. Cleanup
-runs only after Save succeeds, and the session then completes. A failed Save
-retains the source; retries of collection do not rerun business work. A later step
-restores the current saved state to its newly assigned worker. Save publishes
-a replacement using the current immutable files as its rsync basis, then retires
-the old payload. This applies after collected business failure as well as success.
-The manager keeps the latest workspace after every execution outcome; scheduled
-retention is separate future work. Native conversations and receipts move with
-that workspace, while centrally published evidence retains its own lifetime. Worker loss during
-an active session remains a session failure, rather than transparent activity
-migration. See [storage and
-recovery](operations/storage-and-recovery.md).
+The manager retains the latest complete saved state after every execution
+outcome. It stages replacements using unchanged current files as an rsync basis,
+publishes atomically, then retires old payloads. Save/Cleanup retries do not rerun
+business work. Missing established state fails explicitly.
 
-Infrastructure retries, polling and graph revisions remain distinct. Retries
-repeat the same activity in the same visit. A polling timer repeats inspection
-within its visit; a graph route creates the next visit. Workflow configuration
-owns their limits. CI certifies only its exact SHA.
+| Mechanism | What repeats | State used |
+| --- | --- | --- |
+| Activity retry | One failed business activity in the same visit | Current working files |
+| Session recovery | Interrupted step, up to three session attempts in the same visit | Latest complete manager save; unsaved work can be lost |
+| Manager retry | Setup, Save or Cleanup transfer | Transfer state and durable receipts |
+| Pending poll | Inspection after a durable timer, in the same visit | Same configured inputs |
+| Graph revision | A new visit selected by a route | Prior step exports and saved workspace |
+
+Once Save is confirmed, losing the worker during Cleanup never repeats business
+work. Scheduled retention and workspace archive downloads remain future work.
+For publication, cancellation, reset and backup details, see
+[storage and recovery](operations/storage-and-recovery.md).
 
 ## Events and presentation
 
@@ -237,8 +198,8 @@ Worker capture sends immutable originals through an outbox to the API.
 interprets direct step activities through registered metadata. Native Temporal
 session management remains raw infrastructure history and creates no business
 visits. This collector is separate from the command adapter under
-`internal/api/adapters/temporal`. A successful typed agent activity can complete
-its own visit; explicit Git steps complete separately. The backend read model
+`internal/api/adapters/temporal`. Workspace visits complete after manager Save succeeds; explicit Git steps remain
+separate visits. The backend read model
 does not control execution outcomes.
 
 Captured originals and normalized observations update a persisted application
@@ -247,21 +208,24 @@ connection; engine correlation stays internal. See [execution state and
 output](events.md) for visit identities, capture status, cursor behavior and
 occurrence ordering.
 
-Delivery uses HTTP and PostgreSQL with a private worker outbox. The API is the
-single central ingestion owner; a broker is not currently part of this boundary.
+Delivery uses HTTP and PostgreSQL with a private worker outbox. The API owns central ingestion.
 Provider transforms retain immutable source bytes separately from interpreted
-records so normalization can be corrected without losing original evidence. The
+records so normalization can be corrected without losing original evidence.
+`internal/api/repositories/events` commits selected generations, normalized events
+and projections atomically, and commits collected originals with their checkpoints.
+It shares a locked publication counter with the executions repository, preserving
+commit order. Identity/correlation normalization belongs to `internal/events`,
+independently of SQL. The
 [parser evaluation](research/2026-10-21-agentexec-review.md) records why a
 previously considered dependency was not adopted.
 
+Claude stdout is captured through an invocation-owned temporary file, tailed
+into the existing log/capture writers while the process runs. This prevents
+nonblocking CLI output bursts from being truncated by pipe backpressure at exit.
+The file is removed after output drains. A missing terminal result remains an
+activity error; narrative output is never substituted for a structured decision.
+
 ## Verification
 
-The Go suite covers typed contracts, graph dispatch, synthetic step
-registration, resource shutdown, event projection and database atomicity.
-Focused repository I/O tests remain with the repositories. Cross-layer
-HTTP/database, capture-processing and workflow/Git scenarios live in
-`tests/integration`, using PostgreSQL 17 through Testcontainers where needed.
-Dashboard checks cover routing and presentation. Opt-in Compose scenarios
-exercise the mock workflow, recovery and Temporal replay without model or GitHub
-credentials. Run `go test -p 1 ./...` with Docker available for database tests;
-`scripts/ci-integration.sh` runs the isolated Compose suite.
+See [development and verification](development.md) for local commands, test
+placement, the isolated mock stack and CI resource settings.

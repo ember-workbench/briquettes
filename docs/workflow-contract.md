@@ -1,10 +1,22 @@
-# Workflow and worker contract
+# Workflow and API contract
 
 This reference describes the current implementation with `schema_version: 1`.
 Use the [software-change
 example](../config/workflow-templates/software-change.yaml) for a complete
 coding workflow and [How briquettes works](how-it-works.md) for execution
-and recovery details.
+and recovery overview. For local checks and CI, see [development](development.md).
+
+Use this reference by topic:
+[submission](#submission-and-configuration-loading) ·
+[API client](#rest-api-and-go-client) ·
+[deployment files](#deployment-files) ·
+[agents](#agent-execution-settings) ·
+[workflow YAML](#workflow-yaml-and-inputs) ·
+[routing and retries](#steps-routes-retries-and-polling) ·
+[bindings](#input-bindings) ·
+[step types](#supported-step-types) ·
+[workspaces](#workers-workspaces-and-instructions) ·
+[GitHub](#github-prs-and-ci) · [limits](#results-and-limits).
 
 ## Workspace selection and agent conversations
 
@@ -22,7 +34,8 @@ workspaces:
 
 Steps using the same workspace share its files across visits. Different names
 select different directories, scoped to the execution and storage group. Local
-workspace references cannot make independently deployed workers share disk.
+workspace references require the same configured worker; the manager transfers
+its saved execution state between physical replicas.
 
 Agent steps accept `conversation: fresh` (the default) or `conversation:
 resume`. Conversation selection is independent of directory selection: sharing a
@@ -79,14 +92,71 @@ Configuration snapshots do not change the existing Git checkout/candidate
 semantics.
 
 A duplicate saved execution ID reuses its original plan and frozen snapshot
-instead of replacing its inputs. An uncertain start requires explicit retry with
-that ID. An ID retained by Temporal for a different plan returns 409. Catalog
+instead of replacing its inputs. An uncertain start returns the saved execution
+and plan identities for explicit same-ID retry. Saved-but-not-started work is not dispatched automatically on API
+restart. An ID retained by Temporal for a different plan returns 409. Catalog
 reads come from configuration, including repositories with zero executions; the
 database stores plans, executions, and events. Plan editing is future work.
 
 Sources: [submission](../internal/api/services/executions/submission.go),
 [catalog loading](../internal/workflows/catalog/catalog_load.go), and
 [configuration resolution](../internal/workflows/catalog/catalog_resolve.go).
+
+## REST API and Go client
+
+Edit the [OpenAPI contract](../api/openapi.yaml) before changing REST behavior.
+Regenerate the checked-in Go types, strict server interfaces/routing, embedded
+specification, and public client with the pinned tool using Go 1.27.1, matching
+`go.mod`, CI and the container builds:
+
+```sh
+go generate ./api
+```
+
+Generated code lives in `pkg/factoryapi/api.gen.go`; do not edit it directly. CI
+validates the contract and rejects uncommitted generation drift. HTTP handlers
+use `net/http` and validate requests against the embedded contract. A2A routing and
+messages remain owned by the A2A SDK.
+
+Go callers can import `github.com/ember-workbench/briquettes/pkg/factoryapi`:
+
+```go
+token := os.Getenv("API_SERVICE_TOKEN")
+client, err := factoryapi.NewClient("http://localhost:8000",
+    factoryapi.WithHTTPClient(&http.Client{
+        Timeout: 45 * time.Second,
+        CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+    }),
+    factoryapi.WithRequestEditorFn(func(_ context.Context, request *http.Request) error {
+        request.Header.Set("Authorization", "Bearer " + token)
+        return nil
+    }))
+if err != nil {
+    return err
+}
+response, err := client.GetExecution(ctx, "change-1")
+if err != nil {
+    return err
+}
+defer response.Body.Close()
+// Check response.StatusCode before decoding into factoryapi.Execution.
+```
+
+The raw client operations return an HTTP response whose body the caller owns.
+For artifacts, use `DownloadArtifact`, check the status, stream `response.Body`
+to its destination with `io.Copy`, and close it on every path. Convenience
+`WithResponses` methods buffer bodies, so prefer raw operations for downloads or
+when applying response-size limits. Execution detail reads are public; ingestion
+requires the service credential.
+
+The REST API and A2A transport use `/api/*`; configure clients and workers with
+an origin/base URL such as `http://localhost:8000`, without appending `/api`.
+Generated clients add the route prefix. Regenerate/update external clients and
+roll the API and worker images together when adopting this route change.
+`/.well-known/agent-card.json` stays at its standard discovery path and
+advertises `/api/a2a`. `/health` remains a compatibility alias for deployed
+health probes; new probes should use `/api/health`. Other former unprefixed API
+paths are removed.
 
 ## Deployment files
 
@@ -107,7 +177,7 @@ configMapGenerator:
 Mount the first ConfigMap into API and workers and set `FACTORY_CONFIG` to its
 `factory.yaml` path. Mount the second into API and set `WORKFLOW_TEMPLATE_DIR`
 to its directory. Workers select their map entry using `WORKER_ID`. Agent
-settings can be defined in factory configuration as described below. Keep
+settings are defined in factory configuration as described below. Keep
 credential values, resources and storage in deployment manifests. Native sandbox
 and approval settings belong to factory harness configurations. Changes activate
 on service restart; generated ConfigMap names can drive normal deployment
@@ -153,10 +223,14 @@ agents:
 ```
 
 This abbreviated example uses illustrative model names. The checked-in factory
-keeps its existing Codex model and native permissions for both agents. Any
+uses Codex for the default implementer and reviewer. It also provides
+`claude-development` and `claude-implementer` with provider `claude` and model
+`glm-5.3`; select `agent: claude-implementer` to use that definition. Any
 number of agents may reference one harness with different models and
 instructions. A different default MCP selection or native policy uses another
 harness configuration. There is no inheritance or generic permissions language.
+
+### Connections and tools
 
 `model_providers` supplies named HTTP(S) connections with `url` and
 `api_key_env`. `mcp_servers` supplies connections with `url`, a tool catalog and
@@ -165,6 +239,8 @@ from that catalog. Omission or an empty map selects no MCP. Each selected server
 must name at least one catalog tool. URLs reject embedded credentials, queries
 and fragments. Credential fields name worker environment variables, never
 values; service-token and process-setting environment names are rejected.
+
+### Agent selection and overrides
 
 Every agent step requires a named `agent`, alongside its type and workspace:
 
@@ -198,6 +274,8 @@ provider-specific. All named harnesses and agents are validated at catalog
 startup, including unused definitions. Unknown references and native settings
 for the wrong harness fail before execution.
 
+### Native settings and permissions
+
 Native Codex `settings` supports `approval_policy` (`never`, `on-request`,
 `untrusted`), `sandbox_mode` (`danger-full-access`, `workspace-write`,
 `read-only`) and boolean `multi_agent`. Defaults remain `never`,
@@ -215,6 +293,8 @@ does not enforce a per-tool allowlist within a registered server. Gateway
 authorization is separate. A named harness controls native behavior within the
 worker's actual container/OS permissions; it does not establish isolation
 between agents sharing that environment.
+
+### Runtime resolution
 
 At submission, the API freezes selected names and detached effective settings,
 connections and reusable instructions per step under `agent_settings`.
@@ -245,16 +325,17 @@ instructions, typed response contract or explicit Git restrictions.
 
 ## Workflow YAML and inputs
 
-Template root fields are `schema_version`, `start`, `outcomes`, `inputs`,
-`defaults`, `workspaces`, and `steps`. The filename supplies the name; an
-authored `name` is rejected. Unknown fields, duplicate mapping keys, YAML
+Template root fields are `schema_version`, `description` (optional), `start`,
+`outcomes`, `inputs`, `defaults`, `workspaces`, and `steps`. The filename supplies
+the name; an authored `name` is rejected. Unknown fields, duplicate mapping keys, YAML
 anchors/aliases, and multiple YAML documents are rejected. A workflow has 1–100
 steps. Names and step IDs use 1–80 letters, digits, underscores, or hyphens;
-Every step must be reachable from `start`. Array order does not select execution
+every step must be reachable from `start`. Array order does not select execution
 order: routes do.
 
-Each input declaration has `type`, optional `required`, and an optional string
-`default`. Submitted values are strings; undeclared inputs are rejected.
+Each input declaration has `type`, optional `description`, optional `required`,
+and an optional string `default`. Submitted values are strings; undeclared
+inputs are rejected.
 
 | Input type | Validation |
 | --- | --- |
@@ -269,7 +350,34 @@ unsupported. No working branch is generated automatically. The software-change
 template requires resolved `repository`, `base_branch`, `working_branch`, and
 `task_title`; only the latter two are supplied by the caller; `task_description`
 and `issue_url` are optional. Other workflows declare their own inputs. Checkout
-preparation rejects a working branch equal to the base branch.
+preparation rejects a working branch equal to the base branch. Both task fields
+enter implementation and review prompts. In this template, the task title
+supplies the PR title and the implementation summary supplies its body.
+
+### Descriptions and discovery
+
+Templates may add an optional top-level `description` explaining their purpose
+and when to choose them, and a `description` on any input declaration:
+
+```yaml
+description: Implement a repository change and submit it for review.
+inputs:
+  task_title:
+    type: string
+    required: true
+    description: Summarize the desired change in a short action-oriented title.
+```
+
+Each description is plain text, limited to 4,096 Unicode characters; YAML block
+strings can preserve multiple lines. Existing templates may omit descriptions.
+`GET /api/repositories/{repository_id}/workflows` exposes workflow and input
+descriptions alongside input types, required flags, and defaults for dashboard
+and machine discovery clients. The dashboard shows complete help beneath each described input and links it to the field for
+assistive technology. Text is displayed literally, without HTML or Markdown
+execution. Descriptions are informational metadata: they do not grant
+permissions, supply executable instructions, or change input validation,
+defaults, routing, or execution authorization. Use agent-step `instructions` for
+execution guidance, and avoid putting secrets in public discovery metadata.
 
 ## Steps, routes, retries, and polling
 
@@ -441,26 +549,6 @@ metadata per execution. Templates select worker IDs but cannot grant
 capabilities or configure private credentials, native agent settings, or
 storage.
 
-`internal/workflows/catalog` resolves repository workflows and deployment
-settings. `internal/workflows/definition` parses and validates the graph and
-workflow inputs. Each package under `internal/workflows/steps` owns its typed
-input/result contract, validation, prompt/schema (where applicable), executor
-and Temporal activities. The shared steps package owns binding and registration
-mechanics, without concrete step selection rules. Plans and frozen executions
-have their own packages under `internal/workflows`; the orchestrator interprets
-the graph through registration.
-
-`internal/agent` receives a complete prompt and response schema. Task title,
-description, candidate and review/check feedback belong to the steps that use
-them. API application behavior lives in `internal/api/services/executions`;
-persistence lives in `internal/api/repositories/{executions,events}`, with
-connection infrastructure and migrations in `internal/api/database`. The
-application-owned `Engine` interface is implemented by
-`internal/api/adapters/temporal`, which owns SDK start/observe/cancel calls.
-Workflow scheduling, activity registration and phase retry policies remain
-unchanged. The worker host owns admission and shutdown; executable composition
-roots construct dependencies and close resources.
-
 Workspace identity is `(execution_id, group, name)`. Its checkout lives at
 `WORKSPACE_ROOT/executions/<execution>/<group>/workspaces/<name>/workspace`.
 `workspace_group` is the worker's storage grouping, independent of agent role
@@ -475,52 +563,15 @@ result without resetting newer files. A local `source_workspace` copies the
 exact committed candidate, excludes dirty/untracked changes, and requires the
 same worker and distinct source/destination names. No push is needed.
 
-Temporal creates one short-lived native session for each workspace-using step.
-The session identity activity supplies the assigned worker's helper address;
-the manager does not choose workers. Manager Setup runs outside that session,
-then the normal business activity runs inside it. Manager Save and Cleanup run
-outside the session and must finish before it is released. One native session
-per worker makes the entire step lifecycle exclusive. Other workers can run
-steps concurrently, and flows interleave between step runs.
+Workspace steps run in exclusive per-step Temporal sessions. The manager restores
+saved state before business work, collects it afterward, and cleans up only after
+Save succeeds. The next step may run on another worker. Activity retries reuse
+working files; session recovery restores the latest complete saved state, with
+up to three session attempts in the same visit. Unsaved interrupted work can be
+lost and repeated. Save/Cleanup retries do not repeat completed business work.
 
-Ordinary business activity retries reuse the current working files. Save and
-Cleanup are independently retryable manager activities and do not repeat the
-business activity. The manager keeps one evolving current workspace per
-execution/group. Save collects a replacement with unchanged files shared from
-the current generation, then publishes it before retiring the old payload.
-Business failure does not prevent a completed Save from becoming current.
-Interrupted collection leaves the previous complete save available. Lost Save
-responses reconcile through manager receipts without repeating collection from
-a cleaned worker. Failure to retire old payloads warns without failing Save.
-
-The next step or retry restores the manager's latest complete state on whichever
-worker Temporal assigns. Saved references carry identity and detect missing
-established state; they do not promise historical restore points. Different named
-folders and continuing native conversations remain inside the execution/group.
-Earlier-phase rewind is unsupported. The latest manager directory remains after
-normal completion, failure or cancellation; scheduled execution retention and
-workspace archive download are separate future features. No new activity or
-terminal-state cleanup branch is introduced.
-
-Every business activity acquires its workspace lease and stops/joins subprocesses
-before releasing it. Metadata, accepted answers, receipts, intents, native homes
-and pending capture records are transferred with the checkout. The existing
-worker-wide capture sender and quota remain unchanged. Cleanup does not delete
-unacknowledged capture originals. A failed Save skips Cleanup and keeps the
-source available for collection; worker pod replacement can still lose it.
-Worker death fails the active session. The workspace lifecycle can acquire a new
-Temporal session and restore the latest complete save, up to three session
-attempts in the same graph visit. The interrupted business activity may run again
-from that saved state. Schedules in recovered sessions have distinct activity IDs;
-normal activity retries keep their existing prepared files. A successful Save is
-never followed by repeating business work merely because the old worker became
-unavailable during Cleanup.
-
-Manager activities default to three attempts within their scheduling deadline.
-Invalid workspace requests fail immediately; a changed worker process identity
-triggers session recovery instead of transfer retries against the stale target.
-Cancellation stops Setup and business work; Save/Cleanup after business
-cancellation retain their bounded collection context and worker reservation.
+See [storage and recovery](operations/storage-and-recovery.md) for transfer,
+retention, cancellation, worker loss and reset semantics.
 
 Implementation/review prompts require the existing branch, uncommitted edits and
 no agent commit/push/PR, branch switching, worktrees, reset, rebase or merge.

@@ -1,21 +1,9 @@
 # Execution events
 
-Events describe execution, activity and agent-session observations. The API owns
-event persistence under `internal/api/repositories/events`; `internal/events`
-owns ingestion, interpretation and event queries, with Temporal collection in
-its `temporal` adapter. Workers and the orchestrator do not connect to the
-application database. The API application service composes execution detail from
-these observations. Execution submission and detail reads use
-`repositories/executions`. Database connection infrastructure and migrations
-stay in `internal/api/database`.
-
-Each repository uses the pool constructed and closed by the executable root.
-Event publication updates its selected generation, normalized events and
-projections in one transaction. Collection commits retain originals and advance
-their checkpoint in one transaction. Both repositories allocate positions
-through the same locked publication counter, preserving commit order.
-Publication identity/correlation normalization belongs to `internal/events`,
-independently of SQL.
+The API retains immutable worker/agent originals and Temporal observations,
+normalizes them, and serves execution state and agent output to the dashboard.
+Only the API connects to application PostgreSQL. Package ownership and transaction
+boundaries are covered in [architecture](how-it-works.md#events-and-presentation).
 
 ## Configuration
 
@@ -34,7 +22,7 @@ before model launch if its content publisher is absent.
 Execution lists, detail, agent/worker events, source inspection and artifact
 downloads are public reads. Anyone who can reach these routes can inspect
 prompts, output and artifacts. Unknown or wrong credentials return 401 on
-protected routes.
+protected routes, with a Bearer challenge.
 
 ## Identity and contracts
 
@@ -66,7 +54,7 @@ payloads.
 Each configured step maps to one business activity, with direct registered
 completion metadata. Preparation, agent, commit and push visits remain distinct.
 A successful workspace activity completes its business attempt; its visit waits
-for manager Save to succeed. It does not wait for unconfigured Git operations. Report completion includes publication; PR and CI
+for manager Save to succeed. Report completion includes publication; PR and CI
 use their own validated results. A pending CI result retains the same visit for
 configured polling. Accepted native output alone is not an activity completion.
 
@@ -156,3 +144,49 @@ selected interpretation; its reference and selected events commit atomically.
 Canonical persisted visit identities remain stable. Missing observations can
 leave gaps: the backend does not invent visits or claim an unavailable
 cross-step journey is known.
+
+## Dashboard
+
+In the local stack, open <http://localhost:8000/>; `/dashboard` is a compatible
+alias and `/api/service-info` lists service endpoints. The API needs
+`DATABASE_URL` and `API_TOKEN` for collection, and workers need their service
+credentials for publication. The dashboard submits without an embedded token.
+
+### Navigation
+
+Select a repository in the navbar. Executions appear in the left sidebar, with
+running executions first; the default selection is the newest start time,
+regardless of state, after execution detail pages load. Repositories without
+executions remain selectable. **New execution** opens the workflow-selection
+dialog from either the sidebar or empty state; its fields follow the selected
+template's input declarations.
+
+URLs use `/repositories/<id>/executions[/<execution-id>]` and support refresh and
+back/forward navigation. Desktop navigation and output scroll independently.
+Agent output has chronological visit tabs such as `implement-1` and `review-1`;
+retries share a tab. Mobile uses a visit selector above the terminal. The browser
+session remembers each execution's selected tab and each tab's reading position.
+
+### Activity and output
+
+Workflow activity starts collapsed. Expand it to inspect observed visits,
+operation attempts and pending operations, including repeated visits. The timeline
+shows observed work; it does not draw future configured steps. Tabs and current
+progress use persisted application visit IDs; [occurrence evidence](#ordering)
+orders the journey.
+
+State and output share one SSE connection. Visible pages also refresh over HTTP
+every five seconds. Collection, processing and capture warnings remain visible
+when evidence is incomplete; agent acceptance alone does not finish capture.
+The collapsed execution-state JSON view shows the application projection without
+accepted configuration or Temporal history. Source inspection exposes only
+agent/worker originals.
+
+Codex messages, command results, file changes and tool events appear when the
+provider publishes them; Claude messages and tool calls/results use the same
+normalized payloads and rendering. Output is not an interactive terminal or a
+guarantee of token-by-token text.
+
+Scrolling up pauses following; **Jump to latest** resumes it. The displayed window
+retains 2,000 events and labels omitted earlier entries. **Jump to top** scrolls
+to the first retained entry and pauses following without reloading output.

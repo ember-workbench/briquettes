@@ -1,0 +1,149 @@
+# Development and verification
+
+## Run local tests with Docker
+
+From the repository root, use the same Bash scripts as CI. You need Bash,
+a running Docker daemon and Docker Compose 2.24.4 or newer. Host Go and Node.js
+installs are not required for these test scripts.
+
+```sh
+scripts/ci-go.sh
+scripts/ci-integration.sh
+```
+
+| Script | What it runs |
+| --- | --- |
+| [ci-go.sh](../scripts/ci-go.sh) | Builds a Go test image, then runs vet, the full Go suite and race checks |
+| [ci-integration.sh](../scripts/ci-integration.sh) | Builds application/test images, starts an isolated stack, runs integration tests including mock recovery and Temporal replay, then cleans up |
+
+The Go controller uses the Docker daemon's socket so Testcontainers can start
+PostgreSQL. Integration services and tests run beside that daemon, including when
+Docker is remote; no host checkout mounts or port forwarding are needed. The
+scripts propagate failures and clean up their own resources automatically. They
+need no model, GitHub or registry credentials.
+
+To select just one Go check:
+
+```sh
+scripts/ci-go.sh test
+scripts/ci-go.sh race
+scripts/ci-go.sh vet
+```
+
+### Additional quality checks
+
+The test scripts cover Go and integration verification. CI also runs formatting,
+OpenAPI generation, dashboard/asset checks and golangci-lint in its quality job.
+When working on those areas, run the relevant checks below from the repository
+root. These direct commands require host Go 1.27.1, Node.js 22/npm and
+golangci-lint v2.15.0 as applicable.
+
+```sh
+gofmt -l api cmd internal pkg tests/integration
+go generate ./api
+git diff --exit-code -- api pkg/factoryapi
+node --test internal/api/dashboard/*.test.mjs
+npm --prefix internal/api/dashboard/artwork ci --ignore-scripts
+npm --prefix internal/api/dashboard/artwork run check
+golangci-lint run ./...
+```
+
+`gofmt -l` must print no filenames; generation must leave no changes. For a
+focused Go test while debugging, use `go test -p 1 ./path/to/package -run TestName`
+with host Go and Docker available for database tests. The scripts above remain
+the standard way to run the suites.
+
+## Continuous integration
+
+The [CI workflow](../.github/workflows/ci.yml) runs on PR creation, updates and
+reopening, and pushes to `main`, on the GitHub-hosted `ubuntu-24.04` briquettes.
+
+- PRs changing only `docs/` report a passing `test` check after change detection,
+  skipping tests and image builds. `README.md` changes and all main pushes run
+  the full pipeline.
+- Four matrix entries run quality checks, Go tests, race checks and integration
+  tests. Any failure cancels the other entries. The required `test` check rejects
+  failed or cancelled entries; image publication waits for it.
+- Each PR update has its own concurrency group, so later updates neither cancel
+  running checks nor replace queued work. Main pushes share a concurrency group.
+
+### Checks and test placement
+
+Quality checks run formatting, reproducible OpenAPI generation, dashboard tests,
+icon generation checks and one full golangci-lint pass on the Actions briquettes.
+CI uses `golangci/golangci-lint-action@v9` with linter v2.15.0; use that version
+locally. Standard linters include govet, errcheck, staticcheck and unused, plus
+Revive's `var-naming` rule, across packages and tests without an existing-issues
+baseline. Generated code is excluded. The OpenAPI generator's
+`ToCamelCaseWithInitialisms` keeps Go `ID`/`URL` casing without changing JSON names.
+
+Unit tests stay beside their modules, as do focused repository I/O tests.
+Cross-layer HTTP/database, capture-processing and workflow/Git tests live in
+`tests/integration`. Database tests use PostgreSQL 17 through Testcontainers.
+Direct `go test` skips opt-in Compose scenarios unless their environment flags
+are set; use the integration script to run them with the required stack and
+settings. The nested `tests/fixtures/slug-project` module starts with an
+unimplemented function; its acceptance tests run on the generated candidate.
+Go package execution is serialized within each test job because database-owning
+packages share a Testcontainers reaper session. Test commands disable implicit
+vet; the quality entry's linter includes govet.
+
+### Mock stack and isolation
+
+The integration script uses [tests/ci/compose.yaml](../tests/ci/compose.yaml),
+with local Git storage and deterministic agent/`gh` fixtures. It tests real commits
+and pushes, a deliberately rejected first push, pending/failed/passing CI, API
+outages, A2A submission, worker/session recovery and replay without external
+model or GitHub calls.
+
+The older `compose.mock.yaml` override is incompatible with the current base
+Compose worker layout: it references a `development` service that no longer
+exists. Use the integration script for mock tests; the legacy override is not a
+supported interactive-demo command.
+
+### Test resources, output and caches
+
+Each run/job owns separate images, volumes and networks; cleanup never prunes
+the shared daemon. `TEST_NAMESPACE` overrides the generated run namespace when
+you need a predictable resource name. Scripts omit passing Go package summaries
+and integration `-v` output, retaining failure diagnostics. Build/integration logs
+print on failure. Mock GitHub CI polls every second; the recovery fixture holds
+its branch pending until the API stops, preserving the outage/outbox scenario.
+
+Both controllers keep compiled packages in Docker volume
+`briquettes-go-build-cache` (`GO_BUILD_CACHE_VOLUME` overrides the name).
+Integration Compose treats it as external so cleanup preserves it. `-count=1`
+still executes tests every run. Application builds have a separate BuildKit
+cache. Switching daemons/builders or pruning caches makes the next build cold.
+
+### Resource budgets
+
+| Scope | Default | Override |
+| --- | --- | --- |
+| Go test controller | 2 CPUs, 3 GiB RAM, swap disabled | `GO_TEST_CPUS`, `GO_TEST_MEMORY` |
+| Go runtime per test process | `768MiB` soft target | `GO_TEST_GOMEMLIMIT` |
+| Vet package concurrency | 2 | `GO_VET_PARALLELISM` |
+| Image Go compilation | 2 packages, `GOMAXPROCS=2` | `GO_BUILD_PARALLELISM` build argument for packages |
+| Integration service | 0.5 CPU, 256 MiB | `CI_SERVICE_CPUS`, `CI_SERVICE_MEMORY` |
+| API / development worker | 512 MiB each | `CI_API_MEMORY`, `CI_DEVELOPMENT_MEMORY` |
+| Temporal | 1 CPU, 768 MiB | `CI_TEMPORAL_CPUS`, `CI_TEMPORAL_MEMORY` |
+| Workspace manager | 1 CPU, 512 MiB | `CI_WORKSPACE_CPUS`, `CI_WORKSPACE_MEMORY` |
+| Testcontainers PostgreSQL | 0.5 CPU, 256 MiB each | Defined by test fixtures |
+
+Budgets apply per container, not across concurrent workflow runs. Compiler
+settings reduce demand without imposing a hard BuildKit limit. Supply Actions
+resource overrides through job/workflow environment settings.
+
+### Published images
+
+Same-repository PRs publish runtime and workspace-transfer helper images with
+`dev-pr-<number>-<short-sha>` and `sha-<short-sha>` tags. Main publishes
+`0.<run-number>.0`, `latest` and `sha-<short-sha>`. Fork PRs validate tests and
+image builds without publishing. Image paths and the briquettes label live in the
+workflow. Registry access uses the deployment's existing no-login setup; tests
+need no model, GitHub or registry credentials.
+
+Dashboard installation and icon generation are documented in the
+[dashboard README](../internal/api/dashboard/README.md). Test fixtures document
+their own [agent event protocols](../internal/events/testdata/README.md) and
+[demo project acceptance criteria](../tests/fixtures/slug-project/README.md).
