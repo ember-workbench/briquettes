@@ -52,7 +52,7 @@ func acquireFileLock(ctx context.Context, path string, mode int) (*os.File, erro
 	defer ticker.Stop()
 	for {
 		if err := ctx.Err(); err != nil {
-			file.Close()
+			_ = file.Close() // Best-effort cleanup after an earlier failure.
 			return nil, err
 		}
 		err := syscall.Flock(int(file.Fd()), mode|syscall.LOCK_NB)
@@ -60,12 +60,12 @@ func acquireFileLock(ctx context.Context, path string, mode int) (*os.File, erro
 			return file, nil
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
-			file.Close()
+			_ = file.Close() // Best-effort cleanup after an earlier failure.
 			return nil, err
 		}
 		select {
 		case <-ctx.Done():
-			file.Close()
+			_ = file.Close() // Best-effort cleanup after an earlier failure.
 			return nil, ctx.Err()
 		case <-ticker.C:
 		}

@@ -83,15 +83,14 @@ func (a *Briquettes) Invoke(ctx context.Context, lease *workspace.Lease, call Ca
 	stop := heartbeat(ctx)
 	defer stop()
 	var observation *capture.Session
-	var observerRequest agent.Request
-	observerRequest = agent.Request{Runtime: call.Runtime, Directory: lease.Path(), SessionRoot: logs, Prompt: call.Prompt, Schema: call.Schema}
+	observerRequest := agent.Request{Runtime: call.Runtime, Directory: lease.Path(), SessionRoot: logs, Prompt: call.Prompt, Schema: call.Schema}
 	inv := call.Invocation
 	if a.Capture != nil {
 		correlation := events.Correlation{ExecutionID: inv.ExecutionID, StepID: inv.StepID, Visit: inv.Visit, WorkerID: inv.WorkerID, WorkerRevision: inv.WorkerRevision}
 		var provider *events.TemporalReference
 		if activity.IsActivity(ctx) {
 			info := activity.GetInfo(ctx)
-			provider = &events.TemporalReference{Namespace: info.WorkflowNamespace, WorkflowID: info.WorkflowExecution.ID, RunID: info.WorkflowExecution.RunID, ActivityID: info.ActivityID, Attempt: int(info.Attempt)}
+			provider = &events.TemporalReference{Namespace: info.Namespace, WorkflowID: info.WorkflowExecution.ID, RunID: info.WorkflowExecution.RunID, ActivityID: info.ActivityID, Attempt: int(info.Attempt)}
 			correlation.TemporalExecutionID = events.TemporalExecutionID(provider.Namespace, inv.ExecutionID, provider.RunID)
 			correlation.AttemptID = events.AttemptID(provider.Namespace, inv.ExecutionID, provider.RunID, provider.ActivityID, provider.Attempt)
 		}

@@ -69,7 +69,7 @@ func (b *Outbox) Refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer state.Close()
+	defer func(close func() error) { _ = close() }(state.Close) // Best-effort cleanup.
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.lock == nil {
@@ -88,7 +88,7 @@ func (b *Outbox) Refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer directory.Close()
+	defer func(close func() error) { _ = close() }(directory.Close) // Best-effort cleanup.
 	const scanBatch = 64
 	for {
 		entries, readErr := directory.ReadDir(scanBatch)

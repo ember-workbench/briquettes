@@ -87,7 +87,9 @@ func TestReviewPreservesNotesAcrossRetryAndCandidateReplacement(t *testing.T) {
 	lease, err := a.Workspaces.Acquire(context.Background(), review.Workspace)
 	require.NoError(t, err)
 	root := lease.Path()
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	h := &notesHarness{root: root}
 	a.Agent.Executor = &agent.Executor{Harness: h}
 	require.NoError(t, os.Rename(remote, remote+"-offline"))
@@ -111,7 +113,9 @@ func TestReviewPreservesNotesAcrossRetryAndCandidateReplacement(t *testing.T) {
 	nextLease, err := a.Workspaces.Acquire(context.Background(), review.Workspace)
 	require.NoError(t, err)
 	h.root = nextLease.Path()
-	nextLease.Close()
+	if err := nextLease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(h.root), "notes", "review.md")); err != nil {
 		t.Fatal("named workspace lost its notes", err)
 	}
@@ -130,7 +134,9 @@ func TestReviewRejectsMissingOrWrongCheckout(t *testing.T) {
 			lease, err := a.Workspaces.Acquire(context.Background(), review.Workspace)
 			require.NoError(t, err)
 			path := lease.Path()
-			lease.Close()
+			if err := lease.Close(); err != nil {
+				t.Fatal(err)
+			}
 			switch test {
 			case "deleted":
 				require.NoError(t, os.RemoveAll(path))
@@ -187,10 +193,11 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 	lease, err := a.Workspaces.Acquire(ctx, input.Workspace)
 	require.NoError(t, err)
 	repo := lease.Path()
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.Equal(t, input.Candidate.Commit, gitCommand(t, repo, "rev-parse", "HEAD"), "agent must not commit")
-	inv := input.Invocation
-	inv = gitInvocation(input.Invocation, "commit")
+	inv := gitInvocation(input.Invocation, "commit")
 	committed, err := git.Commit(ctx, codevisit.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: answer.CommitTitle})
 	require.NoError(t, err)
 	recovered, err := git.Commit(ctx, codevisit.CommitInput{Invocation: inv, Workspace: input.Workspace, CommitMessage: answer.CommitTitle})
@@ -212,7 +219,9 @@ func TestReviewerEditsPublishAndReachCoder(t *testing.T) {
 	lease, err = manager.Acquire(ctx, checkout.Workspace)
 	require.NoError(t, err)
 	require.Equal(t, "reviewer change", gitCommand(t, lease.Path(), "show", "HEAD:review-fix.txt"))
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	// A commit with no further edits preserves HEAD and survives retry.
 	git = coder
 	inv = gitInvocation(inv, "commit")

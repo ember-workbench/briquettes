@@ -34,7 +34,7 @@ func (a *Activities) Review(ctx context.Context, input Input) (Result, error) {
 	if err != nil {
 		return result, err
 	}
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	notes = filepath.Join(lease.Dir(), notesDirectory)
 	if err := os.MkdirAll(notes, 0700); err != nil {
 		return result, err

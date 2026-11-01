@@ -24,7 +24,9 @@ func TestCommitRespectsIgnoreAndPreservesRepositoryConfiguration(t *testing.T) {
 	root := lease.Path()
 	files := map[string]string{".gitignore": ".env\ntracked.log\n.codex/notes.txt\n", "tracked.log": "original", ".codex/config.toml": "tracked settings", ".claude/settings.json": "tracked settings"}
 	for name, data := range files {
-		os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0700)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0700); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -36,10 +38,18 @@ func TestCommitRespectsIgnoreAndPreservesRepositoryConfiguration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	os.WriteFile(filepath.Join(root, "tracked.log"), []byte("changed tracked file"), 0600)
-	os.WriteFile(filepath.Join(root, ".env"), []byte("SECRET=local-only"), 0600)
-	os.WriteFile(filepath.Join(root, ".codex/notes.txt"), []byte("private local notes"), 0600)
-	lease.Close()
+	if err := os.WriteFile(filepath.Join(root, "tracked.log"), []byte("changed tracked file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("SECRET=local-only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".codex/notes.txt"), []byte("private local notes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	result, err := a.Commit(ctx, CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "fix: source"})
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +93,7 @@ func TestCheckoutAndCommitRelativeSymlinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	for name, target := range map[string]string{"linked.txt": "code.txt", "dangling.txt": "missing.txt"} {
 		if got := testGit(t, lease.Path(), "show", result.Candidate.Commit+":"+name); got != target {
 			t.Errorf("link %s changed: %s", name, got)
@@ -120,7 +130,10 @@ func TestGitCancellationStopsHelperTree(t *testing.T) {
 	if pid == 0 {
 		t.Fatal("helper did not start")
 	}
-	defer syscall.Kill(pid, syscall.SIGKILL)
+	defer func() {
+		// Best-effort cleanup; operation errors are handled before returning.
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}()
 	cancel()
 	select {
 	case err := <-done:
@@ -128,9 +141,9 @@ func TestGitCancellationStopsHelperTree(t *testing.T) {
 			t.Fatal(err)
 		}
 	case <-time.After(2 * time.Second):
-		syscall.Kill(pid, syscall.SIGKILL)
-		<-done
-		t.Fatal("Git helper survived cancellation and retained the invocation")
+		_ = syscall.Kill(pid, syscall.SIGKILL) // Best-effort cleanup after an earlier failure.
+		processErr := <-done
+		t.Fatalf("Git helper survived cancellation and retained the invocation: %v", processErr)
 	}
 	deadline = time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {

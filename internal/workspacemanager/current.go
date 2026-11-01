@@ -112,7 +112,7 @@ func (m *Manager) writeMetadata(ctx context.Context, path string, value any) err
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func(path string) { _ = os.Remove(path) }(file.Name()) // Best-effort temporary-file cleanup.
 	_, writeErr := file.Write(data)
 	syncErr := file.Sync()
 	err = errors.Join(writeErr, syncErr, file.Close())

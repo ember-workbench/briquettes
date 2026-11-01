@@ -63,19 +63,19 @@ func TestLiveHistoryHandoffReconnectMultipleWatchersAndHeartbeat(t *testing.T) {
 		return response, bufio.NewReader(response.Body)
 	}
 	responseA, readerA := open(page.JSON200.NextCursor)
-	defer responseA.Body.Close()
+	defer func(close func() error) { _ = close() }(responseA.Body.Close) // Best-effort cleanup.
 	responseB, readerB := open(page.JSON200.NextCursor)
-	defer responseB.Body.Close()
+	defer func(close func() error) { _ = close() }(responseB.Body.Close) // Best-effort cleanup.
 	publish("second")
 	second := readHistoryFrame(t, readerA)
 	same := readHistoryFrame(t, readerB)
-	require.Equal(t, "second", second.SourceRecordId)
+	require.Equal(t, "second", second.SourceRecordID)
 	require.Equal(t, second.Cursor, same.Cursor)
 	responseC, readerC := open(second.Cursor)
-	defer responseC.Body.Close()
+	defer func(close func() error) { _ = close() }(responseC.Body.Close) // Best-effort cleanup.
 	publish("third")
 	third := readHistoryFrame(t, readerC)
-	require.Equal(t, "third", third.SourceRecordId)
+	require.Equal(t, "third", third.SourceRecordID)
 	require.NotEqual(t, second.Cursor, third.Cursor)
 	for {
 		line, err := readerC.ReadString('\n')
@@ -128,12 +128,12 @@ func TestSlowHistoryReaderDisconnectsWithoutBlockingCapture(t *testing.T) {
 	}
 	server.Start()
 	defer server.Close()
-	defer connection.Close()
+	defer func(close func() error) { _ = close() }(connection.Close) // Best-effort cleanup.
 	_, err := connection.Write([]byte("GET /api/executions/job/events/stream HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer synthetic-ingestion\r\n\r\n"))
 	require.NoError(t, err)
 	response, err := http.ReadResponse(bufio.NewReader(connection), &http.Request{Method: http.MethodGet})
 	require.NoError(t, err)
-	defer response.Body.Close()
+	defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 	select {
 	case <-active:
 	case <-time.After(time.Second):

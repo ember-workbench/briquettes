@@ -17,7 +17,10 @@ func (r *Repository) Events(ctx context.Context, filter events.Filter) (events.E
 	if err != nil {
 		return page, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		// Rollback is best-effort after commit or an earlier operation failure.
+		_ = tx.Rollback(ctx)
+	}()
 	rows, err := tx.Query(ctx, `SELECT e.body,COALESCE(e.visit_id,'') FROM execution_events e
   JOIN source_processing p ON p.record_id=e.record_id AND p.selected_generation=e.generation
   WHERE e.execution_id=@execution_id AND e.cursor>@after AND (@session_id='' OR e.session_id=@session_id)

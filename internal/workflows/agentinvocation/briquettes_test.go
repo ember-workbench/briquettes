@@ -25,7 +25,7 @@ func TestBriquettesUsesSuppliedContractWithoutTaskFields(t *testing.T) {
 	inv := steps.Invocation{ExecutionID: "example", StepID: "measure", Visit: 1, WorkerID: "worker", WorkerRevision: "1", WorkflowDigest: "snapshot"}
 	lease, err := manager.Acquire(context.Background(), workspace.For(inv, manager.Group(), "working"))
 	require.NoError(t, err)
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	schema := []byte(`{"type":"number"}`)
 	briquettes := Briquettes{Executor: suppliedInvocation(func(_ context.Context, r agent.Request) (string, error) {
 		require.Equal(t, "Measure the supplied sample.", r.Prompt)
@@ -50,7 +50,7 @@ func TestBriquettesComposesReusableInstructionsWithTypedTask(t *testing.T) {
 	inv := steps.Invocation{ExecutionID: "job", StepID: "implement", Visit: 1, WorkerID: "development"}
 	lease, err := manager.Acquire(context.Background(), workspace.For(inv, manager.Group(), "working"))
 	require.NoError(t, err)
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	briquettes := Briquettes{Executor: suppliedInvocation(func(_ context.Context, request agent.Request) (string, error) {
 		require.Contains(t, request.Prompt, "Agent instructions:\nPrefer focused changes.")
 		require.Contains(t, request.Prompt, "Typed task: fix the parser. Leave changes uncommitted.")

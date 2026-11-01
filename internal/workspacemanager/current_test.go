@@ -163,7 +163,7 @@ func TestReadySaveRecoversBeforePublicationWithoutWorker(t *testing.T) {
 			path, err := m.stagingPath(ref)
 			require.NoError(t, err)
 			if finalized {
-				path = completeTestCopy(t, m, ref)
+				completeTestCopy(t, m, ref)
 			} else {
 				require.NoError(t, os.MkdirAll(path, 0700))
 				require.NoError(t, os.WriteFile(filepath.Join(path, "content"), []byte("complete"), 0600))

@@ -59,7 +59,7 @@ func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
 	acquired := false
 	defer func() {
 		if !acquired {
-			state.Close()
+			_ = state.Close() // Best-effort cleanup after an earlier failure.
 		}
 	}()
 	dir := workspaceDirectory(m.root, id)
@@ -76,19 +76,19 @@ func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
 	if os.IsNotExist(err) {
 		entries, readErr := os.ReadDir(dir)
 		if readErr != nil {
-			lease.Close()
+			_ = lease.Close() // Best-effort cleanup after an earlier failure.
 			return nil, readErr
 		}
 		for _, entry := range entries {
 			if entry.Name() != LockFile {
-				lease.Close()
+				_ = lease.Close() // Best-effort cleanup after an earlier failure.
 				return nil, fmt.Errorf("established workspace identity is unavailable")
 			}
 		}
 		data, _ = json.Marshal(id)
 		file, createErr := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if createErr != nil {
-			lease.Close()
+			_ = lease.Close() // Best-effort cleanup after an earlier failure.
 			return nil, createErr
 		}
 		_, err = file.Write(data)
@@ -113,11 +113,11 @@ func (m *Manager) Acquire(ctx context.Context, id ID) (*Lease, error) {
 		}
 	}
 	if err != nil {
-		lease.Close()
+		_ = lease.Close() // Best-effort cleanup after an earlier failure.
 		return nil, err
 	}
 	if err := os.MkdirAll(lease.path, 0700); err != nil {
-		lease.Close()
+		_ = lease.Close() // Best-effort cleanup after an earlier failure.
 		return nil, err
 	}
 	acquired = true

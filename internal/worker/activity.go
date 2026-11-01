@@ -47,8 +47,8 @@ func guard[I invocationInput, O any](descriptor definition.WorkerDescriptor, lif
 			info := activity.GetInfo(ctx)
 			logging.Enrich(ctx, slog.String(logging.ActivityID, info.ActivityID), slog.String(logging.ActivityType, info.ActivityType.Name),
 				slog.String(logging.TemporalRunID, info.WorkflowExecution.RunID), slog.Int(logging.Attempt, int(info.Attempt)),
-				slog.String(logging.TemporalExecutionID, events.TemporalExecutionID(info.WorkflowNamespace, inv.ExecutionID, info.WorkflowExecution.RunID)),
-				slog.String(logging.AttemptID, events.AttemptID(info.WorkflowNamespace, inv.ExecutionID, info.WorkflowExecution.RunID, info.ActivityID, int(info.Attempt))))
+				slog.String(logging.TemporalExecutionID, events.TemporalExecutionID(info.Namespace, inv.ExecutionID, info.WorkflowExecution.RunID)),
+				slog.String(logging.AttemptID, events.AttemptID(info.Namespace, inv.ExecutionID, info.WorkflowExecution.RunID, info.ActivityID, int(info.Attempt))))
 		}
 
 		if lifecycle != nil && lifecycle.initialize != nil {

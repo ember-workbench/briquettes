@@ -85,7 +85,7 @@ func TestRepositoryDiscoveryAndExecutionTimes(t *testing.T) {
 	require.Equal(t, 200, repositoryResponse.StatusCode())
 	var repositoryIDs []string
 	for _, repository := range repositoryResponse.JSON200.Items {
-		repositoryIDs = append(repositoryIDs, repository.Id)
+		repositoryIDs = append(repositoryIDs, repository.ID)
 	}
 	require.Equal(t, []string{"project", "unused"}, repositoryIDs, "catalog selection comes from config even with unrelated history rows")
 	jobResponse, err := client.ListExecutionsWithResponse(ctx, nil)

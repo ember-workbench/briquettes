@@ -13,7 +13,9 @@ import (
 
 func TestFactoryClient(t *testing.T) {
 	for _, body := range []string{`{}`, `{"id":"bad","digest":"bad","media_type":"application/json"}`, string(bytes.Repeat([]byte("a"), 65537))} {
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(body)) // A disconnected test client cannot receive the response.
+		}))
 		client, err := New(server.URL, "secret")
 		require.NoError(t, err)
 		_, err = client.Put(context.Background(), "job", "application/json", bytes.NewBufferString("{}"))

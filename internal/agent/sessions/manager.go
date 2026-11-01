@@ -114,7 +114,7 @@ func readJSON(ctx context.Context, path string, target any) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func(close func() error) { _ = close() }(file.Close) // Best-effort cleanup.
 	data, err := io.ReadAll(io.LimitReader(file, stateSizeLimit+1))
 	if err != nil {
 		return err
@@ -148,8 +148,8 @@ func writeJSON(ctx context.Context, path string, value any) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
-	defer file.Close()
+	defer func(path string) { _ = os.Remove(path) }(file.Name()) // Best-effort temporary-file cleanup.
+	defer func(close func() error) { _ = close() }(file.Close)   // Best-effort cleanup.
 	if err := file.Chmod(privateFileMode); err != nil {
 		return err
 	}

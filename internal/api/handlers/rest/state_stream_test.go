@@ -98,7 +98,7 @@ func TestStreamMultiplexesStateAndOutputWithoutSharingResumeIDs(t *testing.T) {
 	require.NoError(t, err)
 	response, err := server.Client().Do(request)
 	require.NoError(t, err)
-	defer response.Body.Close()
+	defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 	reader := bufio.NewReader(response.Body)
 
 	initial := readStateStreamFrame(t, reader)

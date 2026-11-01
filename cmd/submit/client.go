@@ -62,7 +62,7 @@ func (client *executionClient) submit(ctx context.Context, job submitRequest) (s
 		if err != nil {
 			return submitAcceptance{}, err
 		}
-		defer response.Body.Close()
+		defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 		if err := checkRESTResponse(response, http.StatusAccepted); err != nil {
 			return submitAcceptance{}, err
 		}
@@ -70,7 +70,7 @@ func (client *executionClient) submit(ctx context.Context, job submitRequest) (s
 		if err := json.NewDecoder(response.Body).Decode(&submission); err != nil {
 			return submitAcceptance{}, err
 		}
-		return submitAcceptance{ExecutionID: submission.ExecutionId, PlanID: submission.PlanId, StatusURL: submission.StatusUrl}, nil
+		return submitAcceptance{ExecutionID: submission.ExecutionID, PlanID: submission.PlanID, StatusURL: submission.StatusURL}, nil
 	}
 
 	text := job.Inputs[inputTaskTitle]
@@ -105,7 +105,7 @@ func (client *executionClient) status(ctx context.Context, id string) (execution
 		if err != nil {
 			return status, err
 		}
-		defer response.Body.Close()
+		defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 		if err := checkRESTResponse(response, http.StatusOK); err != nil {
 			return status, err
 		}

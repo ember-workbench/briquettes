@@ -23,7 +23,7 @@ func (s *restServer) ListRepositories(ctx context.Context, request wire.ListRepo
 	}
 	result := wire.ListRepositories200JSONResponse{Items: []wire.ConfiguredRepository{}, NextCursor: page.NextCursor}
 	for _, r := range page.Items {
-		result.Items = append(result.Items, wire.ConfiguredRepository{Id: r.ID, Url: r.URL, BaseBranch: r.BaseBranch, Workflows: r.Workflows})
+		result.Items = append(result.Items, wire.ConfiguredRepository{ID: r.ID, URL: r.URL, BaseBranch: r.BaseBranch, Workflows: r.Workflows})
 	}
 	return result, nil
 }

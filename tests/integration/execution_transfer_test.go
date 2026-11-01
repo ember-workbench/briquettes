@@ -57,7 +57,7 @@ func TestExecutionTransferRetainsCheckoutConversationAndReceipts(t *testing.T) {
 	reporter.Workspaces, reporter.Receipts, reporter.Publisher = manager, restored, restored
 	restoredBoxes, err := capture.OpenExecutionOutbox(destination, "development", t.TempDir(), 32<<20)
 	require.NoError(t, err)
-	defer restoredBoxes.Close()
+	defer func(close func() error) { _ = close() }(restoredBoxes.Close) // Best-effort cleanup.
 	reporter.Agent.Capture = capture.NewFactory(restoredBoxes, events.Model{Backend: "mock"}, nil)
 	retried, err := reporter.Report(ctx, input)
 	require.NoError(t, err)

@@ -43,7 +43,10 @@ func artifactUploadBody(next http.Handler) http.Handler {
 			respond.Error(r.Context(), w, http.StatusInternalServerError, err)
 			return
 		}
-		defer controller.SetReadDeadline(time.Time{})
+		defer func() {
+			// The response has finished; resetting its deadline is best-effort.
+			_ = controller.SetReadDeadline(time.Time{})
+		}()
 		r.Body = http.MaxBytesReader(w, r.Body, artifact.UploadBodyLimit)
 		next.ServeHTTP(w, r)
 	})
@@ -51,13 +54,13 @@ func artifactUploadBody(next http.Handler) http.Handler {
 
 // UploadArtifact streams bounded authenticated upload bytes into the immutable artifact store.
 func (s *restServer) UploadArtifact(ctx context.Context, request wire.UploadArtifactRequestObject) (wire.UploadArtifactResponseObject, error) {
-	if !stepcontract.ValidID(request.Id) {
+	if !stepcontract.ValidID(request.ID) {
 		return eventFailure{http.StatusBadRequest, "invalid artifact execution ID"}, nil
 	}
 	if s.config.Artifacts == nil {
 		return eventFailure{http.StatusServiceUnavailable, "artifact storage unavailable"}, nil
 	}
-	ref, err := s.config.Artifacts.Put(ctx, request.Id, request.ContentType, request.Body)
+	ref, err := s.config.Artifacts.Put(ctx, request.ID, request.ContentType, request.Body)
 	if err != nil {
 		status := http.StatusInternalServerError
 		var large *http.MaxBytesError
@@ -66,7 +69,7 @@ func (s *restServer) UploadArtifact(ctx context.Context, request wire.UploadArti
 		}
 		return eventFailure{status, err.Error()}, nil
 	}
-	return wire.UploadArtifact200JSONResponse{Id: ref.ID, Digest: ref.Digest, MediaType: ref.MediaType}, nil
+	return wire.UploadArtifact200JSONResponse{ID: ref.ID, Digest: ref.Digest, MediaType: ref.MediaType}, nil
 }
 
 // VisitUploadArtifactResponse writes the generated artifact-upload error response.

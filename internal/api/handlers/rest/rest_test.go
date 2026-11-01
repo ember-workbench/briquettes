@@ -89,7 +89,7 @@ func TestRESTArtifactContract(t *testing.T) {
 	require.NoError(t, err)
 	response, err := client.DownloadArtifact(context.Background(), "job", ref.ID)
 	require.NoError(t, err)
-	defer response.Body.Close()
+	defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 	require.Equal(t, 200, response.StatusCode)
 	require.Equal(t, "application/octet-stream", response.Header.Get("Content-Type"))
 	require.Equal(t, "attachment; filename="+ref.ID, response.Header.Get("Content-Disposition"))

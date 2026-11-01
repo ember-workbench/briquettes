@@ -39,14 +39,14 @@ func TestCanonicalArtworkIsSelfContained(t *testing.T) {
 func TestMaskableCropPreviewsRetainMoon(t *testing.T) {
 	originalFile, err := os.Open("static/icons/maskable-512.png")
 	require.NoError(t, err)
-	defer originalFile.Close()
+	defer func(close func() error) { _ = close() }(originalFile.Close) // Best-effort cleanup.
 	original, err := png.Decode(originalFile)
 	require.NoError(t, err)
 	for _, name := range []string{"preview-circle.png", "preview-rounded-square.png"} {
 		t.Run(name, func(t *testing.T) {
 			file, err := os.Open("artwork/" + name)
 			require.NoError(t, err)
-			defer file.Close()
+			defer func(close func() error) { _ = close() }(file.Close) // Best-effort cleanup.
 			preview, err := png.Decode(file)
 			require.NoError(t, err)
 			require.Equal(t, original.Bounds(), preview.Bounds())

@@ -60,7 +60,7 @@ func run() error {
 		if err != nil {
 			return managedworkspace.Output{}, err
 		}
-		defer lease.Close()
+		defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 
 		if input.Expected != "" {
 			data, err := os.ReadFile(filepath.Join(lease.Path(), managedworkspace.ContentFile))

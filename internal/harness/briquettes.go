@@ -96,7 +96,7 @@ func (briquettes *Briquettes) Run(ctx context.Context, request Request) (string,
 		if err != nil {
 			return "", err
 		}
-		defer os.RemoveAll(request.SessionDir)
+		defer func(path string) { _ = os.RemoveAll(path) }(request.SessionDir) // Best-effort temporary-file cleanup.
 	}
 	retained := request.ResumeID != "" || request.NativeSession != nil
 	if err := briquettes.prepareSession(request.SessionDir, retained); err != nil {

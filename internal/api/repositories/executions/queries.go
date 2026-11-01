@@ -129,7 +129,10 @@ func (r *Repository) Detail(ctx context.Context, id string) (executionapp.Detail
 	if err != nil {
 		return result, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		// Rollback is best-effort after commit or an earlier operation failure.
+		_ = tx.Rollback(ctx)
+	}()
 	var job executionmodel.Execution
 	var cursor int64
 	err = tx.QueryRow(ctx, recordedExecutionSelect+` WHERE j.id=@id`, pgx.StrictNamedArgs{"id": id, "completed": temporalevents.ExecutionCompleted}).Scan(&job.ID, &job.Repository, &job.Workflow, &job.State, &cursor, &job.AcceptedSnapshot, &job.StartedAt, &job.ClosedAt, &job.PlanID, &job.SubmittedAt, &job.ExecutionResult, &job.ObservationScope)

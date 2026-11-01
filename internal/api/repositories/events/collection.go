@@ -29,7 +29,10 @@ func (r *Repository) TrackExecution(ctx context.Context, execution events.Tempor
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		// Rollback is best-effort after commit or an earlier operation failure.
+		_ = tx.Rollback(ctx)
+	}()
 	if err := requireRun(ctx, tx, execution.ExecutionID); err != nil {
 		return err
 	}
@@ -82,7 +85,10 @@ func (r *Repository) CommitCollection(ctx context.Context, expectedLastID int64,
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		// Rollback is best-effort after commit or an earlier operation failure.
+		_ = tx.Rollback(ctx)
+	}()
 	var lastID int64
 	err = tx.QueryRow(ctx, "SELECT last_event_id FROM temporal_collections WHERE temporal_execution_id=@id FOR UPDATE", pgx.StrictNamedArgs{"id": checkpoint.TemporalExecutionID}).Scan(&lastID)
 	if err != nil {

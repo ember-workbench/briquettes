@@ -10,7 +10,7 @@ import (
 
 // ListRepositoryWorkflows maps configured user-input declarations into REST wire types.
 func (s *restServer) ListRepositoryWorkflows(ctx context.Context, request wire.ListRepositoryWorkflowsRequestObject) (wire.ListRepositoryWorkflowsResponseObject, error) {
-	workflows, err := s.config.Catalog.Workflows(ctx, request.RepositoryId)
+	workflows, err := s.config.Catalog.Workflows(ctx, request.RepositoryID)
 	if errors.Is(err, catalogservice.ErrUnavailable) {
 		return wire.ListRepositoryWorkflows503JSONResponse{Error: historyUnavailableMessage}, nil
 	}
@@ -26,7 +26,7 @@ func (s *restServer) ListRepositoryWorkflows(ctx context.Context, request wire.L
 		for key, input := range w.Inputs {
 			inputs[key] = wire.WorkflowInput{Type: input.Type, Required: input.Required, Default: input.Default, Description: optionalDescription(input.Description)}
 		}
-		result.Items = append(result.Items, wire.ConfiguredWorkflow{Id: w.ID, Template: w.Template, Inputs: inputs, Description: optionalDescription(w.Description)})
+		result.Items = append(result.Items, wire.ConfiguredWorkflow{ID: w.ID, Template: w.Template, Inputs: inputs, Description: optionalDescription(w.Description)})
 	}
 	return result, nil
 }

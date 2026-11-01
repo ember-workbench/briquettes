@@ -71,7 +71,7 @@ func (e *Executor) Invoke(ctx context.Context, r Request) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		defer os.RemoveAll(session)
+		defer func(path string) { _ = os.RemoveAll(path) }(session) // Best-effort temporary-file cleanup.
 		request.SessionDir = session
 	}
 	return e.Harness.Run(ctx, request)

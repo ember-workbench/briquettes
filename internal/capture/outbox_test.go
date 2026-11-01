@@ -27,7 +27,7 @@ func TestOutboxSurvivesRestartAndDeletesOnlyAcknowledgedRecords(t *testing.T) {
 	require.NoError(t, box.Close())
 	restarted, err := OpenOutbox(directory, 1048576)
 	require.NoError(t, err)
-	defer restarted.Close()
+	defer func(close func() error) { _ = close() }(restarted.Close) // Best-effort cleanup.
 	pending, err := restarted.Pending(ctx, 128, 4194304)
 	require.NoError(t, err)
 	require.Len(t, pending, 2)
@@ -44,7 +44,7 @@ func TestOutboxBoundsCapacityAndRejectsConflictingIdentity(t *testing.T) {
 	ctx := context.Background()
 	box, err := OpenOutbox(t.TempDir(), 1024)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	record := outboxRecord("one", 1)
 	require.NoError(t, box.Append(ctx, record))
 	changed := record
@@ -71,7 +71,7 @@ func TestOutboxOwnsItsDirectoryAndRecoversPartialFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(directory, "pending", ".record-abandoned"), []byte("partial"), 0600))
 	reopened, err := OpenOutbox(directory, 1048576)
 	require.NoError(t, err)
-	defer reopened.Close()
+	defer func(close func() error) { _ = close() }(reopened.Close) // Best-effort cleanup.
 	pending, err := reopened.Pending(context.Background(), 128, 4194304)
 	require.NoError(t, err)
 	require.Empty(t, pending)
@@ -83,7 +83,7 @@ func TestOutboxReportsUnwritableStorageWithoutLosingQueuedRecords(t *testing.T) 
 	directory := t.TempDir()
 	box, err := OpenOutbox(directory, 1048576)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	ctx := context.Background()
 	require.NoError(t, box.Append(ctx, outboxRecord("kept", 1)))
 	require.NoError(t, os.Rename(filepath.Join(directory, "pending"), filepath.Join(directory, "saved")))
@@ -118,7 +118,7 @@ func TestOutboxQuarantinesCorruptionWithoutBlockingHealthyRecords(t *testing.T) 
 	require.NoError(t, box.Close())
 	reopened, err := OpenOutbox(directory, 1048576)
 	require.NoError(t, err)
-	defer reopened.Close()
+	defer func(close func() error) { _ = close() }(reopened.Close) // Best-effort cleanup.
 	quarantined, err := os.ReadDir(filepath.Join(directory, "quarantine"))
 	require.NoError(t, err)
 	require.Len(t, quarantined, 1)

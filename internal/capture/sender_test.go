@@ -17,7 +17,7 @@ import (
 func TestSenderRetainsOutagesAndPartialAcknowledgements(t *testing.T) {
 	box, err := OpenOutbox(t.TempDir(), 1048576)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	ctx := context.Background()
 	for i, id := range []string{"one", "two"} {
 		require.NoError(t, box.Append(ctx, outboxRecord(id, int64(i+1))))
@@ -49,7 +49,7 @@ func TestSenderRetainsOutagesAndPartialAcknowledgements(t *testing.T) {
 func TestSenderRetriesTheSameRecordAfterCommitWithoutReceipt(t *testing.T) {
 	box, err := OpenOutbox(t.TempDir(), 1048576)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	ctx := context.Background()
 	require.NoError(t, box.Append(ctx, outboxRecord("one", 1)))
 	var received []wire.SourceRecord
@@ -81,7 +81,7 @@ func TestSenderRetriesTheSameRecordAfterCommitWithoutReceipt(t *testing.T) {
 func TestSenderIsolatesRejectedRecordsAndReplaysLostAcknowledgement(t *testing.T) {
 	box, err := OpenOutbox(t.TempDir(), 1048576)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	ctx := context.Background()
 	for i, id := range []string{"one", "bad", "two"} {
 		require.NoError(t, box.Append(ctx, outboxRecord(id, int64(i+1))))
@@ -91,15 +91,15 @@ func TestSenderIsolatesRejectedRecordsAndReplaysLostAcknowledgement(t *testing.T
 		var batch wire.IngestEventsJSONRequestBody
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&batch))
 		for _, record := range batch.Events {
-			if record.Id == "bad" {
+			if record.ID == "bad" {
 				w.WriteHeader(409)
 				return
 			}
 		}
 		ids := make([]string, 0, len(batch.Events))
 		for _, record := range batch.Events {
-			committed[record.Id]++
-			ids = append(ids, record.Id)
+			committed[record.ID]++
+			ids = append(ids, record.ID)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"event_ids": ids})
 	}))
@@ -121,7 +121,7 @@ func TestSenderIsolatesRejectedRecordsAndReplaysLostAcknowledgement(t *testing.T
 func TestSenderRunCancelsDuringRetry(t *testing.T) {
 	box, err := OpenOutbox(t.TempDir(), 1048576)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	require.NoError(t, box.Append(context.Background(), outboxRecord("one", 1)))
 	requested := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

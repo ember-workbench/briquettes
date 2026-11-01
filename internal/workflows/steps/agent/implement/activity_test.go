@@ -82,7 +82,9 @@ func TestUnacceptedRetryStartsFreshSession(t *testing.T) {
 		_, err := os.Stat(filepath.Join(lease.Path(), name))
 		require.True(t, os.IsNotExist(err), name)
 	}
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	delete(fake.seen, firstPath) // The explicit prepare intentionally discarded partial work.
 	_, err = a.Implement(ctx, input)
 	require.NoError(t, err)

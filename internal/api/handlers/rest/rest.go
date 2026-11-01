@@ -31,7 +31,7 @@ var _ wire.StrictServerInterface = (*restServer)(nil)
 
 // GetServiceInfo returns the service's public endpoint metadata.
 func (s *restServer) GetServiceInfo(context.Context, wire.GetServiceInfoRequestObject) (wire.GetServiceInfoResponseObject, error) {
-	return wire.GetServiceInfo200JSONResponse{Service: serviceName, Submit: submitDescription, A2a: a2aDescription}, nil
+	return wire.GetServiceInfo200JSONResponse{Service: serviceName, Submit: submitDescription, A2A: a2aDescription}, nil
 }
 
 // GetHealth checks the execution backend's connectivity.
@@ -47,8 +47,8 @@ func (s *restServer) GetHealth(ctx context.Context, _ wire.GetHealthRequestObjec
 // SubmitExecution translates the REST request and acknowledges durable execution acceptance.
 func (s *restServer) SubmitExecution(ctx context.Context, request wire.SubmitExecutionRequestObject) (wire.SubmitExecutionResponseObject, error) {
 	ctx = logging.Enrich(ctx, slog.String(logging.Workflow, request.Body.Workflow))
-	if request.Body.ExecutionId != nil {
-		ctx = executionLogContext(ctx, *request.Body.ExecutionId)
+	if request.Body.ExecutionID != nil {
+		ctx = executionLogContext(ctx, *request.Body.ExecutionID)
 	}
 	result, err := s.executions.Submit(ctx, fromWireRequest(*request.Body))
 	if err == nil {
@@ -66,17 +66,17 @@ func (s *restServer) SubmitExecution(ctx context.Context, request wire.SubmitExe
 	var saved *executionapp.SubmissionError
 	if errors.As(err, &saved) {
 		response.Error = saved.Error()
-		response.ExecutionId = optionalString(saved.Submission.ExecutionID)
-		response.PlanId = optionalString(saved.Submission.PlanID)
-		response.StatusUrl = optionalString(statusURL(saved.Submission.ExecutionID))
+		response.ExecutionID = optionalString(saved.Submission.ExecutionID)
+		response.PlanID = optionalString(saved.Submission.PlanID)
+		response.StatusURL = optionalString(statusURL(saved.Submission.ExecutionID))
 	}
 	return wire.SubmitExecution500JSONResponse{OperationalErrorJSONResponse: response}, nil
 }
 
 // GetExecution returns current application execution status through generated wire types.
 func (s *restServer) GetExecution(ctx context.Context, request wire.GetExecutionRequestObject) (wire.GetExecutionResponseObject, error) {
-	ctx = executionLogContext(ctx, request.Id)
-	result, err := s.executions.Status(ctx, request.Id)
+	ctx = executionLogContext(ctx, request.ID)
+	result, err := s.executions.Status(ctx, request.ID)
 	if err == nil {
 		return wire.GetExecution200JSONResponse(toWireStatus(result)), nil
 	}
@@ -93,10 +93,10 @@ func (s *restServer) GetExecution(ctx context.Context, request wire.GetExecution
 
 // CancelExecution requests cooperative cancellation through the application service.
 func (s *restServer) CancelExecution(ctx context.Context, request wire.CancelExecutionRequestObject) (wire.CancelExecutionResponseObject, error) {
-	ctx = executionLogContext(ctx, request.Id)
-	err := s.executions.Cancel(ctx, request.Id)
+	ctx = executionLogContext(ctx, request.ID)
+	err := s.executions.Cancel(ctx, request.ID)
 	if err == nil {
-		return wire.CancelExecution202JSONResponse{ExecutionId: request.Id, CancelRequested: true}, nil
+		return wire.CancelExecution202JSONResponse{ExecutionID: request.ID, CancelRequested: true}, nil
 	}
 	slog.ErrorContext(ctx, "factory request failed", "error", err)
 	switch {
@@ -111,15 +111,15 @@ func (s *restServer) CancelExecution(ctx context.Context, request wire.CancelExe
 
 // DownloadArtifact opens immutable artifact bytes for streaming to the client.
 func (s *restServer) DownloadArtifact(ctx context.Context, request wire.DownloadArtifactRequestObject) (wire.DownloadArtifactResponseObject, error) {
-	ctx = executionLogContext(ctx, request.Id)
-	if !stepcontract.ValidID(request.Id) || s.config.Artifacts == nil {
+	ctx = executionLogContext(ctx, request.ID)
+	if !stepcontract.ValidID(request.ID) || s.config.Artifacts == nil {
 		return artifactNotFound{}, nil
 	}
-	ref, err := s.config.Artifacts.Reference(request.Id, request.File)
+	ref, err := s.config.Artifacts.Reference(request.ID, request.File)
 	if err != nil {
 		return artifactNotFound{}, nil
 	}
-	reader, err := s.config.Artifacts.Open(ctx, request.Id, ref)
+	reader, err := s.config.Artifacts.Open(ctx, request.ID, ref)
 	if err != nil {
 		return wire.DownloadArtifact500JSONResponse{Error: "artifact unavailable"}, nil
 	}

@@ -26,7 +26,7 @@ func (a *Activities) Implement(ctx context.Context, input Input) (Result, error)
 	if err != nil {
 		return result, err
 	}
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	digest, err := artifact.InputDigest(input)
 	if err != nil {
 		return result, err

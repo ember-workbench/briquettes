@@ -273,14 +273,14 @@ func (e SourceRecordStream) Valid() bool {
 // ActivityAttempt defines model for ActivityAttempt.
 type ActivityAttempt struct {
 	Attempt   int64   `json:"attempt"`
-	Id        string  `json:"id"`
+	ID        string  `json:"id"`
 	Operation *string `json:"operation,omitempty"`
 	Phase     *string `json:"phase,omitempty"`
 	State     string  `json:"state"`
-	StepId    *string `json:"step_id,omitempty"`
+	StepID    *string `json:"step_id,omitempty"`
 	Visit     *int64  `json:"visit,omitempty"`
-	VisitId   *string `json:"visit_id,omitempty"`
-	WorkerId  *string `json:"worker_id,omitempty"`
+	VisitID   *string `json:"visit_id,omitempty"`
+	WorkerID  *string `json:"worker_id,omitempty"`
 
 	// WorkerObserved Worker capture independently identifies an attempt; execution completion is a separate observed fact.
 	WorkerObserved bool `json:"worker_observed"`
@@ -288,18 +288,18 @@ type ActivityAttempt struct {
 
 // AgentSession defines model for AgentSession.
 type AgentSession struct {
-	AttemptId      *string                   `json:"attempt_id,omitempty"`
+	AttemptID      *string                   `json:"attempt_id,omitempty"`
 	CaptureStatus  AgentSessionCaptureStatus `json:"capture_status"`
 	Diagnostic     *string                   `json:"diagnostic,omitempty"`
-	ExecutionId    string                    `json:"execution_id"`
-	Id             string                    `json:"id"`
+	ExecutionID    string                    `json:"execution_id"`
+	ID             string                    `json:"id"`
 	Model          SessionModel              `json:"model"`
 	State          string                    `json:"state"`
-	StepId         *string                   `json:"step_id,omitempty"`
+	StepID         *string                   `json:"step_id,omitempty"`
 	Usage          TokenUsage                `json:"usage"`
 	Visit          *int64                    `json:"visit,omitempty"`
-	VisitId        *string                   `json:"visit_id,omitempty"`
-	WorkerId       *string                   `json:"worker_id,omitempty"`
+	VisitID        *string                   `json:"visit_id,omitempty"`
+	WorkerID       *string                   `json:"worker_id,omitempty"`
 	WorkerRevision *string                   `json:"worker_revision,omitempty"`
 }
 
@@ -309,21 +309,21 @@ type AgentSessionCaptureStatus string
 // ArtifactReference defines model for ArtifactReference.
 type ArtifactReference struct {
 	Digest    string `json:"digest"`
-	Id        string `json:"id"`
+	ID        string `json:"id"`
 	MediaType string `json:"media_type"`
 }
 
 // Cancellation defines model for Cancellation.
 type Cancellation struct {
 	CancelRequested bool   `json:"cancel_requested"`
-	ExecutionId     string `json:"execution_id"`
+	ExecutionID     string `json:"execution_id"`
 }
 
 // ConfiguredRepository defines model for ConfiguredRepository.
 type ConfiguredRepository struct {
 	BaseBranch string   `json:"base_branch"`
-	Id         string   `json:"id"`
-	Url        string   `json:"url"`
+	ID         string   `json:"id"`
+	URL        string   `json:"url"`
 	Workflows  []string `json:"workflows"`
 }
 
@@ -331,7 +331,7 @@ type ConfiguredRepository struct {
 type ConfiguredWorkflow struct {
 	// Description Plain-text workflow purpose and selection guidance; informational metadata, not instructions or permissions.
 	Description *string                  `json:"description,omitempty"`
-	Id          string                   `json:"id"`
+	ID          string                   `json:"id"`
 	Inputs      map[string]WorkflowInput `json:"inputs"`
 	Template    string                   `json:"template"`
 }
@@ -340,36 +340,36 @@ type ConfiguredWorkflow struct {
 type Error struct {
 	// Error Human-readable diagnostic; exact wording is not stable.
 	Error       string  `json:"error"`
-	ExecutionId *string `json:"execution_id,omitempty"`
-	PlanId      *string `json:"plan_id,omitempty"`
-	StatusUrl   *string `json:"status_url,omitempty"`
+	ExecutionID *string `json:"execution_id,omitempty"`
+	PlanID      *string `json:"plan_id,omitempty"`
+	StatusURL   *string `json:"status_url,omitempty"`
 }
 
 // Event defines model for Event.
 type Event struct {
-	AttemptId   *string    `json:"attempt_id,omitempty"`
+	AttemptID   *string    `json:"attempt_id,omitempty"`
 	Cursor      string     `json:"cursor"`
-	ExecutionId string     `json:"execution_id"`
+	ExecutionID string     `json:"execution_id"`
 	Generation  int        `json:"generation"`
-	Id          string     `json:"id"`
+	ID          string     `json:"id"`
 	OccurredAt  *time.Time `json:"occurred_at,omitempty"`
 
 	// Payload Any JSON value; preserve original numeric precision in generated Go types.
 	Payload          JSONValue `json:"payload"`
 	RawOutput        bool      `json:"raw_output"`
 	ReceivedAt       time.Time `json:"received_at"`
-	SessionId        *string   `json:"session_id,omitempty"`
+	SessionID        *string   `json:"session_id,omitempty"`
 	Source           string    `json:"source"`
-	SourceRecordId   string    `json:"source_record_id"`
+	SourceRecordID   string    `json:"source_record_id"`
 	SourceSequence   int64     `json:"source_sequence"`
-	SpanId           *string   `json:"span_id,omitempty"`
-	StepId           *string   `json:"step_id,omitempty"`
-	TraceId          *string   `json:"trace_id,omitempty"`
+	SpanID           *string   `json:"span_id,omitempty"`
+	StepID           *string   `json:"step_id,omitempty"`
+	TraceID          *string   `json:"trace_id,omitempty"`
 	TransformVersion int       `json:"transform_version"`
 	Type             string    `json:"type"`
 	Visit            *int64    `json:"visit,omitempty"`
-	VisitId          *string   `json:"visit_id,omitempty"`
-	WorkerId         *string   `json:"worker_id,omitempty"`
+	VisitID          *string   `json:"visit_id,omitempty"`
+	WorkerID         *string   `json:"worker_id,omitempty"`
 	WorkerRevision   *string   `json:"worker_revision,omitempty"`
 }
 
@@ -395,10 +395,10 @@ type EventReceipt struct {
 type Execution struct {
 	ClosedAt          *time.Time         `json:"closed_at,omitempty"`
 	Error             *string            `json:"error,omitempty"`
-	ExecutionId       string             `json:"execution_id"`
+	ExecutionID       string             `json:"execution_id"`
 	ExecutionProgress *ExecutionProgress `json:"execution_progress,omitempty"`
 	ExecutionResult   *ExecutionResult   `json:"execution_result,omitempty"`
-	PlanId            string             `json:"plan_id"`
+	PlanID            string             `json:"plan_id"`
 
 	// RecordedCursor Last persisted event cursor, when available.
 	RecordedCursor *string    `json:"recorded_cursor,omitempty"`
@@ -412,7 +412,7 @@ type Execution struct {
 // ExecutionDetail defines model for ExecutionDetail.
 type ExecutionDetail struct {
 	Attempts          []ActivityAttempt                `json:"attempts"`
-	CurrentVisitId    *string                          `json:"current_visit_id,omitempty"`
+	CurrentVisitID    *string                          `json:"current_visit_id,omitempty"`
 	Execution         Execution                        `json:"execution"`
 	ObservationStatus ExecutionDetailObservationStatus `json:"observation_status"`
 	PendingOperations []PendingOperation               `json:"pending_operations"`
@@ -447,8 +447,8 @@ type ExecutionProgressStage string
 
 // ExecutionRequest defines model for ExecutionRequest.
 type ExecutionRequest struct {
-	// ExecutionId Optional; an omitted, null or empty value requests a generated ID.
-	ExecutionId *string `json:"execution_id,omitempty"`
+	// ExecutionID Optional; an omitted, null or empty value requests a generated ID.
+	ExecutionID *string `json:"execution_id,omitempty"`
 
 	// Inputs Explicit user-supplied workflow inputs. Repository URL and base branch
 	// come from configuration and must not be supplied here.
@@ -476,10 +476,10 @@ type Health struct {
 
 // Invocation defines model for Invocation.
 type Invocation struct {
-	ExecutionId    string `json:"execution_id"`
-	StepId         string `json:"step_id"`
+	ExecutionID    string `json:"execution_id"`
+	StepID         string `json:"step_id"`
 	Visit          int    `json:"visit"`
-	WorkerId       string `json:"worker_id"`
+	WorkerID       string `json:"worker_id"`
 	WorkerRevision string `json:"worker_revision"`
 	WorkflowDigest string `json:"workflow_digest"`
 }
@@ -489,24 +489,24 @@ type JSONValue = json.RawMessage
 
 // OutputSourceRecord defines model for OutputSourceRecord.
 type OutputSourceRecord struct {
-	AttemptId       *string                           `json:"attempt_id,omitempty"`
+	AttemptID       *string                           `json:"attempt_id,omitempty"`
 	Body            SourceBody                        `json:"body"`
 	CapturedAt      time.Time                         `json:"captured_at"`
 	EnvelopeVersion OutputSourceRecordEnvelopeVersion `json:"envelope_version"`
-	ExecutionId     string                            `json:"execution_id"`
+	ExecutionID     string                            `json:"execution_id"`
 	Format          string                            `json:"format"`
 	FormatVersion   string                            `json:"format_version"`
-	Id              string                            `json:"id"`
+	ID              string                            `json:"id"`
 	Sequence        int64                             `json:"sequence"`
-	SessionId       *string                           `json:"session_id,omitempty"`
+	SessionID       *string                           `json:"session_id,omitempty"`
 	Source          OutputSourceRecordSource          `json:"source"`
-	SpanId          *string                           `json:"span_id,omitempty"`
-	StepId          *string                           `json:"step_id,omitempty"`
+	SpanID          *string                           `json:"span_id,omitempty"`
+	StepID          *string                           `json:"step_id,omitempty"`
 	Stream          *OutputSourceRecordStream         `json:"stream,omitempty"`
-	TraceId         *string                           `json:"trace_id,omitempty"`
+	TraceID         *string                           `json:"trace_id,omitempty"`
 	Visit           *int64                            `json:"visit,omitempty"`
-	VisitId         *string                           `json:"visit_id,omitempty"`
-	WorkerId        *string                           `json:"worker_id,omitempty"`
+	VisitID         *string                           `json:"visit_id,omitempty"`
+	WorkerID        *string                           `json:"worker_id,omitempty"`
 	WorkerRevision  *string                           `json:"worker_revision,omitempty"`
 }
 
@@ -527,9 +527,9 @@ type PendingOperation struct {
 	Operation       string                `json:"operation"`
 	Phase           *string               `json:"phase,omitempty"`
 	State           PendingOperationState `json:"state"`
-	StepId          string                `json:"step_id"`
+	StepID          string                `json:"step_id"`
 	Visit           int64                 `json:"visit"`
-	VisitId         string                `json:"visit_id"`
+	VisitID         string                `json:"visit_id"`
 }
 
 // PendingOperationState defines model for PendingOperation.State.
@@ -551,7 +551,7 @@ type RepositoryPage struct {
 
 // ServiceInfo defines model for ServiceInfo.
 type ServiceInfo struct {
-	A2a     string `json:"a2a"`
+	A2A     string `json:"a2a"`
 	Service string `json:"service"`
 	Submit  string `json:"submit"`
 }
@@ -600,27 +600,27 @@ type SourceProcessingStatus string
 
 // SourceRecord defines model for SourceRecord.
 type SourceRecord struct {
-	AttemptId       *string                     `json:"attempt_id,omitempty"`
+	AttemptID       *string                     `json:"attempt_id,omitempty"`
 	Body            SourceBody                  `json:"body"`
 	CapturedAt      time.Time                   `json:"captured_at"`
 	EnvelopeVersion SourceRecordEnvelopeVersion `json:"envelope_version"`
-	ExecutionId     string                      `json:"execution_id"`
+	ExecutionID     string                      `json:"execution_id"`
 	Format          string                      `json:"format"`
 	FormatVersion   string                      `json:"format_version"`
-	Id              string                      `json:"id"`
+	ID              string                      `json:"id"`
 	Sequence        int64                       `json:"sequence"`
-	SessionId       *string                     `json:"session_id,omitempty"`
+	SessionID       *string                     `json:"session_id,omitempty"`
 	Source          SourceRecordSource          `json:"source"`
-	SpanId          *string                     `json:"span_id,omitempty"`
-	StepId          *string                     `json:"step_id,omitempty"`
+	SpanID          *string                     `json:"span_id,omitempty"`
+	StepID          *string                     `json:"step_id,omitempty"`
 	Stream          *SourceRecordStream         `json:"stream,omitempty"`
 
 	// Temporal Opaque original-source diagnostic metadata. Not used by application clients to determine execution state.
 	Temporal            *TemporalReference `json:"temporal,omitempty"`
-	TemporalExecutionId *string            `json:"temporal_execution_id,omitempty"`
-	TraceId             *string            `json:"trace_id,omitempty"`
+	TemporalExecutionID *string            `json:"temporal_execution_id,omitempty"`
+	TraceID             *string            `json:"trace_id,omitempty"`
 	Visit               *int64             `json:"visit,omitempty"`
-	WorkerId            *string            `json:"worker_id,omitempty"`
+	WorkerID            *string            `json:"worker_id,omitempty"`
 	WorkerRevision      *string            `json:"worker_revision,omitempty"`
 }
 
@@ -648,23 +648,23 @@ type StepResult struct {
 
 // StepVisit defines model for StepVisit.
 type StepVisit struct {
-	Id        string `json:"id"`
+	ID        string `json:"id"`
 	Operation string `json:"operation"`
 
 	// Result Any JSON value; preserve original numeric precision in generated Go types.
 	Result         *JSONValue `json:"result,omitempty"`
 	State          string     `json:"state"`
-	StepId         string     `json:"step_id"`
+	StepID         string     `json:"step_id"`
 	Visit          int64      `json:"visit"`
-	WorkerId       string     `json:"worker_id"`
+	WorkerID       string     `json:"worker_id"`
 	WorkerRevision *string    `json:"worker_revision,omitempty"`
 }
 
 // Submission defines model for Submission.
 type Submission struct {
-	ExecutionId string `json:"execution_id"`
-	PlanId      string `json:"plan_id"`
-	StatusUrl   string `json:"status_url"`
+	ExecutionID string `json:"execution_id"`
+	PlanID      string `json:"plan_id"`
+	StatusURL   string `json:"status_url"`
 }
 
 // TemporalReference Opaque original-source diagnostic metadata. Not used by application clients to determine execution state.
@@ -749,8 +749,8 @@ type UploadArtifactParams struct {
 type GetExecutionEventsParams struct {
 	Cursor     *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 	Limit      *int    `form:"limit,omitempty" json:"limit,omitempty"`
-	SessionId  *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-	AttemptId  *string `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
+	SessionID  *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	AttemptID  *string `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
 	Source     *string `form:"source,omitempty" json:"source,omitempty"`
 	Type       *string `form:"type,omitempty" json:"type,omitempty"`
 	IncludeRaw *bool   `form:"include_raw,omitempty" json:"include_raw,omitempty"`
@@ -759,8 +759,8 @@ type GetExecutionEventsParams struct {
 // StreamExecutionEventsParams defines parameters for StreamExecutionEvents.
 type StreamExecutionEventsParams struct {
 	Cursor      *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	SessionId   *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-	AttemptId   *string `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
+	SessionID   *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+	AttemptID   *string `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
 	Source      *string `form:"source,omitempty" json:"source,omitempty"`
 	Type        *string `form:"type,omitempty" json:"type,omitempty"`
 	IncludeRaw  *bool   `form:"include_raw,omitempty" json:"include_raw,omitempty"`
@@ -1101,7 +1101,7 @@ type ClientInterface interface {
 	ListRepositories(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListRepositoryWorkflows performs a GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId) request.
-	ListRepositoryWorkflows(ctx context.Context, repositoryId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ListRepositoryWorkflows(ctx context.Context, repositoryID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetServiceInfo Describe the service endpoints
 	//
@@ -1384,8 +1384,8 @@ func (c *Client) ListRepositories(ctx context.Context, params *ListRepositoriesP
 }
 
 // ListRepositoryWorkflows performs a GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId) request.
-func (c *Client) ListRepositoryWorkflows(ctx context.Context, repositoryId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListRepositoryWorkflowsRequest(c.Server, repositoryId)
+func (c *Client) ListRepositoryWorkflows(ctx context.Context, repositoryID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListRepositoryWorkflowsRequest(c.Server, repositoryID)
 	if err != nil {
 		return nil, err
 	}
@@ -1832,9 +1832,9 @@ func NewGetExecutionEventsRequest(server string, id ExecutionID, params *GetExec
 
 		}
 
-		if params.SessionId != nil {
+		if params.SessionID != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "session_id", *params.SessionID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -1844,9 +1844,9 @@ func NewGetExecutionEventsRequest(server string, id ExecutionID, params *GetExec
 
 		}
 
-		if params.AttemptId != nil {
+		if params.AttemptID != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "attempt_id", *params.AttemptId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "attempt_id", *params.AttemptID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -1953,9 +1953,9 @@ func NewStreamExecutionEventsRequest(server string, id ExecutionID, params *Stre
 
 		}
 
-		if params.SessionId != nil {
+		if params.SessionID != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "session_id", *params.SessionId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "session_id", *params.SessionID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -1965,9 +1965,9 @@ func NewStreamExecutionEventsRequest(server string, id ExecutionID, params *Stre
 
 		}
 
-		if params.AttemptId != nil {
+		if params.AttemptID != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "attempt_id", *params.AttemptId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "attempt_id", *params.AttemptID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -2177,12 +2177,12 @@ func NewListRepositoriesRequest(server string, params *ListRepositoriesParams) (
 }
 
 // NewListRepositoryWorkflowsRequest constructs an http.Request for the ListRepositoryWorkflows method
-func NewListRepositoryWorkflowsRequest(server string, repositoryId string) (*http.Request, error) {
+func NewListRepositoryWorkflowsRequest(server string, repositoryID string) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "repository_id", repositoryId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "repository_id", repositoryID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -2430,7 +2430,7 @@ type ClientWithResponsesInterface interface {
 	// ListRepositoryWorkflowsWithResponse performs a GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	ListRepositoryWorkflowsWithResponse(ctx context.Context, repositoryId string, reqEditors ...RequestEditorFn) (*ListRepositoryWorkflowsResponse, error)
+	ListRepositoryWorkflowsWithResponse(ctx context.Context, repositoryID string, reqEditors ...RequestEditorFn) (*ListRepositoryWorkflowsResponse, error)
 
 	// GetServiceInfoWithResponse Describe the service endpoints
 	//
@@ -3630,8 +3630,8 @@ func (c *ClientWithResponses) ListRepositoriesWithResponse(ctx context.Context, 
 // ListRepositoryWorkflowsWithResponse performs a GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ListRepositoryWorkflowsWithResponse(ctx context.Context, repositoryId string, reqEditors ...RequestEditorFn) (*ListRepositoryWorkflowsResponse, error) {
-	rsp, err := c.ListRepositoryWorkflows(ctx, repositoryId, reqEditors...)
+func (c *ClientWithResponses) ListRepositoryWorkflowsWithResponse(ctx context.Context, repositoryID string, reqEditors ...RequestEditorFn) (*ListRepositoryWorkflowsResponse, error) {
+	rsp, err := c.ListRepositoryWorkflows(ctx, repositoryID, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -4444,7 +4444,7 @@ type ServerInterface interface {
 	ListRepositories(w http.ResponseWriter, r *http.Request, params ListRepositoriesParams)
 
 	// (GET /api/repositories/{repository_id}/workflows)
-	ListRepositoryWorkflows(w http.ResponseWriter, r *http.Request, repositoryId string)
+	ListRepositoryWorkflows(w http.ResponseWriter, r *http.Request, repositoryID string)
 	// GetServiceInfo Describe the service endpoints
 	// (GET /api/service-info)
 	GetServiceInfo(w http.ResponseWriter, r *http.Request)
@@ -4772,7 +4772,7 @@ func (siw *ServerInterfaceWrapper) GetExecutionEvents(w http.ResponseWriter, r *
 
 	// ------------- Optional query parameter "session_id" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "session_id", r.URL.Query(), &params.SessionID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -4785,7 +4785,7 @@ func (siw *ServerInterfaceWrapper) GetExecutionEvents(w http.ResponseWriter, r *
 
 	// ------------- Optional query parameter "attempt_id" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt_id", r.URL.Query(), &params.AttemptId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt_id", r.URL.Query(), &params.AttemptID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -4879,7 +4879,7 @@ func (siw *ServerInterfaceWrapper) StreamExecutionEvents(w http.ResponseWriter, 
 
 	// ------------- Optional query parameter "session_id" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "session_id", r.URL.Query(), &params.SessionId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "session_id", r.URL.Query(), &params.SessionID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -4892,7 +4892,7 @@ func (siw *ServerInterfaceWrapper) StreamExecutionEvents(w http.ResponseWriter, 
 
 	// ------------- Optional query parameter "attempt_id" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt_id", r.URL.Query(), &params.AttemptId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "attempt_id", r.URL.Query(), &params.AttemptID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -5076,16 +5076,16 @@ func (siw *ServerInterfaceWrapper) ListRepositoryWorkflows(w http.ResponseWriter
 	_ = err
 
 	// ------------- Path parameter "repository_id" -------------
-	var repositoryId string
+	var repositoryID string
 
-	err = runtime.BindStyledParameterWithOptions("simple", "repository_id", r.PathValue("repository_id"), &repositoryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "repository_id", r.PathValue("repository_id"), &repositoryID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
 		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "repository_id", Err: err})
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListRepositoryWorkflows(w, r, repositoryId)
+		siw.Handler.ListRepositoryWorkflows(w, r, repositoryID)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5497,7 +5497,7 @@ func (response SubmitExecution500JSONResponse) VisitSubmitExecutionResponse(w ht
 }
 
 type GetExecutionRequestObject struct {
-	Id ExecutionID `json:"id"`
+	ID ExecutionID `json:"id"`
 }
 
 type GetExecutionResponseObject interface {
@@ -5575,7 +5575,7 @@ func (response GetExecution503JSONResponse) VisitGetExecutionResponse(w http.Res
 }
 
 type UploadArtifactRequestObject struct {
-	Id          ExecutionID `json:"id"`
+	ID          ExecutionID `json:"id"`
 	Params      UploadArtifactParams
 	ContentType string
 	Body        io.Reader
@@ -5687,7 +5687,7 @@ func (response UploadArtifact503JSONResponse) VisitUploadArtifactResponse(w http
 }
 
 type DownloadArtifactRequestObject struct {
-	Id   ExecutionID `json:"id"`
+	ID   ExecutionID `json:"id"`
 	File string      `json:"file"`
 }
 
@@ -5764,7 +5764,7 @@ func (response DownloadArtifact503JSONResponse) VisitDownloadArtifactResponse(w 
 }
 
 type CancelExecutionRequestObject struct {
-	Id ExecutionID `json:"id"`
+	ID ExecutionID `json:"id"`
 }
 
 type CancelExecutionResponseObject interface {
@@ -5859,7 +5859,7 @@ func (response CancelExecution503JSONResponse) VisitCancelExecutionResponse(w ht
 }
 
 type GetExecutionDetailRequestObject struct {
-	Id ExecutionID `json:"id"`
+	ID ExecutionID `json:"id"`
 }
 
 type GetExecutionDetailResponseObject interface {
@@ -5923,7 +5923,7 @@ func (response GetExecutionDetail503JSONResponse) VisitGetExecutionDetailRespons
 }
 
 type GetExecutionEventsRequestObject struct {
-	Id     ExecutionID `json:"id"`
+	ID     ExecutionID `json:"id"`
 	Params GetExecutionEventsParams
 }
 
@@ -5988,7 +5988,7 @@ func (response GetExecutionEvents503JSONResponse) VisitGetExecutionEventsRespons
 }
 
 type StreamExecutionEventsRequestObject struct {
-	Id     ExecutionID `json:"id"`
+	ID     ExecutionID `json:"id"`
 	Params StreamExecutionEventsParams
 }
 
@@ -5996,12 +5996,12 @@ type StreamExecutionEventsResponseObject interface {
 	VisitStreamExecutionEventsResponse(w http.ResponseWriter) error
 }
 
-type StreamExecutionEvents200TexteventStreamResponse struct {
+type StreamExecutionEvents200TextEventStreamResponse struct {
 	Body          io.Reader
 	ContentLength int64
 }
 
-func (response StreamExecutionEvents200TexteventStreamResponse) VisitStreamExecutionEventsResponse(w http.ResponseWriter) error {
+func (response StreamExecutionEvents200TextEventStreamResponse) VisitStreamExecutionEventsResponse(w http.ResponseWriter) error {
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	if response.ContentLength != 0 {
@@ -6082,7 +6082,7 @@ func (response StreamExecutionEvents503JSONResponse) VisitStreamExecutionEventsR
 }
 
 type GetSourceRecordRequestObject struct {
-	Id     ExecutionID `json:"id"`
+	ID     ExecutionID `json:"id"`
 	Record string      `json:"record"`
 }
 
@@ -6232,7 +6232,7 @@ func (response ListRepositories503JSONResponse) VisitListRepositoriesResponse(w 
 }
 
 type ListRepositoryWorkflowsRequestObject struct {
-	RepositoryId string `json:"repository_id"`
+	RepositoryID string `json:"repository_id"`
 }
 
 type ListRepositoryWorkflowsResponseObject interface {
@@ -6496,7 +6496,7 @@ func (sh *strictHandler) SubmitExecution(w http.ResponseWriter, r *http.Request)
 func (sh *strictHandler) GetExecution(w http.ResponseWriter, r *http.Request, id ExecutionID) {
 	var request GetExecutionRequestObject
 
-	request.Id = id
+	request.ID = id
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.GetExecution(ctx, request.(GetExecutionRequestObject))
@@ -6522,7 +6522,7 @@ func (sh *strictHandler) GetExecution(w http.ResponseWriter, r *http.Request, id
 func (sh *strictHandler) UploadArtifact(w http.ResponseWriter, r *http.Request, id ExecutionID, params UploadArtifactParams) {
 	var request UploadArtifactRequestObject
 
-	request.Id = id
+	request.ID = id
 	request.Params = params
 	request.ContentType = r.Header.Get("Content-Type")
 
@@ -6552,7 +6552,7 @@ func (sh *strictHandler) UploadArtifact(w http.ResponseWriter, r *http.Request, 
 func (sh *strictHandler) DownloadArtifact(w http.ResponseWriter, r *http.Request, id ExecutionID, file string) {
 	var request DownloadArtifactRequestObject
 
-	request.Id = id
+	request.ID = id
 	request.File = file
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
@@ -6579,7 +6579,7 @@ func (sh *strictHandler) DownloadArtifact(w http.ResponseWriter, r *http.Request
 func (sh *strictHandler) CancelExecution(w http.ResponseWriter, r *http.Request, id ExecutionID) {
 	var request CancelExecutionRequestObject
 
-	request.Id = id
+	request.ID = id
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.CancelExecution(ctx, request.(CancelExecutionRequestObject))
@@ -6605,7 +6605,7 @@ func (sh *strictHandler) CancelExecution(w http.ResponseWriter, r *http.Request,
 func (sh *strictHandler) GetExecutionDetail(w http.ResponseWriter, r *http.Request, id ExecutionID) {
 	var request GetExecutionDetailRequestObject
 
-	request.Id = id
+	request.ID = id
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.GetExecutionDetail(ctx, request.(GetExecutionDetailRequestObject))
@@ -6631,7 +6631,7 @@ func (sh *strictHandler) GetExecutionDetail(w http.ResponseWriter, r *http.Reque
 func (sh *strictHandler) GetExecutionEvents(w http.ResponseWriter, r *http.Request, id ExecutionID, params GetExecutionEventsParams) {
 	var request GetExecutionEventsRequestObject
 
-	request.Id = id
+	request.ID = id
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
@@ -6658,7 +6658,7 @@ func (sh *strictHandler) GetExecutionEvents(w http.ResponseWriter, r *http.Reque
 func (sh *strictHandler) StreamExecutionEvents(w http.ResponseWriter, r *http.Request, id ExecutionID, params StreamExecutionEventsParams) {
 	var request StreamExecutionEventsRequestObject
 
-	request.Id = id
+	request.ID = id
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
@@ -6685,7 +6685,7 @@ func (sh *strictHandler) StreamExecutionEvents(w http.ResponseWriter, r *http.Re
 func (sh *strictHandler) GetSourceRecord(w http.ResponseWriter, r *http.Request, id ExecutionID, record string) {
 	var request GetSourceRecordRequestObject
 
-	request.Id = id
+	request.ID = id
 	request.Record = record
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
@@ -6759,10 +6759,10 @@ func (sh *strictHandler) ListRepositories(w http.ResponseWriter, r *http.Request
 }
 
 // ListRepositoryWorkflows operation middleware
-func (sh *strictHandler) ListRepositoryWorkflows(w http.ResponseWriter, r *http.Request, repositoryId string) {
+func (sh *strictHandler) ListRepositoryWorkflows(w http.ResponseWriter, r *http.Request, repositoryID string) {
 	var request ListRepositoryWorkflowsRequestObject
 
-	request.RepositoryId = repositoryId
+	request.RepositoryID = repositoryID
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListRepositoryWorkflows(ctx, request.(ListRepositoryWorkflowsRequestObject))

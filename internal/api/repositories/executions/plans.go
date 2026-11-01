@@ -33,7 +33,10 @@ func (r *Repository) SavePlanAndExecution(ctx context.Context, plan plans.Plan, 
 	if err != nil {
 		return result, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		// Rollback is best-effort after commit or an earlier operation failure.
+		_ = tx.Rollback(ctx)
+	}()
 	_, err = tx.Exec(ctx, `INSERT INTO plans(id,repository,workflow,inputs)
         VALUES(@id,@repository,@workflow,@inputs)`, pgx.StrictNamedArgs{
 		"id": plan.ID, "repository": plan.RepositoryID, "workflow": plan.Workflow, "inputs": inputs,

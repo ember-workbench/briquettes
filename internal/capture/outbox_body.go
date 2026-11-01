@@ -29,7 +29,7 @@ func (b *Outbox) AppendContent(ctx context.Context, record events.Record, media 
 	if err != nil {
 		return err
 	}
-	defer state.Close()
+	defer func(close func() error) { _ = close() }(state.Close) // Best-effort cleanup.
 
 	if err := ctx.Err(); err != nil {
 		return err
@@ -69,7 +69,7 @@ func (b *Outbox) AppendContent(ctx context.Context, record events.Record, media 
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(staging)
+	defer func(path string) { _ = os.RemoveAll(path) }(staging) // Best-effort temporary-file cleanup.
 	f, err := os.OpenFile(filepath.Join(staging, bundleBodyFilename), os.O_CREATE|os.O_EXCL|os.O_WRONLY, recordPermissions)
 	if err != nil {
 		return err
@@ -136,7 +136,7 @@ func (b *Outbox) OpenBody(ctx context.Context, id string) (io.ReadCloser, bool, 
 	if err != nil {
 		return nil, false, err
 	}
-	defer state.Close()
+	defer func(close func() error) { _ = close() }(state.Close) // Best-effort cleanup.
 
 	if err := ctx.Err(); err != nil {
 		return nil, false, err

@@ -590,7 +590,7 @@ git diff --exit-code -- api pkg/factoryapi
 go fix -diff -embedlit ./...
 go test -p 1 ./...
 go test -race -p 1 ./internal/... ./pkg/... ./cmd/...
-go vet ./...
+golangci-lint run ./...
 docker compose config --quiet
 ```
 
@@ -614,9 +614,9 @@ pipeline; pushes to `main` do too. Each PR update has its own concurrency group,
 so a newer push, including a docs-only push, does not cancel running CI or
 replace queued work from earlier updates. Main pushes retain their shared
 concurrency group. Formatting, generated-contract checks, frontend checks and
-one full vet pass run first in the quality job. Only after they pass do Go
-tests, race checks and integration tests fan out in one fail-fast matrix;
-a failed matrix entry cancels the other entries. Test commands disable their
+one full golangci-lint pass run in the quality entry of the same matrix as Go
+tests, race checks and integration tests. All four entries can start after change
+detection; a failure in any entry cancels the other entries. Test commands disable their
 implicit vet pass. The `test` check collects all results and
 fails if any required branch fails or is cancelled; image publication waits for
 that check. Go package execution remains serialized within each test job because
@@ -625,8 +625,16 @@ HTTP/database and capture-processing scenarios live under `tests/integration`;
 focused repository I/O tests remain with the repositories. `scripts/ci-go.sh`
 runs Go tests, race checks and vet in a Go container beside the Docker daemon,
 with its Unix socket mounted for Testcontainers, matching Trollee's backend
-tests. With no arguments it runs the full suite; `test`, `race`, and `vet`
-select individual checks for CI. Test scripts omit passing Go package summaries;
+tests. With no arguments it runs the full Go test suite; `test`, `race`, and `vet`
+select individual checks. CI runs golangci-lint directly on the Actions briquettes
+using `golangci/golangci-lint-action@v9`, pinned to linter v2.15.0.
+For local lint checks, install that same version. It runs its standard linters
+(including govet, errcheck, staticcheck and unused) plus Revive’s `var-naming`
+rule across all packages and tests, without an existing-issues baseline.
+Generated code is excluded from lint; our OpenAPI generator uses
+`ToCamelCaseWithInitialisms` so generated Go names follow `ID`/`URL` casing
+while JSON field names stay unchanged.
+Test scripts omit passing Go package summaries;
 integration tests run without `-v`, retaining diagnostics on failure. Formatting and generation checks run on the
 Actions briquettes. The [integration script](scripts/ci-integration.sh) builds the
 application and runs mock recovery/replay beside the Docker daemon, so remote

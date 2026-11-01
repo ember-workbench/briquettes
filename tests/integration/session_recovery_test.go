@@ -263,7 +263,7 @@ func TestCancellationStopsInProgressWorkspaceTransfer(t *testing.T) {
 	f := newAffinityFixture(t, 2)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer listener.Close()
+	defer func(close func() error) { _ = close() }(listener.Close) // Best-effort cleanup.
 	accepted := make(chan net.Conn, 1)
 	closed := make(chan struct{})
 	go func() {
@@ -296,7 +296,7 @@ func TestCancellationStopsInProgressWorkspaceTransfer(t *testing.T) {
 	defer cancel()
 	select {
 	case conn := <-accepted:
-		defer conn.Close()
+		defer func(close func() error) { _ = close() }(conn.Close) // Best-effort cleanup.
 	case <-ctx.Done():
 		t.Fatal("Setup never opened its SSH connection")
 	}

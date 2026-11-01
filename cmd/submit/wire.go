@@ -9,7 +9,7 @@ import (
 func toWireRequest(input submitRequest) wire.ExecutionRequest {
 	result := wire.ExecutionRequest{Repository: input.RepositoryID, Workflow: input.Workflow}
 	if input.ID != "" {
-		result.ExecutionId = &input.ID
+		result.ExecutionID = &input.ID
 	}
 	if input.Inputs != nil {
 		result.Inputs = make(map[string]string, len(input.Inputs))
@@ -21,7 +21,7 @@ func toWireRequest(input submitRequest) wire.ExecutionRequest {
 }
 
 func fromWireStatus(input wire.Execution) executionmodel.Execution {
-	result := executionmodel.Execution{ID: input.ExecutionId, PlanID: input.PlanId, State: input.State}
+	result := executionmodel.Execution{ID: input.ExecutionID, PlanID: input.PlanID, State: input.State}
 	if input.Error != nil {
 		result.Error = *input.Error
 	}
@@ -35,7 +35,7 @@ func fromWireStatus(input wire.Execution) executionmodel.Execution {
 			for i, visit := range *r.Visits {
 				inv := visit.Invocation
 				history[i] = stepcontract.VisitResult{
-					Invocation: stepcontract.Invocation{ExecutionID: inv.ExecutionId, StepID: inv.StepId, Visit: inv.Visit, WorkerID: inv.WorkerId, WorkerRevision: inv.WorkerRevision, WorkflowDigest: inv.WorkflowDigest},
+					Invocation: stepcontract.Invocation{ExecutionID: inv.ExecutionID, StepID: inv.StepID, Visit: inv.Visit, WorkerID: inv.WorkerID, WorkerRevision: inv.WorkerRevision, WorkflowDigest: inv.WorkflowDigest},
 					Result:     stepcontract.Result{Outcome: visit.Result.Outcome},
 				}
 				if visit.Result.Exports != nil {

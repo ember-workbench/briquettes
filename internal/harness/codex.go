@@ -24,7 +24,7 @@ func (briquettes *Briquettes) runCodex(ctx context.Context, request Request) (st
 	if err != nil {
 		return "", fmt.Errorf("create Codex scratch directory: %w", err)
 	}
-	defer os.RemoveAll(scratch)
+	defer func(path string) { _ = os.RemoveAll(path) }(scratch) // Best-effort temporary-file cleanup.
 
 	answerPath := filepath.Join(scratch, codexAnswerFile)
 	policy := request.Runtime.Codex.WithDefaults()

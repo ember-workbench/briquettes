@@ -69,13 +69,13 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 	client, err := wire.NewClientWithResponses(base, wire.WithRequestEditorFn(authorizeAPIRequest))
 	require.NoError(t, err)
 	job := fmt.Sprintf("isolation-%d", time.Now().UnixNano())
-	submitted, err := client.SubmitExecutionWithResponse(ctx, wire.ExecutionRequest{ExecutionId: &job, Repository: "project", Workflow: "report-recovery", Inputs: map[string]string{"task_title": "Capture isolation fixture"}})
+	submitted, err := client.SubmitExecutionWithResponse(ctx, wire.ExecutionRequest{ExecutionID: &job, Repository: "project", Workflow: "report-recovery", Inputs: map[string]string{"task_title": "Capture isolation fixture"}})
 	require.NoError(t, err)
 	require.NotNil(t, submitted.JSON202)
 
 	box, err := capture.OpenOutbox(t.TempDir(), 128<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	for index, size := range []int{512 << 10, 4 << 20, 4<<20 + 1, 8 << 20} {
 		prefix := []byte(`{"type":"item.completed","unknown":9007199254740993,"item":{"type":"command_execution","id":"tool","command":"go test","aggregated_output":"`)
 		suffix := []byte("\"}}\n")
@@ -97,11 +97,13 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 		} else {
 			require.Nil(t, body.Inline)
 			require.NotNil(t, body.Artifact)
-			response, err := client.DownloadArtifact(ctx, job, body.Artifact.Id)
+			response, err := client.DownloadArtifact(ctx, job, body.Artifact.ID)
 			require.NoError(t, err)
 			require.Equal(t, 200, response.StatusCode)
 			downloaded, err := io.ReadAll(response.Body)
-			response.Body.Close()
+			if err := response.Body.Close(); err != nil {
+				t.Fatal(err)
+			}
 			require.NoError(t, err)
 			require.Equal(t, original, downloaded)
 			sql := "SELECT count(*) FROM source_records WHERE envelope->'body'->'artifact' IS NOT NULL AND body IS NOT NULL"
@@ -113,7 +115,7 @@ func TestHistoryAcrossIsolatedVolumes(t *testing.T) {
 		}, 30*time.Second, 100*time.Millisecond)
 	}
 	cursor := "0"
-	page, err := client.GetExecutionEventsWithResponse(ctx, job, &wire.GetExecutionEventsParams{Cursor: &cursor, Source: stringPointer("codex"), SessionId: stringPointer("session")})
+	page, err := client.GetExecutionEventsWithResponse(ctx, job, &wire.GetExecutionEventsParams{Cursor: &cursor, Source: stringPointer("codex"), SessionID: stringPointer("session")})
 	require.NoError(t, err)
 	require.NotNil(t, page.JSON200)
 	require.Len(t, page.JSON200.Items, 4)
@@ -139,7 +141,9 @@ func TestReportUploadRetriesAcceptedAnswerAfterAPIOutage(t *testing.T) {
 	response, err := apiPost(base+"/api/executions", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
 	body, err := io.ReadAll(response.Body)
-	response.Body.Close()
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.NoError(t, err)
 	require.Equal(t, http.StatusAccepted, response.StatusCode, string(body))
 	compose(t, "stop", "api")
@@ -159,7 +163,7 @@ func TestReportUploadRetriesAcceptedAnswerAfterAPIOutage(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		defer response.Body.Close()
+		defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 		return json.NewDecoder(response.Body).Decode(&status) == nil && status.State == "completed"
 	}, 60*time.Second, 100*time.Millisecond)
 	require.NotNil(t, status.ExecutionResult)
@@ -171,7 +175,9 @@ func TestReportUploadRetriesAcceptedAnswerAfterAPIOutage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 200, response.StatusCode)
 	downloaded, err := io.ReadAll(response.Body)
-	response.Body.Close()
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.NoError(t, err)
 	require.Equal(t, "Mock investigation report from explicit task context.", string(downloaded))
 	client, err := wire.NewClientWithResponses(base, wire.WithRequestEditorFn(authorizeAPIRequest))

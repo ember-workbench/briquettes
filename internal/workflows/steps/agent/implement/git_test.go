@@ -67,7 +67,7 @@ func TestImplementationLeavesChangesForSeparateCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	if status := gitCommand(t, lease.Path(), "status", "--porcelain"); status == "" {
 		t.Fatal("implementation committed implicitly")
 	}
@@ -111,7 +111,9 @@ func TestImplementationDoesNotArchiveIgnoredDependencies(t *testing.T) {
 	if err := os.Symlink(root, filepath.Join(dependency, "external-dependency")); err != nil {
 		t.Fatal(err)
 	}
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.Implement(context.Background(), input); err != nil {
 		t.Fatal("ignored dependencies should never be archived:", err)
 	}

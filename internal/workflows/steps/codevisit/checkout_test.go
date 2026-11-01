@@ -41,7 +41,9 @@ func TestCandidateCheckoutRetriesPreserveFilesAndNewVisitsAreFresh(t *testing.T)
 	lease, err := manager.Acquire(ctx, result.Workspace)
 	require.NoError(t, err)
 	root := lease.Path()
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	checkout := root
 	require.NoError(t, os.MkdirAll(filepath.Join(filepath.Dir(root), "notes"), 0700))
 	require.Equal(t, committed.Candidate.Commit, testGit(t, checkout, "rev-parse", "HEAD"))
@@ -62,7 +64,9 @@ func TestCandidateCheckoutRetriesPreserveFilesAndNewVisitsAreFresh(t *testing.T)
 	require.NoError(t, err)
 	require.NotEqual(t, root, next.Path())
 	checkout = next.Path()
-	next.Close()
+	if err := next.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.Equal(t, newer, testGit(t, checkout, "rev-parse", "HEAD"))
 	_, err = os.Stat(filepath.Join(filepath.Dir(checkout), "notes", "review.md"))
 	require.True(t, os.IsNotExist(err))
@@ -85,7 +89,7 @@ func TestCheckoutRejectsMixedModesBeforeChangingFiles(t *testing.T) {
 	require.Error(t, err)
 	lease, err := a.Workspaces.Acquire(context.Background(), testWorkspace("implement"))
 	require.NoError(t, err)
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	data, err := os.ReadFile(filepath.Join(lease.Path(), "code.txt"))
 	require.NoError(t, err)
 	require.Equal(t, "implemented", string(data))
@@ -99,7 +103,9 @@ func TestBranchCheckoutRejectsChangedRepositoryState(t *testing.T) {
 			lease, err := a.Workspaces.Acquire(context.Background(), first.Workspace)
 			require.NoError(t, err)
 			root := lease.Path()
-			lease.Close()
+			if err := lease.Close(); err != nil {
+				t.Fatal(err)
+			}
 			switch change {
 			case "detached":
 				testGit(t, root, "checkout", "--detach", "HEAD")
@@ -127,7 +133,7 @@ func TestCheckoutVerificationOperationalErrorsRemainRetryable(t *testing.T) {
 			t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 			lease, err := a.Workspaces.Acquire(context.Background(), testWorkspace("implement"))
 			require.NoError(t, err)
-			defer lease.Close()
+			defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 			err = a.Client.VerifyCheckout(context.Background(), preparedSource(t, a, lease.Path()), lease)
 			require.Error(t, err)
 			var application *temporal.ApplicationError
@@ -143,7 +149,7 @@ func TestCheckoutVerificationPreservesCancellation(t *testing.T) {
 	checkoutCodingRepository(t, a)
 	lease, err := a.Workspaces.Acquire(context.Background(), testWorkspace("implement"))
 	require.NoError(t, err)
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	require.ErrorIs(t, a.Client.VerifyCheckout(ctx, preparedSource(t, a, lease.Path()), lease), context.Canceled)
@@ -158,7 +164,7 @@ func TestBranchCheckoutIsShallow(t *testing.T) {
 	out := checkoutCodingRepository(t, a)
 	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
 	require.NoError(t, err)
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	require.Equal(t, "true", testGit(t, lease.Path(), "rev-parse", "--is-shallow-repository"))
 	require.Equal(t, "1", testGit(t, lease.Path(), "rev-list", "--count", "HEAD"))
 }
@@ -193,7 +199,9 @@ func TestRevisionCheckoutDoesNotReplaceSourceDirectories(t *testing.T) {
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "candidate"), 0700))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "candidate", "source.txt"), []byte("source data"), 0600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "notes"), []byte("source notes"), 0600))
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	committed, err := a.Commit(ctx, CommitInput{Invocation: invocation("commit"), Workspace: testWorkspace("commit"), CommitMessage: "source with private-looking names"})
 	require.NoError(t, err)
 	_, err = a.Push(ctx, PushInput{Invocation: invocation("push"), Workspace: testWorkspace("push"), Candidate: committed.Candidate})
@@ -208,7 +216,7 @@ func TestRevisionCheckoutDoesNotReplaceSourceDirectories(t *testing.T) {
 	require.Equal(t, "source notes", string(data))
 	// Loss of the active checkout must fail, without falling back to the initial tree.
 	require.NoError(t, os.RemoveAll(root))
-	lease, err = a.Workspaces.Acquire(ctx, testWorkspace("implement"))
+	_, err = a.Workspaces.Acquire(ctx, testWorkspace("implement"))
 	require.Error(t, err)
 }
 
@@ -221,7 +229,9 @@ func TestPreparationRecoveryPinsSourceAndRejectsChangedInputs(t *testing.T) {
 	lease, err := a.Workspaces.Acquire(context.Background(), input.Workspace)
 	require.NoError(t, err)
 	repo, dir := lease.Path(), lease.Dir()
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	// Model a crash after the pinned initialization intent was persisted but before publication.
 	var prep preparation
 	data, err := os.ReadFile(filepath.Join(dir, "preparations", "checkout-coder", "1", preparationFile))
@@ -290,7 +300,9 @@ func TestPreparationRecoversStageWithObjectsButNoCheckout(t *testing.T) {
 	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
 	require.NoError(t, err)
 	repo, dir := lease.Path(), lease.Dir()
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	var prep preparation
 	data, err := os.ReadFile(filepath.Join(dir, "preparations", "checkout-coder", "1", preparationFile))
 	require.NoError(t, err)

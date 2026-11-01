@@ -97,7 +97,7 @@ func (m *Manager) runtime(ctx context.Context, target workspaceflow.Target) (wor
 	if err != nil {
 		return runtime, err
 	}
-	defer os.RemoveAll(directory)
+	defer func(path string) { _ = os.RemoveAll(path) }(directory) // Best-effort temporary-file cleanup.
 	if err := m.transfer.Sync(ctx, target.Endpoint, workspace.RuntimeFile, directory+"/", false); err != nil {
 		return runtime, err
 	}
@@ -105,7 +105,7 @@ func (m *Manager) runtime(ctx context.Context, target workspaceflow.Target) (wor
 	if err != nil {
 		return runtime, err
 	}
-	defer file.Close()
+	defer func(close func() error) { _ = close() }(file.Close) // Best-effort cleanup.
 	data, err := io.ReadAll(io.LimitReader(file, runtimeSizeLimit+1))
 	if err != nil {
 		return runtime, err
@@ -148,7 +148,7 @@ func (m *Manager) Setup(ctx context.Context, input workspaceflow.SetupInput) (wo
 	if err != nil {
 		return zero, err
 	}
-	defer lock.Close()
+	defer func(close func() error) { _ = close() }(lock.Close) // Best-effort cleanup.
 	source, err := m.setupSource(ctx, input)
 	if err != nil {
 		return zero, err
@@ -165,7 +165,7 @@ func (m *Manager) Setup(ctx context.Context, input workspaceflow.SetupInput) (wo
 		if err != nil {
 			return zero, err
 		}
-		defer os.RemoveAll(source)
+		defer func(path string) { _ = os.RemoveAll(path) }(source) // Best-effort temporary-file cleanup.
 	}
 	if err := m.transfer.Sync(ctx, input.Target.Endpoint, source+"/", remote, true); err != nil {
 		return zero, err
@@ -188,7 +188,7 @@ func (m *Manager) Cleanup(ctx context.Context, input workspaceflow.CleanupInput)
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer func(close func() error) { _ = close() }(lock.Close) // Best-effort cleanup.
 	current, found, err := m.readCurrent(ctx, input.Saved.ExecutionID, input.Saved.Group)
 	if err != nil {
 		return err
@@ -211,7 +211,7 @@ func (m *Manager) Cleanup(ctx context.Context, input workspaceflow.CleanupInput)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(empty)
+	defer func(path string) { _ = os.RemoveAll(path) }(empty) // Best-effort temporary-file cleanup.
 	// Keep pending publication available to the worker's existing sender. It is
 	// also in the saved copy; API ingestion already deduplicates original IDs.
 	return m.transfer.Sync(ctx, input.Target.Endpoint, empty+"/", destination, true, capture.DefaultOutboxDirectory)

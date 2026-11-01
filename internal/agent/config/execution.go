@@ -92,7 +92,7 @@ func (options ClaudeOptions) Validate() error {
 	seen := map[string]bool{}
 	for _, tool := range options.Tools {
 		if err := ValidateName(tool); err != nil {
-			return fmt.Errorf("Claude built-in tool: %w", err)
+			return fmt.Errorf("claude built-in tool: %w", err)
 		}
 		if strings.HasPrefix(tool, "-") {
 			return fmt.Errorf("invalid Claude built-in tool %q", tool)
@@ -101,7 +101,7 @@ func (options ClaudeOptions) Validate() error {
 			return fmt.Errorf("duplicate Claude built-in tool %q", tool)
 		}
 		if tool == ClaudeToolsDefault && len(options.Tools) != 1 {
-			return fmt.Errorf("Claude default tools cannot be combined with named tools")
+			return fmt.Errorf("claude default tools cannot be combined with named tools")
 		}
 		seen[tool] = true
 	}
@@ -125,10 +125,10 @@ func (options CodexOptions) Validate() error {
 
 func validateExecution(harness string, claude *ClaudeOptions, codex *CodexOptions) error {
 	if claude != nil && harness != HarnessClaude {
-		return fmt.Errorf("Claude execution settings require the Claude harness")
+		return fmt.Errorf("claude execution settings require the Claude harness")
 	}
 	if codex != nil && harness != HarnessCodex {
-		return fmt.Errorf("Codex execution settings require the Codex harness")
+		return fmt.Errorf("codex execution settings require the Codex harness")
 	}
 	if harness == HarnessClaude {
 		return claude.WithDefaults().Validate()

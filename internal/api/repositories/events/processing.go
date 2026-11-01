@@ -35,7 +35,10 @@ func (r *Repository) Publish(ctx context.Context, id string, expectedGeneration,
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		// Rollback is best-effort after commit or an earlier operation failure.
+		_ = tx.Rollback(ctx)
+	}()
 	var generation int
 	var envelope, raw []byte
 	var receivedAt time.Time

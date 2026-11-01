@@ -42,7 +42,7 @@ func TestCanceledArtifactStreamAbortsConnection(t *testing.T) {
 	defer server.Close()
 	response, err := server.Client().Get(server.URL + "/api/executions/job/artifacts/" + ref.ID)
 	require.NoError(t, err)
-	defer response.Body.Close()
+	defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 	require.Equal(t, 200, response.StatusCode)
 	body, err := io.ReadAll(response.Body)
 	require.Error(t, err, "a partial artifact must not look like a completed response")

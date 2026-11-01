@@ -41,13 +41,13 @@ func BuildPrompt(input Input, workspace, notes string) string {
 
 func writeTask(w io.Writer, t Input) {
 	if strings.TrimSpace(t.Instructions) != "" {
-		fmt.Fprintf(w, "Step instructions:\n%s\n\n", t.Instructions)
+		_, _ = fmt.Fprintf(w, "Step instructions:\n%s\n\n", t.Instructions) // Writing to a strings.Builder cannot fail.
 	}
-	fmt.Fprintf(w, "Task title:\n%s\n", t.TaskTitle)
+	_, _ = fmt.Fprintf(w, "Task title:\n%s\n", t.TaskTitle) // Writing to a strings.Builder cannot fail.
 	if strings.TrimSpace(t.TaskDescription) != "" {
-		fmt.Fprintf(w, "\nTask description:\n%s\n", t.TaskDescription)
+		_, _ = fmt.Fprintf(w, "\nTask description:\n%s\n", t.TaskDescription) // Writing to a strings.Builder cannot fail.
 	}
 	if t.IssueURL != "" {
-		fmt.Fprintf(w, "\nIssue reference:\n%s\n", t.IssueURL)
+		_, _ = fmt.Fprintf(w, "\nIssue reference:\n%s\n", t.IssueURL) // Writing to a strings.Builder cannot fail.
 	}
 }

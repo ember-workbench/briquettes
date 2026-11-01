@@ -17,7 +17,7 @@ func TestOpenReaderStopsWhenRequestIsCanceled(t *testing.T) {
 	defer cancel()
 	reader, err := store.Open(ctx, "job", ref)
 	require.NoError(t, err)
-	defer reader.Close()
+	defer func(close func() error) { _ = close() }(reader.Close) // Best-effort cleanup.
 	cancel()
 	count, err := reader.Read(make([]byte, 4))
 	require.Zero(t, count)

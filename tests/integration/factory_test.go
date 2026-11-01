@@ -51,7 +51,9 @@ func TestFactorySharedWorkspaceAndPublicationRecovery(t *testing.T) {
 	response, err := apiHTTPClient.Post(api+"/api/executions", "application/json", bytes.NewReader(data))
 	require.NoError(t, err)
 	body, _ := io.ReadAll(response.Body)
-	response.Body.Close()
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.Equal(t, http.StatusAccepted, response.StatusCode, string(body))
 	var accepted submissionAcceptance
 	require.NoError(t, json.Unmarshal(body, &accepted))
@@ -60,7 +62,9 @@ func TestFactorySharedWorkspaceAndPublicationRecovery(t *testing.T) {
 	require.NoError(t, err)
 	var recovered submissionAcceptance
 	require.NoError(t, json.NewDecoder(repeated.Body).Decode(&recovered))
-	repeated.Body.Close()
+	if err := repeated.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.Equal(t, http.StatusAccepted, repeated.StatusCode)
 	require.Equal(t, accepted, recovered, "duplicate submission reuses the saved plan/run")
 
@@ -73,7 +77,9 @@ func TestFactorySharedWorkspaceAndPublicationRecovery(t *testing.T) {
 		response, err = apiGet(api + "/api/executions/" + id)
 		require.NoError(t, err)
 		err = json.NewDecoder(response.Body).Decode(&status)
-		response.Body.Close()
+		if err := response.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
 		require.NoError(t, err)
 		if !observedWait && status.ExecutionProgress != nil && status.ExecutionProgress.Step == "checks" {
 			originalWorkspace = visitWorkspace(t, "workspace-manager", workspace.ID{ExecutionID: id, Group: "development", Name: "working"})
@@ -155,7 +161,9 @@ func TestFactorySharedWorkspaceAndPublicationRecovery(t *testing.T) {
 		Error json.RawMessage
 	}
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&rpc))
-	response.Body.Close()
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.Empty(t, rpc.Error)
 	require.NotEmpty(t, rpc.Result.ID)
 	run := temporalClient.GetWorkflow(ctx, rpc.Result.ID, "")
@@ -212,7 +220,8 @@ func TestContainerReplacementStopsChildren(t *testing.T) {
 	}, 10*time.Second, 100*time.Millisecond)
 	compose(t, "kill", "-s", "SIGKILL", "development")
 	select {
-	case <-done:
+	case err := <-done:
+		require.Error(t, err, "the killed transport should fail")
 	case <-time.After(10 * time.Second):
 		t.Fatal("child transport survived container termination")
 	}

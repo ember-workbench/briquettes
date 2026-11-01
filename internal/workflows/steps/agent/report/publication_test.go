@@ -54,7 +54,9 @@ func testReportRecovery(t *testing.T, offline, loseReply bool) {
 	reader, err := remote.Open(context.Background(), report.ExecutionID, result.Report)
 	require.NoError(t, err)
 	data, err := io.ReadAll(reader)
-	reader.Close()
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.NoError(t, err)
 	require.Equal(t, "exact markdown\n9007199254740993", string(data))
 	report.TaskTitle = "changed"

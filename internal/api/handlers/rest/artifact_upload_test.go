@@ -118,13 +118,13 @@ func TestUploadReadDeadlineInterruptsStalledBody(t *testing.T) {
 	defer server.Close()
 	conn, err := net.Dial("tcp", strings.TrimPrefix(server.URL, "http://"))
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func(close func() error) { _ = close() }(conn.Close) // Best-effort cleanup.
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
 	_, err = io.WriteString(conn, "POST /api/executions/job/artifacts HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer secret\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
 	require.NoError(t, err)
 	response, err := http.ReadResponse(bufio.NewReader(conn), nil)
 	require.NoError(t, err)
-	defer response.Body.Close()
+	defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 	require.Equal(t, 500, response.StatusCode)
 	manifests, err := filepath.Glob(filepath.Join(root, "job", "objects", "*.json"))
 	require.NoError(t, err)

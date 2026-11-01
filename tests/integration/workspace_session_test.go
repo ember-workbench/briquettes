@@ -137,7 +137,7 @@ func affinityDescriptor(files bool) steps.Descriptor {
 	}
 }
 
-type affinityEvent struct{ execution, host, workspace string }
+type affinityEvent struct{ execution, host string }
 type collectionGate struct {
 	step    string
 	entered chan workspaceflow.SaveInput

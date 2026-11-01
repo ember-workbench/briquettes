@@ -29,7 +29,7 @@ func TestUploadArtifactContract(t *testing.T) {
 	require.Equal(t, first, repeated)
 	reader, err := store.Open(context.Background(), "job", first)
 	require.NoError(t, err)
-	defer reader.Close()
+	defer func(close func() error) { _ = close() }(reader.Close) // Best-effort cleanup.
 	downloaded, err := io.ReadAll(reader)
 	require.NoError(t, err)
 	require.Equal(t, original, downloaded)
@@ -45,7 +45,9 @@ func TestUploadArtifactContract(t *testing.T) {
 		req.Header.Set("Content-Type", tc.media)
 		response, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
-		response.Body.Close()
+		if err := response.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
 		require.Equal(t, tc.status, response.StatusCode)
 	}
 }

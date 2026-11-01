@@ -42,7 +42,7 @@ func TestSessionKeepsOnlySemanticHistory(t *testing.T) {
 	root := t.TempDir()
 	box, err := OpenOutbox(filepath.Join(root, "outbox"), 64<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	factory := NewFactory(box, events.Model{Backend: "codex", CLIVersion: "0.162.1", SelectionPolicy: "explicit", RequestedModel: "test-model"}, nil)
 	prompt := string(bytes.Repeat([]byte("prompt"), 900000))
 	session, err := factory.Begin(ctx, SessionInput{Correlation: events.Correlation{ExecutionID: "job", WorkerID: "worker"}, Directory: root, Prompt: prompt, Schema: json.RawMessage(`{}`), Context: json.RawMessage(`{"unknown":9007199254740993}`)})
@@ -75,7 +75,9 @@ func TestSessionKeepsOnlySemanticHistory(t *testing.T) {
 		if staged {
 			body, err = io.ReadAll(reader)
 			require.NoError(t, err)
-			reader.Close()
+			if err := reader.Close(); err != nil {
+				t.Fatal(err)
+			}
 		} else {
 			body = *r.Body.Inline
 		}
@@ -180,7 +182,7 @@ func TestContainerOutputDuringDeliveryFailure(t *testing.T) {
 	root := t.TempDir()
 	box, err := OpenOutbox(filepath.Join(root, "outbox"), 1<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	session, err := NewFactory(box, events.Model{Backend: "mock"}, nil).Begin(context.Background(), SessionInput{Correlation: events.Correlation{ExecutionID: "job"}, Directory: root, Prompt: "task", Schema: json.RawMessage(`{}`)})
 	require.NoError(t, err)
 	box.capacity = box.used

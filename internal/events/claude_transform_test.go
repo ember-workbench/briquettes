@@ -13,7 +13,7 @@ import (
 func TestClaudeCanonicalMessagesToolsAndAuthoritativeUsage(t *testing.T) {
 	file, err := os.Open("testdata/claude-2.1.287.jsonl")
 	require.NoError(t, err)
-	defer file.Close()
+	defer func(close func() error) { _ = close() }(file.Close) // Best-effort cleanup.
 	scan := bufio.NewScanner(file)
 	transformer := ClaudeTransformer{}
 	record := Record{Format: "claude.stream-json", FormatVersion: "2.1.287"}

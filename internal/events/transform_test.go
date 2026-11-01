@@ -13,7 +13,7 @@ import (
 func TestPinnedCodexEventsNormalizeWithoutLosingProviderData(t *testing.T) {
 	file, err := os.Open("testdata/codex-0.162.1.jsonl")
 	require.NoError(t, err)
-	defer file.Close()
+	defer func(close func() error) { _ = close() }(file.Close) // Best-effort cleanup.
 	want := [][]string{{"thread.started"}, {"turn.started"}, {"command.started"}, {"command.completed"}, {"files.completed"}, {"tool.completed"}, {"message.completed"}, {"turn.completed", "usage.reported"}, {"turn.failed"}, {"error"}}
 	scanner := bufio.NewScanner(file)
 	index := 0

@@ -70,9 +70,9 @@ func (c *Client) commit(ctx context.Context, input CommitInput, lease *workspace
 			if err != nil {
 				return result, err
 			}
-			defer os.Remove(message.Name())
+			defer func(path string) { _ = os.Remove(path) }(message.Name()) // Best-effort temporary-file cleanup.
 			if _, err := message.WriteString(input.CommitMessage); err != nil {
-				message.Close()
+				_ = message.Close() // Best-effort cleanup after an earlier failure.
 				return result, err
 			}
 			if err := message.Close(); err != nil {

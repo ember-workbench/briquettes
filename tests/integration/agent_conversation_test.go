@@ -194,7 +194,7 @@ func TestResumedAttemptsHaveSeparateCaptureSessions(t *testing.T) {
 	ids := []string{}
 	for _, record := range records {
 		if record.Format == "session.started" {
-			ids = append(ids, record.Correlation.SessionID)
+			ids = append(ids, record.SessionID)
 		}
 	}
 	require.Len(t, ids, 2)

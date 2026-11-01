@@ -160,7 +160,9 @@ func TestSubmitClientDoesNotFollowRedirectsOrSendToOtherOrigins(t *testing.T) {
 	require.NoError(t, err)
 	response, err := client.http.Get(server.URL)
 	require.NoError(t, err)
-	response.Body.Close()
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.Equal(t, 302, response.StatusCode)
 	require.Zero(t, foreignCalls)
 	_, err = client.http.Get(foreign.URL)

@@ -35,28 +35,28 @@ func optionalInt(value int) *int64 {
 func FromRecord(input wire.SourceRecord) (events.Record, error) {
 	result := events.Record{
 		EnvelopeVersion:     int(input.EnvelopeVersion),
-		ID:                  input.Id,
+		ID:                  input.ID,
 		Source:              string(input.Source),
 		Format:              input.Format,
 		FormatVersion:       input.FormatVersion,
 		CapturedAt:          input.CapturedAt,
 		Sequence:            input.Sequence,
 		Stream:              string(valueOf(input.Stream)),
-		ExecutionID:         input.ExecutionId,
-		TemporalExecutionID: valueOf(input.TemporalExecutionId),
-		AttemptID:           valueOf(input.AttemptId),
-		SessionID:           valueOf(input.SessionId),
-		StepID:              valueOf(input.StepId),
+		ExecutionID:         input.ExecutionID,
+		TemporalExecutionID: valueOf(input.TemporalExecutionID),
+		AttemptID:           valueOf(input.AttemptID),
+		SessionID:           valueOf(input.SessionID),
+		StepID:              valueOf(input.StepID),
 		Visit:               int(valueOf(input.Visit)),
-		WorkerID:            valueOf(input.WorkerId),
+		WorkerID:            valueOf(input.WorkerID),
 		WorkerRevision:      valueOf(input.WorkerRevision),
-		TraceID:             valueOf(input.TraceId),
-		SpanID:              valueOf(input.SpanId),
+		TraceID:             valueOf(input.TraceID),
+		SpanID:              valueOf(input.SpanID),
 		Body:                events.Body{Inline: input.Body.Inline, Size: input.Body.Size},
 	}
 	if input.Body.Artifact != nil {
 		a := input.Body.Artifact
-		result.Body.Artifact = &artifact.Ref{ID: a.Id, Digest: a.Digest, MediaType: a.MediaType}
+		result.Body.Artifact = &artifact.Ref{ID: a.ID, Digest: a.Digest, MediaType: a.MediaType}
 	}
 
 	if input.Temporal != nil {
@@ -83,22 +83,22 @@ func ToTemporal(input *events.TemporalReference) *wire.TemporalReference {
 func ToRecord(input events.Record) wire.SourceRecord {
 	result := wire.SourceRecord{
 		EnvelopeVersion:     wire.SourceRecordEnvelopeVersion(input.EnvelopeVersion),
-		Id:                  input.ID,
+		ID:                  input.ID,
 		Source:              wire.SourceRecordSource(input.Source),
 		Format:              input.Format,
 		FormatVersion:       input.FormatVersion,
 		CapturedAt:          input.CapturedAt,
 		Sequence:            input.Sequence,
-		ExecutionId:         input.ExecutionID,
-		TemporalExecutionId: optionalString(input.TemporalExecutionID),
-		AttemptId:           optionalString(input.AttemptID),
-		SessionId:           optionalString(input.SessionID),
-		StepId:              optionalString(input.StepID),
+		ExecutionID:         input.ExecutionID,
+		TemporalExecutionID: optionalString(input.TemporalExecutionID),
+		AttemptID:           optionalString(input.AttemptID),
+		SessionID:           optionalString(input.SessionID),
+		StepID:              optionalString(input.StepID),
 		Visit:               optionalInt(input.Visit),
-		WorkerId:            optionalString(input.WorkerID),
+		WorkerID:            optionalString(input.WorkerID),
 		WorkerRevision:      optionalString(input.WorkerRevision),
-		TraceId:             optionalString(input.TraceID),
-		SpanId:              optionalString(input.SpanID),
+		TraceID:             optionalString(input.TraceID),
+		SpanID:              optionalString(input.SpanID),
 		Temporal:            ToTemporal(input.Temporal),
 		Body:                wire.SourceBody{Inline: input.Body.Inline, Size: input.Body.Size},
 	}
@@ -108,7 +108,7 @@ func ToRecord(input events.Record) wire.SourceRecord {
 	}
 	if input.Body.Artifact != nil {
 		a := input.Body.Artifact
-		result.Body.Artifact = &wire.ArtifactReference{Id: a.ID, Digest: a.Digest, MediaType: a.MediaType}
+		result.Body.Artifact = &wire.ArtifactReference{ID: a.ID, Digest: a.Digest, MediaType: a.MediaType}
 	}
 	return result
 }

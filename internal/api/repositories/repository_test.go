@@ -70,7 +70,10 @@ func TestPublicationSerializesCommitOrder(t *testing.T) {
 	require.NoError(t, repo.Ingest(ctx, []events.Record{source("one"), source("two")}))
 	first, err := pool.Begin(ctx)
 	require.NoError(t, err)
-	defer first.Rollback(ctx)
+	defer func() {
+		// Rollback is best-effort after commit or an earlier operation failure.
+		_ = first.Rollback(ctx)
+	}()
 	var value int64
 	require.NoError(t, first.QueryRow(ctx, "UPDATE event_publication SET value=value+1 WHERE singleton RETURNING value").Scan(&value))
 	started, done := make(chan struct{}), make(chan error, 1)

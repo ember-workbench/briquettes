@@ -23,7 +23,7 @@ func TestAgentCaptureAcceptsDurableAnswerAndReceiptRecoveryCreatesNoSession(t *t
 	a.Agent.Executor = &agent.Executor{Harness: briquettes}
 	box, err := capture.OpenOutbox(t.TempDir(), 1048576)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	a.Agent.Capture = capture.NewFactory(box, events.Model{Backend: "mock", SelectionPolicy: "unknown"}, nil)
 	report := Input{Invocation: input.Invocation, AgentContext: input.AgentContext, Workspace: input.Workspace}
 
@@ -57,7 +57,7 @@ func TestAgentDoesNotLaunchWhenInitialCaptureCannotPersist(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	box, err := capture.OpenOutbox(t.TempDir(), 1)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	a.Agent.Capture = capture.NewFactory(box, events.Model{Backend: "mock", SelectionPolicy: "unknown"}, nil)
 	report := Input{Invocation: input.Invocation, AgentContext: input.AgentContext, Workspace: input.Workspace}
 
@@ -70,7 +70,7 @@ func TestActivityPassesRuntimeToHarnessAndCapture(t *testing.T) {
 	a, fake, input := agentFixture(t)
 	box, err := capture.OpenOutbox(t.TempDir(), 1048576)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	a.Agent.Capture = capture.NewFactory(box, events.Model{Backend: "codex", RequestedModel: "process-default"}, nil)
 	input.Runtime = &agentconfig.Runtime{Harness: "codex", Model: "frozen", ReasoningEffort: "high", Provider: agentconfig.Provider{URL: "https://gateway.example/v1", APIKeyEnv: "MODEL_KEY"}, MCPServers: map[string]agentconfig.MCPServer{"trollee": {URL: "https://gateway.example/mcp", Tools: []string{"ListIssues"}}}}
 	report := Input{Invocation: input.Invocation, AgentContext: input.AgentContext, Workspace: input.Workspace}

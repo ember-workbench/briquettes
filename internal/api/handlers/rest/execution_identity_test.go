@@ -75,8 +75,8 @@ func TestBrowserOutputUsesStoredVisitIdentityWithoutProviderMetadata(t *testing.
 	wireEvent := toWireEvent(event)
 	wireSource := toWireOutputSource(source)
 
-	require.Equal(t, "opaque-stored", *wireEvent.VisitId)
-	require.Equal(t, "opaque-stored", *wireSource.VisitId)
+	require.Equal(t, "opaque-stored", *wireEvent.VisitID)
+	require.Equal(t, "opaque-stored", *wireSource.VisitID)
 }
 
 func TestBrowserOutputDoesNotReconstructMissingVisitRelationships(t *testing.T) {
@@ -90,6 +90,6 @@ func TestBrowserOutputDoesNotReconstructMissingVisitRelationships(t *testing.T) 
 	wireEvent := toWireEvent(event)
 	wireSource := toWireOutputSource(source)
 
-	require.Nil(t, wireEvent.VisitId)
-	require.Nil(t, wireSource.VisitId)
+	require.Nil(t, wireEvent.VisitID)
+	require.Nil(t, wireSource.VisitID)
 }

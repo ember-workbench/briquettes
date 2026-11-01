@@ -111,9 +111,10 @@ func validateNativeHistory(ctx context.Context, home, backend, id string) error 
 		return err
 	}
 	directory := codexHistoryDirectory
-	if backend == BackendClaude {
+	switch backend {
+	case BackendClaude:
 		directory = claudeHistoryDirectory
-	} else if backend == BackendMock {
+	case BackendMock:
 		directory = mockHistoryDirectory
 	}
 	root := filepath.Join(home, directory)

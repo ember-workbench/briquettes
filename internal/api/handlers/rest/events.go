@@ -71,12 +71,12 @@ func (s *restServer) GetExecutionEvents(ctx context.Context, request wire.GetExe
 	if s.config.Events == nil || s.config.Events.Queries == nil {
 		return unavailableEvents(), nil
 	}
-	ctx = executionLogContext(ctx, request.Id)
+	ctx = executionLogContext(ctx, request.ID)
 	cursor, err := events.ParseCursor(valueOf(request.Params.Cursor))
 	if err != nil {
 		return eventFailureFor(ctx, err), nil
 	}
-	filter := events.Filter{ExecutionID: request.Id, After: cursor, Limit: valueOf(request.Params.Limit), SessionID: valueOf(request.Params.SessionId), AttemptID: valueOf(request.Params.AttemptId), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
+	filter := events.Filter{ExecutionID: request.ID, After: cursor, Limit: valueOf(request.Params.Limit), SessionID: valueOf(request.Params.SessionID), AttemptID: valueOf(request.Params.AttemptID), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
 	page, err := s.config.Events.Queries.Output(ctx, filter)
 	if err != nil {
 		return eventFailureFor(ctx, err), nil
@@ -89,7 +89,7 @@ func (s *restServer) StreamExecutionEvents(ctx context.Context, request wire.Str
 	if s.config.Events == nil || s.config.Events.Queries == nil {
 		return unavailableEvents(), nil
 	}
-	ctx = executionLogContext(ctx, request.Id)
+	ctx = executionLogContext(ctx, request.ID)
 	cursor := valueOf(request.Params.Cursor)
 	if request.Params.LastEventID != nil {
 		cursor = *request.Params.LastEventID
@@ -98,7 +98,7 @@ func (s *restServer) StreamExecutionEvents(ctx context.Context, request wire.Str
 	if err != nil {
 		return eventFailureFor(ctx, err), nil
 	}
-	filter := events.Filter{ExecutionID: request.Id, After: after, Limit: events.DefaultPageSize, SessionID: valueOf(request.Params.SessionId), AttemptID: valueOf(request.Params.AttemptId), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
+	filter := events.Filter{ExecutionID: request.ID, After: after, Limit: events.DefaultPageSize, SessionID: valueOf(request.Params.SessionID), AttemptID: valueOf(request.Params.AttemptID), Source: valueOf(request.Params.Source), Type: valueOf(request.Params.Type), IncludeRaw: valueOf(request.Params.IncludeRaw)}
 	page, err := s.config.Events.Queries.Output(ctx, filter)
 	if err != nil {
 		return eventFailureFor(ctx, err), nil
@@ -114,8 +114,8 @@ func (s *restServer) GetExecutionDetail(ctx context.Context, request wire.GetExe
 	if s.config.Executions == nil {
 		return unavailableEvents(), nil
 	}
-	ctx = executionLogContext(ctx, request.Id)
-	result, err := s.config.Executions.State(ctx, request.Id)
+	ctx = executionLogContext(ctx, request.ID)
+	result, err := s.config.Executions.State(ctx, request.ID)
 	if err != nil {
 		return eventFailureFor(ctx, err), nil
 	}
@@ -127,8 +127,8 @@ func (s *restServer) GetSourceRecord(ctx context.Context, request wire.GetSource
 	if s.config.Events == nil || s.config.Events.Queries == nil {
 		return unavailableEvents(), nil
 	}
-	ctx = executionLogContext(ctx, request.Id)
-	result, err := s.config.Events.Queries.OutputRecord(ctx, request.Id, request.Record)
+	ctx = executionLogContext(ctx, request.ID)
+	result, err := s.config.Events.Queries.OutputRecord(ctx, request.ID, request.Record)
 	if err != nil {
 		return eventFailureFor(ctx, err), nil
 	}

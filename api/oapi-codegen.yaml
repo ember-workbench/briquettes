@@ -8,3 +8,4 @@ generate:
   client: true
 output-options:
   skip-prune: true
+  name-normalizer: ToCamelCaseWithInitialisms

@@ -17,7 +17,10 @@ func (r *Repository) Ingest(ctx context.Context, records []events.Record) error 
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx)
+	defer func() {
+		// Rollback is best-effort after commit or an earlier operation failure.
+		_ = tx.Rollback(ctx)
+	}()
 	if err := ingest(ctx, tx, records); err != nil {
 		return err
 	}

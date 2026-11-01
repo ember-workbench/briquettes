@@ -25,7 +25,7 @@ func (m *Manager) save(ctx context.Context, input workspaceflow.SaveInput) (work
 	if err != nil {
 		return ref, err
 	}
-	defer lock.Close()
+	defer func(close func() error) { _ = close() }(lock.Close) // Best-effort cleanup.
 	if err := m.checkPath(destination); err != nil {
 		return ref, err
 	}

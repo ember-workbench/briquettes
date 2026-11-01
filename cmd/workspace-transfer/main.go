@@ -40,7 +40,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer func(close func() error) { _ = close() }(lock.Close) // Best-effort cleanup.
 	command := exec.CommandContext(ctx, restrictedRsync, root)
 	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return process.Run(ctx, command)

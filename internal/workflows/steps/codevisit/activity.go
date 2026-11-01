@@ -63,7 +63,7 @@ func (a *Activities) Checkout(ctx context.Context, input CheckoutInput) (Checkou
 	if err != nil {
 		return result, err
 	}
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	digest, err := artifact.InputDigest(input)
 	if err != nil {
 		return result, err
@@ -82,7 +82,7 @@ func (a *Activities) Checkout(ctx context.Context, input CheckoutInput) (Checkou
 		if err != nil {
 			return result, err
 		}
-		defer source.Close()
+		defer func(close func() error) { _ = close() }(source.Close) // Best-effort cleanup.
 	}
 	result, err = a.Client.prepare(ctx, input, digest, lease, source)
 	if err != nil {
@@ -101,7 +101,7 @@ func (a *Activities) Commit(ctx context.Context, input CommitInput) (CommitResul
 	if err != nil {
 		return result, err
 	}
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	if _, err := readState(lease.Path()); err != nil {
 		return result, err
 	}
@@ -131,7 +131,7 @@ func (a *Activities) Push(ctx context.Context, input PushInput) (PushResult, err
 	if err != nil {
 		return result, err
 	}
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	if _, err := a.Client.CurrentCandidate(ctx, lease); err != nil {
 		return result, activityError(err)
 	}

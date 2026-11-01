@@ -75,8 +75,8 @@ func (s *Store) Put(ctx context.Context, executionID, mediaType string, source i
 	if err != nil {
 		return ref, err
 	}
-	defer os.Remove(f.Name())
-	defer f.Close()
+	defer func(path string) { _ = os.Remove(path) }(f.Name()) // Best-effort temporary-file cleanup.
+	defer func(close func() error) { _ = close() }(f.Close)   // Best-effort cleanup.
 	hash := sha256.New()
 	if _, err := io.Copy(io.MultiWriter(f, hash), contextReader{ctx, source}); err != nil {
 		return ref, err
@@ -126,15 +126,15 @@ func (s *Store) Open(ctx context.Context, executionID string, ref Ref) (io.ReadC
 	}
 	hash := sha256.New()
 	if _, err := io.Copy(hash, contextReader{ctx, f}); err != nil {
-		f.Close()
+		_ = f.Close() // Best-effort cleanup after an earlier failure.
 		return nil, err
 	}
 	if hex.EncodeToString(hash.Sum(nil)) != ref.Digest {
-		f.Close()
+		_ = f.Close() // Best-effort cleanup after an earlier failure.
 		return nil, fmt.Errorf("%w: digest mismatch", ErrIntegrity)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		f.Close()
+		_ = f.Close() // Best-effort cleanup after an earlier failure.
 		return nil, err
 	}
 	return &contextReadCloser{contextReader: contextReader{ctx, f}, Closer: f}, nil
@@ -167,8 +167,8 @@ func writeAtomic(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	defer f.Close()
+	defer func(path string) { _ = os.Remove(path) }(f.Name()) // Best-effort temporary-file cleanup.
+	defer func(close func() error) { _ = close() }(f.Close)   // Best-effort cleanup.
 	if _, err := f.Write(data); err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func writeAtomic(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	defer parent.Close()
+	defer func(close func() error) { _ = close() }(parent.Close) // Best-effort cleanup.
 	return parent.Sync()
 }
 

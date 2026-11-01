@@ -49,8 +49,8 @@ func saveJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
-	defer f.Close()
+	defer func(path string) { _ = os.Remove(path) }(f.Name()) // Best-effort temporary-file cleanup.
+	defer func(close func() error) { _ = close() }(f.Close)   // Best-effort cleanup.
 	if _, err := f.Write(data); err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func saveJSON(path string, value any) error {
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
+	defer func(close func() error) { _ = close() }(dir.Close) // Best-effort cleanup.
 	return dir.Sync()
 }
 

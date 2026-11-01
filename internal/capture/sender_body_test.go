@@ -47,7 +47,9 @@ func (p *deliveryProbe) Ingest(ctx context.Context, records []events.Record) ([]
 			if err != nil {
 				return nil, err
 			}
-			reader.Close()
+			if err := reader.Close(); err != nil {
+				return nil, err
+			}
 		}
 		p.originals[record.ID] = record
 		ids = append(ids, record.ID)
@@ -111,7 +113,11 @@ func TestSenderUploadFailureRetainsBody(t *testing.T) {
 		reader, staged, err := box.OpenBody(context.Background(), "body")
 		require.NoError(t, err)
 		require.True(t, staged)
-		reader.Close()
-		box.Close()
+		if err := reader.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := box.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

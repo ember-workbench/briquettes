@@ -27,7 +27,7 @@ func TestOutboxBodyRecovery(t *testing.T) {
 			require.NoError(t, box.Close())
 			box, err = OpenOutbox(root, 32<<20)
 			require.NoError(t, err)
-			defer box.Close()
+			defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 			records, err := box.Pending(ctx, 128, 8<<20)
 			require.NoError(t, err)
 			require.Len(t, records, 1)
@@ -49,7 +49,7 @@ func TestOutboxBodyQuota(t *testing.T) {
 	ctx := context.Background()
 	box, err := OpenOutbox(t.TempDir(), 6<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	record := outboxRecord("body", 1)
 	record.Body = events.Body{}
 	require.ErrorIs(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 8<<20), 8<<20), ErrCapacity)
@@ -68,7 +68,7 @@ func TestOutboxBodyAcknowledgement(t *testing.T) {
 	root := t.TempDir()
 	box, err := OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	record := outboxRecord("body", 1)
 	record.Body = events.Body{}
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
@@ -90,7 +90,7 @@ func TestOutboxLegacyRecovery(t *testing.T) {
 	require.NoError(t, box.Close())
 	box, err = OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	records, err := box.Pending(context.Background(), 128, 8<<20)
 	require.NoError(t, err)
 	require.Equal(t, []events.Record{record}, records)
@@ -115,7 +115,7 @@ func TestOutboxMissingBodyIsQuarantinedAndCountedOnce(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(bundles[0], "body.data")))
 	box, err = OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	records, err := box.Pending(ctx, 128, 8<<20)
 	require.NoError(t, err)
 	require.Empty(t, records)
@@ -128,7 +128,7 @@ func TestOutboxBodyCancellationAndConflict(t *testing.T) {
 	ctx := context.Background()
 	box, err := OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	record := outboxRecord("body", 1)
 	record.Body = events.Body{}
 	canceled, cancel := context.WithCancel(ctx)
@@ -147,7 +147,7 @@ func TestOutboxAcknowledgedBundleCleanupRecovers(t *testing.T) {
 	root := t.TempDir()
 	box, err := OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	record := outboxRecord("acked", 1)
 	record.Body = events.Body{}
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
@@ -172,7 +172,7 @@ func TestOutboxAcknowledgedBundleCleanupRecovers(t *testing.T) {
 	require.NoError(t, box.Close())
 	box, err = OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	records, err = box.Pending(ctx, 128, 8<<20)
 	require.NoError(t, err)
 	require.Len(t, records, 1)
@@ -191,7 +191,7 @@ func TestOutboxMissingManifestQuarantinesAtStartup(t *testing.T) {
 	require.NoError(t, os.Remove(path))
 	box, err = OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	records, err := box.Pending(ctx, 128, 8<<20)
 	require.NoError(t, err)
 	require.Len(t, records, 1)
@@ -206,7 +206,7 @@ func TestOutboxLiveBodyCorruptionDoesNotBlockDelivery(t *testing.T) {
 	root := t.TempDir()
 	box, err := OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	record := outboxRecord("broken", 1)
 	record.Body = events.Body{}
 	require.NoError(t, box.AppendContent(ctx, record, "application/json", io.LimitReader(zeroBody{}, 5<<20), 5<<20))
@@ -236,7 +236,7 @@ func TestOutboxInlinePublicationTracksRenameBeforeSyncFailure(t *testing.T) {
 	root := t.TempDir()
 	box, err := OpenOutbox(root, 32<<20)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	pending := filepath.Join(root, "pending")
 	require.NoError(t, os.Chmod(pending, 0300))
 	t.Cleanup(func() { _ = os.Chmod(pending, 0700) })

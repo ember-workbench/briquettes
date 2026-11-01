@@ -48,6 +48,6 @@ func readConfig(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func(close func() error) { _ = close() }(f.Close) // Best-effort cleanup.
 	return io.ReadAll(io.LimitReader(f, definition.MaxFileSize+1))
 }

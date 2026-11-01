@@ -31,7 +31,9 @@ func (f *fakeHarness) Run(_ context.Context, r harness.Request) (string, error) 
 		f.seen = map[string]bool{}
 	}
 	f.seen[r.Repo] = true
-	os.WriteFile(filepath.Join(r.Repo, "partial.txt"), []byte("unfinished"), 0600)
+	if err := os.WriteFile(filepath.Join(r.Repo, "partial.txt"), []byte("unfinished"), 0600); err != nil {
+		return "", err
+	}
 
 	if f.fail {
 		f.fail = false

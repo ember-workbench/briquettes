@@ -37,7 +37,9 @@ func fixture(t *testing.T) (*Activities, string) {
 	testGit(t, root, "init", "--bare", "--initial-branch=main", remote)
 	seed := filepath.Join(root, "seed")
 	testGit(t, root, "init", "--initial-branch=main", seed)
-	os.WriteFile(filepath.Join(seed, "code.txt"), []byte("baseline"), 0644)
+	if err := os.WriteFile(filepath.Join(seed, "code.txt"), []byte("baseline"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	testGit(t, seed, "add", ".")
 	testGit(t, seed, "commit", "-m", "baseline")
 	testGit(t, seed, "push", remote, "main")
@@ -90,7 +92,7 @@ func changeWorkspace(t *testing.T, a *Activities) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	if err := os.WriteFile(filepath.Join(lease.Path(), "code.txt"), []byte("implemented"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +107,7 @@ func TestBranchCheckoutPreservesPartialWork(t *testing.T) {
 		t.Fatal("baseline changed")
 	}
 	lease, _ := a.Workspaces.Acquire(context.Background(), first.Workspace)
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	data, _ := os.ReadFile(filepath.Join(lease.Path(), "code.txt"))
 	if string(data) != "implemented" {
 		t.Fatal("partial work overwritten")
@@ -131,14 +133,16 @@ func TestCommitLostReply(t *testing.T) {
 		t.Fatal("retry created another commit")
 	}
 	lease, _ := a.Workspaces.Acquire(ctx, testWorkspace("implement"))
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	if got := testGit(t, lease.Path(), "log", "-1", "--format=%B"); got != input.CommitMessage {
 		t.Fatalf("message changed: %q", got)
 	}
 	if got := testGit(t, lease.Path(), "rev-list", "--count", first.Candidate.BaseCommit+"..HEAD"); got != "1" {
 		t.Fatal("extra commits:", got)
 	}
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	input.CommitMessage = "different"
 	if _, err := a.Commit(ctx, input); err == nil {
 		t.Fatal("changed message reused invocation")
@@ -203,7 +207,7 @@ func TestGitRecoveryRecordFormats(t *testing.T) {
 	require.NoError(t, err)
 	lease, err := a.Workspaces.Acquire(context.Background(), out.Workspace)
 	require.NoError(t, err)
-	defer lease.Close()
+	defer func(close func() error) { _ = close() }(lease.Close) // Best-effort cleanup.
 	for name, keys := range map[string][]string{
 		filepath.Join("preparations", "checkout-coder", "1", "initialization.json"): {"input_digest", "source", "state", "initialized"},
 		"prepared-source.json": {"repository", "base_commit", "commit", "working_branch"},
@@ -312,7 +316,9 @@ func TestPreparedCommitSurvivesRetryFromParentAndGarbageCollection(t *testing.T)
 	testGit(t, repo, "update-ref", "refs/heads/"+first.Candidate.WorkingBranch, first.Candidate.BaseCommit)
 	testGit(t, repo, "reflog", "expire", "--expire=now", "--all")
 	testGit(t, repo, "gc", "--prune=now")
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	// Commit identity must come from the saved object, not reconstructed environment.
 	a.Client.AuthorName = "Changed worker identity"
 	second, err := a.Commit(ctx, input)
@@ -343,7 +349,9 @@ func TestCommitRetryRejectsNewEditsWithoutErasingThem(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "code.txt"), []byte("unexpected edits"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.Commit(ctx, input); err == nil {
 		t.Fatal("retry silently accepted changed files")
 	}
@@ -379,7 +387,9 @@ func TestCommitRetryPreservesUnexpectedStagedChanges(t *testing.T) {
 	if err := os.WriteFile(file, []byte("implemented"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.Commit(ctx, input); err == nil {
 		t.Fatal("retry discarded staged changes")
 	}
@@ -412,7 +422,9 @@ func TestUnrecordedPreparedCommitDoesNotDuplicateWork(t *testing.T) {
 	if err := os.Remove(filepath.Join(filepath.Dir(repo), "intents", "standalone", invocation("commit").StepID+"-1.json")); err != nil {
 		t.Fatal(err)
 	}
-	lease.Close()
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
 	result, err := a.Commit(ctx, input)
 	if err != nil {
 		t.Fatal(err)

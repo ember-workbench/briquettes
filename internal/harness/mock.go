@@ -30,7 +30,7 @@ func runObservedMock(ctx context.Context, request Request, respond func(Request)
 		if err != nil {
 			return "", err
 		}
-		defer file.Close()
+		defer func(close func() error) { _ = close() }(file.Close) // Best-effort cleanup.
 		header, err := json.Marshal(map[string]string{"type": nativeThreadStarted, "thread_id": id})
 		if err != nil {
 			return "", err

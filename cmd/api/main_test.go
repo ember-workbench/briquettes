@@ -16,7 +16,7 @@ func TestServerCancellationWaitsForActiveHandlerCleanup(t *testing.T) {
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer listener.Close()
+	defer func(close func() error) { _ = close() }(listener.Close) // Best-effort cleanup.
 	entered, canceled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }

@@ -46,8 +46,8 @@ func TestGeneratedIngestionCommitsOriginalsBeforeAcknowledging(t *testing.T) {
 	original := []byte{0xff, 0, 0x80, 10}
 	record := wire.SourceRecord{
 		EnvelopeVersion: 2,
-		Id:              "record",
-		ExecutionId:     "job",
+		ID:              "record",
+		ExecutionID:     "job",
 		Source:          wire.SourceRecordSource("worker"),
 		Format:          "output.chunk",
 		FormatVersion:   "1",
@@ -71,19 +71,19 @@ func TestGeneratedIngestionCommitsOriginalsBeforeAcknowledging(t *testing.T) {
 	ref, err := store.Put(ctx, "job", "application/octet-stream", strings.NewReader(artifactData))
 	require.NoError(t, err)
 	largeRecord := record
-	largeRecord.Id = "artifact"
+	largeRecord.ID = "artifact"
 	largeRecord.Sequence = 2
 	largeRecord.Body = wire.SourceBody{
 		Size:     4194305,
-		Artifact: &wire.ArtifactReference{Id: ref.ID, Digest: ref.Digest, MediaType: ref.MediaType},
+		Artifact: &wire.ArtifactReference{ID: ref.ID, Digest: ref.Digest, MediaType: ref.MediaType},
 	}
 	largeAck, err := client.IngestEventsWithResponse(ctx, wire.EventBatch{Events: []wire.SourceRecord{largeRecord}})
 	require.NoError(t, err)
 	require.Equal(t, 200, largeAck.StatusCode())
 	largeDetail, err := client.GetSourceRecordWithResponse(ctx, "job", "artifact")
 	require.NoError(t, err)
-	require.Equal(t, ref.ID, largeDetail.JSON200.Record.Body.Artifact.Id)
-	largeRecord.Id = "wrong-size"
+	require.Equal(t, ref.ID, largeDetail.JSON200.Record.Body.Artifact.ID)
+	largeRecord.ID = "wrong-size"
 	largeRecord.Body.Size = 9
 	wrongSize, err := client.IngestEventsWithResponse(ctx, wire.EventBatch{Events: []wire.SourceRecord{largeRecord}})
 	require.NoError(t, err)
@@ -98,7 +98,7 @@ func TestGeneratedIngestionCommitsOriginalsBeforeAcknowledging(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 409, conflict.StatusCode())
 	newRecord := record
-	newRecord.Id = "rollback"
+	newRecord.ID = "rollback"
 	batchConflict, err := client.IngestEventsWithResponse(ctx, wire.EventBatch{Events: []wire.SourceRecord{newRecord, changed}})
 	require.NoError(t, err)
 	require.Equal(t, 409, batchConflict.StatusCode())
@@ -139,8 +139,8 @@ func TestHistoryIngestionAuthorizationAndLimits(t *testing.T) {
 	inline := []byte("content")
 	record := wire.SourceRecord{
 		EnvelopeVersion: 2,
-		Id:              "record",
-		ExecutionId:     "job",
+		ID:              "record",
+		ExecutionID:     "job",
 		Source:          wire.SourceRecordSource("worker"),
 		Format:          "output.chunk",
 		FormatVersion:   "1",
@@ -155,7 +155,7 @@ func TestHistoryIngestionAuthorizationAndLimits(t *testing.T) {
 	batch := make([]wire.SourceRecord, 129)
 	for i := range batch {
 		batch[i] = record
-		batch[i].Id = fmt.Sprintf("record-%d", i)
+		batch[i].ID = fmt.Sprintf("record-%d", i)
 		batch[i].Sequence = int64(i + 1)
 	}
 	large, err := client.IngestEventsWithResponse(ctx, wire.EventBatch{Events: batch})

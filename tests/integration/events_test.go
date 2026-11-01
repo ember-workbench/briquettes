@@ -36,7 +36,7 @@ func queueDuringAPIOutage(t *testing.T, executionID string, afterStop func()) []
 		if err != nil {
 			return false
 		}
-		defer response.Body.Close()
+		defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 		return response.StatusCode == 200
 	}, 20*time.Second, 200*time.Millisecond)
 	return ids
@@ -56,7 +56,7 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 		return view.Execution.State == "completed" && view.ObservationStatus == "complete" && view.Processing.Pending == 0 && len(view.Sessions) >= 2
 	}, 60*time.Second, 250*time.Millisecond, "stored history must catch up after API restart")
 	require.Equal(t, "project", *view.Execution.Repository)
-	require.NotEmpty(t, view.Execution.PlanId)
+	require.NotEmpty(t, view.Execution.PlanID)
 	require.NotEmpty(t, view.Visits)
 	require.Zero(t, view.Processing.Failed)
 	for _, session := range view.Sessions {
@@ -68,23 +68,23 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 	}
 	visits := make(map[string]wire.StepVisit, len(view.Visits))
 	for _, visit := range view.Visits {
-		require.NotEmpty(t, visit.Id)
-		visits[visit.Id] = visit
+		require.NotEmpty(t, visit.ID)
+		visits[visit.ID] = visit
 	}
 	attempts := make(map[string]wire.ActivityAttempt, len(view.Attempts))
 	for _, attempt := range view.Attempts {
-		attempts[attempt.Id] = attempt
+		attempts[attempt.ID] = attempt
 	}
 	for _, session := range view.Sessions {
-		require.NotNil(t, session.AttemptId)
-		attempt, ok := attempts[*session.AttemptId]
+		require.NotNil(t, session.AttemptID)
+		attempt, ok := attempts[*session.AttemptID]
 		require.True(t, ok, "every captured session must have an attempt summary")
 		require.True(t, attempt.WorkerObserved)
-		require.NotNil(t, session.VisitId)
-		visit, ok := visits[*session.VisitId]
+		require.NotNil(t, session.VisitID)
+		visit, ok := visits[*session.VisitID]
 		require.True(t, ok, "every captured session must belong to an application visit")
 		require.Contains(t, []string{"agent.implement", "agent.review"}, visit.Operation)
-		require.Equal(t, session.VisitId, attempt.VisitId)
+		require.Equal(t, session.VisitID, attempt.VisitID)
 	}
 	retried := false
 	for _, attempt := range view.Attempts {
@@ -97,10 +97,10 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 		response, err := browserClient.GetSourceRecordWithResponse(ctx, executionID, id)
 		require.NoError(t, err)
 		require.Equal(t, 200, response.StatusCode())
-		require.Equal(t, id, response.JSON200.Record.Id)
+		require.Equal(t, id, response.JSON200.Record.ID)
 		require.NotContains(t, string(response.Body), "temporal")
-		require.NotNil(t, response.JSON200.Record.VisitId)
-		_, ok := visits[*response.JSON200.Record.VisitId]
+		require.NotNil(t, response.JSON200.Record.VisitID)
+		_, ok := visits[*response.JSON200.Record.VisitID]
 		require.True(t, ok, "original records must retain the same persisted application visit")
 	}
 	// Engine originals remain retained for backend collection but cannot be
@@ -132,8 +132,8 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 		require.Contains(t, []string{"worker", "codex", "claude"}, event.Source)
 		require.NotEqual(t, "output.chunk", event.Type)
 		require.NotEqual(t, "streams.completed", event.Type)
-		require.NotNil(t, event.VisitId)
-		_, ok := visits[*event.VisitId]
+		require.NotNil(t, event.VisitID)
+		_, ok := visits[*event.VisitID]
 		require.True(t, ok, "output must refer to a persisted application visit")
 	}
 	completedOperations := map[string]bool{}
@@ -141,8 +141,8 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 		if attempt.State != "completed" || attempt.Operation == nil {
 			continue
 		}
-		require.NotNil(t, attempt.VisitId)
-		visit, ok := visits[*attempt.VisitId]
+		require.NotNil(t, attempt.VisitID)
+		visit, ok := visits[*attempt.VisitID]
 		require.True(t, ok, "operation attempts must belong to application visits")
 		require.Equal(t, visit.Operation, *attempt.Operation)
 		completedOperations[*attempt.Operation] = true
@@ -155,7 +155,7 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 	defer cancel()
 	response, err := browserClient.StreamExecutionEvents(streamCtx, executionID, &wire.StreamExecutionEventsParams{LastEventID: &all[0].Cursor})
 	require.NoError(t, err)
-	defer response.Body.Close()
+	defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 	require.Equal(t, 200, response.StatusCode)
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(make([]byte, 4096), 131072)
@@ -175,7 +175,7 @@ func verifyCapturedHistory(t *testing.T, ctx context.Context, baseURL, execution
 		case "execution-state":
 			var state wire.ExecutionDetail
 			require.NoError(t, json.Unmarshal(data, &state))
-			require.Equal(t, executionID, state.Execution.ExecutionId)
+			require.Equal(t, executionID, state.Execution.ExecutionID)
 			require.Equal(t, "completed", state.Execution.State)
 			snapshot = true
 		case "agent-output":

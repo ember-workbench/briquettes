@@ -117,7 +117,7 @@ func (m *managedProofManager) target(ctx context.Context) (workspaceflow.Target,
 	if err != nil {
 		return workspaceflow.Target{}, err
 	}
-	defer os.RemoveAll(dir)
+	defer func(path string) { _ = os.RemoveAll(path) }(dir) // Best-effort temporary-file cleanup.
 	if err := managedProofRsync(ctx, m.endpoint, managedworkspace.SSHPort, managedworkspace.RuntimeFile, dir+"/", false); err != nil {
 		return workspaceflow.Target{}, err
 	}
@@ -169,7 +169,7 @@ func (m *managedProofManager) cleanup(ctx context.Context, input workspaceflow.C
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(empty)
+	defer func(path string) { _ = os.RemoveAll(path) }(empty) // Best-effort temporary-file cleanup.
 	inv := steps.Invocation{ExecutionID: input.Saved.ExecutionID}
 	return managedProofRsync(ctx, input.Target.Endpoint, managedworkspace.SSHPort, empty+"/", managedProofRemote(inv, input.Saved.Group), true)
 }
@@ -213,19 +213,18 @@ func (m *managedProofManager) interruptCopy(ctx context.Context, endpoint, sourc
 			return fmt.Errorf("slow rsync exited before fault injection: %w", err)
 		case <-ctx.Done():
 			cancel()
-			<-done
-			return ctx.Err()
+			return errors.Join(ctx.Err(), <-done)
 		case <-ticker.C:
 			dir := filepath.Join(destination, "workspaces", "working", "workspace")
 			entries, _ := os.ReadDir(dir)
 			for _, entry := range entries {
 				if strings.HasPrefix(entry.Name(), "."+managedProofLargeFile+".") {
 					cancel()
-					<-done
+					transferErr := <-done
 					m.partialInterrupted.Store(true)
 					// This injected transport failure is retryable; the activity's
 					// own context was not canceled.
-					return errors.New("injected interruption during rsync transfer")
+					return fmt.Errorf("injected interruption during rsync transfer: %v", transferErr)
 				}
 			}
 		}

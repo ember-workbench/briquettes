@@ -17,11 +17,13 @@ func TestConfiguredRepositoryWithoutExecutions(t *testing.T) {
 	require.NoError(t, err)
 	var catalog wire.RepositoryPage
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&catalog))
-	response.Body.Close()
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.Equal(t, http.StatusOK, response.StatusCode)
 	found := false
 	for _, repository := range catalog.Items {
-		if repository.Id == "unused" {
+		if repository.ID == "unused" {
 			found = true
 			require.Equal(t, []string{"maintenance"}, repository.Workflows)
 		}
@@ -31,10 +33,14 @@ func TestConfiguredRepositoryWithoutExecutions(t *testing.T) {
 	require.NoError(t, err)
 	var jobs wire.ExecutionPage
 	require.NoError(t, json.NewDecoder(response.Body).Decode(&jobs))
-	response.Body.Close()
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.Empty(t, jobs.Items)
 	response, err = http.Post(base+"/api/events", "application/json", nil)
 	require.NoError(t, err)
-	response.Body.Close()
+	if err := response.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
 	require.Equal(t, http.StatusUnauthorized, response.StatusCode, "history intake stays protected")
 }

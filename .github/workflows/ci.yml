@@ -55,22 +55,29 @@ jobs:
         if: steps.changes.outputs.run_ci == 'false'
         run: echo 'Only docs/ changed. Tests and image builds are not needed.' >> "$GITHUB_STEP_SUMMARY"
 
-  quality:
+  checks:
     needs: changes
     if: needs.changes.outputs.run_ci == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: true
+      matrix:
+        check: [quality, test, race, integration]
     env:
-      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-quality
+      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.check }}
+      CI_CHECK: ${{ matrix.check }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-go@v6
+        if: matrix.check == 'quality'
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
       - name: Check formatting
+        if: matrix.check == 'quality'
         run: |
           files="$(gofmt -l api cmd internal pkg tests/integration)"
           if [ -n "$files" ]; then
@@ -78,6 +85,7 @@ jobs:
             exit 1
           fi
       - name: Verify generated REST contract
+        if: matrix.check == 'quality'
         run: |
           go generate ./api
           if [ -n "$(git status --porcelain -- api pkg/factoryapi)" ]; then
@@ -87,40 +95,30 @@ jobs:
             exit 1
           fi
       - uses: actions/setup-node@v4
+        if: matrix.check == 'quality'
         with:
           node-version: '22'
       - name: Verify dashboard state
+        if: matrix.check == 'quality'
         run: node --test internal/api/dashboard/*.test.mjs
       - name: Verify generated dashboard icons
+        if: matrix.check == 'quality'
         run: |
           npm --prefix internal/api/dashboard/artwork ci --ignore-scripts
           npm --prefix internal/api/dashboard/artwork run check
 
-      - name: Run Go vet
-        run: scripts/ci-go.sh vet
-      - name: Clean Go vet resources
-        if: always()
-        run: scripts/ci-go.sh cleanup
-
-  checks:
-    needs: [changes, quality]
-    if: needs.changes.outputs.run_ci == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: true
-      matrix:
-        check: [test, race, integration]
-    env:
-      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.check }}
-      CI_CHECK: ${{ matrix.check }}
-    steps:
-      - uses: actions/checkout@v5
+      - name: Run Go lint
+        if: matrix.check == 'quality'
+        uses: golangci/golangci-lint-action@v9
+        env:
+          GOMEMLIMIT: 768MiB
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          version: v2.15.0
+          args: ./...
       - uses: docker/setup-compose-action@v2
         if: matrix.check == 'integration'
       - name: Run ${{ matrix.check }} checks
+        if: matrix.check != 'quality'
         shell: bash
         run: |
           if [[ "$CI_CHECK" == integration ]]; then
@@ -134,7 +132,7 @@ jobs:
             scripts/ci-go.sh "$CI_CHECK"
           fi
       - name: Clean resources after cancellation or failure
-        if: always()
+        if: always() && matrix.check != 'quality'
         shell: bash
         run: |
           if [[ "$CI_CHECK" == integration ]]; then
@@ -145,7 +143,7 @@ jobs:
 
   # Keep the existing required check name and reject failed/cancelled branches.
   test:
-    needs: [changes, quality, checks]
+    needs: [changes, checks]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -156,7 +154,6 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           RUN_CI: ${{ needs.changes.outputs.run_ci }}
-          QUALITY_RESULT: ${{ needs.quality.result }}
           CHECKS_RESULT: ${{ needs.checks.result }}
         run: |
           set -euo pipefail
@@ -171,12 +168,10 @@ jobs:
               echo 'Change detection did not select a valid CI mode.' >&2
               exit 1
             fi
-            for result in "$QUALITY_RESULT" "$CHECKS_RESULT"; do
-              if [[ "$result" != success ]]; then
-                echo "A required CI branch did not pass: $result" >&2
-                exit 1
-              fi
-            done
+            if [[ "$CHECKS_RESULT" != success ]]; then
+              echo "Required CI checks did not pass: $CHECKS_RESULT" >&2
+              exit 1
+            fi
           fi
 
   image:

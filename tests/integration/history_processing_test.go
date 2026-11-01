@@ -43,7 +43,7 @@ func TestOversizedSemanticBodyRemainsDownloadable(t *testing.T) {
 	require.Equal(t, &ref, detail.Record.Body.Artifact)
 	reader, err := store.Open(ctx, "job", ref)
 	require.NoError(t, err)
-	defer reader.Close()
+	defer func(close func() error) { _ = close() }(reader.Close) // Best-effort cleanup.
 	size, err := io.Copy(io.Discard, reader)
 	require.NoError(t, err)
 	require.Equal(t, int64(16777217), size)

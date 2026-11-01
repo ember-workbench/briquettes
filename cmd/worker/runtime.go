@@ -40,7 +40,7 @@ func initializeRuntime(ctx context.Context, c *configuration) error {
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer func(close func() error) { _ = close() }(lock.Close) // Best-effort cleanup.
 	data, err := json.Marshal(runtime)
 	if err != nil {
 		return err
@@ -49,13 +49,13 @@ func initializeRuntime(ctx context.Context, c *configuration) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(file.Name())
+	defer func(path string) { _ = os.Remove(path) }(file.Name()) // Best-effort temporary-file cleanup.
 	if _, err := file.Write(data); err != nil {
-		file.Close()
+		_ = file.Close() // Best-effort cleanup after an earlier failure.
 		return err
 	}
 	if err := file.Sync(); err != nil {
-		file.Close()
+		_ = file.Close() // Best-effort cleanup after an earlier failure.
 		return err
 	}
 	if err := file.Close(); err != nil {

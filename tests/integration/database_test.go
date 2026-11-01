@@ -26,7 +26,7 @@ func TestAPIStartsWithServiceDatabaseWithoutHistory(t *testing.T) {
 			if err != nil {
 				return false
 			}
-			defer response.Body.Close()
+			defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 			return response.StatusCode == http.StatusOK
 		}, databaseOnlyAPIStartupTimeout, databaseOnlyAPIProbeInterval)
 	}
@@ -44,6 +44,6 @@ func TestAPIStartsWithServiceDatabaseWithoutHistory(t *testing.T) {
 	compose(t, "exec", "-T", "api", "sh", "-c", `test -n "$DATABASE_URL" && test -z "$API_TOKEN"`)
 	response, err := apiGet(base + "/api/executions/database-only-probe/detail")
 	require.NoError(t, err)
-	defer response.Body.Close()
+	defer func(close func() error) { _ = close() }(response.Body.Close) // Best-effort cleanup.
 	require.Equal(t, http.StatusNotFound, response.StatusCode, "stored run reads remain available independently of history capture")
 }

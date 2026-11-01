@@ -137,7 +137,7 @@ func TestWorkerCaptureLivesInTransferableExecution(t *testing.T) {
 	require.NoError(t, runtime.Close())
 	box, err := capture.OpenOutbox(filepath.Join(root, "executions", "job", "development", "history-outbox"), 1048576)
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	records, err := box.Pending(context.Background(), 128, 4194304)
 	require.NoError(t, err)
 	require.NotEmpty(t, records)

@@ -119,7 +119,7 @@ func (b *Outbox) recoverDirectory(location string) error {
 			if err != nil {
 				return err
 			}
-			if !info.Mode().IsRegular() && !(info.IsDir() && strings.HasSuffix(name, bundleExtension)) {
+			if !info.Mode().IsRegular() && (!info.IsDir() || !strings.HasSuffix(name, bundleExtension)) {
 				return fmt.Errorf("unexpected non-regular outbox entry %q", name)
 			}
 			entrySize, err := queuedSize(path)
@@ -195,7 +195,7 @@ func (b *Outbox) Append(ctx context.Context, record events.Record) error {
 	if err != nil {
 		return err
 	}
-	defer state.Close()
+	defer func(close func() error) { _ = close() }(state.Close) // Best-effort cleanup.
 
 	if err := ctx.Err(); err != nil {
 		return err
@@ -252,7 +252,7 @@ func (b *Outbox) Pending(ctx context.Context, maxRecords, maxBytes int) ([]event
 	if err != nil {
 		return nil, err
 	}
-	defer state.Close()
+	defer func(close func() error) { _ = close() }(state.Close) // Best-effort cleanup.
 
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -326,7 +326,7 @@ func (b *Outbox) Ack(ctx context.Context, ids []string) error {
 	if err != nil {
 		return err
 	}
-	defer state.Close()
+	defer func(close func() error) { _ = close() }(state.Close) // Best-effort cleanup.
 
 	if err := ctx.Err(); err != nil {
 		return err
@@ -379,7 +379,7 @@ func (b *Outbox) Quarantine(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	defer state.Close()
+	defer func(close func() error) { _ = close() }(state.Close) // Best-effort cleanup.
 
 	if err := ctx.Err(); err != nil {
 		return err

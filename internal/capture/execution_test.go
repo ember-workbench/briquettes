@@ -20,7 +20,7 @@ func TestExecutionOutboxKeepsWorkerWideQuota(t *testing.T) {
 	two, _ := json.Marshal(second)
 	box, err := OpenExecutionOutbox(t.TempDir(), "development", t.TempDir(), int64(len(one)+len(two)-1))
 	require.NoError(t, err)
-	defer box.Close()
+	defer func(close func() error) { _ = close() }(box.Close) // Best-effort cleanup.
 	require.NoError(t, box.Append(ctx, first))
 	require.ErrorIs(t, box.Append(ctx, second), ErrCapacity)
 	require.NoError(t, box.Ack(ctx, []string{"one"}))
@@ -39,7 +39,7 @@ func TestExecutionOutboxUsesExistingSenderAfterTransfer(t *testing.T) {
 	require.NoError(t, os.CopyFS(filepath.Join(destination, "executions", "job", "development"), os.DirFS(source)))
 	restored, err := OpenExecutionOutbox(destination, "development", t.TempDir(), 1048576)
 	require.NoError(t, err)
-	defer restored.Close()
+	defer func(close func() error) { _ = close() }(restored.Close) // Best-effort cleanup.
 	store, err := artifact.New(t.TempDir())
 	require.NoError(t, err)
 	client := &deliveryProbe{store: store, originals: make(map[string]events.Record)}

@@ -44,7 +44,7 @@ func (briquettes *Briquettes) runClaude(ctx context.Context, request Request) (s
 	}
 	output := response.Bytes()
 	if response.overflow {
-		return "", fmt.Errorf("Claude response exceeds size limit")
+		return "", fmt.Errorf("claude response exceeds size limit")
 	}
 	return decodeClaudeResult(output, len(request.ResultSchema) > 0)
 }
@@ -52,10 +52,10 @@ func (briquettes *Briquettes) runClaude(ctx context.Context, request Request) (s
 func decodeClaudeResult(output []byte, structured bool) (string, error) {
 	var result claudeResult
 	if json.Unmarshal(bytes.TrimSpace(output), &result) != nil || result.Type != claudeResultType || result.IsError == nil {
-		return "", errors.New("Claude did not return a usable JSON result")
+		return "", errors.New("claude did not return a usable JSON result")
 	}
 	if *result.IsError {
-		return "", errors.New("Claude reported an execution error")
+		return "", errors.New("claude reported an execution error")
 	}
 	if structured && len(result.StructuredOutput) > 0 && !bytes.Equal(result.StructuredOutput, []byte("null")) {
 		return string(result.StructuredOutput), nil
@@ -63,7 +63,7 @@ func decodeClaudeResult(output []byte, structured bool) (string, error) {
 	if result.Result != "" {
 		return result.Result, nil
 	}
-	return "", errors.New("Claude did not return a usable JSON result")
+	return "", errors.New("claude did not return a usable JSON result")
 }
 
 type claudeResponse struct {

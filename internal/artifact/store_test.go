@@ -39,7 +39,9 @@ func TestArtifactIntegrityAndOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := io.ReadAll(r)
-	r.Close()
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if string(data) != "candidate" {
 		t.Fatal(string(data))
 	}
@@ -75,7 +77,9 @@ func TestReceiptInputIdentityAndPartialWrite(t *testing.T) {
 	}
 	inv.Visit = 2
 	dir := filepath.Join(root, "job", "receipts", "implement")
-	os.WriteFile(filepath.Join(dir, ".incomplete"), []byte("partial"), 0600)
+	if err := os.WriteFile(filepath.Join(dir, ".incomplete"), []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if found, err := s.LoadReceipt(ctx, inv, "input", &result); err != nil || found {
 		t.Fatal("partial receipt appeared complete", err)
 	}

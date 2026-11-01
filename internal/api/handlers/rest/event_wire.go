@@ -39,11 +39,11 @@ func optionalJSON(value json.RawMessage) *wire.JSONValue {
 
 func toWireRecordedExecution(input executionmodel.Execution) wire.Execution {
 	return wire.Execution{
-		PlanId:         input.PlanID,
+		PlanID:         input.PlanID,
 		SubmittedAt:    input.SubmittedAt,
 		StartedAt:      input.StartedAt,
 		ClosedAt:       input.ClosedAt,
-		ExecutionId:    input.ID,
+		ExecutionID:    input.ID,
 		Repository:     optionalString(input.Repository),
 		Workflow:       optionalString(input.Workflow),
 		State:          input.State,
@@ -52,24 +52,24 @@ func toWireRecordedExecution(input executionmodel.Execution) wire.Execution {
 }
 func toWireEvent(input events.Event) wire.Event {
 	return wire.Event{
-		Id:               input.ID,
+		ID:               input.ID,
 		Cursor:           input.Cursor,
 		Generation:       input.Generation,
 		TransformVersion: input.TransformVersion,
-		SourceRecordId:   input.SourceRecordID,
+		SourceRecordID:   input.SourceRecordID,
 		SourceSequence:   input.SourceSequence,
 		Source:           input.Source,
 		Type:             input.Type,
-		ExecutionId:      input.ExecutionID,
-		VisitId:          optionalString(input.VisitID),
-		AttemptId:        optionalString(input.AttemptID),
-		SessionId:        optionalString(input.SessionID),
-		StepId:           optionalString(input.StepID),
+		ExecutionID:      input.ExecutionID,
+		VisitID:          optionalString(input.VisitID),
+		AttemptID:        optionalString(input.AttemptID),
+		SessionID:        optionalString(input.SessionID),
+		StepID:           optionalString(input.StepID),
 		Visit:            optionalInt(input.Visit),
-		WorkerId:         optionalString(input.WorkerID),
+		WorkerID:         optionalString(input.WorkerID),
 		WorkerRevision:   optionalString(input.WorkerRevision),
-		TraceId:          optionalString(input.TraceID),
-		SpanId:           optionalString(input.SpanID),
+		TraceID:          optionalString(input.TraceID),
+		SpanID:           optionalString(input.SpanID),
 		OccurredAt:       input.OccurredAt,
 		ReceivedAt:       input.ReceivedAt,
 		Payload:          input.Payload,
@@ -91,7 +91,7 @@ func toWireDetail(input executionapp.State) wire.ExecutionDetail {
 		Attempts:          make([]wire.ActivityAttempt, len(input.Attempts)),
 		Sessions:          make([]wire.AgentSession, len(input.Sessions)),
 		PendingOperations: make([]wire.PendingOperation, len(input.PendingOperations)),
-		CurrentVisitId:    optionalString(input.CurrentVisitID),
+		CurrentVisitID:    optionalString(input.CurrentVisitID),
 		ObservationStatus: wire.ExecutionDetailObservationStatus(input.ObservationStatus),
 		Processing:        wire.ProcessingSummary{Pending: input.Processing.Pending, Failed: input.Processing.Failed, Unsupported: input.Processing.Unsupported, Processed: input.Processing.Processed},
 	}
@@ -101,10 +101,10 @@ func toWireDetail(input executionapp.State) wire.ExecutionDetail {
 	for i, v := range input.Visits {
 		result.Visits[i] = wire.StepVisit{
 			Operation: v.Operation, State: v.State,
-			Id:             v.ID,
-			StepId:         v.StepID,
+			ID:             v.ID,
+			StepID:         v.StepID,
 			Visit:          int64(v.Visit),
-			WorkerId:       v.WorkerID,
+			WorkerID:       v.WorkerID,
 			WorkerRevision: optionalString(v.WorkerRevision),
 			Result:         optionalJSON(v.Result),
 		}
@@ -112,12 +112,12 @@ func toWireDetail(input executionapp.State) wire.ExecutionDetail {
 	for i, a := range input.Attempts {
 		result.Attempts[i] = wire.ActivityAttempt{
 			Operation: optionalString(a.Operation), Phase: optionalString(a.Phase),
-			Id:             a.ID,
-			VisitId:        optionalString(a.VisitID),
+			ID:             a.ID,
+			VisitID:        optionalString(a.VisitID),
 			Attempt:        int64(a.Attempt),
-			StepId:         optionalString(a.StepID),
+			StepID:         optionalString(a.StepID),
 			Visit:          optionalInt(a.Visit),
-			WorkerId:       optionalString(a.WorkerID),
+			WorkerID:       optionalString(a.WorkerID),
 			State:          a.State,
 			WorkerObserved: a.WorkerObserved,
 		}
@@ -125,13 +125,13 @@ func toWireDetail(input executionapp.State) wire.ExecutionDetail {
 	for i, s := range input.Sessions {
 		m, u := s.Model, s.Usage
 		result.Sessions[i] = wire.AgentSession{
-			Id:             s.ID,
-			ExecutionId:    s.ExecutionID,
-			VisitId:        optionalString(s.VisitID),
-			AttemptId:      optionalString(s.AttemptID),
-			StepId:         optionalString(s.StepID),
+			ID:             s.ID,
+			ExecutionID:    s.ExecutionID,
+			VisitID:        optionalString(s.VisitID),
+			AttemptID:      optionalString(s.AttemptID),
+			StepID:         optionalString(s.StepID),
 			Visit:          optionalInt(s.Visit),
-			WorkerId:       optionalString(s.WorkerID),
+			WorkerID:       optionalString(s.WorkerID),
 			WorkerRevision: optionalString(s.WorkerRevision),
 			State:          s.State,
 			CaptureStatus:  wire.AgentSessionCaptureStatus(s.CaptureStatus),
@@ -161,13 +161,13 @@ func toWireDetail(input executionapp.State) wire.ExecutionDetail {
 }
 
 func toWirePending(value executionapp.PendingOperation) wire.PendingOperation {
-	return wire.PendingOperation{VisitId: value.VisitID, StepId: value.StepID, Visit: value.Visit, Operation: value.Operation, Phase: optionalString(value.Phase), State: wire.PendingOperationState(value.State), Attempt: int64(value.Attempt), ObservedAt: value.ObservedAt, LastHeartbeatAt: value.LastHeartbeatAt}
+	return wire.PendingOperation{VisitID: value.VisitID, StepID: value.StepID, Visit: value.Visit, Operation: value.Operation, Phase: optionalString(value.Phase), State: wire.PendingOperationState(value.State), Attempt: int64(value.Attempt), ObservedAt: value.ObservedAt, LastHeartbeatAt: value.LastHeartbeatAt}
 }
 
 // Source inspection uses a distinct response contract from worker ingestion.
 func toWireOutputSource(detail events.SourceDetail) wire.OutputSourceRecord {
 	input := detail.Record
-	result := wire.OutputSourceRecord{EnvelopeVersion: wire.OutputSourceRecordEnvelopeVersion(input.EnvelopeVersion), Id: input.ID, ExecutionId: input.ExecutionID, VisitId: optionalString(detail.VisitID), AttemptId: optionalString(input.AttemptID), SessionId: optionalString(input.SessionID), StepId: optionalString(input.StepID), Visit: optionalInt(input.Visit), WorkerId: optionalString(input.WorkerID), WorkerRevision: optionalString(input.WorkerRevision), TraceId: optionalString(input.TraceID), SpanId: optionalString(input.SpanID), Source: wire.OutputSourceRecordSource(input.Source), Format: input.Format, FormatVersion: input.FormatVersion, CapturedAt: input.CapturedAt, Sequence: input.Sequence, Body: transport.ToRecord(input).Body}
+	result := wire.OutputSourceRecord{EnvelopeVersion: wire.OutputSourceRecordEnvelopeVersion(input.EnvelopeVersion), ID: input.ID, ExecutionID: input.ExecutionID, VisitID: optionalString(detail.VisitID), AttemptID: optionalString(input.AttemptID), SessionID: optionalString(input.SessionID), StepID: optionalString(input.StepID), Visit: optionalInt(input.Visit), WorkerID: optionalString(input.WorkerID), WorkerRevision: optionalString(input.WorkerRevision), TraceID: optionalString(input.TraceID), SpanID: optionalString(input.SpanID), Source: wire.OutputSourceRecordSource(input.Source), Format: input.Format, FormatVersion: input.FormatVersion, CapturedAt: input.CapturedAt, Sequence: input.Sequence, Body: transport.ToRecord(input).Body}
 	if input.Stream != "" {
 		stream := wire.OutputSourceRecordStream(input.Stream)
 		result.Stream = &stream
