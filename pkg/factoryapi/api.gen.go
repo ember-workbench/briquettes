@@ -554,11 +554,27 @@ type ServiceInfo struct {
 	// A2A Example: POST /api/a2a
 	A2A string `json:"a2a"`
 
+	// ContractVersion Version of the embedded OpenAPI contract, independent of the application release.
+	//
+	// Example: 3.0.0
+	ContractVersion string `json:"contract_version"`
+
+	// Modified Whether the executable was built from a modified checkout.
+	Modified bool `json:"modified"`
+
+	// Revision Source commit revision, or unknown when unavailable.
+	Revision string `json:"revision"`
+
 	// Service Example: software-factory
 	Service string `json:"service"`
 
 	// Submit Example: POST /api/executions
 	Submit string `json:"submit"`
+
+	// Version Application release version, or devel for a checkout build.
+	//
+	// Example: v0.123.0
+	Version string `json:"version"`
 }
 
 // SessionModel defines model for SessionModel.
@@ -741,10 +757,17 @@ type ServiceUnavailable = Error
 
 // ListExecutionsParams defines parameters for ListExecutions.
 type ListExecutionsParams struct {
-	Cursor     *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit      *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	// Cursor Resume strictly after this cursor from a previous response.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of items in this page; use the returned next_cursor to continue.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Repository Filter by configured repository ID.
 	Repository *string `form:"repository,omitempty" json:"repository,omitempty"`
-	Status     *string `form:"status,omitempty" json:"status,omitempty"`
+
+	// Status Filter by execution lifecycle status.
+	Status *string `form:"status,omitempty" json:"status,omitempty"`
 }
 
 // UploadArtifactParams defines parameters for UploadArtifact.
@@ -754,30 +777,59 @@ type UploadArtifactParams struct {
 
 // GetExecutionEventsParams defines parameters for GetExecutionEvents.
 type GetExecutionEventsParams struct {
-	Cursor     *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit      *int    `form:"limit,omitempty" json:"limit,omitempty"`
-	SessionID  *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-	AttemptID  *string `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
-	Source     *string `form:"source,omitempty" json:"source,omitempty"`
-	Type       *string `form:"type,omitempty" json:"type,omitempty"`
-	IncludeRaw *bool   `form:"include_raw,omitempty" json:"include_raw,omitempty"`
+	// Cursor Resume strictly after this cursor from a previous response.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of items in this page; use the returned next_cursor to continue.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// SessionID Filter recorded output to this session ID from execution detail.
+	SessionID *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+
+	// AttemptID Filter recorded output to this attempt ID from execution detail.
+	AttemptID *string `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
+
+	// Source Filter by event source, such as worker, codex, claude or temporal.
+	Source *string `form:"source,omitempty" json:"source,omitempty"`
+
+	// Type Filter by recorded event type.
+	Type *string `form:"type,omitempty" json:"type,omitempty"`
+
+	// IncludeRaw Include raw diagnostic payloads; omitted by default to keep output compact.
+	IncludeRaw *bool `form:"include_raw,omitempty" json:"include_raw,omitempty"`
 }
 
 // StreamExecutionEventsParams defines parameters for StreamExecutionEvents.
 type StreamExecutionEventsParams struct {
-	Cursor      *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	SessionID   *string `form:"session_id,omitempty" json:"session_id,omitempty"`
-	AttemptID   *string `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
-	Source      *string `form:"source,omitempty" json:"source,omitempty"`
-	Type        *string `form:"type,omitempty" json:"type,omitempty"`
-	IncludeRaw  *bool   `form:"include_raw,omitempty" json:"include_raw,omitempty"`
+	// Cursor Resume strictly after this cursor from a previous response.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// SessionID Filter recorded output to this session ID from execution detail.
+	SessionID *string `form:"session_id,omitempty" json:"session_id,omitempty"`
+
+	// AttemptID Filter recorded output to this attempt ID from execution detail.
+	AttemptID *string `form:"attempt_id,omitempty" json:"attempt_id,omitempty"`
+
+	// Source Filter by event source, such as worker, codex, claude or temporal.
+	Source *string `form:"source,omitempty" json:"source,omitempty"`
+
+	// Type Filter by recorded event type.
+	Type *string `form:"type,omitempty" json:"type,omitempty"`
+
+	// IncludeRaw Include raw diagnostic payloads; omitted by default to keep output compact.
+	IncludeRaw *bool `form:"include_raw,omitempty" json:"include_raw,omitempty"`
+
+	// LastEventID Resume output strictly after this output event ID; takes precedence over cursor.
 	LastEventID *string `json:"Last-Event-ID,omitempty"`
 }
 
 // ListRepositoriesParams defines parameters for ListRepositories.
 type ListRepositoriesParams struct {
+	// Cursor Resume strictly after this cursor from a previous response.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
-	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Limit Maximum number of items in this page; use the returned next_cursor to continue.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // IngestEventsJSONRequestBody defines body for IngestEvents for application/json ContentType.
@@ -1001,12 +1053,16 @@ type ClientInterface interface {
 	// Corresponds with POST /api/events (the `IngestEvents` operationId).
 	IngestEvents(ctx context.Context, body IngestEventsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListExecutions performs a GET /api/executions (the `ListExecutions` operationId) request.
+	// ListExecutions List retained executions
+	//
+	// Returns a page of executions, optionally filtered by repository and lifecycle status. Use next_cursor to request the next page.
+	//
+	// Corresponds with GET /api/executions (the `ListExecutions` operationId).
 	ListExecutions(ctx context.Context, params *ListExecutionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// SubmitExecutionWithBody Submit a configured repository workflow
+	// SubmitExecutionWithBody Start an execution of a configured repository workflow
 	//
-	// Returns after the execution backend accepts the run, not when work completes.
+	// Returns after the execution backend accepts the execution, not when work completes.
 	// An omitted or empty execution_id is generated by the API. Reusing an ID
 	// acknowledges the first accepted execution without replacing its inputs.
 	// Execution history retention bounds that deduplication window.
@@ -1023,9 +1079,9 @@ type ClientInterface interface {
 	// Corresponds with POST /api/executions (the `SubmitExecution` operationId).
 	SubmitExecutionWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// SubmitExecution Submit a configured repository workflow
+	// SubmitExecution Start an execution of a configured repository workflow
 	//
-	// Returns after the execution backend accepts the run, not when work completes.
+	// Returns after the execution backend accepts the execution, not when work completes.
 	// An omitted or empty execution_id is generated by the API. Reusing an ID
 	// acknowledges the first accepted execution without replacing its inputs.
 	// Execution history retention bounds that deduplication window.
@@ -1044,7 +1100,7 @@ type ClientInterface interface {
 
 	// GetExecution Read execution status and results
 	//
-	// Running jobs include a progress projection. Completed jobs include their
+	// Running executions include a progress projection. Completed jobs include their
 	// business outcome and completed step visits. Other terminal states expose
 	// error information. Detailed agent transcripts are not part of this
 	// existing endpoint.
@@ -1104,13 +1160,23 @@ type ClientInterface interface {
 	// Corresponds with GET /api/health (the `GetHealth` operationId).
 	GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListRepositories performs a GET /api/repositories (the `ListRepositories` operationId) request.
+	// ListRepositories List configured repositories
+	//
+	// Returns a page of configured repositories in lexical ID order. Use next_cursor to request the next page; an empty cursor marks the final page.
+	//
+	// Corresponds with GET /api/repositories (the `ListRepositories` operationId).
 	ListRepositories(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListRepositoryWorkflows performs a GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId) request.
+	// ListRepositoryWorkflows Discover enabled workflows and their input schemas
+	//
+	// Returns workflow IDs, purpose descriptions, and user-supplied input declarations for the selected repository. Input declarations include type, required, description and optional default. Repository URL and base branch are supplied by server configuration and are excluded from user inputs.
+	//
+	// Corresponds with GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId).
 	ListRepositoryWorkflows(ctx context.Context, repositoryID string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetServiceInfo Describe the service endpoints
+	// GetServiceInfo Describe the service endpoints and running application version
+	//
+	// Reports application release version, source revision, modified-build status and OpenAPI contract version. Application and CLI versions share the same source release; the contract version is independent.
 	//
 	// Corresponds with GET /api/service-info (the `GetServiceInfo` operationId).
 	GetServiceInfo(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1154,7 +1220,11 @@ func (c *Client) IngestEvents(ctx context.Context, body IngestEventsJSONRequestB
 	return c.Client.Do(req)
 }
 
-// ListExecutions performs a GET /api/executions (the `ListExecutions` operationId) request.
+// ListExecutions List retained executions
+//
+// Returns a page of executions, optionally filtered by repository and lifecycle status. Use next_cursor to request the next page.
+//
+// Corresponds with GET /api/executions (the `ListExecutions` operationId).
 func (c *Client) ListExecutions(ctx context.Context, params *ListExecutionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListExecutionsRequest(c.Server, params)
 	if err != nil {
@@ -1167,9 +1237,9 @@ func (c *Client) ListExecutions(ctx context.Context, params *ListExecutionsParam
 	return c.Client.Do(req)
 }
 
-// SubmitExecutionWithBody Submit a configured repository workflow
+// SubmitExecutionWithBody Start an execution of a configured repository workflow
 //
-// Returns after the execution backend accepts the run, not when work completes.
+// Returns after the execution backend accepts the execution, not when work completes.
 // An omitted or empty execution_id is generated by the API. Reusing an ID
 // acknowledges the first accepted execution without replacing its inputs.
 // Execution history retention bounds that deduplication window.
@@ -1196,9 +1266,9 @@ func (c *Client) SubmitExecutionWithBody(ctx context.Context, contentType string
 	return c.Client.Do(req)
 }
 
-// SubmitExecution Submit a configured repository workflow
+// SubmitExecution Start an execution of a configured repository workflow
 //
-// Returns after the execution backend accepts the run, not when work completes.
+// Returns after the execution backend accepts the execution, not when work completes.
 // An omitted or empty execution_id is generated by the API. Reusing an ID
 // acknowledges the first accepted execution without replacing its inputs.
 // Execution history retention bounds that deduplication window.
@@ -1227,7 +1297,7 @@ func (c *Client) SubmitExecution(ctx context.Context, body SubmitExecutionJSONRe
 
 // GetExecution Read execution status and results
 //
-// Running jobs include a progress projection. Completed jobs include their
+// Running executions include a progress projection. Completed jobs include their
 // business outcome and completed step visits. Other terminal states expose
 // error information. Detailed agent transcripts are not part of this
 // existing endpoint.
@@ -1377,7 +1447,11 @@ func (c *Client) GetHealth(ctx context.Context, reqEditors ...RequestEditorFn) (
 	return c.Client.Do(req)
 }
 
-// ListRepositories performs a GET /api/repositories (the `ListRepositories` operationId) request.
+// ListRepositories List configured repositories
+//
+// Returns a page of configured repositories in lexical ID order. Use next_cursor to request the next page; an empty cursor marks the final page.
+//
+// Corresponds with GET /api/repositories (the `ListRepositories` operationId).
 func (c *Client) ListRepositories(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListRepositoriesRequest(c.Server, params)
 	if err != nil {
@@ -1390,7 +1464,11 @@ func (c *Client) ListRepositories(ctx context.Context, params *ListRepositoriesP
 	return c.Client.Do(req)
 }
 
-// ListRepositoryWorkflows performs a GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId) request.
+// ListRepositoryWorkflows Discover enabled workflows and their input schemas
+//
+// Returns workflow IDs, purpose descriptions, and user-supplied input declarations for the selected repository. Input declarations include type, required, description and optional default. Repository URL and base branch are supplied by server configuration and are excluded from user inputs.
+//
+// Corresponds with GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId).
 func (c *Client) ListRepositoryWorkflows(ctx context.Context, repositoryID string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListRepositoryWorkflowsRequest(c.Server, repositoryID)
 	if err != nil {
@@ -1403,7 +1481,9 @@ func (c *Client) ListRepositoryWorkflows(ctx context.Context, repositoryID strin
 	return c.Client.Do(req)
 }
 
-// GetServiceInfo Describe the service endpoints
+// GetServiceInfo Describe the service endpoints and running application version
+//
+// Reports application release version, source revision, modified-build status and OpenAPI contract version. Application and CLI versions share the same source release; the contract version is independent.
 //
 // Corresponds with GET /api/service-info (the `GetServiceInfo` operationId).
 func (c *Client) GetServiceInfo(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -2306,14 +2386,18 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/events (the `IngestEvents` operationId).
 	IngestEventsWithResponse(ctx context.Context, body IngestEventsJSONRequestBody, reqEditors ...RequestEditorFn) (*IngestEventsResponse, error)
 
-	// ListExecutionsWithResponse performs a GET /api/executions (the `ListExecutions` operationId) request.
+	// ListExecutionsWithResponse List retained executions
+	//
+	// Returns a page of executions, optionally filtered by repository and lifecycle status. Use next_cursor to request the next page.
 	//
 	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/executions (the `ListExecutions` operationId).
 	ListExecutionsWithResponse(ctx context.Context, params *ListExecutionsParams, reqEditors ...RequestEditorFn) (*ListExecutionsResponse, error)
 
-	// SubmitExecutionWithBodyWithResponse Submit a configured repository workflow
+	// SubmitExecutionWithBodyWithResponse Start an execution of a configured repository workflow
 	//
-	// Returns after the execution backend accepts the run, not when work completes.
+	// Returns after the execution backend accepts the execution, not when work completes.
 	// An omitted or empty execution_id is generated by the API. Reusing an ID
 	// acknowledges the first accepted execution without replacing its inputs.
 	// Execution history retention bounds that deduplication window.
@@ -2330,9 +2414,9 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /api/executions (the `SubmitExecution` operationId).
 	SubmitExecutionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubmitExecutionResponse, error)
 
-	// SubmitExecutionWithResponse Submit a configured repository workflow
+	// SubmitExecutionWithResponse Start an execution of a configured repository workflow
 	//
-	// Returns after the execution backend accepts the run, not when work completes.
+	// Returns after the execution backend accepts the execution, not when work completes.
 	// An omitted or empty execution_id is generated by the API. Reusing an ID
 	// acknowledges the first accepted execution without replacing its inputs.
 	// Execution history retention bounds that deduplication window.
@@ -2351,7 +2435,7 @@ type ClientWithResponsesInterface interface {
 
 	// GetExecutionWithResponse Read execution status and results
 	//
-	// Running jobs include a progress projection. Completed jobs include their
+	// Running executions include a progress projection. Completed jobs include their
 	// business outcome and completed step visits. Other terminal states expose
 	// error information. Detailed agent transcripts are not part of this
 	// existing endpoint.
@@ -2429,17 +2513,27 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /api/health (the `GetHealth` operationId).
 	GetHealthWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetHealthResponse, error)
 
-	// ListRepositoriesWithResponse performs a GET /api/repositories (the `ListRepositories` operationId) request.
+	// ListRepositoriesWithResponse List configured repositories
+	//
+	// Returns a page of configured repositories in lexical ID order. Use next_cursor to request the next page; an empty cursor marks the final page.
 	//
 	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/repositories (the `ListRepositories` operationId).
 	ListRepositoriesWithResponse(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*ListRepositoriesResponse, error)
 
-	// ListRepositoryWorkflowsWithResponse performs a GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId) request.
+	// ListRepositoryWorkflowsWithResponse Discover enabled workflows and their input schemas
+	//
+	// Returns workflow IDs, purpose descriptions, and user-supplied input declarations for the selected repository. Input declarations include type, required, description and optional default. Repository URL and base branch are supplied by server configuration and are excluded from user inputs.
 	//
 	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId).
 	ListRepositoryWorkflowsWithResponse(ctx context.Context, repositoryID string, reqEditors ...RequestEditorFn) (*ListRepositoryWorkflowsResponse, error)
 
-	// GetServiceInfoWithResponse Describe the service endpoints
+	// GetServiceInfoWithResponse Describe the service endpoints and running application version
+	//
+	// Reports application release version, source revision, modified-build status and OpenAPI contract version. Application and CLI versions share the same source release; the contract version is independent.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -3428,9 +3522,13 @@ func (c *ClientWithResponses) IngestEventsWithResponse(ctx context.Context, body
 	return ParseIngestEventsResponse(rsp)
 }
 
-// ListExecutionsWithResponse performs a GET /api/executions (the `ListExecutions` operationId) request.
+// ListExecutionsWithResponse List retained executions
+//
+// Returns a page of executions, optionally filtered by repository and lifecycle status. Use next_cursor to request the next page.
 //
 // Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/executions (the `ListExecutions` operationId).
 func (c *ClientWithResponses) ListExecutionsWithResponse(ctx context.Context, params *ListExecutionsParams, reqEditors ...RequestEditorFn) (*ListExecutionsResponse, error) {
 	rsp, err := c.ListExecutions(ctx, params, reqEditors...)
 	if err != nil {
@@ -3439,9 +3537,9 @@ func (c *ClientWithResponses) ListExecutionsWithResponse(ctx context.Context, pa
 	return ParseListExecutionsResponse(rsp)
 }
 
-// SubmitExecutionWithBodyWithResponse Submit a configured repository workflow
+// SubmitExecutionWithBodyWithResponse Start an execution of a configured repository workflow
 //
-// Returns after the execution backend accepts the run, not when work completes.
+// Returns after the execution backend accepts the execution, not when work completes.
 // An omitted or empty execution_id is generated by the API. Reusing an ID
 // acknowledges the first accepted execution without replacing its inputs.
 // Execution history retention bounds that deduplication window.
@@ -3464,9 +3562,9 @@ func (c *ClientWithResponses) SubmitExecutionWithBodyWithResponse(ctx context.Co
 	return ParseSubmitExecutionResponse(rsp)
 }
 
-// SubmitExecutionWithResponse Submit a configured repository workflow
+// SubmitExecutionWithResponse Start an execution of a configured repository workflow
 //
-// Returns after the execution backend accepts the run, not when work completes.
+// Returns after the execution backend accepts the execution, not when work completes.
 // An omitted or empty execution_id is generated by the API. Reusing an ID
 // acknowledges the first accepted execution without replacing its inputs.
 // Execution history retention bounds that deduplication window.
@@ -3491,7 +3589,7 @@ func (c *ClientWithResponses) SubmitExecutionWithResponse(ctx context.Context, b
 
 // GetExecutionWithResponse Read execution status and results
 //
-// Running jobs include a progress projection. Completed jobs include their
+// Running executions include a progress projection. Completed jobs include their
 // business outcome and completed step visits. Other terminal states expose
 // error information. Detailed agent transcripts are not part of this
 // existing endpoint.
@@ -3623,9 +3721,13 @@ func (c *ClientWithResponses) GetHealthWithResponse(ctx context.Context, reqEdit
 	return ParseGetHealthResponse(rsp)
 }
 
-// ListRepositoriesWithResponse performs a GET /api/repositories (the `ListRepositories` operationId) request.
+// ListRepositoriesWithResponse List configured repositories
+//
+// Returns a page of configured repositories in lexical ID order. Use next_cursor to request the next page; an empty cursor marks the final page.
 //
 // Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/repositories (the `ListRepositories` operationId).
 func (c *ClientWithResponses) ListRepositoriesWithResponse(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*ListRepositoriesResponse, error) {
 	rsp, err := c.ListRepositories(ctx, params, reqEditors...)
 	if err != nil {
@@ -3634,9 +3736,13 @@ func (c *ClientWithResponses) ListRepositoriesWithResponse(ctx context.Context, 
 	return ParseListRepositoriesResponse(rsp)
 }
 
-// ListRepositoryWorkflowsWithResponse performs a GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId) request.
+// ListRepositoryWorkflowsWithResponse Discover enabled workflows and their input schemas
+//
+// Returns workflow IDs, purpose descriptions, and user-supplied input declarations for the selected repository. Input declarations include type, required, description and optional default. Repository URL and base branch are supplied by server configuration and are excluded from user inputs.
 //
 // Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /api/repositories/{repository_id}/workflows (the `ListRepositoryWorkflows` operationId).
 func (c *ClientWithResponses) ListRepositoryWorkflowsWithResponse(ctx context.Context, repositoryID string, reqEditors ...RequestEditorFn) (*ListRepositoryWorkflowsResponse, error) {
 	rsp, err := c.ListRepositoryWorkflows(ctx, repositoryID, reqEditors...)
 	if err != nil {
@@ -3645,7 +3751,9 @@ func (c *ClientWithResponses) ListRepositoryWorkflowsWithResponse(ctx context.Co
 	return ParseListRepositoryWorkflowsResponse(rsp)
 }
 
-// GetServiceInfoWithResponse Describe the service endpoints
+// GetServiceInfoWithResponse Describe the service endpoints and running application version
+//
+// Reports application release version, source revision, modified-build status and OpenAPI contract version. Application and CLI versions share the same source release; the contract version is independent.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -4413,10 +4521,10 @@ type ServerInterface interface {
 	// IngestEvents Accept a batch of captured events
 	// (POST /api/events)
 	IngestEvents(w http.ResponseWriter, r *http.Request)
-
+	// ListExecutions List retained executions
 	// (GET /api/executions)
 	ListExecutions(w http.ResponseWriter, r *http.Request, params ListExecutionsParams)
-	// SubmitExecution Submit a configured repository workflow
+	// SubmitExecution Start an execution of a configured repository workflow
 	// (POST /api/executions)
 	SubmitExecution(w http.ResponseWriter, r *http.Request)
 	// GetExecution Read execution status and results
@@ -4446,13 +4554,13 @@ type ServerInterface interface {
 	// GetHealth Check service readiness
 	// (GET /api/health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
-
+	// ListRepositories List configured repositories
 	// (GET /api/repositories)
 	ListRepositories(w http.ResponseWriter, r *http.Request, params ListRepositoriesParams)
-
+	// ListRepositoryWorkflows Discover enabled workflows and their input schemas
 	// (GET /api/repositories/{repository_id}/workflows)
 	ListRepositoryWorkflows(w http.ResponseWriter, r *http.Request, repositoryID string)
-	// GetServiceInfo Describe the service endpoints
+	// GetServiceInfo Describe the service endpoints and running application version
 	// (GET /api/service-info)
 	GetServiceInfo(w http.ResponseWriter, r *http.Request)
 }
@@ -6328,10 +6436,10 @@ type StrictServerInterface interface {
 	// IngestEvents Accept a batch of captured events
 	// (POST /api/events)
 	IngestEvents(ctx context.Context, request IngestEventsRequestObject) (IngestEventsResponseObject, error)
-
+	// ListExecutions List retained executions
 	// (GET /api/executions)
 	ListExecutions(ctx context.Context, request ListExecutionsRequestObject) (ListExecutionsResponseObject, error)
-	// SubmitExecution Submit a configured repository workflow
+	// SubmitExecution Start an execution of a configured repository workflow
 	// (POST /api/executions)
 	SubmitExecution(ctx context.Context, request SubmitExecutionRequestObject) (SubmitExecutionResponseObject, error)
 	// GetExecution Read execution status and results
@@ -6361,13 +6469,13 @@ type StrictServerInterface interface {
 	// GetHealth Check service readiness
 	// (GET /api/health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
-
+	// ListRepositories List configured repositories
 	// (GET /api/repositories)
 	ListRepositories(ctx context.Context, request ListRepositoriesRequestObject) (ListRepositoriesResponseObject, error)
-
+	// ListRepositoryWorkflows Discover enabled workflows and their input schemas
 	// (GET /api/repositories/{repository_id}/workflows)
 	ListRepositoryWorkflows(ctx context.Context, request ListRepositoryWorkflowsRequestObject) (ListRepositoryWorkflowsResponseObject, error)
-	// GetServiceInfo Describe the service endpoints
+	// GetServiceInfo Describe the service endpoints and running application version
 	// (GET /api/service-info)
 	GetServiceInfo(ctx context.Context, request GetServiceInfoRequestObject) (GetServiceInfoResponseObject, error)
 }
@@ -6820,106 +6928,116 @@ func (sh *strictHandler) GetServiceInfo(w http.ResponseWriter, r *http.Request) 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"BwA=",
+	"7H3vctw2kviroPjbqt/dHmckOYrPsT8plrPRXrJ2SXZStZFuCkP2zCDmAAwAjjRxqere4d7wnuSq8YcE",
+	"SXBmKFvebC6fbJEg0Gg0+n/3fEgysS4FB65V8vxDUlJJ16BBmr9e3UFWaSb4xTn+mYPKJCvxQfI8+auY",
+	"E5YD12zBQD4nJ//zX//97JicXb28uCAFaJwkJTlbMq1SUvEcpMqEBEWEJKttuQKuptf8gm9owXKyoUUF",
+	"ikjQleTk9PiYCE5+FnOiNNWVOsooz6AglOfk9PgUX1Kp2YJmmkigOU71ugRJEbqJKiFjC5YRWpYFy8xD",
+	"Ytax/y0lKJAbUESvhAKSM6UZz/AdTpSkCcMtllSvkjThdA3J84TlSZpI+KViEvLkuZYVpInKVrCmiB29",
+	"LXGU0pLxZXJ/f4+DVSm4AoPMszcX7zit9EpI9itOgLjnGrjG/waAHv2sEMEfgrn/JGGRPE/+31FzWkf2",
+	"rTp6JaWQdr32AX3PlGJ8iehmDslnby5IJsGcGi2SNFkBzd1h//jjj5OzSq/wXUY19E/8a6ASZDAByVa0",
+	"KIAvYZrsRMV9mrzaANcvBV8ULNOPv/kzTuDOnOqSKFHJDMjFOVlRRXK2WIAErglbrytN5wUQB4tKPKBv",
+	"hfiOyiU8PqBmOYJkBUrjWeWQiRxyMqc6WxG4ywByRSgp2JrpGkD1jtMNZQWC/5mAVIRKc1VwzRyvdA1B",
+	"aohMK5JTTedUARH+LpIFZQXkBnDPTj4fGdRL4unTAjnFlsyhEHypiBaEBuSg6AZyUhaUvyDZSiBfoITD",
+	"Lbk4n7bA/5vQ34iK558TfKYInSsEcyHFGtkkZRxyAvWIFVNayC1C6njqpSWqxwfT8/C/Xr3+W0oWkq4Z",
+	"X6ZkLvItUexXSA0jvzhPSSEyqoVEcrkV8v2iELeE8bKyV69m4LSwa30ONtFQaiaqIidcaDJHlrAuC9CW",
+	"cq9AblgGn/XOIa+mDT92RFDxTPAFW1YScsSiXgFRFjr7uoEQp3SrGPmTabZhenumNaxLC3WeM4vuNxLR",
+	"oBmo5PmCFgrSpAwefUho89VCyDXVyfOEcf30NEk9u2dcwxIk4ovlETGQJjWqo2/LFVUQfaM01UNvoJwN",
+	"rLZhih0KsBk7NBFSKsg9b8XcaBR5X2z+aAaQjJa6kkAYz6EEjiK02DYalCKUE4flF8G1dnToeQBRgDqa",
+	"BuIXJKgDTZtdzYUogPLk/j7UVn6y6os/Ro/TPvg39URi/jNkRuKcLYHrK1DKHd14uhlCnkPKzCp5OAR4",
+	"tUZw7Rsclib+Lhq9rP7jJu3PlzO65EJplkWXq9E6BM/A47XIodh3kx2CvjdjH0y1laJL2LfUW/Ee+Dsz",
+	"8rMTuoQN84TQGROjuBbKG7KzGPXb7RFClAqdvn8JRmBnMJIUc7Z00vDgY4ec0Zl9fNBm3RKtL2NbeWmM",
+	"maLmhSN2Ye2gmVMYIQS8vvl7Cb0De+eMektEt1CLoUsohWJG9xi3FVQUZ3NJebYacyqVLAbpExUKMzfT",
+	"sFbRYe4BlZJu46eIC6Qt6MLJdyPjRzduLG2GEqPzZ/KmoIxPNNzpRmkqK1kaDZXnREEBxnYly4rleHgv",
+	"COOWGZjlyRo0RdU8NdoN40rLynxhjPES5JoZ3qVQjqzp3XfAl3qVPD89/uppevDBOEVucOe7eZrH3AXO",
+	"ktxHsIySpIjz1Ngx1sNryGJHVyuaI04L/Dftc/q2WlM+QRvDGJWNLEJ5jo6KWyFzNEiZMuegjPEZiO4R",
+	"ggrNlKF3lofO4veke/XNVqKI2Xjd9tNJ+0oqi7gSR0pE2n/+dDz56ubf/vQgLCyBBxrlmnG2Ru3hZIxO",
+	"mmWVlJDPaFuE5lTDRLM1xAAr6bYQNN9H0mgP/YB+LfxG0tuZqDQSd5RlS8iAbUYCoqzOMUgJxvOx49VM",
+	"QiZkvvv7mUJJ4ARuT8fYjXVV7qLTYTVIS5rBjpdcISCzDUh10OkPCPFdytPuCT+nIuXuTWr5Wu/k+kqW",
+	"GeHppU1aDfG2SLJ/1q3bFcP5INP4Gj1XY1nqxruga8m9U9c2wF4aFBhNjd5d2O9OnjwzR+f/3CPw3bqD",
+	"e3njtPERW6k3cNBOzCp9vSRNONzpWcMx26LmElS1BoL0kqEZSRca0BnAFEpzxVBtI2U1r53fdqKIrOlK",
+	"TgNze/VB5FwiXY12JRiUz1j+MXpaM0cUOH8dxurWhVAjGXCtCowXXs2AUoqlBLWfVvwXb/wHrWkkqKrQ",
+	"B09yaYfvUSYsm4F8kBS/o0oHRGdOxpFbSm5XwEntkoqqOrJlPsSUGanHSsVhy7uar5keO99toNSPsqS8",
+	"tesRvJNYz0FTVjxM4zqc33TdgBHOYxQirmc7RRyEd+wgesOvrJvJsKSYz0cUxpIZ6fRBbxrjy1ntXjwc",
+	"G2/sp7XjOYaOUooMTCht72z1yKtqvaZyG6hoI04o9LZF4DHHMkJUaih/wE/2M9X6pKIHFUV0DU7akGKw",
+	"5xb2dlL/4wvakA73CNtPJCN77PqTOayUdujyV+eXCiowOl3Fub1ALvDW3KQ8enuUhnK3Ztzm938HKcjt",
+	"ihVA7KIviGHgbANkISS6sYFrwPgETk3MNNOoM9IqwjudOftPox4ZuN/Mnur5/VY82naeVRA0G6PTdIR9",
+	"G2WvSzvNC0SOsAIoJbwqCiIkwUuztfkPPg6Mjn6nfUNu4o9pgsNt5MlmHjzA/dL7pBttxCAW06RSICeq",
+	"wpgW5N1A3ZQ0Dj/y7vI744IyMV/rLLtGZg02TOljVVYHxYHrSmkfYqtXWIGE6TV/RbOVwwNTNt4NOdGC",
+	"nDz94tkpeff2m8kzMt9qUGS+HUjtsNkbveNtKxntbV/VOQA+rtaMdrgP3RVnk7/Tya/Hk69mk5sPJ+mz",
+	"4/s/7dMZOtHScyIWJnAXLFkjWQsiQYliA/uV9WBXaXgPdrm7OtrfODIXlcbDjaSGVIpxUIq4Efb4bXAS",
+	"RXqww6gSOFKmGXnW6K8DVyMu5fwe6kVjaPoWaKHH2rDifcyz013+fXTBC74R2UPiAXvNjINCpEO8+eEu",
+	"jIYgZ4NybJ/ybAFv2HcDUx+C/noxNDceuR4Jn/GtSWCwHOhFnSNGhGRLhl50Xq1BsgzfZGZRwnjApv8i",
+	"CK5nfOh3k6WYuNUxH2B6SW+/B+Ujdq+N06XlxPikjlbMvDjMhfK1yK3Ob+NvI41fvoFClBC64ZxC8uSm",
+	"J/ARK/h2sqGS0zVu5KfEQvHKTfSDnedJcnOIAe2BHHwVwnVoEONjfJ2HOmMdjhr9JBM53OG/Ba3yuJET",
+	"OFKDAM2XJ0/ScVdeaQl0HUKhdC6sB1DnIGV09dAdu3f534ZLdQ+YXd7TJeWWszWpia1HWmk/etrcpICc",
+	"3KWMMaWeEfrpUnNqhB/HEF5QpWcroFLPgepRV9/ni4z76GPzf3ZYO72gdZpU/D0Xt3zQ6hmfOPRg+u1Q",
+	"Wz0yJuUaLDUOpCZvJ0R8lJh6Pohx1OSsxsOySZxD4NDRFrSDZ684WghC6gO/6CDZAxdYwuGMITwxRDZW",
+	"zqO7JqK5FJ/LS+FyGy/4QoxlPE+o1UAp+hcwUeH11VtyREt2hK8ity4THCVJSzC3tTCnAXgLCdZzyDEb",
+	"+nUJ3GSvuxnSMI/Ojw5NQgkFUGWMqAbAL6bH0+MYYGuRswWLZu+tQK/AJlpaTm+sxVuqyLxihcvHpcTP",
+	"QLIVZO9FFU3JwxNqJFTHDLVZ6plYr5kmfpzJrHaMzHrTgxTPaTwkbM6zfTJKLPQtlTDBBCprLw74xodO",
+	"tJZyKmq/DZ3nWf9IiBuc2mz3DRTWb1RjziA2b5/c5nh68uSL2OF1yN5vv95PmlhibAR2YDPU5x6hzfhl",
+	"CXL8xmY7Ze+BDyRGFGynrlpKsWH5gKtMAlUCpeAMFgsh9cAgy/ZmdSrj8JAdWQO1eN0xT52ONCtFwbJt",
+	"KLjBuZiSNMlhQdF+3yWnO2frUdhGWGTF6NE19s6+gxMcXi+S5z99SLgw6AyB8GVHxkYJXzBeMA74OPpd",
+	"83poupseg/Xv9kUMepmR96lfr3cjX5lUpNqoNf601Djwnp5OgJvikyk502QtlCan5Hv2ta9JeUEKKpcg",
+	"MbOfmWItsw/0alYl5hRAHlZlOWCmjfb8PMHlosyH/QqjNdju1cc5ho/+TSuOM8oPvzOpuJ2EdIBe0w98",
+	"NapKo5MMqC0D1lk/H2asulRHefqztfY4jOA/PBl/eDI6ngybhSkkLX6LTg0P2r5sezeuxV79x7O9h/tZ",
+	"fCe/Y/dIyFwelCNxeAC/JyjqBJh9X0Y8uv1ojXm8NySOAfsHRWfgDmXEgxOwW9mq3QCmr6zOYeHqDs1a",
+	"qXeTM74kVM6ZllSGfnS1I3TZbDmIK+2mwyZ44zc7hMEf/EUaY7U/pGztsKyrFnIfv57tMSp5dsdj+l6r",
+	"6MmgTfaQOrJPmBDfGJUdw/YoW1G+hMnJ6ZO9ZmYk0cutsDvbqy9LBvFg70r3ItJfqiYkNXGl7Y2GWpd6",
+	"TMnfhInk591geVYwU82tBclBg1wzDkHBoTm8aS+IvjemFdSkja1oylYwu5VMw8xErmcap1IPcGibqfKP",
+	"nsUnm0Xz9D9ycmvqRme2qdgPn7pxBHzcTB1StxAHaInRdRiRH8l0W5HvXTw0iJEfzHcDYdpjas109Wyx",
+	"rbULk8bWdVknx97kmx01XysoSuMhM/kyW5S0JtHbEOIjV3o1+IoR7GGVkXURgnu0C8ef0dXul9xfE2jm",
+	"7UNt7KSskkxvr3D2us2L7ZNStwAwSLOP6jlWWpe26J85v3us8cNQUlJdjGhSqiTQvMXgO7w8tTnZdrDl",
+	"DFNy9uTMaGmTyzcvzQu6BK5JzlQmNiC3pteHczsaCYL+76vz/8AJFMvBkuDlq6u3tUveyAymjWT9nuWc",
+	"LVeaXFacg7QDz95cBH5Y7423ChanJXOPvrAJVyuDTiui6+KQUqhISuIF1yCR+q1CQhhfgnLV8w42cpZl",
+	"UGpfhZ97nOSVpPMCe4IshARCM+R2BeRLWAPXU/I9vUM+SU6ePPOfHJFnoVOMeNvIIti63ZyHLCUnT83Y",
+	"b9++fYPPtlPy6peKFuTivHGfgXnie9BMQ2XqIjfbw+3YHixJ7YP1nsxP04Wiqdu5b9M/aiHdVkZPjo8/",
+	"7cq+kGSo9Uz9Pk1Oj4+HpqxhPOo0QDGfnez/rNuiyXz31f7v2r2N8KuTLw78qm40dJ8mXx4f+lWr+49h",
+	"RD7Wmzg6p65/kFh0ST5JE02XxmVl50pucIZukOf5h2QJOlZ5pCvJFaGkpEvA+ZuPUiJcpmuxJQtW2Czg",
+	"+TbkXXhHCraAbJsV4Jp7Tck7BSQIVNosSHN4hvHgK7Ne/3J8x5R+FcamwhZmP42om3Iru3BeicaRqBTx",
+	"mJ/6pmC/VGDiZ64rWF2b15D7IcWt92kXNM9peLWeg0TEGsFDGLfw4fZfoEJvMGL7pEHexRreScarQXBt",
+	"F6kQ2lpFOTk+NiqB1Qu/PD4OtMSTmJbY3cE35sTxvHfl0sagaiWyDvcR27FiI/N6xDWwZu3vHl7v5jH5",
+	"XqvwYVfvpzfOwHow5zs9gKv0elt9JD9yilHy/KebkDvhbY00r2oxpeYh+s7jEr/mQu7+hgasixISajih",
+	"ar+1erEJpKOyULd5wrZ/Z3VyfpOWH9r5hKkg3dPpRGdvLjAjvjKt9ij2GbvmgRZhl18wqbQDKNw3uWV6",
+	"hRFvCWVBM5yCaeUT7a/5q253L8QdcLtNPCacnmqSQ141+t8t47m4nV7za/52BbYNVyeh/vj02Zf//tQl",
+	"09d5+UjYlHEiOFgXnlV1p9f8nctAkEJo0ujfRkuU8LPJ8J6Sb4Ssu+5NrJvBIJhqNmcF09v0mpt5DTuT",
+	"yskkexwv7a2avN2WELQ7E9KcWPeiTe3eetnlvhTAId5gkqxpOSU43IAfcCRc5jrsqHVx/sKcQKSuwey1",
+	"LlkImJyvO3hrWkm2nk7ELdL5gkGRK5JR7iofUMWWLM/BpBDXx90TbsZd1oi30cpf7erqOtCSlqurqRzR",
+	"VL2feSX+G3bnZI0L+pM5rOiGGXGHCEdXg+/fkiyAoppxhFN0Sy6SUgrnRWrqIpqkFAtMcp+O5Z01mztE",
+	"Z33yyXh34MWMNW5z1zwlrhrK3YjOtTeoVXSNjSk/ir1/NYK9h0rql4cs2GvJt4u7X2kqtd2y36lYEFrf",
+	"ibgVO8D70eG4pncTZF8Tw6iS545vRfTVow8svx9WWm2aaAMX8tisqHIwqp6tziOOSPE2k5e+Zg5bFzaj",
+	"9QqYvObzbrkL8oq6zC6oe1NT8tqmjxk/Ky2sSa5M/ETBNTf146EPZ0psjAu8SW7C8WYvlt0iCympdElv",
+	"TF3zhsB4XgrGdYyV/AU6fOSx9ZrY1XhpK4s7HopK/YPUmwfR/4F6UaRl5K6rc4lOnC5anHsHPZO7NKS2",
+	"wRMDqxlyFPZ0vr8ZuEhHPoun1xR67AJDCtyVidgT6tKMnto8I8a1QI3KyU3rnAGitJBobA44aa75mVP1",
+	"umSbtp7cTXhun6Jf9WhN5fsclRrK82seDhSZBj2xSQVTcmFaNOqtZwJWs6g1AXdrTO3P9JpfQgnU3Ebb",
+	"2jHzOVZWzYKcUTPUWXB2smZokzUVucPvTJKVz/bq27rGzLEtnRs7J9SrRjWwvtmlbfz56M9tntBkeDFO",
+	"Ywmmn9etFEmJ67Ojc0df/ghlM/jzO5oe5DI6Pfny8TvRvmvSz1rU/vhMNG5cej54VjOpm/u9jOzow4IV",
+	"MKwi/ADStmFVWqCi4gMp5traikLPf+zNxStuLrbxXpl7fM39cv9fEd84JbzzOBfVmmartWnlzArAWzol",
+	"L11MVq2wB/E1t7zHad8WG0RSl4hOOZlX2LXaJF5yYwhCbt3LEa5xLm55h2/suXYPu9wdLdit5pif13iZ",
+	"bBDs0dLuQ+/51TlTtq9ANK28j0Q05hBfwobI/Uk4r9Pu5vROiQhQYCREiUG4dsoA/vaAcXxyockCMX/N",
+	"d08/0Cw7dQausRIyKZSaYJPsfvrsb05V8aKbhPAm8Wv5UdpJ+iGe/fD0FC1GSTMNkhTiFmSGZvoK7mgO",
+	"GVvTonX6xGEcYy7pNfd+BePa8CqWw7VyveFNjFUQyoW5crjR+ocpTgd/IAIpcZyEHeJatpjtsXQvqy3h",
+	"EiQXYHtRroFy60vKgt605gcTarum73y3fWx32BWfzuZutcyNmRYh2E0V4D8iYvTPZZAEJojZO8mEO+QN",
+	"tIhhyAIZIuK8ztV0AnfYIHVpnelHkvvjG7UO0F3uej/k9+GwN3ZprcoEjo3UN6tXQfpA0PdpFKk0Af69",
+	"pFKHwT+lYPkjLPj4YcGaiGwKCkJlNuBoBn+gxSC5cYJYBjIEclCj8JCY4RA4jqpHgxPUsTw0hLkxV8hk",
+	"dKZEVRhyUC6lJSWmsCIltq7C/PKHyyQdxI9PzX8QMDV6LFTGuTGwkFPhRyxz4bypkt6GqauuMa16UYfh",
+	"5lvi6BDP5z1A6Y/LhJUyPQSTc9XMJL2NU7VLJes167l57FSXwXBv8/J3JDmaLJGaoKykqNsOP0BOHDXl",
+	"PlFT/jUHcnX1Cpked43x11WhWVnAnXG9u0knxhdvfq8IlA9+ourfkeVEcVqqlQhF3cTRYeTjjUkcOyML",
+	"CWpl/f31DMQwPNw/x5sltyGQOLkNheXhkhJIJmgBKrMuUVykFEWB/4qFKxi3YQfM3CavebGNAqlAE5Zb",
+	"TgdBy1Z/pWyLYOKEoXvakYnY7XVitji5OCf/IqT7zHV6NbbVv07Jld+vW5rjZgnNN8bq0Kt6er/ot74L",
+	"idmP8YVY/Jx8SRRkgiNbUBjgldZVYFMVDe76dok1Uf/P6gw7T9BA6F5Z5o5Bb03fg0JQM8iBZzZEHXSN",
+	"jrqWW8TwCeD+Q1P4Q1P4HWkKxodosDJpJNYIT+H3tdDKe0KrLZIkXngTymjxfXs0riGdA6T5Qbhw6MFd",
+	"6jtwPMhw/j1oN94JGqTd24NpjGF3CMbz7SSCOScYq/XY+zlxp3n0wf7nfpe53CpE/Vi5F3F11rWsI8OJ",
+	"j6RZR0qEI/cpNuqfmRo9EZ3XjDGkolXdwjSqJL/EZjtqIHXSZTMSH1rKgeYF45H067+Adr1SH3S8QYKa",
+	"eG9p6OAsMLdu7KCbH8Q0v/gaYH0cPIb3f1qAqgMZjDmf+qc9cRsm4yjgHW7S4Mjr5CpXGnVgAn8sPYuB",
+	"cTEVcGfSErBnscxBHp6pb3pd2xxaNxLzLXw6LGZCDefzX4b7+C1k9O8rlPsduO0ekz13WunFojeHk2Dq",
+	"8nCQQ7XGGkHLRcPO1KE0+HAp8Fgp8gNXMrj9rTsSZwFHH+q/tjNUJFq/kLiTOfiRJmZa/9hgMBb9/0ZQ",
+	"hJ3ibbZ1DllB7Y1Wpm611Qa8AQkDs73xdaLltoTUV8jlabi0WdgXGnmtf19X+l72tvn9fxnpUI8D4c5A",
+	"kVvegZv0Sdq7+dX2xxrDe9jWy4EKmRQtuZoduBqDYETBVGPKdHWy4LB3qmaj29k/Kndo1f7GPKPc/OB8",
+	"p+p1H+VNf7u63ch8i3NXk0sgigibVGMR4FAasImGIBse4ZSKiS89HuAEpr8KobsaOLr2E02zSt9PcWJa",
+	"OIZprN0Gnn6SKQlbROLIl99d+JeYEIX3sU6Vrxc0gLzwv6LQmpEwFTYHjeqsYdPTx7RLgmV2qYVN+vdu",
+	"SjBfz6H1q+8+6dui2TVEbv86Rt2LKaI6tpdr1a//ZFoSWkZpeZjpoJIcmWC7m+uDZz8tgXSf1s8bCgwe",
+	"BnZv8LTJHAoeeliDR6HBE05q3bz3N/f/OwA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

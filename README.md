@@ -17,12 +17,248 @@ steps run Codex or Claude with workflow-defined instructions.
 
 | I want to… | Read |
 | --- | --- |
-| Run locally and submit work | This README |
+| Install the CLI and connect to an API | [CLI](#cli) |
+| Run the server locally | [Local setup](#run-locally-with-docker-compose) |
 | Understand the processes and execution lifecycle | [How it works](docs/how-it-works.md) |
 | Configure workflows, agents, workers or API clients | [Workflow and API contract](docs/workflow-contract.md) |
 | Understand dashboard state, events and live output | [Execution events](docs/events.md) |
 | Deploy workers, recover state or validate backups | [Storage and recovery](docs/operations/storage-and-recovery.md) |
 | Run checks or understand CI | [Development](docs/development.md) |
+
+## CLI
+
+`briquettes` and its short name `mr` are standalone clients for a running
+Briquettes API. Use them directly in a terminal, in scripts, or through a
+coding agent. Both names provide the same commands. Installation and API access
+require no Docker or local server checkout.
+
+### Install
+
+This repository is private, so GitHub installations need authenticated Git
+access. Existing Git credentials work; with GitHub CLI, use `gh auth login` and
+`gh auth setup-git` to configure HTTPS access.
+
+For Go installation and direct `go run` commands, also mark this module private
+so Go bypasses the public module proxy and checksum database:
+
+```sh
+export GOPRIVATE="${GOPRIVATE:+${GOPRIVATE},}github.com/ember-workbench/briquettes"
+```
+
+Keep that setting in your shell configuration for future sessions. See
+[Go's private-module documentation](https://go.dev/ref/mod#private-modules).
+
+With Homebrew, use this repository as a tap and install the main-branch build:
+
+```sh
+brew tap ember-workbench/briquettes https://github.com/ember-workbench/briquettes
+brew install --HEAD ember-workbench/briquettes/briquettes
+```
+
+This installs both command names and their man pages. To update the main-branch
+build, run `brew upgrade --fetch-HEAD ember-workbench/briquettes/briquettes`.
+The checked-in formula currently builds from main (`--HEAD`); it does not provide
+versioned release bottles. See [Homebrew's tap documentation](https://docs.brew.sh/Taps.html).
+
+With Go 1.27.1 or newer, install from GitHub:
+
+```sh
+go install github.com/ember-workbench/briquettes/cmd/briquettes@latest
+go install github.com/ember-workbench/briquettes/cmd/mr@latest
+```
+
+Or, from a checkout containing this CLI:
+
+```sh
+go install ./cmd/briquettes ./cmd/mr
+```
+
+Go installs binaries into `GOBIN`, or `$(go env GOPATH)/bin` when `GOBIN` is
+unset. Put that directory on your `PATH`. Use `@v0.<build>.0` instead of `@latest`
+to select a published release. Main image publications create the matching Git
+tag; `mr version` reports the release and source revision. Checkout builds report
+`devel` plus available Git metadata unless release metadata is injected.
+
+### Test a PR or select a specific revision
+
+Go can run a CLI directly from a GitHub commit without replacing your installed
+binary. Use the PR's full head commit SHA, not its number or browser URL:
+
+```sh
+go run github.com/ember-workbench/briquettes/cmd/mr@COMMIT_SHA --help
+go run github.com/ember-workbench/briquettes/cmd/mr@COMMIT_SHA execution list
+```
+
+Branch names and release tags also work in place of `COMMIT_SHA`; use an exact
+SHA or release tag for repeatability. The revision must contain `cmd/mr`. For a
+fork, the simplest route is to check out that fork and run `go run ./cmd/mr …`.
+Go caches downloads and builds. The same profile config is used with either
+installation method. Replace `go run` with `go install` to replace the installed
+Go binary; ensure your `PATH` selects the intended Go or Homebrew installation.
+
+PR images are tagged `dev-pr-<number>-<sha>` and `sha-<sha>`. Successful PR
+publication creates the matching `dev-pr-<number>-<sha>` Git tag, which Go can
+use in place of a commit SHA. Go may report a pseudo-version for these
+non-semantic PR tags. Main releases create matching `v0.<build>.0` source and
+image tags.
+
+### Connect to the API
+
+```sh
+mr profile set --url https://briquettes.example.com
+mr repository list
+mr version
+```
+
+This saves the `default` profile. With no configuration it points to
+`http://localhost:8000`. Add named connections and choose the active one:
+
+```sh
+mr profile set --profile lab --url https://briquettes.example.com --token-env MR_LAB_TOKEN
+export MR_LAB_TOKEN=your-service-token
+mr profile use --profile lab
+mr execution list
+mr execution list --profile default
+mr profile list
+```
+
+Profiles store URLs and token environment-variable names, never token values.
+Without `--token-env`, the token is read from `API_SERVICE_TOKEN`. This is the
+bearer credential configured as `API_TOKEN` on the server. REST reads and
+execution starts are public; cancellation and all A2A operations require it.
+The CLI refuses redirects and never forwards the credential to another origin.
+
+Configuration is stored at `~/.config/briquettes/config.json` on macOS
+and Linux. An absolute `XDG_CONFIG_HOME` overrides `~/.config`. Windows uses its
+OS user config directory. `mr profile list` shows the exact path;
+set `MR_CONFIG` to override it. The file is written with owner-only permissions.
+`mr profile get` reads the active profile; `--profile NAME` reads a selected one.
+
+Connection selection follows these rules:
+
+- Profile: `--profile`, then `MR_PROFILE`, then the persisted active profile
+  (initially `default`).
+- URL: `--url`, then `API_SERVICE_URL`, then the selected profile's URL, then
+  `http://localhost:8000`.
+- Token: the environment variable named by the selected profile's `token_env`,
+  defaulting to `API_SERVICE_TOKEN`.
+
+Set URLs without `/api`; the generated client adds the routes. Deployment path
+prefixes are supported. Flags follow the command, for example
+`mr execution list --url https://briquettes.example.com`. Host environment variables
+are read directly.
+
+`mr version` shows two lines: the client release/revision and the running server
+release/revision, including the server's independent OpenAPI contract version.
+It uses the same connection/profile as other commands. If the server is
+unreachable, the client line still appears, the server is marked unavailable,
+and the command exits with an error.
+
+### Discover workflows and start an execution
+
+```sh
+mr repository list
+mr workflow list --repository homelab
+mr workflow get --repository homelab --workflow maintenance
+```
+
+`workflow get` returns the actual workflow input names, types, descriptions,
+required fields and defaults. Add `--json` for machine-readable output. Those declarations drive validation before
+an execution is started; the server validates again against its current
+configuration. The CLI assumes no task-specific inputs. Repository URL and base
+branch are owned by server configuration.
+
+Supply the declared inputs with repeated `--input name=value` flags or a JSON
+file containing an object of strings:
+
+```sh
+mr execution start --repository homelab --workflow maintenance \
+  --inputs-file inputs.json
+```
+
+For example, **if the selected workflow declares `question`**, supply it with
+`--input 'question=Why is this check failing?'`. Values may contain equals signs
+and multiline text. `--inputs-file -` reads JSON from stdin. Duplicate keys are
+rejected, including keys supplied in both a file and a flag. Declared defaults
+are applied; unknown, missing required, blank required, oversized and invalid
+input values are rejected.
+
+Add `--id change-142` to use a stable execution ID when retrying an uncertain
+start. Add `--wait` to wait for its terminal state, or wait later:
+
+```sh
+mr execution get --id EXECUTION
+mr execution wait --id EXECUTION --timeout 30m
+mr execution cancel --id EXECUTION
+```
+
+Stopping a wait never cancels the execution. Cancellation is a separate request,
+and acceptance does not mean cancellation has finished.
+
+### Inspect executions and stream session output
+
+```sh
+mr execution list --repository homelab --status running --limit 20
+mr execution detail --id EXECUTION
+mr execution events --id EXECUTION --session-id SESSION --limit 20
+mr execution stream --id EXECUTION --session-id SESSION
+```
+
+`detail` exposes recorded step visits, attempts and sessions. Events and streaming
+accept `--session-id`, `--attempt-id`, `--source`, `--type`, and `--include-raw`.
+Raw diagnostic payloads are omitted by default. List/event commands return one
+page; use the response's `next_cursor` as `--cursor` to continue.
+
+Streaming displays the REST SSE feed as readable events. Use `--json` for one
+JSON frame per line or `--raw` for the unmodified SSE feed: `execution-state` frames carry
+execution-wide snapshots and `agent-output` frames carry recorded output. Only
+output frames have resumable `id` values. Reconnect manually with
+`--cursor LAST_OUTPUT_ID` to resume strictly after the last output. The stream
+stays open until interrupted or disconnected, including after completion; a
+disconnection returns an error. This follows recorded output rather than
+attaching an interactive terminal to an agent.
+
+### A2A
+
+`--a2a` selects the existing A2A transport for `execution start`, `get`, `wait`,
+and `cancel`. Workflow discovery uses REST with either transport:
+
+```sh
+mr execution start --repository homelab --workflow maintenance \
+  --inputs-file inputs.json --a2a --wait
+mr execution get --id EXECUTION --a2a
+```
+
+The service does not support A2A streaming. `execution stream` uses REST SSE,
+including for executions started through A2A.
+
+### Help and automation
+
+```sh
+mr --help
+mr execution start --help
+mr help execution stream
+mr version
+mr help --man > briquettes.1
+man ./briquettes.1
+```
+
+A [generated man page](docs/briquettes.1) is also checked in. Command help
+reuses the generated SDK's embedded OpenAPI operation descriptions, query
+parameter types, constraints and defaults. Workflow input help is discovered
+from the live API through `workflow get`.
+
+Commands print readable tables and text by default. Add `--json` to resource
+commands for machine-readable output on stdout. Version prints two readable
+lines. Start prints acceptance; `--wait` also prints final status. Progress and
+diagnostics go to stderr. Streaming defaults to readable events; `--json` emits
+one JSON frame per line and `--raw` preserves the SSE feed. Exit code `0` means the command succeeded or the waited execution
+completed, regardless of its workflow business outcome. Exit code `1` means a
+command/API error or a waited execution failed, was canceled, timed out, or was
+terminated. An interrupt or wait timeout leaves execution state unchanged.
+
+The former `submit` executable and its task-specific flags have been replaced
+by `mr execution start` with workflow-defined inputs.
 
 ## Run locally with Docker Compose
 
@@ -123,75 +359,15 @@ defaults to namespace `briquettes`; provision it before starting services.
 Compose explicitly uses the development server's existing `default` namespace.
 Keep every client, including replay tools, on the same namespace.
 
-## Submit work
+## Start an execution
 
 In the dashboard, select a repository and **New execution**. The form follows
-the selected workflow's declared inputs. Use the CLI for scripted submissions:
+that workflow's declared inputs. For terminal, script, or agent use, see the
+[standalone CLI](#cli).
 
-```sh
-docker compose run --rm client \
-  --workflow maintenance \
-  --repository homelab \
-  --branch feature/requested-change \
-  --issue-url https://trollee.example/issues/123 --wait \
-  --title 'Implement the requested change' \
-  --description 'Follow the acceptance criteria in the linked issue.'
-```
-
-Use `--a2a` for A2A submission. The software-change example requires `--branch`;
-other workflows follow their declared input requirements and defaults. Use
-`--title` for the task title and optional `--description` for detailed task
-context; positional task text is no longer accepted. The optional issue URL is
-explicit prompt context. An agent accesses it only through tools supplied by its
-deployment.
-
-### HTTP and A2A
-
-REST submission and public GET/HEAD reads require no authentication. Anyone who
-can reach these reads can inspect prompts, output and artifacts. Cancellation,
-worker ingestion/uploads and A2A require a bearer service token. The API reads
-`API_TOKEN`; workers and clients read the same value as `API_SERVICE_TOKEN`.
-Without a configured API token, protected operations return 503 and event
-collection is disabled. Wrong or missing credentials return 401 when a token is
-configured.
-
-Compose reads `.env` for its containers; it does not export those values into a
-host shell. Export the same configured token before using host clients:
-
-```sh
-export API_SERVICE_TOKEN=local-development-api # replace if configured differently
-curl -fsS http://localhost:8000/api/executions -H 'Content-Type: application/json' -d '{
-  "execution_id": "change-1",
-  "repository": "homelab",
-  "workflow": "maintenance",
-  "inputs": {
-    "working_branch": "feature/requested-change",
-    "task_title": "Implement the requested change",
-    "issue_url": "https://trollee.example/issues/123"
-  }
-}'
-curl -fsS http://localhost:8000/api/executions/change-1
-curl -fsS -H "Authorization: Bearer $API_SERVICE_TOKEN" -X POST http://localhost:8000/api/executions/change-1/cancel
-```
-
-Submission returns 202 with `execution_id`, `plan_id` and `status_url` after
-Temporal accepts it. Reusing a saved execution ID recovers the original plan and
-frozen inputs even if the new body differs. Retry an uncertain start with the
-same ID; saved-but-not-started work is not dispatched automatically on restart.
-An ID retained by Temporal for a different plan returns 409 and requires a new ID.
-
-The A2A agent card is at `/.well-known/agent-card.json`, advertising `/api/a2a`.
-A2A 0.3 supports asynchronous `message/send`, `tasks/get` and `tasks/cancel`.
-Set `metadata.factory.repository`, `metadata.factory.workflow` and
-`metadata.factory.inputs`; message text does not populate `task_title`.
-Reusing a `messageId` produces the same execution ID. Result metadata contains
-the same factory status as HTTP.
-
-Use `API_SERVICE_URL` as the client base URL (`submit --url` overrides it),
-without appending `/api`. The API uses `PUBLIC_URL` for advertised links.
-The CLI binds its token to the configured origin and refuses redirects.
-See [REST API and Go client](docs/workflow-contract.md#rest-api-and-go-client)
-for generated clients, response ownership and route compatibility.
+For direct integrations, see the [workflow and API contract](docs/workflow-contract.md)
+and [OpenAPI specification](api/openapi.yaml). They cover REST/A2A wire formats,
+authentication, execution identity, and generated Go clients.
 
 ## Run checks
 

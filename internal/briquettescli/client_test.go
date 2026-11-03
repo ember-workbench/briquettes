@@ -1,8 +1,9 @@
-package main
+package briquettescli
 
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -17,10 +18,10 @@ import (
 	executionmodel "github.com/ember-workbench/briquettes/internal/workflows/executions"
 )
 
-type acceptingExecutions struct{ received submitRequest }
+type acceptingExecutions struct{ received startRequest }
 
 func (j *acceptingExecutions) Submit(_ context.Context, input executionapp.Request) (executionapp.Submission, error) {
-	j.received = submitRequest{RepositoryID: input.RepositoryID, ID: input.ID, Workflow: input.Workflow, Inputs: input.Inputs}
+	j.received = startRequest{RepositoryID: input.RepositoryID, ID: input.ID, Workflow: input.Workflow, Inputs: input.Inputs}
 	return executionapp.Submission{ExecutionID: input.ID}, nil
 }
 func (*acceptingExecutions) Status(_ context.Context, id string) (executionmodel.Execution, error) {
@@ -31,7 +32,7 @@ func (*acceptingExecutions) Health(context.Context) error         { return nil }
 
 func TestConfiguredClientTransportParity(t *testing.T) {
 	t.Setenv("API_SERVICE_TOKEN", "shared-secret")
-	expected := submitRequest{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{"working_branch": "feature/task", "task_title": "investigate", "issue_url": "https://trollee.example/issues/123"}}
+	expected := startRequest{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{"working_branch": "feature/task", "task_title": "investigate", "issue_url": "https://trollee.example/issues/123"}}
 	for _, a2a := range []bool{false, true} {
 		executions := &acceptingExecutions{}
 		server := httptest.NewServer(factoryapi.NewHandler(executions, factoryapi.Config{Token: "shared-secret"}))
@@ -41,7 +42,7 @@ func TestConfiguredClientTransportParity(t *testing.T) {
 		if client.http.Timeout <= 30*time.Second {
 			t.Fatal("client cannot wait for workflow load")
 		}
-		submission, err := client.submit(context.Background(), expected)
+		submission, err := client.start(context.Background(), expected)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,7 +140,7 @@ func TestSubmitClientSendsServiceTokenForBothTransports(t *testing.T) {
 		}))
 		client, err := newExecutionClient(server.URL, a2a)
 		require.NoError(t, err)
-		_, err = client.submit(context.Background(), submitRequest{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{}})
+		_, err = client.start(context.Background(), startRequest{RepositoryID: "project", ID: "job", Workflow: "triage", Inputs: map[string]string{}})
 		require.NoError(t, err)
 		_, err = client.status(context.Background(), "job")
 		require.NoError(t, err)
@@ -168,4 +169,32 @@ func TestSubmitClientDoesNotFollowRedirectsOrSendToOtherOrigins(t *testing.T) {
 	_, err = client.http.Get(foreign.URL)
 	require.Error(t, err)
 	require.Zero(t, foreignCalls)
+}
+
+func TestA2AResponseBodyIsBounded(t *testing.T) {
+	for _, knownLength := range []bool{true, false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if knownLength {
+				w.Header().Set("Content-Length", "33554433")
+			} else {
+				w.(http.Flusher).Flush()
+			}
+			_, _ = io.WriteString(w, `{"jsonrpc":"2.0","result":{"padding":"`)
+			_, _ = io.CopyN(w, zeroReader{}, 33554433)
+		}))
+		client, err := newExecutionClient(server.URL, true)
+		require.NoError(t, err)
+		_, err = client.status(context.Background(), "e1")
+		require.ErrorContains(t, err, "API response exceeds 33554432 bytes")
+		server.Close()
+	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 'a'
+	}
+	return len(p), nil
 }

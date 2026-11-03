@@ -8,6 +8,7 @@ import (
 	"time"
 
 	executionapp "github.com/ember-workbench/briquettes/internal/api/services/executions"
+	"github.com/ember-workbench/briquettes/internal/buildinfo"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	stepcontract "github.com/ember-workbench/briquettes/internal/workflows/steps"
 	wire "github.com/ember-workbench/briquettes/pkg/factoryapi"
@@ -31,7 +32,12 @@ var _ wire.StrictServerInterface = (*restServer)(nil)
 
 // GetServiceInfo returns the service's public endpoint metadata.
 func (s *restServer) GetServiceInfo(context.Context, wire.GetServiceInfoRequestObject) (wire.GetServiceInfoResponseObject, error) {
-	return wire.GetServiceInfo200JSONResponse{Service: serviceName, Submit: submitDescription, A2A: a2aDescription}, nil
+	spec, err := wire.GetSpec()
+	if err != nil {
+		return nil, err
+	}
+	build := buildinfo.Current()
+	return wire.GetServiceInfo200JSONResponse{Service: serviceName, Submit: submitDescription, A2A: a2aDescription, Version: build.Version, Revision: build.Revision, Modified: build.Modified, ContractVersion: spec.Info.Version}, nil
 }
 
 // GetHealth checks the execution backend's connectivity.

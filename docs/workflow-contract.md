@@ -114,7 +114,12 @@ specification, and public client with the pinned tool using Go 1.27.1, matching
 
 ```sh
 go generate ./api
+go generate ./internal/briquettescli
 ```
+
+The CLI reuses the embedded contract for API query flags, validation and help;
+its man page is generated from the same help. Workflow input declarations are
+discovered from the live repository workflow endpoint. See the [CLI guide](../README.md#cli).
 
 Generated code lives in `pkg/factoryapi/api.gen.go`; do not edit it directly. CI
 validates the contract and rejects uncommitted generation drift. HTTP handlers

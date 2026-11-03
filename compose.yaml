@@ -252,7 +252,7 @@ services:
     image: local/software-factory
     build: .
     profiles: ["tools"]
-    entrypoint: ["submit"]
+    entrypoint: ["mr"]
     environment:
       API_SERVICE_URL: http://api:8000
       API_SERVICE_TOKEN: ${API_TOKEN:-local-development-api}

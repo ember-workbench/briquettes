@@ -41,8 +41,8 @@ golangci-lint v2.15.0 as applicable.
 
 ```sh
 gofmt -l api cmd internal pkg tests/integration
-go generate ./api
-git diff --exit-code -- api pkg/factoryapi
+go generate ./api ./internal/briquettescli
+git diff --exit-code -- api pkg/factoryapi docs/briquettes.1
 node --test internal/api/dashboard/*.test.mjs
 npm --prefix internal/api/dashboard/artwork ci --ignore-scripts
 npm --prefix internal/api/dashboard/artwork run check
@@ -153,3 +153,30 @@ Dashboard installation and icon generation are documented in the
 [dashboard README](../internal/api/dashboard/README.md). Test fixtures document
 their own [agent event protocols](../internal/events/testdata/README.md) and
 [demo project acceptance criteria](../tests/fixtures/slug-project/README.md).
+
+## Application releases
+
+After both application and transfer-helper images are published successfully on
+main, CI creates a `v0.<github.run_number>.0` tag at that exact source
+commit. Both images carry that same tag; the existing `0.<build>.0`, `sha-*` and
+`latest` tags remain available. Successful same-repository PR builds create
+matching `dev-pr-<number>-<sha>` image and Git tags. A rerun accepts an existing release tag only when it
+points to the same commit; tags are never moved. The image job passes its exact
+version and revision to the tagging job, which creates the GitHub reference
+directly without checking out the repository again. Reference creation is atomic;
+an existing or concurrently created tag is accepted only when it resolves to
+that exact revision.
+
+CI injects `APP_VERSION` and `APP_REVISION` into image builds. The API logs this
+shared build identity at startup, and `mr version` compares the local client and configured server on two lines. Go installs
+from release tags use Go module version metadata; checkout builds fall back to
+VCS revision/dirty metadata and `devel`. The OpenAPI contract version is separate.
+
+The CLI manual is generated from the command help and embedded OpenAPI contract
+with `go generate ./internal/briquettescli`; regenerate the API first after contract
+edits. CI checks reproducibility of both artifacts.
+
+The repository also serves as a Homebrew tap through `Formula/briquettes.rb`.
+Its HEAD-only formula builds main and installs both command names and man pages.
+It intentionally does not claim stable bottles or arbitrary PR version switching;
+use commit-pinned `go run`/`go install` for PRs and specific releases.

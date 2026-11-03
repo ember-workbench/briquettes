@@ -25,6 +25,7 @@ import (
 	catalogservice "github.com/ember-workbench/briquettes/internal/api/services/catalog"
 	executionapp "github.com/ember-workbench/briquettes/internal/api/services/executions"
 	"github.com/ember-workbench/briquettes/internal/artifact"
+	"github.com/ember-workbench/briquettes/internal/buildinfo"
 	"github.com/ember-workbench/briquettes/internal/events"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
@@ -44,6 +45,8 @@ func main() {
 func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	build := buildinfo.Current()
+	slog.InfoContext(ctx, "API build", "version", build.Version, "revision", build.Revision, "modified", build.Modified)
 	settings := loadSettings()
 	pool, err := apidatabase.Open(ctx, settings.databaseURL)
 	if err != nil {

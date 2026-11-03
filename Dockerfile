@@ -1,5 +1,7 @@
 FROM golang:1.27.1-bookworm AS build
 ARG GO_BUILD_PARALLELISM=2
+ARG APP_VERSION=devel
+ARG APP_REVISION=unknown
 ENV GOMAXPROCS=2 GOMEMLIMIT=768MiB
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -10,14 +12,16 @@ COPY internal ./internal
 COPY pkg ./pkg
 # Each service has its own executable and startup wiring.
 RUN --mount=type=cache,id=briquettes-go-build,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/api ./cmd/api \
-    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/orchestrator ./cmd/orchestrator \
-    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/worker ./cmd/worker \
-    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/workspace-manager ./cmd/workspace-manager \
-    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/workspace-transfer ./cmd/workspace-transfer \
-    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/submit ./cmd/submit \
-    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/migrate ./cmd/migrate \
-    && CGO_ENABLED=0 go build -p "$GO_BUILD_PARALLELISM" -o /out/events-reprocess ./cmd/events-reprocess
+    app_build_flags="-X github.com/ember-workbench/briquettes/internal/buildinfo.Version=$APP_VERSION -X github.com/ember-workbench/briquettes/internal/buildinfo.Revision=$APP_REVISION" \
+    && CGO_ENABLED=0 go build -ldflags "$app_build_flags" -p "$GO_BUILD_PARALLELISM" -o /out/api ./cmd/api \
+    && CGO_ENABLED=0 go build -ldflags "$app_build_flags" -p "$GO_BUILD_PARALLELISM" -o /out/orchestrator ./cmd/orchestrator \
+    && CGO_ENABLED=0 go build -ldflags "$app_build_flags" -p "$GO_BUILD_PARALLELISM" -o /out/worker ./cmd/worker \
+    && CGO_ENABLED=0 go build -ldflags "$app_build_flags" -p "$GO_BUILD_PARALLELISM" -o /out/workspace-manager ./cmd/workspace-manager \
+    && CGO_ENABLED=0 go build -ldflags "$app_build_flags" -p "$GO_BUILD_PARALLELISM" -o /out/workspace-transfer ./cmd/workspace-transfer \
+    && CGO_ENABLED=0 go build -ldflags "$app_build_flags" -p "$GO_BUILD_PARALLELISM" -o /out/briquettes ./cmd/briquettes \
+    && CGO_ENABLED=0 go build -ldflags "$app_build_flags" -p "$GO_BUILD_PARALLELISM" -o /out/mr ./cmd/mr \
+    && CGO_ENABLED=0 go build -ldflags "$app_build_flags" -p "$GO_BUILD_PARALLELISM" -o /out/migrate ./cmd/migrate \
+    && CGO_ENABLED=0 go build -ldflags "$app_build_flags" -p "$GO_BUILD_PARALLELISM" -o /out/events-reprocess ./cmd/events-reprocess
 
 FROM node:22-bookworm-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl rsync openssh-client
