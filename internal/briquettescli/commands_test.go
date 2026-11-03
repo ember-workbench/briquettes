@@ -185,7 +185,7 @@ func TestOpenAPIConstrainsFlagsAndSuppliesHelp(t *testing.T) {
 	var out bytes.Buffer
 	_, err := runCLI(context.Background(), []string{"help", "execution", "events"}, &out, &bytes.Buffer{})
 	require.NoError(t, err)
-	require.Contains(t, out.String(), "GET /api/executions/{id}/events")
+	require.NotContains(t, out.String(), "GET /api/executions/{id}/events")
 	require.Contains(t, out.String(), "Filter recorded output to this session ID from execution detail.")
 	require.Contains(t, out.String(), "Maximum: 500.")
 	require.Contains(t, out.String(), "API default: 100.")

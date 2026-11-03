@@ -9,7 +9,11 @@ import (
 	"strings"
 )
 
-const rootHelp = `Briquettes — start and inspect workflow executions
+const rootHelp = commandOverview + `Use mr <resource> <action> --help for options.
+Use mr help --man for the full manual.
+`
+
+const commandOverview = `Briquettes — start and inspect workflow executions
 
 Usage:
   mr <resource> <action> [options]
@@ -35,7 +39,9 @@ Commands:
   execution events Read a page of recorded events
   execution stream Follow recorded session output and execution state over SSE
 
-Connection:
+`
+
+const manualOverview = commandOverview + `Connection:
   mr profile set --url https://briquettes.example.com
   Profiles persist at ~/.config/briquettes/config.json on macOS and Linux.
   XDG_CONFIG_HOME overrides ~/.config.
@@ -167,11 +173,13 @@ func writeResourceHelp(out io.Writer, resource string) error {
 	return err
 }
 
-func writeCommandHelp(out io.Writer, command, description, contractHelp string, flags *flag.FlagSet) error {
+func writeCommandHelp(out io.Writer, command, description string, flags *flag.FlagSet) error {
 	var text bytes.Buffer
-	fmt.Fprintf(&text, "Usage: mr %s [options]\n\n%s\n\n%s\n\nOptions:\n", command, description, contractHelp)
+	summary, _, _ := strings.Cut(description, "\n")
+	fmt.Fprintf(&text, "Usage: mr %s [options]\n\n%s\n\nOptions:\n", command, summary)
 	flags.SetOutput(&text)
 	flags.PrintDefaults()
+	fmt.Fprintln(&text, "\nUse mr help --man for the full manual.")
 	_, err := out.Write(text.Bytes())
 	return err
 }

@@ -70,10 +70,6 @@ func runCLI(ctx context.Context, args []string, out, diagnostic io.Writer) (int,
 	if !ok {
 		return 0, fmt.Errorf("unknown command %q; use mr --help", command)
 	}
-	contractHelp, err := apiHelp(command)
-	if err != nil {
-		return 0, err
-	}
 	options, flags, err := commandFlags(command, diagnostic)
 	if err != nil {
 		return 0, err
@@ -81,7 +77,7 @@ func runCLI(ctx context.Context, args []string, out, diagnostic io.Writer) (int,
 	flags.Usage = func() {}
 	if err := flags.Parse(args[2:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return 0, writeCommandHelp(out, command, description, contractHelp, flags)
+			return 0, writeCommandHelp(out, command, description, flags)
 		}
 		return 0, fmt.Errorf("%w; use mr %s --help", err, command)
 	}

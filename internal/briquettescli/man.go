@@ -10,12 +10,12 @@ import (
 
 //go:generate sh -c "go run ../../cmd/mr help --man > ../../docs/briquettes.1"
 
-// writeMan renders the same command and API help used by --help, so the checked-in
-// manual cannot develop its own copy of flag descriptions or API constraints.
+// writeMan combines detailed command and API documentation with the shared flag
+// descriptions and constraints used by --help.
 func writeMan(out io.Writer) error {
 	var man strings.Builder
 	man.WriteString(".TH BRIQUETTES 1 \"November 3, 2026\" \"Briquettes\"\n.SH NAME\nbriquettes, mr \\- start and inspect workflow executions\n.SH OVERVIEW\n")
-	manBlock(&man, rootHelp)
+	manBlock(&man, manualOverview)
 	commands := make([]string, 0, len(commandHelp))
 	for command := range commandHelp {
 		commands = append(commands, command)

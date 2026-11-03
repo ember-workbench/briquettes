@@ -20,11 +20,7 @@ func versionCommand(ctx context.Context, args []string, out, diagnostic io.Write
 	flags.Usage = func() {}
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			api, err := apiHelp("version")
-			if err != nil {
-				return err
-			}
-			return writeCommandHelp(out, "version", commandHelp["version"], api, flags)
+			return writeCommandHelp(out, "version", commandHelp["version"], flags)
 		}
 		return err
 	}

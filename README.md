@@ -53,7 +53,11 @@ brew upgrade --fetch-HEAD ember-workbench/briquettes/briquettes
 ```
 
 The formula currently builds from main (`--HEAD`); it does not provide versioned
-release bottles. See [Homebrew's tap documentation](https://docs.brew.sh/Taps.html).
+release bottles. Builds report the release tag on their exact source commit
+(matching the server release built from that commit), or `devel` when the commit
+has no release tag. Upgrade or reinstall an existing CLI to refresh its embedded
+version; installed binaries do not change when a release tag is published later.
+See [Homebrew's tap documentation](https://docs.brew.sh/Taps.html).
 
 ### Connect to the API
 
@@ -196,10 +200,11 @@ mr help --man > briquettes.1
 man ./briquettes.1
 ```
 
-A [generated man page](docs/briquettes.1) is also checked in. Command help
-reuses the generated SDK's embedded OpenAPI operation descriptions, query
-parameter types, constraints and defaults. Workflow input help is discovered
-from the live API through `workflow get`.
+Use `-h` or `--help` for a concise command reference and options. The full
+manual includes connection setup, examples and API operation details. A
+[generated man page](docs/briquettes.1) is also checked in. Flag types,
+constraints and defaults reuse the generated SDK's embedded OpenAPI contract.
+Workflow input help is discovered from the live API through `workflow get`.
 
 Commands print readable tables and text by default. Add `--json` to resource
 commands for machine-readable output on stdout. Version prints two readable
