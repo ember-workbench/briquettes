@@ -204,7 +204,8 @@ Usage: mr execution list [options]
 
 List executions as a page, optionally filtered by repository and status.
 Use next_cursor from the response as --cursor to fetch the next page.
-Example: mr execution list --repository homelab --status running --limit 20
+Example: mr execution list --repository briquettes-demo --status running
+--limit 20
 
 API: GET /api/executions
 List retained executions
@@ -244,10 +245,10 @@ defaults.
 An omitted --id asks the API to generate an execution ID. Supply a stable --id
 when retrying an uncertain start to avoid duplicate executions.
 Prints acceptance; --wait additionally prints final execution status.
-Example: mr execution start --repository homelab --workflow maintenance
---inputs-file inputs.json
-A2A: mr execution start --repository homelab --workflow maintenance
---inputs-file inputs.json --a2a --wait
+Example: mr execution start --repository briquettes-demo --workflow
+software-change --inputs-file inputs.json
+A2A: mr execution start --repository briquettes-demo --workflow
+software-change --inputs-file inputs.json --a2a --wait
 
 API: POST /api/executions
 Start an execution of a configured repository workflow
@@ -520,7 +521,8 @@ Read a selected workflow's description and live input schema (add --json for
 JSON).
 Inputs include type, required, description and optional default. Use these
 actual declarations when constructing execution start arguments.
-Example: mr workflow get --repository homelab --workflow maintenance
+Example: mr workflow get --repository briquettes-demo --workflow
+software-change
 
 API: GET /api/repositories/{repository_id}/workflows
 Discover enabled workflows and their input schemas
@@ -550,7 +552,7 @@ Usage: mr workflow list [options]
 List enabled workflows, descriptions and user-supplied input schemas (add
 --json for JSON).
 Repository URL and base branch are supplied by server configuration.
-Example: mr workflow list --repository homelab
+Example: mr workflow list --repository briquettes-demo
 
 API: GET /api/repositories/{repository_id}/workflows
 Discover enabled workflows and their input schemas

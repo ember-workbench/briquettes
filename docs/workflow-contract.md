@@ -18,31 +18,6 @@ Use this reference by topic:
 [workspaces](#workers-workspaces-and-instructions) ·
 [GitHub](#github-prs-and-ci) · [limits](#results-and-limits).
 
-## Workspace selection and agent conversations
-
-Workflows declare named `workspaces`, each selecting a factory worker. A step
-selects its directory through `workspace`; its worker is inherited from that
-declaration. An explicitly supplied worker must match. Workers define queues,
-supported operations and a storage `workspace_group`. Reusable harness and agent
-definitions supply agent execution settings.
-
-```yaml
-workspaces:
-  working: {worker: development}
-  verification: {worker: development}
-```
-
-Steps using the same workspace share its files across visits. Different names
-select different directories, scoped to the execution and storage group. Local
-workspace references require the same configured worker; the manager transfers
-its saved execution state between physical replicas.
-
-Agent steps accept `conversation: fresh` (the default) or `conversation:
-resume`. Conversation selection is independent of directory selection: sharing a
-checkout does not share the agent histories of different configured steps.
-Existing step-level model, reasoning-effort, MCP tool and instruction settings
-remain available. Non-agent step types reject conversation settings.
-
 ## Submission and configuration loading
 
 HTTP submissions contain configured repository ID `repository`, repository-local
@@ -104,92 +79,27 @@ Sources: [submission](../internal/api/services/executions/submission.go),
 
 ## REST API and Go client
 
-Edit the [OpenAPI contract](../api/openapi.yaml) before changing REST behavior.
-Keep it compatible with OpenAPI 3.0 consumers, including Agentgateway's
-OpenAPI-to-MCP adapter. Nullable fields use a scalar `type` and `nullable: true`
-rather than a type array containing `null`.
-Regenerate the checked-in Go types, strict server interfaces/routing, embedded
-specification, and public client with the pinned tool using Go 1.27.1, matching
-`go.mod`, CI and the container builds:
+The [OpenAPI contract](../api/openapi.yaml) defines REST routes, request and
+response fields, and authentication. Use [the CLI](cli.md) for terminal access.
+Go integrations use the generated client in `pkg/factoryapi`; its raw operations
+return HTTP responses whose bodies the caller must close. Prefer raw operations
+for streaming artifact downloads; `WithResponses` methods buffer bodies.
 
-```sh
-go generate ./api
-go generate ./internal/briquettescli
-```
-
-The CLI reuses the embedded contract for API query flags, validation and help;
-its man page is generated from the same help. Workflow input declarations are
-discovered from the live repository workflow endpoint. See the [CLI guide](../README.md#cli).
-
-Generated code lives in `pkg/factoryapi/api.gen.go`; do not edit it directly. CI
-validates the contract and rejects uncommitted generation drift. HTTP handlers
-use `net/http` and validate requests against the embedded contract. A2A routing and
-messages remain owned by the A2A SDK.
-
-Go callers can import `github.com/ember-workbench/briquettes/pkg/factoryapi`:
-
-```go
-token := os.Getenv("API_SERVICE_TOKEN")
-client, err := factoryapi.NewClient("http://localhost:8000",
-    factoryapi.WithHTTPClient(&http.Client{
-        Timeout: 45 * time.Second,
-        CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-    }),
-    factoryapi.WithRequestEditorFn(func(_ context.Context, request *http.Request) error {
-        request.Header.Set("Authorization", "Bearer " + token)
-        return nil
-    }))
-if err != nil {
-    return err
-}
-response, err := client.GetExecution(ctx, "change-1")
-if err != nil {
-    return err
-}
-defer response.Body.Close()
-// Check response.StatusCode before decoding into factoryapi.Execution.
-```
-
-The raw client operations return an HTTP response whose body the caller owns.
-For artifacts, use `DownloadArtifact`, check the status, stream `response.Body`
-to its destination with `io.Copy`, and close it on every path. Convenience
-`WithResponses` methods buffer bodies, so prefer raw operations for downloads or
-when applying response-size limits. Execution detail reads are public; ingestion
-requires the service credential.
-
-The REST API and A2A transport use `/api/*`; configure clients and workers with
-an origin/base URL such as `http://localhost:8000`, without appending `/api`.
-Generated clients add the route prefix. Regenerate/update external clients and
-roll the API and worker images together when adopting this route change.
-`/.well-known/agent-card.json` stays at its standard discovery path and
-advertises `/api/a2a`. `/health` remains a compatibility alias for deployed
-health probes; new probes should use `/api/health`. Other former unprefixed API
-paths are removed.
+Clients use the server base URL without `/api`; generated clients add the route
+prefix. A2A discovery remains at `/.well-known/agent-card.json` and advertises
+`/api/a2a`. For code generation, see [development](development.md#additional-quality-checks).
 
 ## Deployment files
 
-Compose mounts the main configuration into API and worker containers and mounts
-the template directory into the API. Kubernetes can generate the same files with
-Kustomize, without registering any custom resource:
+API and workers load the same factory file through `FACTORY_CONFIG`; the API
+also loads templates through `WORKFLOW_TEMPLATE_DIR`. Workers select their
+factory entry with `WORKER_ID`. Mount configuration read-only and restart
+services to apply changes. The API does not watch for file changes.
 
-```yaml
-configMapGenerator:
-  - name: briquettes-factory
-    files:
-      - factory.yaml=config/factory.yaml
-  - name: briquettes-workflow-templates
-    files:
-      - software-change.yaml=config/workflow-templates/software-change.yaml
-```
-
-Mount the first ConfigMap into API and workers and set `FACTORY_CONFIG` to its
-`factory.yaml` path. Mount the second into API and set `WORKFLOW_TEMPLATE_DIR`
-to its directory. Workers select their map entry using `WORKER_ID`. Agent
-settings are defined in factory configuration as described below. Keep
-credential values, resources and storage in deployment manifests. Native sandbox
-and approval settings belong to factory harness configurations. Changes activate
-on service restart; generated ConfigMap names can drive normal deployment
-rollouts. The application does not watch the Kubernetes API.
+Factory configuration names credentials through environment-variable names.
+The deployment supplies their values, network access, and storage. Compose
+setup lives in the [README](../README.md#run-the-demo-locally); other deployment
+requirements live in [operations](operations/storage-and-recovery.md#deployment-and-upgrades).
 
 ## Agent execution settings
 
@@ -207,8 +117,7 @@ harnesses:
       approval_policy: never
       sandbox_mode: danger-full-access
       multi_agent: true
-    tools:
-      trollee: [ListIssues]
+    tools: {}
   claude-review:
     type: claude
     settings:
@@ -272,10 +181,7 @@ entire selection with validated catalog tools. Overrides affect only that
 invocation's resolved settings. They do not edit the reusable definitions. A
 workflow cannot override the harness reference, provider or native settings
 through this object. Select another named agent for those changes. Non-agent
-steps reject agent references and overrides. Worker `agent` defaults and the
-former inline `agent` object are removed, with no compatibility reader or
-implicit fallback.
-
+steps reject agent references and overrides.
 Reasoning effort accepts omitted, `none`, `minimal`, `low`, `medium`, `high` or
 `xhigh`. Claude rejects `none` and `minimal`. Actual model support is
 provider-specific. All named harnesses and agents are validated at catalog
@@ -546,6 +452,31 @@ construction](../internal/workflows/definition/resolve_bindings.go),
 [review](../internal/workflows/steps/agent/review/contract.go), and [Git
 steps](../internal/workflows/steps/codevisit/executor.go).
 
+## Workspace selection and agent conversations
+
+Workflows declare named `workspaces`, each selecting a factory worker. A step
+selects its directory through `workspace`; its worker is inherited from that
+declaration. An explicitly supplied worker must match. Workers define queues,
+supported operations and a storage `workspace_group`. Reusable harness and agent
+definitions supply agent execution settings.
+
+```yaml
+workspaces:
+  working: {worker: development}
+  verification: {worker: development}
+```
+
+Steps using the same workspace share its files across visits. Different names
+select different directories, scoped to the execution and storage group. Local
+workspace references require the same configured worker; the manager transfers
+its saved execution state between physical replicas.
+
+Agent steps accept `conversation: fresh` (the default) or `conversation:
+resume`. Conversation selection is independent of directory selection: sharing a
+checkout does not share the agent histories of different configured steps.
+Existing step-level model, reasoning-effort, MCP tool and instruction settings
+remain available. Non-agent step types reject conversation settings.
+
 ## Workers, workspaces, and instructions
 
 The main configuration's `workers` map declares `queue`, `revision`,
@@ -620,8 +551,7 @@ cannot detect expected checks GitHub has not reported or checks created later.
 It does not read branch protection, dispatch workflows, or rerun them. Completed
 results do not change when external checks rerun later.
 
-Workflow/event/required-job selection and old CI payloads are unsupported. There
-is no alternate CI implementation or old-history compatibility path. The GitHub
+The GitHub
 worker needs contents/checks/statuses/Actions read and pull requests read/write
 access; agent workers use their separately configured Git transport.
 

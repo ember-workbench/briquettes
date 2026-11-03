@@ -105,11 +105,11 @@ Named connection: mr version --profile lab`,
 Example: mr repository list --limit 20`,
 	"workflow list": `List enabled workflows, descriptions and user-supplied input schemas (add --json for JSON).
 Repository URL and base branch are supplied by server configuration.
-Example: mr workflow list --repository homelab`,
+Example: mr workflow list --repository briquettes-demo`,
 	"workflow get": `Read a selected workflow's description and live input schema (add --json for JSON).
 Inputs include type, required, description and optional default. Use these
 actual declarations when constructing execution start arguments.
-Example: mr workflow get --repository homelab --workflow maintenance`,
+Example: mr workflow get --repository briquettes-demo --workflow software-change`,
 	"execution start": `Start an execution after fetching and validating the selected workflow's inputs.
 Supply --input NAME=VALUE repeatedly, or --inputs-file PATH (- reads stdin).
 Input values may contain equals signs. Duplicate names are rejected, including
@@ -118,11 +118,11 @@ Use workflow get to discover names, types, descriptions, requirements and defaul
 An omitted --id asks the API to generate an execution ID. Supply a stable --id
 when retrying an uncertain start to avoid duplicate executions.
 Prints acceptance; --wait additionally prints final execution status.
-Example: mr execution start --repository homelab --workflow maintenance --inputs-file inputs.json
-A2A: mr execution start --repository homelab --workflow maintenance --inputs-file inputs.json --a2a --wait`,
+Example: mr execution start --repository briquettes-demo --workflow software-change --inputs-file inputs.json
+A2A: mr execution start --repository briquettes-demo --workflow software-change --inputs-file inputs.json --a2a --wait`,
 	"execution list": `List executions as a page, optionally filtered by repository and status.
 Use next_cursor from the response as --cursor to fetch the next page.
-Example: mr execution list --repository homelab --status running --limit 20`,
+Example: mr execution list --repository briquettes-demo --status running --limit 20`,
 	"execution get": `Read execution status, progress and result (add --json for JSON). Does not fetch transcripts.
 Example: mr execution get --id EXECUTION
 A2A: mr execution get --id EXECUTION --a2a`,

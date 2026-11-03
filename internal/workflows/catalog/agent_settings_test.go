@@ -107,7 +107,7 @@ func TestDefaultFactoryFreezesRoleSettings(t *testing.T) {
 	require.Equal(t, "medium", coder.ReasoningEffort)
 	require.Equal(t, "https://service-01.example.invalid/llm/codex/v1", coder.Provider.URL)
 	require.Equal(t, "CODEX_API_KEY", coder.Provider.APIKeyEnv)
-	require.Equal(t, []string{"ListIssues"}, coder.MCPServers["trollee"].Tools)
+	require.Empty(t, coder.MCPServers)
 	reviewer := snapshot.AgentSettings["review"]
 	require.NotNil(t, reviewer)
 	require.Equal(t, "gpt-6.1-sol", reviewer.Model)
