@@ -183,7 +183,7 @@ jobs:
       needs.test.outputs.run_ci == 'true' &&
       (github.event_name == 'push' ||
       github.event.pull_request.head.repo.full_name == github.repository)
-    needs: test
+    needs: [test, release]
     outputs:
       version: ${{ steps.publish.outputs.version }}
       revision: ${{ steps.publish.outputs.revision }}
@@ -193,8 +193,8 @@ jobs:
       IMAGE_REPOSITORY: ocr.dergito.com/briquettes/briquettes
       TRANSFER_IMAGE_REPOSITORY: ocr.dergito.com/briquettes/workspace-transfer
       EVENT_NAME: ${{ github.event_name }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
-      BUILD_NUMBER: ${{ github.run_number }}
+      APP_VERSION: ${{ needs.release.outputs.version }}
+      APP_REVISION: ${{ needs.release.outputs.revision }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -204,12 +204,12 @@ jobs:
         id: publish
         run: |
           revision="$(git rev-parse HEAD)"
-          short_sha="${revision:0:7}"
-          if [[ "$EVENT_NAME" == pull_request ]]; then
-            app_version="dev-pr-${PR_NUMBER}-${short_sha}"
-          else
-            app_version="v0.${BUILD_NUMBER}.0"
+          if [[ "$revision" != "$APP_REVISION" ]]; then
+            echo 'Checked-out source does not match the prepared release revision.' >&2
+            exit 1
           fi
+          short_sha="${revision:0:7}"
+          app_version="$APP_VERSION"
           for target in production workspace-transfer; do
             repository="$IMAGE_REPOSITORY"
             if [[ "$target" == workspace-transfer ]]; then repository="$TRANSFER_IMAGE_REPOSITORY"; fi
@@ -239,26 +239,47 @@ jobs:
           printf 'version=%s\nrevision=%s\n' "$app_version" "$revision" >> "$GITHUB_OUTPUT"
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: image
+    if: >-
+      needs.test.outputs.run_ci == 'true' &&
+      (github.event_name == 'push' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      revision: ${{ steps.version.outputs.revision }}
     env:
       GH_TOKEN: ${{ github.token }}
-      RELEASE_TAG: ${{ needs.image.outputs.version }}
-      RELEASE_REVISION: ${{ needs.image.outputs.revision }}
+      SOURCE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+      EVENT_NAME: ${{ github.event_name }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BUILD_NUMBER: ${{ github.run_number }}
     steps:
-      - name: Tag the exact published source revision
+      - name: Prepare the version before building
+        id: version
+        run: |
+          short_sha="${SOURCE_REVISION:0:7}"
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            version="dev-pr-${PR_NUMBER}-${short_sha}"
+          else
+            version="v0.${BUILD_NUMBER}.0"
+          fi
+          printf 'version=%s\nrevision=%s\n' "$version" "$SOURCE_REVISION" >> "$GITHUB_OUTPUT"
+      - name: Tag the exact source revision before publishing images
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.version }}
         run: |
           endpoint="repos/${GITHUB_REPOSITORY}"
           if ! gh api --silent --method POST "${endpoint}/git/refs" \
-            -f "ref=refs/tags/${RELEASE_TAG}" -f "sha=${RELEASE_REVISION}"; then
+            -f "ref=refs/tags/${RELEASE_TAG}" -f "sha=${SOURCE_REVISION}"; then
             published="$(gh api "${endpoint}/commits/${RELEASE_TAG}" --jq '.sha')"
-            if [[ "$published" != "$RELEASE_REVISION" ]]; then
+            if [[ "$published" != "$SOURCE_REVISION" ]]; then
               echo "Release tag ${RELEASE_TAG} already points at another commit" >&2
               exit 1
             fi
           fi
-          printf 'Source release: %s (%s)\n' "$RELEASE_TAG" "$RELEASE_REVISION" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Source release: %s (%s)\n' "$RELEASE_TAG" "$SOURCE_REVISION" >> "$GITHUB_STEP_SUMMARY"

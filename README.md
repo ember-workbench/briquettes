@@ -52,11 +52,20 @@ To update:
 brew upgrade --fetch-HEAD ember-workbench/briquettes/briquettes
 ```
 
-The formula currently builds from main (`--HEAD`); it does not provide versioned
-release bottles. Builds report the release tag on their exact source commit
-(matching the server release built from that commit), or `devel` when the commit
-has no release tag. Upgrade or reinstall an existing CLI to refresh its embedded
-version; installed binaries do not change when a release tag is published later.
+The formula builds from main (`--HEAD`) and requires a release tag on that exact
+commit. Homebrew downloads tags with the source using your Git credentials; the
+build does not make another authenticated fetch. If main has not been tagged yet,
+installation stops with a message to wait for CI and retry. Documentation-only
+commits are not tagged; HEAD installs must wait for the next tagged build. The
+installed CLI embeds that tag and revision, matching the server build from the
+same commit.
+Upgrade or reinstall to change the embedded version; publishing a tag does not
+change an already installed binary. To force a rebuild, use:
+
+```sh
+brew reinstall ember-workbench/briquettes/briquettes
+```
+
 See [Homebrew's tap documentation](https://docs.brew.sh/Taps.html).
 
 ### Connect to the API

@@ -225,6 +225,19 @@ nonblocking CLI output bursts from being truncated by pipe backpressure at exit.
 The file is removed after output drains. A missing terminal result remains an
 activity error; narrative output is never substituted for a structured decision.
 
+## Release identity
+
+For main changes that require a build, CI runs the required checks, creates a
+`v0.<build>.0` Git tag on the exact source commit, then builds and publishes the
+application and workspace-transfer images using that version and revision. PR
+builds retain `dev-pr-<number>-<sha>` versions and do not create release tags.
+A tag identifies the source selected for a release; it can exist before image
+publication finishes or if publication fails. Check the image job before deploying.
+Reruns reuse the tag only when it still points at the same commit.
+
+CLI installation and embedded version behavior are documented in
+[README](../README.md#install-with-homebrew).
+
 ## Verification
 
 See [development and verification](development.md) for local commands, test
