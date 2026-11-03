@@ -62,9 +62,10 @@ checks, Compose integration tests and the required `test` gate run on GitHub-hos
 `ubuntu-24.04` runners. Only the image publication job uses the
 GitHub-hosted `ubuntu-24.04` briquettes.
 
-- PRs changing only `docs/` report a passing `test` check after change detection,
-  skipping tests and image builds. `README.md` changes and all main pushes run
-  the full pipeline.
+- PRs and main pushes changing only `docs/` and/or root `README.md` report a
+  passing `test` check after change detection, skipping tests, image builds and
+  release tagging. Mixed changes, CI changes, empty diffs, and pushes without a
+  usable previous revision run the full pipeline.
 - Four matrix entries run quality checks, Go tests, race checks and integration
   tests. Any failure cancels the other entries. The required `test` check rejects
   failed or cancelled entries; image publication waits for it.
@@ -159,9 +160,10 @@ their own [agent event protocols](../internal/events/testdata/README.md) and
 After both application and transfer-helper images are published successfully on
 main, CI creates a `v0.<github.run_number>.0` tag at that exact source
 commit. Both images carry that same tag; the existing `0.<build>.0`, `sha-*` and
-`latest` tags remain available. Successful same-repository PR builds create
-matching `dev-pr-<number>-<sha>` image and Git tags. A rerun accepts an existing release tag only when it
-points to the same commit; tags are never moved. The image job passes its exact
+`latest` tags remain available. Same-repository PR builds publish
+`dev-pr-<number>-<sha>` image tags but do not create Git tags; use the PR head
+commit SHA to run a specific CLI revision. A rerun accepts an existing release
+tag only when it points to the same commit; tags are never moved. The image job passes its exact
 version and revision to the tagging job, which creates the GitHub reference
 directly without checking out the repository again. Reference creation is atomic;
 an existing or concurrently created tag is accepted only when it resolves to

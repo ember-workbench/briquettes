@@ -32,75 +32,28 @@ Briquettes API. Use them directly in a terminal, in scripts, or through a
 coding agent. Both names provide the same commands. Installation and API access
 require no Docker or local server checkout.
 
-### Install
+### Install with Homebrew
 
-This repository is private, so GitHub installations need authenticated Git
-access. Existing Git credentials work; with GitHub CLI, use `gh auth login` and
+This repository is private, so Homebrew needs authenticated Git access. Existing
+Git credentials work; with GitHub CLI, use `gh auth login` and
 `gh auth setup-git` to configure HTTPS access.
-
-For Go installation and direct `go run` commands, also mark this module private
-so Go bypasses the public module proxy and checksum database:
-
-```sh
-export GOPRIVATE="${GOPRIVATE:+${GOPRIVATE},}github.com/ember-workbench/briquettes"
-```
-
-Keep that setting in your shell configuration for future sessions. See
-[Go's private-module documentation](https://go.dev/ref/mod#private-modules).
-
-With Homebrew, use this repository as a tap and install the main-branch build:
 
 ```sh
 brew tap ember-workbench/briquettes https://github.com/ember-workbench/briquettes
 brew install --HEAD ember-workbench/briquettes/briquettes
 ```
 
-This installs both command names and their man pages. To update the main-branch
-build, run `brew upgrade --fetch-HEAD ember-workbench/briquettes/briquettes`.
-The checked-in formula currently builds from main (`--HEAD`); it does not provide
-versioned release bottles. See [Homebrew's tap documentation](https://docs.brew.sh/Taps.html).
+Homebrew handles the Go build dependency, command links, and man pages. Both
+`mr` and `briquettes` are available through your Homebrew installation.
 
-With Go 1.27.1 or newer, install from GitHub:
+To update:
 
 ```sh
-go install github.com/ember-workbench/briquettes/cmd/briquettes@latest
-go install github.com/ember-workbench/briquettes/cmd/mr@latest
+brew upgrade --fetch-HEAD ember-workbench/briquettes/briquettes
 ```
 
-Or, from a checkout containing this CLI:
-
-```sh
-go install ./cmd/briquettes ./cmd/mr
-```
-
-Go installs binaries into `GOBIN`, or `$(go env GOPATH)/bin` when `GOBIN` is
-unset. Put that directory on your `PATH`. Use `@v0.<build>.0` instead of `@latest`
-to select a published release. Main image publications create the matching Git
-tag; `mr version` reports the release and source revision. Checkout builds report
-`devel` plus available Git metadata unless release metadata is injected.
-
-### Test a PR or select a specific revision
-
-Go can run a CLI directly from a GitHub commit without replacing your installed
-binary. Use the PR's full head commit SHA, not its number or browser URL:
-
-```sh
-go run github.com/ember-workbench/briquettes/cmd/mr@COMMIT_SHA --help
-go run github.com/ember-workbench/briquettes/cmd/mr@COMMIT_SHA execution list
-```
-
-Branch names and release tags also work in place of `COMMIT_SHA`; use an exact
-SHA or release tag for repeatability. The revision must contain `cmd/mr`. For a
-fork, the simplest route is to check out that fork and run `go run ./cmd/mr …`.
-Go caches downloads and builds. The same profile config is used with either
-installation method. Replace `go run` with `go install` to replace the installed
-Go binary; ensure your `PATH` selects the intended Go or Homebrew installation.
-
-PR images are tagged `dev-pr-<number>-<sha>` and `sha-<sha>`. Successful PR
-publication creates the matching `dev-pr-<number>-<sha>` Git tag, which Go can
-use in place of a commit SHA. Go may report a pseudo-version for these
-non-semantic PR tags. Main releases create matching `v0.<build>.0` source and
-image tags.
+The formula currently builds from main (`--HEAD`); it does not provide versioned
+release bottles. See [Homebrew's tap documentation](https://docs.brew.sh/Taps.html).
 
 ### Connect to the API
 
@@ -259,6 +212,31 @@ terminated. An interrupt or wait timeout leaves execution state unchanged.
 
 The former `submit` executable and its task-specific flags have been replaced
 by `mr execution start` with workflow-defined inputs.
+
+### Test a PR or specific revision with Go
+
+For development, Go 1.27.1 or newer can run a different CLI revision alongside
+your Homebrew installation. This uses the same profiles and leaves the Homebrew
+commands in place.
+
+For this private repository, authenticate Git as above and set `GOPRIVATE` so Go
+bypasses the public module proxy and checksum database:
+
+```sh
+export GOPRIVATE="${GOPRIVATE:+${GOPRIVATE},}github.com/ember-workbench/briquettes"
+go run github.com/ember-workbench/briquettes/cmd/mr@COMMIT_SHA --help
+go run github.com/ember-workbench/briquettes/cmd/mr@COMMIT_SHA execution list
+```
+
+Replace `COMMIT_SHA` with a full commit SHA, branch name, or published tag.
+PR builds publish `dev-pr-<number>-<sha>` image tags; test PR code using its
+commit SHA. Git release tags are created only for main releases, matching the
+`v0.<build>.0` image version. Use an exact SHA or release tag for repeatability.
+
+The revision must contain `cmd/mr`. For a fork, check out that fork and use
+`go run ./cmd/mr …`. Go caches downloads and builds. See
+[Go's private-module documentation](https://go.dev/ref/mod#private-modules) for
+private module access.
 
 ## Run locally with Docker Compose
 
