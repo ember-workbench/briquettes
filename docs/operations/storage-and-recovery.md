@@ -6,6 +6,20 @@ Use this guide to deploy, upgrade, back up, or recover Briquettes. Start with th
 
 ## Deployment and upgrades
 
+CI publishes the application image to
+`ghcr.io/ember-workbench/briquettes/briquettes` and the transfer helper to
+`ghcr.io/ember-workbench/briquettes/workspace-transfer` after checks pass.
+Same-repository pull requests publish `dev-pr-<number>-<short-sha>` and
+`sha-<short-sha>` tags. Builds from `main` publish `v0.<build-number>.0`,
+`0.<build-number>.0`, `sha-<short-sha>`, and `latest` tags for both images.
+Use matching version tags when deploying the application and helper.
+
+Publishing uses the workflow's `GITHUB_TOKEN` with `packages: write`; no separate
+registry publishing secret is needed. New GHCR packages default to private.
+For private images, deployment hosts need GHCR credentials with `read:packages`
+access. Package visibility and deployment image references are managed separately
+from this workflow. Local Compose continues to build images from source.
+
 Run `migrate` with `DATABASE_URL` before starting the API. API startup checks the
 schema but does not apply migrations; Compose runs migration as a separate service.
 
