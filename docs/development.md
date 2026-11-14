@@ -1,84 +1,32 @@
 # Development
 
-## Run local tests
+Use Go **1.27.3** (required by the pinned official kagent client). Run `scripts/ci-go.sh` for vet, ordinary tests, and race checks. Default tests need no Docker, database, Temporal server, Kubernetes, credentials, or model. Go's normal test/build caches and package parallelism remain enabled.
 
-You need Bash, Go 1.27.1, and Docker with Compose 2.24.4 or newer.
-From the repository root:
+## Test boundaries
 
-```sh
-scripts/ci-go.sh
-scripts/ci-integration.sh
-```
-
-The first runs vet, tests, and race checks on the host. Database tests use
-Testcontainers. The second builds an isolated Docker stack and tests workflows,
-recovery, and replay using deterministic agent and GitHub fixtures. It needs no
-model or GitHub credentials and cleans up its own containers, volumes, and networks.
-Use it for mock testing; the legacy `compose.mock.yaml` override is unsupported.
-
-Run one check with `scripts/ci-go.sh test`, `race`, or `vet`.
-For a focused test, use `go test -p 1 ./path/to/package -run TestName`.
-Direct `go test` does not run the opt-in Compose scenarios.
-
-## Additional quality checks
-
-Run the checks relevant to your change. Dashboard checks need Node.js 24/npm;
-lint uses golangci-lint v2.15.0.
+- Domain/config tests check detached repository bindings, public state, and bounded input/report validation.
+- Workflow tests run the real workflow and activity logic in Temporal's in-memory test environment. Only the remote-agent boundary is replaced. Virtual time covers foreman decisions, early/duplicate/mismatched callbacks, result-before-send ordering, unavailable selections, completion without delegation, the five-call budget, and uncertain-send behavior.
+- kagent contract tests run the official client against the upstream SDK's local gRPC server and HTTP Agent Card handler. Server tests exercise generated REST validation and callback translation over local HTTP.
+- `cmd/api` tests check cancellation and joining active request handlers on shutdown.
+- One opt-in smoke runs the full HTTP → real Temporal worker → fake kagent → callback → updated foreman → completion loop. It also checks a completed-workflow read. This proves infrastructure wiring, not model or homelab compatibility.
 
 ```sh
-gofmt -l api cmd internal pkg tests/integration
-go generate ./api ./internal/briquettescli
-git diff --exit-code -- api pkg/factoryapi docs/briquettes.1
-node --test internal/api/dashboard/*.test.mjs
-npm --prefix internal/api/dashboard/artwork ci --ignore-scripts
-npm --prefix internal/api/dashboard/artwork run check
-golangci-lint run ./...
+# Installed Temporal CLI (tested with 1.10.0); no implicit download:
+RUN_TEMPORAL_SMOKE=1 TEMPORAL_CLI=/absolute/path/to/temporal \
+  go test ./tests/integration -run TestTemporalResearchLoop -count=1 -v
+# Or a dedicated existing test service/namespace, with no other Briquettes workers:
+RUN_TEMPORAL_SMOKE=1 TEMPORAL_SMOKE_ADDRESS=localhost:7233 TEMPORAL_NAMESPACE=default \
+  go test ./tests/integration -run TestTemporalResearchLoop -count=1 -v
 ```
 
-Formatting should print no filenames. After changing the OpenAPI contract,
-regenerate both API code and the CLI manual and commit the generated output.
+The opt-in test skips before creating infrastructure unless enabled. It starts a disposable dev server through Temporal's SDK only when an existing CLI path is available. The existing-service option uses Briquettes's normal task queue; use a dedicated namespace to avoid another deployment consuming test work.
 
-## Test placement
+## Generated REST contract
 
-Keep unit tests and focused repository tests beside their modules. Put tests
-that combine HTTP, databases, event processing, or workflow/Git execution in
-`tests/integration`. See [AGENTS.md](../AGENTS.md) for coding conventions.
+Edit `api/openapi.yaml` first, then run `go generate ./api`. The directive pins oapi-codegen v2.8.0. Commit the contract and generated `pkg/briquettesapi/api.gen.go` together; never hand-edit generated output. The server loads it using `GetSpec()`, the current nondeprecated loader. A2A messages and routing use upstream/official clients. The kagent adapter returns generic answer bytes; work-item code owns JSON Schema validation, result decoding, and domain checks. Briquettes exposes no MCP server.
 
-Dashboard-specific commands live in the
-[dashboard README](../internal/api/dashboard/README.md). Fixtures document their
-[agent event protocols](../internal/events/testdata/README.md) and
-[demo acceptance criteria](../tests/fixtures/slug-project/README.md).
+CI verifies formatting, clean regeneration, vet/tests/race, and `go build -o bin/briquettes ./cmd/api` on PRs and main. PRs do not build or publish container images. After checks pass on a push to main, the release job creates Git tag `v0.<CI-run-number>.0` at the exact checked revision. Reruns accept an existing tag only when it points at that same revision; conflicting tags fail without being moved.
 
-## Continuous integration
+The image job then uses the existing self-hosted `ubuntu-24.04` briquettes to build and push the single `linux/amd64` Briquettes image to `ghcr.io/ember-workbench/briquettes`. It publishes `v0.<number>.0`, `0.<number>.0`, `latest`, and `sha-<full-commit-sha>`, and embeds the release version and source revision in the binary. The CI run number preserves the previous release convention; it is not a Conventional Commits version calculator. Main release/image jobs are skipped on PRs. Git tag creation has job-scoped `contents: write`; registry publishing has job-scoped `packages: write`. Docker layers use the Actions cache. GitHub release objects, dashboard checks, and integration infrastructure remain outside CI. The optional live smoke is a separate command.
 
-The [CI workflow](../.github/workflows/ci.yml) owns job definitions and publication
-rules. PRs and main pushes run quality, test, race, and integration checks.
-Changes limited to `docs/` and root `README.md` skip tests and builds.
-
-Same-repository PR builds publish `dev-pr-<number>-<sha>` images. Main releases
-publish application and transfer-helper images and a `v0.<build>.0` source tag.
-Fork PRs validate without publishing. `mr version` shows client and server build
-identities; the OpenAPI contract version is independent.
-
-### Test a specific CLI revision
-
-From a checkout at the desired revision:
-
-```sh
-go run ./cmd/mr --help
-go run ./cmd/mr execution list
-```
-
-This uses your existing CLI profiles without replacing the installed binary.
-
-### Test resources
-
-`TEST_NAMESPACE` selects an integration run's resource namespace. The scripts
-clean up that run's resources without pruning the shared Docker daemon.
-The persistent Go build cache uses `briquettes-go-build-cache` by default;
-`GO_BUILD_CACHE_VOLUME` overrides its name.
-
-For resource overrides and current defaults, see
-[the Go check script](../scripts/ci-go.sh),
-[the integration script](../scripts/ci-integration.sh), and
-[the test stack](../tests/ci/compose.yaml).
+Architecture and explicit state/sequence diagrams live in the [approved design](superpowers/specs/2026-11-14-kagent-foreman-design.md). External agent setup and deployment addresses belong in [README](../README.md). Keep technical provider mappings out of public work-item contracts.

@@ -3,7 +3,3 @@
 .idea/
 bin/
 output/
-
-node_modules/
-
-/.workspace-ssh/

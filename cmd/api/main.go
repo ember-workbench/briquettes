@@ -1,5 +1,4 @@
-// api exposes HTTP/A2A ingress and translates job operations into Temporal calls.
-// It does not register or execute workflows or activities.
+// api hosts Briquettes's HTTP endpoints and its Temporal worker in one process.
 package main
 
 import (
@@ -9,141 +8,113 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"go.temporal.io/sdk/client"
-
-	"github.com/ember-workbench/briquettes/internal/api"
-	temporaladapter "github.com/ember-workbench/briquettes/internal/api/adapters/temporal"
-	apidatabase "github.com/ember-workbench/briquettes/internal/api/database"
-	"github.com/ember-workbench/briquettes/internal/api/handlers/rest"
-	eventrepo "github.com/ember-workbench/briquettes/internal/api/repositories/events"
-	executionrepo "github.com/ember-workbench/briquettes/internal/api/repositories/executions"
-	catalogservice "github.com/ember-workbench/briquettes/internal/api/services/catalog"
-	executionapp "github.com/ember-workbench/briquettes/internal/api/services/executions"
-	"github.com/ember-workbench/briquettes/internal/artifact"
 	"github.com/ember-workbench/briquettes/internal/buildinfo"
-	"github.com/ember-workbench/briquettes/internal/events"
+	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/coordination"
+	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
-	workflowcatalog "github.com/ember-workbench/briquettes/internal/workflows/catalog"
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/worker"
 )
 
-const httpShutdownTimeout = 5 * time.Second
+const (
+	serviceName         = "briquettes"
+	listenNetwork       = "tcp"
+	callbackSchemeHTTP  = "http"
+	callbackSchemeHTTPS = "https"
+	logAddress          = "address"
+	logVersion          = "version"
+	logRevision         = "revision"
+
+	shutdownTimeout      = 5 * time.Second
+	headerTimeout        = 5 * time.Second
+	defaultListenAddress = ":8000"
+	defaultConfigPath    = "config/briquettes.yaml"
+	envConfig            = "BRIQUETTES_CONFIG"
+	envListen            = "BRIQUETTES_LISTEN_ADDRESS"
+	envCallback          = "BRIQUETTES_CALLBACK_URL"
+	envKagent            = "KAGENT_URL"
+)
 
 func main() {
-	logging.Configure(os.Stdout, "api")
-	if err := run(); err != nil {
-		slog.Error("API stopped", "error", err)
+	logging.Configure(os.Stdout, serviceName)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := run(ctx); err != nil {
+		slog.ErrorContext(ctx, "Briquettes stopped", logging.Error, err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	build := buildinfo.Current()
-	slog.InfoContext(ctx, "API build", "version", build.Version, "revision", build.Revision, "modified", build.Modified)
-	settings := loadSettings()
-	pool, err := apidatabase.Open(ctx, settings.databaseURL)
+func run(ctx context.Context) error {
+	callback := os.Getenv(envCallback)
+	u, err := url.Parse(callback)
+	if err != nil || (u.Scheme != callbackSchemeHTTP && u.Scheme != callbackSchemeHTTPS) || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("%s must be an HTTP(S) service URL", envCallback)
+	}
+	file, err := os.Open(setting(envConfig, defaultConfigPath))
 	if err != nil {
 		return err
 	}
-	if pool == nil {
-		return fmt.Errorf("DATABASE_URL is required")
-	}
-	defer pool.Close()
-	registry, err := newStepRegistry()
-	if err != nil {
+	cfg, loadErr := config.Load(file)
+	closeErr := file.Close()
+	if err := errors.Join(loadErr, closeErr); err != nil {
 		return err
 	}
-	catalog, err := workflowcatalog.Load(setting(workflowcatalog.EnvFactoryConfig, workflowcatalog.DefaultFactoryConfig), setting(workflowcatalog.EnvWorkflowTemplateDirectory, workflowcatalog.DefaultWorkflowTemplateDir), registry)
+	remote, err := kagent.New(os.Getenv(envKagent))
 	if err != nil {
-		return fmt.Errorf("load configuration: %w", err)
+		return fmt.Errorf("%s: %w", envKagent, err)
 	}
-	store, err := artifact.New(setting(artifact.EnvDirectory, artifact.DefaultDirectory))
-	if err != nil {
-		return err
-	}
-	deadline, err := time.ParseDuration(setting("EXECUTION_TIMEOUT", executionapp.DefaultExecutionTimeout.String()))
-	if err != nil || deadline <= 0 {
-		return fmt.Errorf("RUN_EXECUTION_TIMEOUT must be a positive duration")
-	}
-	temporalOptions := temporalconfig.Options()
-	temporalClient, err := client.DialContext(ctx, temporalOptions)
+	defer remote.Close()
+	temporalClient, err := client.DialContext(ctx, temporalconfig.Options())
 	if err != nil {
 		return err
 	}
 	defer temporalClient.Close()
-	var eventsBackend *eventsRuntime
-	if pool != nil && settings.apiToken != "" {
-		eventsBackend, err = startEvents(ctx, pool, store, temporalClient.WorkflowService(), temporalOptions.Namespace, registry)
-		if err != nil {
-			return err
-		}
+	w := worker.New(temporalClient, coordination.TaskQueue, worker.Options{WorkerStopTimeout: shutdownTimeout})
+	coordination.Register(w, remote)
+	if err := w.Start(); err != nil {
+		return err
 	}
-	var eventsTransport *rest.EventsConfig
-	if eventsBackend != nil {
-		defer eventsBackend.Close()
-		eventsTransport = eventsBackend.transport
-	}
-	repository := executionrepo.New(pool)
-	queries := repository
-	if eventsTransport == nil {
-		eventsTransport = &rest.EventsConfig{Queries: events.NewQueries(eventrepo.New(pool))}
-	}
-	service := &executionapp.Service{Engine: temporaladapter.New(temporalClient, temporalOptions.Namespace), Catalog: catalog, ExecutionTimeout: deadline, Repository: repository, Queries: queries}
-	return serveHTTP(ctx, service, store, eventsTransport, settings.apiToken, executionapp.NewQueries(repository, registry, service))
-}
-
-func serveHTTP(ctx context.Context, executions *executionapp.Service, store *artifact.Store, eventsConfig *rest.EventsConfig, token string, queries *executionapp.Queries) error {
-	publicURL := os.Getenv("PUBLIC_URL")
-	if publicURL == "" {
-		publicURL = "http://localhost:8000"
-	}
-	server := &http.Server{
-		Addr: ":8000",
-		Handler: api.NewHandler(executions, api.Config{
-			Executions: queries,
-			Token:      token,
-			Catalog:    catalogservice.New(executions.Catalog),
-			PublicURL:  publicURL,
-			Artifacts:  store,
-			Events:     eventsConfig,
-		}),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-	listener, err := net.Listen("tcp", server.Addr)
+	defer w.Stop()
+	handler, err := server.New(&coordination.Service{Client: temporalClient, Config: cfg, CallbackBaseURL: callback})
 	if err != nil {
 		return err
 	}
-	slog.InfoContext(ctx, "starting API", "address", server.Addr)
-	return serve(ctx, server, listener)
+	httpServer := &http.Server{Addr: setting(envListen, defaultListenAddress), Handler: handler, ReadHeaderTimeout: headerTimeout}
+	listener, err := net.Listen(listenNetwork, httpServer.Addr)
+	if err != nil {
+		return err
+	}
+	build := buildinfo.Current()
+	slog.InfoContext(ctx, "Briquettes started", logAddress, listener.Addr().String(), logVersion, build.Version, logRevision, build.Revision)
+	return serve(ctx, httpServer, listener)
 }
 
-// serve owns the listener and shutdown goroutine, canceling request contexts on
-// shutdown and waiting for active handlers before releasing their dependencies.
-func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
+func serve(ctx context.Context, s *http.Server, listener net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	server.BaseContext = func(net.Listener) context.Context { return ctx }
+	s.BaseContext = func(net.Listener) context.Context { return ctx }
 	stopped := make(chan error, 1)
 	go func() {
 		<-ctx.Done()
-		// Cleanup must outlive cancellation, but retains metadata and a deadline.
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), httpShutdownTimeout)
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
-		err := server.Shutdown(shutdownCtx)
+		err := s.Shutdown(shutdown)
 		if err != nil {
-			err = errors.Join(err, server.Close())
+			err = errors.Join(err, s.Close())
 		}
 		stopped <- err
 	}()
-
-	err := server.Serve(listener)
+	err := s.Serve(listener)
 	cancel()
 	shutdownErr := <-stopped
 	if errors.Is(err, http.ErrServerClosed) {

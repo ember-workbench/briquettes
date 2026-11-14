@@ -11,6 +11,11 @@ var (
 )
 
 const (
+	developmentModuleVersion = "(devel)"
+	vcsRevisionSetting       = "vcs.revision"
+	vcsModifiedSetting       = "vcs.modified"
+	vcsModifiedTrueValue     = "true"
+
 	developmentVersion = "devel"
 	unknownRevision    = "unknown"
 	applicationName    = "briquettes"
@@ -24,7 +29,7 @@ type Info struct {
 	Modified    bool   `json:"modified"`
 }
 
-// Current returns release metadata shared by the API and CLI build.
+// Current returns release metadata for the Briquettes build.
 func Current() Info {
 	build, _ := debug.ReadBuildInfo()
 	return fromBuild(build, Version, Revision)
@@ -33,17 +38,17 @@ func Current() Info {
 func fromBuild(build *debug.BuildInfo, version, revision string) Info {
 	info := Info{Application: applicationName, Version: version, Revision: revision}
 	if build != nil {
-		if info.Version == "" && build.Main.Version != "" && build.Main.Version != "(devel)" {
+		if info.Version == "" && build.Main.Version != "" && build.Main.Version != developmentModuleVersion {
 			info.Version = build.Main.Version
 		}
 		for _, setting := range build.Settings {
 			switch setting.Key {
-			case "vcs.revision":
+			case vcsRevisionSetting:
 				if info.Revision == "" {
 					info.Revision = setting.Value
 				}
-			case "vcs.modified":
-				info.Modified = setting.Value == "true"
+			case vcsModifiedSetting:
+				info.Modified = setting.Value == vcsModifiedTrueValue
 			}
 		}
 	}

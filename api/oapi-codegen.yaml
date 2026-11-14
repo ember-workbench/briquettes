@@ -1,5 +1,5 @@
-package: factoryapi
-output: ../pkg/factoryapi/api.gen.go
+package: briquettesapi
+output: ../pkg/briquettesapi/api.gen.go
 generate:
   models: true
   std-http-server: true

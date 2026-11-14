@@ -1,168 +1,21 @@
 # Storage and recovery
 
-Use this guide to deploy, upgrade, back up, or recover Briquettes. Start with the
-[README](../../README.md#run-the-demo-locally) for local Compose setup, or the
-[architecture guide](../how-it-works.md) for process responsibilities.
+Temporal is the only durable work-item store in this example. The workflow's state contains the public item and separate private execution mappings. Workflow input, callback Signals, and completed activity results in history allow the SDK to reconstruct state by replay. Briquettes does not maintain an application database, separate event projection, or local item cache.
 
-## Deployment and upgrades
+`GET /api/work-items/{id}` queries that workflow. Queries also work after completion while history is retained. **Configure Temporal namespace retention for the desired visibility window.** After history expires, Briquettes has no durable application record to fall back to. Temporal history is not an indefinite document store; payload/history growth limits still apply. This first example has small text inputs and one researcher, with no attachments or Continue-As-New strategy.
 
-CI publishes the application image to
-`ghcr.io/ember-workbench/briquettes/briquettes` and the transfer helper to
-`ghcr.io/ember-workbench/briquettes/workspace-transfer` after checks pass.
-Same-repository pull requests publish `dev-pr-<number>-<short-sha>` and
-`sha-<short-sha>` tags. Builds from `main` publish `v0.<build-number>.0`,
-`0.<build-number>.0`, `sha-<short-sha>`, and `latest` tags for both images.
-Use matching version tags when deploying the application and helper.
+A researcher result is first persisted as a completed fetch activity's result, then replayed into its existing delegation. A subsequent send activity delivers the updated item. If a worker restarts after recording the result, replay restores it before deciding what to send. Query results expose the item only; private Temporal/kagent references remain inside workflow execution state and operational logs.
 
-Publishing uses the workflow's `GITHUB_TOKEN` with `packages: write`; no separate
-registry publishing secret is needed. New GHCR packages default to private.
-For private images, deployment hosts need GHCR credentials with `read:packages`
-access. Package visibility and deployment image references are managed separately
-from this workflow. Local Compose continues to build images from source.
+Briquettes API instances all host workers on the same task queue. Any replica can accept a request or callback. Temporal dispatches workflow/activity tasks; no sticky application ownership or in-memory registry is required. HTTP shutdown cancels request contexts, drains the listener, stops the worker, and closes clients.
 
-Run `migrate` with `DATABASE_URL` before starting the API. API startup checks the
-schema but does not apply migrations; Compose runs migration as a separate service.
+## First-cut limits
 
-Deploy the API, orchestrator, workers, workspace manager, and matching configuration
-together. Before replacing workers or changing execution/storage contracts, stop
-new execution admission and let active lifecycles finish collection. A rolling
-container replacement alone does not provide that drain. Resume histories only
-with a compatible interpreter and saved-state layout.
+The workflow privately tracks a budget of five dispatched agent invocations per work item, including all foreman turns. Temporal replay reconstructs the counter alongside activity history, so a worker restart does not reset the allowance. There is no separate database or public budget field. Before a sixth send, coordination fails with `InvocationLimitExceeded`; the public item retains its latest state and is not automatically completed. The fifth invocation may complete normally. This does not add an overall timeout or bound calls made internally by kagent.
 
-For each agent worker, provide:
+An external send can succeed while its response or activity completion is lost. Activity retry attempts are set to one; the example surfaces that technical failure instead of blindly sending the same turn again. This is **not** an exactly-once external-send guarantee. Duplicate callbacks for an earlier invocation do not reapply its result. A new foreman turn may deliberately return another delegation; that is a new invocation and consumes the same five-call budget. Automated reconciliation, technical-failure investigation, reruns, and repair commands are deferred.
 
-- A private writable `WORKSPACE_ROOT`, kept at `/workspaces` so native resume
-  paths remain stable.
-- `WORKER_ID` selecting its factory definition, a distinct `WORKER_INSTANCE_ID`,
-  and a `WORKSPACE_ENDPOINT` naming its transfer helper.
-- The factory config, model credentials, and API publication credentials.
-- A restricted transfer helper sharing its working volume and filesystem lock.
+Briquettes assumes exclusive orchestration of the foreman session. A foreman turn returns one decision; its delegated agent finishes before Briquettes sends the next item snapshot to the foreman. Losing a callback can leave the workflow waiting; there is no periodic poller in this cut.
 
-The manager needs persistent saved-workspace storage and SSH access to helpers.
-The assigned worker supplies its helper address; no worker inventory is needed.
-`WORKSPACE_STORE_ROOT`, `WORKSPACE_SSH_KEY_FILE`, `WORKSPACE_SSH_KNOWN_HOSTS_FILE`,
-and `WORKSPACE_SSH_PORT` override manager defaults.
+A foreman `complete` result has no business-readiness gates. With one active invocation, there is no concurrent delegated task to wait for. Late callbacks are ignored rather than reopening the item. Technical errors fail workflow coordination; they do not become a worker-declared business-failure field. Inspect Temporal history and application logs for development diagnosis.
 
-Compose creates four development workers and their helpers, generates SSH keys
-into control volumes, and runs one manager. For another deployment, generate
-Briquettes's helper keys locally with:
-
-```sh
-sh docker/workspace-bootstrap.sh .workspace-ssh/client .workspace-ssh/host \
-  WORKER_HELPER_DNS_NAME
-```
-
-Pass every helper's DNS name as an additional argument. Mount client keys only
-in the manager and host keys only in helpers. The script creates local files;
-your deployment provisions their mounts and permissions.
-
-The worker image includes Git, `gh`, Go, Node.js/npm, and the Codex and Claude
-CLIs. Extend it if target repositories require other runtimes.
-
-## Database and durable stores
-
-| Store | Contents | Persistence requirement |
-| --- | --- | --- |
-| API PostgreSQL (`DATABASE_URL`) | Plans, executions, visits, attempts, sessions, and events | Keep across API replacements |
-| API artifact directory (`ARTIFACT_DIR`) | Uploaded originals and reports referenced by the database | Back up consistently with PostgreSQL |
-| Manager saved-workspace volume | Latest complete execution files, native histories, receipts, and pending capture | Keep across manager replacements |
-| Worker directories (`WORKSPACE_ROOT`) | Current working files between restore and save | Unsaved files can be lost when a worker is replaced |
-
-The manager retains saved workspaces after success, failure, and cancellation.
-Scheduled retention and archive downloads are not implemented. Removing manager
-storage loses saved workspaces; removing artifacts loses content even if its
-database references survive.
-
-Database credentials belong to the API and maintenance commands. Workers use
-`API_SERVICE_URL` and `API_SERVICE_TOKEN`; the token matches the API's `API_TOKEN`.
-See [event configuration](../events.md#configuration) for authentication behavior.
-
-## Backup validation
-
-Back up application PostgreSQL, API artifacts, manager storage, and Temporal's
-own persistence. Preserve complete execution directories, including native
-history, receipts, and pending capture records.
-
-Validate a restore in an isolated environment:
-
-1. Restore the stores and apply pending application migrations.
-2. Read a retained execution through the API.
-3. Download a report through `/api/executions/{id}/artifacts/{artifact}` and
-   inspect an agent/worker original through `/api/executions/{id}/source-records/{record}`.
-4. Verify workspace recovery with matching execution identity, saved receipts,
-   and compatible native agent history.
-
-A process-restart test does not establish a hardware power-loss guarantee.
-
-## Worker loss and cancellation
-
-| Failure | Recovery behavior |
-| --- | --- |
-| Business activity fails | Retries use the same working files within that visit |
-| Worker session is lost | Up to three session attempts restore the latest complete manager save; unsaved changes can be lost |
-| Save fails | Transfer retries do not repeat completed business work; exhausted Save leaves worker files in place and skips Cleanup |
-| Worker is lost after confirmed Save | Cleanup recovery does not repeat completed business work |
-| Required saved state or native history is missing | Fails explicitly instead of creating an empty replacement |
-
-Cancellation stops new session admission, restore, and business work. Bounded
-collection can save partial work before releasing the worker. Inspect the failed
-execution and service logs before replacing volumes or discarding worker files.
-
-## Step lifecycle
-
-Each workspace step reserves one worker through a Temporal session:
-**restore → business activity → save → cleanup**. The worker remains reserved
-until transfer completes. Other workers can run independently, and a later step
-can use another replica. GitHub steps use ordinary queue dispatch.
-
-Manager Save also collects partial work after a terminal business failure.
-Worker storage is temporary; the latest complete manager save is the durability
-boundary. See [architecture](../how-it-works.md#retry-and-workspace-lifecycle)
-for the distinction between retries, polling, and graph visits.
-
-## Workspace files and conversations
-
-A workspace is identified by execution, storage group, and name. Its checkout is
-at `WORKSPACE_ROOT/executions/<execution>/<group>/workspaces/<name>/workspace`.
-Sharing a directory does not share native agent conversations: resume homes and
-exact native IDs are retained separately by configured step and runtime.
-
-Keep checkouts, identity markers, histories, accepted reports, and receipts
-together. Fresh-mode homes are removed after invocation. Retries preserve later
-edits and use accepted-answer receipts to avoid repeating an already accepted call.
-
-## Save publication and retries
-
-The manager collects into staging, using unchanged files from the current save
-as an rsync basis, then atomically publishes `current.json`. The previous complete
-save remains usable until publication. Old payloads are removed afterward;
-small idempotency receipts remain. Published files are never edited in place.
-
-Current saves live under
-`<manager-root>/executions/<execution>/<group>/copies/<save-id>`. A repeated Save
-returns its original receipt; an older Save cannot rewind the current state.
-Established state is never silently recreated as a first-use workspace.
-
-## Capture outbox
-
-Agent originals remain pending until the API acknowledges their exact source
-records. Pending capture travels with execution state and can be delivered after
-restoration. Preserve each `.bundle` directory with its `record.json` and
-`body.data`; rejected or corrupt originals remain attributable in quarantine.
-
-## Logs
-
-Services write structured JSON logs to stdout. Use `execution_id`, `step_id`,
-visit, activity attempt, and worker fields to correlate work. The API also logs
-HTTP `request_id`. Process stdout/stderr and captured agent history are separate
-streams; see [events](../events.md) for the dashboard view.
-
-Your deployment owns log collection and retention. Local emission tests do not
-establish that deployed logs are collected or retained.
-
-## Isolation boundaries
-
-Manager storage and SSH keys are outside agent mounts. Agents still share their
-worker's OS/container permissions and Temporal network reachability. Separate
-mounts and filtered environment variables do not isolate arbitrary code from
-other credentials in that worker.
+Compose stores its development Temporal SQLite file in the `temporal-data` volume. Removing that volume loses local work items. A persistent/production Temporal service and its backups are deployment concerns outside this repository. Old PostgreSQL/workspace/artifact stores have no migration into the replacement; this is a new example on a feature branch.

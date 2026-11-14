@@ -35,6 +35,11 @@ Keep dependency construction in the executable composition roots.
 
 ## Go implementation
 
+Use supported APIs and dependencies. Do not introduce deprecated code unless
+there is no viable supported alternative; document why any unavoidable use is
+necessary and what would allow its removal. Replace deprecated usages when
+changing the affected code.
+
 Propagate request/activity contexts through I/O. Make ownership and closure of
 streams, connections, goroutines, and transactions explicit. Bound memory use
 when reading bodies or streaming output. Handle errors explicitly, preserve

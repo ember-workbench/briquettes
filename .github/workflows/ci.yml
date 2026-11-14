@@ -2,256 +2,81 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
   push:
     branches: [main]
 
 permissions:
   contents: read
 
-concurrency:
-  # PR updates must not cancel running work or replace an older pending run.
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
-  cancel-in-progress: false
+env:
+  SOURCE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
-  changes:
+  test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    outputs:
-      run_ci: ${{ steps.changes.outputs.run_ci }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          fetch-depth: 0
-      - name: Determine whether tests and builds are needed
-        id: changes
-        shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          docs_directory='docs'
-          readme_filename='README.md'
-          empty_revision='0000000000000000000000000000000000000000'
-          run_ci=true
-          if [[ "$EVENT_NAME" == pull_request || "$EVENT_NAME" == push ]] &&
-             [[ -n "$BASE_SHA" && "$BASE_SHA" != "$empty_revision" ]] &&
-             git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            changed_files="$(mktemp)"
-            trap 'rm -f "$changed_files"' EXIT
-            comparison=("$BASE_SHA" "$HEAD_SHA")
-            if [[ "$EVENT_NAME" == pull_request ]]; then
-              comparison=("${BASE_SHA}...${HEAD_SHA}")
-            fi
-            git diff --name-only --no-renames -z "${comparison[@]}" -- > "$changed_files"
-            if [[ -s "$changed_files" ]]; then
-              run_ci=false
-              while IFS= read -r -d '' path; do
-                if [[ "$path" != "$docs_directory/"* && "$path" != "$readme_filename" ]]; then
-                  run_ci=true
-                  break
-                fi
-              done < "$changed_files"
-            fi
-          fi
-          echo "run_ci=$run_ci" >> "$GITHUB_OUTPUT"
-      - name: Documentation-only change
-        if: steps.changes.outputs.run_ci == 'false'
-        run: echo 'Only docs/ and/or root README.md changed. Tests and image builds are not needed.' >> "$GITHUB_STEP_SUMMARY"
-
-  checks:
-    needs: changes
-    if: needs.changes.outputs.run_ci == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: true
-      matrix:
-        check: [quality, test, race, integration]
-    env:
-      TEST_NAMESPACE: ${{ github.repository_id }}-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.check }}
-      CI_CHECK: ${{ matrix.check }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ env.SOURCE_REVISION }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
-          cache-dependency-path: go.sum
       - name: Check formatting
-        if: matrix.check == 'quality'
-        run: |
-          files="$(gofmt -l api cmd internal pkg tests/integration)"
-          if [ -n "$files" ]; then
-            printf 'Run gofmt on:\n%s\n' "$files"
-            exit 1
-          fi
+        run: test -z "$(gofmt -l api cmd internal pkg tests)"
       - name: Verify generated REST contract
-        if: matrix.check == 'quality'
         run: |
-          go generate ./api ./internal/briquettescli
-          if [ -n "$(git status --porcelain -- api pkg/factoryapi docs/briquettes.1)" ]; then
-            git diff -- api pkg/factoryapi docs/briquettes.1
-            git status --short -- api pkg/factoryapi docs/briquettes.1
-            echo 'Run go generate ./api ./internal/briquettescli and commit the generated output.'
-            exit 1
-          fi
-      - uses: actions/setup-node@v6
-        if: matrix.check == 'quality'
-        with:
-          node-version: '24'
-      - name: Verify dashboard state
-        if: matrix.check == 'quality'
-        run: node --test internal/api/dashboard/*.test.mjs
-      - name: Verify generated dashboard icons
-        if: matrix.check == 'quality'
-        run: |
-          npm --prefix internal/api/dashboard/artwork ci --ignore-scripts
-          npm --prefix internal/api/dashboard/artwork run check
-
-      - name: Run Go lint
-        if: matrix.check == 'quality'
-        uses: golangci/golangci-lint-action@v9
-        env:
-          GOMEMLIMIT: 768MiB
-        with:
-          version: v2.15.0
-          args: ./...
-      - uses: docker/setup-compose-action@v2
-        if: matrix.check == 'integration'
-      - name: Run ${{ matrix.check }} checks
-        if: matrix.check != 'quality'
-        shell: bash
-        run: |
-          if [[ "$CI_CHECK" == integration ]]; then
-            log_file="${RUNNER_TEMP}/factory-integration.log"
-            if ! scripts/ci-integration.sh >"$log_file" 2>&1; then
-              cat "$log_file"
-              exit 1
-            fi
-            echo 'Image build and integration tests passed.'
-          else
-            scripts/ci-go.sh "$CI_CHECK"
-          fi
-      - name: Clean resources after cancellation or failure
-        if: always() && matrix.check == 'integration'
-        shell: bash
-        run: |
-          scripts/ci-integration.sh cleanup
-
-  # Keep the existing required check name and reject failed/cancelled branches.
-  test:
-    needs: [changes, checks]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      run_ci: ${{ needs.changes.outputs.run_ci }}
-    steps:
-      - name: Require all selected checks to pass
-        env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          RUN_CI: ${{ needs.changes.outputs.run_ci }}
-          CHECKS_RESULT: ${{ needs.checks.result }}
-        run: |
-          set -euo pipefail
-          if [[ "$CHANGES_RESULT" != success ]]; then
-            echo "Change detection did not pass: $CHANGES_RESULT" >&2
-            exit 1
-          fi
-          if [[ "$RUN_CI" == false ]]; then
-            echo 'Documentation-only change; checks were not needed.' >> "$GITHUB_STEP_SUMMARY"
-          else
-            if [[ "$RUN_CI" != true ]]; then
-              echo 'Change detection did not select a valid CI mode.' >&2
-              exit 1
-            fi
-            if [[ "$CHECKS_RESULT" != success ]]; then
-              echo "Required CI checks did not pass: $CHECKS_RESULT" >&2
-              exit 1
-            fi
-          fi
+          go generate ./api
+          git diff --exit-code -- api pkg/briquettesapi
+      - name: Vet, test, and race check
+        run: scripts/ci-go.sh
+      - name: Build Briquettes
+        run: go build -o bin/briquettes ./cmd/api
 
   image:
-    if: >-
-      needs.test.outputs.run_ci == 'true' &&
-      (github.event_name == 'push' ||
-      github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [test, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
-    outputs:
-      version: ${{ steps.publish.outputs.version }}
-      revision: ${{ steps.publish.outputs.revision }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
     env:
-      IMAGE_REPOSITORY: ghcr.io/ember-workbench/briquettes/briquettes
-      TRANSFER_IMAGE_REPOSITORY: ghcr.io/ember-workbench/briquettes/workspace-transfer
-      EVENT_NAME: ${{ github.event_name }}
-      APP_VERSION: ${{ needs.release.outputs.version }}
-      APP_REVISION: ${{ needs.release.outputs.revision }}
+      IMAGE_REPOSITORY: ghcr.io/ember-workbench/briquettes
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ env.SOURCE_REVISION }}
       - uses: docker/setup-buildx-action@v4
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push application and transfer-helper images
-        id: publish
-        run: |
-          revision="$(git rev-parse HEAD)"
-          if [[ "$revision" != "$APP_REVISION" ]]; then
-            echo 'Checked-out source does not match the prepared release revision.' >&2
-            exit 1
-          fi
-          short_sha="${revision:0:7}"
-          app_version="$APP_VERSION"
-          for target in production workspace-transfer; do
-            repository="$IMAGE_REPOSITORY"
-            if [[ "$target" == workspace-transfer ]]; then repository="$TRANSFER_IMAGE_REPOSITORY"; fi
-            tags=("${repository}:sha-${short_sha}")
-            if [[ "$EVENT_NAME" == pull_request ]]; then
-              tags+=("${repository}:${app_version}")
-            else
-              tags+=("${repository}:${app_version}" "${repository}:${app_version#v}" "${repository}:latest")
-            fi
-            args=(
-              --build-arg "APP_VERSION=${app_version}"
-              --build-arg "APP_REVISION=${revision}"
-              --platform linux/amd64
-              --target "$target"
-              --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
-              --label "org.opencontainers.image.revision=${revision}"
-              --output "type=image,push=true,oci-mediatypes=true"
-            )
-            for tag in "${tags[@]}"; do args+=(--tag "$tag"); done
-            log_file="${RUNNER_TEMP}/factory-${target}-image.log"
-            if ! docker buildx build "${args[@]}" . >"$log_file" 2>&1; then
-              cat "$log_file"
-              exit 1
-            fi
-            printf 'Published: %s\n' "${tags[@]}" >> "$GITHUB_STEP_SUMMARY"
-          done
-          printf 'version=%s\nrevision=%s\n' "$app_version" "$revision" >> "$GITHUB_OUTPUT"
+      - name: Build and publish Briquettes
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          build-args: |
+            APP_VERSION=${{ needs.release.outputs.version }}
+            APP_REVISION=${{ env.SOURCE_REVISION }}
+          tags: |
+            ${{ env.IMAGE_REPOSITORY }}:sha-${{ env.SOURCE_REVISION }}
+            ${{ env.IMAGE_REPOSITORY }}:${{ needs.release.outputs.version }}
+            ${{ env.IMAGE_REPOSITORY }}:${{ needs.release.outputs.image_version }}
+            ${{ env.IMAGE_REPOSITORY }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SOURCE_REVISION }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
   release:
-    if: >-
-      needs.test.outputs.run_ci == 'true' &&
-      (github.event_name == 'push' ||
-      github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -259,26 +84,17 @@ jobs:
       contents: write
     outputs:
       version: ${{ steps.version.outputs.version }}
-      revision: ${{ steps.version.outputs.revision }}
+      image_version: ${{ steps.version.outputs.image_version }}
     env:
       GH_TOKEN: ${{ github.token }}
-      SOURCE_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
-      EVENT_NAME: ${{ github.event_name }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
       BUILD_NUMBER: ${{ github.run_number }}
     steps:
-      - name: Prepare the version before building
+      - name: Prepare release version
         id: version
         run: |
-          short_sha="${SOURCE_REVISION:0:7}"
-          if [[ "$EVENT_NAME" == pull_request ]]; then
-            version="dev-pr-${PR_NUMBER}-${short_sha}"
-          else
-            version="v0.${BUILD_NUMBER}.0"
-          fi
-          printf 'version=%s\nrevision=%s\n' "$version" "$SOURCE_REVISION" >> "$GITHUB_OUTPUT"
-      - name: Tag the exact source revision before publishing images
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+          version="v0.${BUILD_NUMBER}.0"
+          printf 'version=%s\nimage_version=%s\n' "$version" "${version#v}" >> "$GITHUB_OUTPUT"
+      - name: Tag the exact source revision before publishing the image
         env:
           RELEASE_TAG: ${{ steps.version.outputs.version }}
         run: |

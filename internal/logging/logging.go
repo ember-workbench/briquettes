@@ -11,22 +11,12 @@ import (
 
 // Correlation field names are shared by HTTP and activity logging.
 const (
-	RequestID           = "request_id"
-	TemporalExecutionID = "temporal_execution_id"
-	AttemptID           = "attempt_id"
-	SessionID           = "session_id"
-	ExecutionID         = "execution_id"
-	Workflow            = "workflow"
-	StepID              = "step_id"
-	Visit               = "visit"
-	WorkerID            = "worker_id"
-	WorkerRevision      = "worker_revision"
-	WorkflowDigest      = "workflow_digest"
-	ActivityID          = "activity_id"
-	ActivityType        = "activity_type"
-	Attempt             = "attempt"
-	TemporalRunID       = "temporal_run_id"
-	DurationMS          = "duration_ms"
+	Service = "service"
+	Error   = "error"
+
+	RequestID    = "request_id"
+	WorkItemID   = "work_item_id"
+	InvocationID = "invocation_id"
 )
 
 type scopeKey struct{}
@@ -40,7 +30,7 @@ type scope struct {
 
 // Configure sets the process logger at its executable composition root.
 func Configure(output io.Writer, service string) {
-	slog.SetDefault(slog.New(NewHandler(slog.NewJSONHandler(output, nil))).With("service", service))
+	slog.SetDefault(slog.New(NewHandler(slog.NewJSONHandler(output, nil))).With(Service, service))
 }
 
 // NewContext starts an isolated scope, inheriting a snapshot of parent fields.

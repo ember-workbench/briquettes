@@ -1,0 +1,10 @@
+repositories:
+  briquettes-demo:
+    url: https://github.com/example-org/project-20.git
+foreman:
+  namespace: briquettes
+  name: foreman
+agents:
+  researcher:
+    namespace: briquettes
+    name: researcher
