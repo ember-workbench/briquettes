@@ -18,19 +18,29 @@ const (
 	configLimit    = 1024 * 1024
 )
 
+// AgentRef identifies a kagent Agent resource by its explicit namespace and name.
+// These provider references stay out of public work-item state.
 type AgentRef struct {
 	Namespace string `yaml:"namespace" json:"namespace"`
 	Name      string `yaml:"name" json:"name"`
 }
+
+// RepositoryConfig supplies the HTTPS URL for a logical repository name.
 type RepositoryConfig struct {
 	URL string `yaml:"url"`
 }
+
+// Config binds logical repository and agent names to deployment resources.
+// Agents is the set offered to the foreman; Foreman selects its own agent resource.
 type Config struct {
 	Repositories map[string]RepositoryConfig `yaml:"repositories"`
 	Foreman      AgentRef                    `yaml:"foreman"`
 	Agents       map[string]AgentRef         `yaml:"agents"`
 }
 
+// Load reads and validates one bounded YAML configuration document from r.
+// Unknown fields, extra documents, invalid resource names, and unsupported
+// repository URLs are rejected. The caller retains ownership of r.
 func Load(r io.Reader) (*Config, error) {
 	body, err := io.ReadAll(io.LimitReader(r, configLimit+1))
 	if err != nil {
@@ -67,6 +77,9 @@ func Load(r io.Reader) (*Config, error) {
 
 func validAgent(a AgentRef) bool { return workitems.ValidID(a.Namespace) && workitems.ValidID(a.Name) }
 
+// Resolve validates a submission and freezes its configured repository binding.
+// It returns an open work item without an ID; the application service allocates
+// that identity. Invalid input and unknown repositories wrap workitems.ErrInvalid.
 func (c *Config) Resolve(s workitems.Submission) (workitems.WorkItem, error) {
 	if err := workitems.ValidateSubmission(s); err != nil {
 		return workitems.WorkItem{}, err

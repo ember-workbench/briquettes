@@ -11,17 +11,25 @@ import (
 	"github.com/ember-workbench/briquettes/internal/logging"
 )
 
-// Remote is the only remote-agent boundary substituted in workflow tests.
+// Remote is the narrow agent I/O boundary used by coordination activities.
+// Implementations must honor cancellation and must not silently retry uncertain sends.
 type Remote interface {
+	// Card discovers the named agent and returns its public selection information.
 	Card(context.Context, string, config.AgentRef) (kagent.AgentOption, error)
+	// Send accepts one invocation without waiting for its eventual result.
 	Send(context.Context, kagent.SendRequest) (kagent.TaskRef, error)
+	// Task reads the authoritative state of a previously accepted invocation.
 	Task(context.Context, kagent.TaskRequest) (kagent.TaskSnapshot, error)
 }
 
 const foremanAgentName = "foreman"
 
+// Activities performs remote I/O outside deterministic workflow execution.
+// Temporal records successful activity results so workflow replay reuses them.
 type Activities struct{ Remote Remote }
 
+// Prepare validates discovery of the foreman and configured delegates.
+// It returns delegate options sorted by logical name for stable initial input.
 func (a *Activities) Prepare(ctx context.Context, input Input) ([]kagent.AgentOption, error) {
 	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, input.Item.ID))
 	if _, err := a.Remote.Card(ctx, foremanAgentName, input.Foreman); err != nil {
@@ -42,10 +50,16 @@ func (a *Activities) Prepare(ctx context.Context, input Input) ([]kagent.AgentOp
 	}
 	return options, nil
 }
+
+// Send adds application correlation and dispatches an invocation through Remote.
+// A successful activity result durably records its provider reference.
 func (a *Activities) Send(ctx context.Context, r kagent.SendRequest) (kagent.TaskRef, error) {
 	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, r.WorkItemID), slog.String(logging.InvocationID, r.InvocationID))
 	return a.Remote.Send(ctx, r)
 }
+
+// Task adds application correlation and fetches a previously accepted invocation.
+// Its result is recorded before the workflow validates and applies the answer.
 func (a *Activities) Task(ctx context.Context, r kagent.TaskRequest) (kagent.TaskSnapshot, error) {
 	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, r.WorkItemID), slog.String(logging.InvocationID, r.InvocationID))
 	return a.Remote.Task(ctx, r)

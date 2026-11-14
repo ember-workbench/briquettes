@@ -22,14 +22,20 @@ const (
 )
 
 var (
-	ErrInvalid      = errors.New("invalid request")
-	ErrNotFound     = errors.New("work item not found")
+	// ErrInvalid classifies input or agent results that violate application contracts.
+	ErrInvalid = errors.New("invalid request")
+	// ErrNotFound indicates that the requested work item cannot be found.
+	ErrNotFound = errors.New("work item not found")
+	// ErrUnavailable indicates that coordination could not service an operation.
 	ErrUnavailable  = errors.New("operation unavailable")
 	identityPattern = regexp.MustCompile(identityExpression)
 )
 
+// ValidID reports whether id meets Briquettes's application identifier syntax and byte limit.
 func ValidID(id string) bool { return len(id) <= identityLimit && identityPattern.MatchString(id) }
 
+// ValidateSubmission checks required request fields and repository-name syntax.
+// It does not resolve the repository; invalid submissions wrap ErrInvalid.
 func ValidateSubmission(s Submission) error {
 	if strings.TrimSpace(s.Title) == "" || strings.TrimSpace(s.Description) == "" || !ValidID(s.Repository) {
 		return fmt.Errorf("title, description, and repository name are required: %w", ErrInvalid)
@@ -37,6 +43,8 @@ func ValidateSubmission(s Submission) error {
 	return nil
 }
 
+// ValidateSummary requires nonblank text within the application's byte limit.
+// Invalid summaries wrap ErrInvalid.
 func ValidateSummary(s string) error {
 	if strings.TrimSpace(s) == "" || len(s) > summaryLimit {
 		return fmt.Errorf("summary must be nonblank and at most %d bytes: %w", summaryLimit, ErrInvalid)
@@ -44,6 +52,8 @@ func ValidateSummary(s string) error {
 	return nil
 }
 
+// DecodeReport validates bounded JSON against the report schema, decodes it,
+// and checks summary rules. Malformed or invalid results wrap ErrInvalid.
 func DecodeReport(body []byte) (Report, error) {
 	var report Report
 	if err := decodeResult(body, &report, reportSchema); err != nil {
@@ -74,6 +84,9 @@ func decodeResult(body []byte, result any, schema *jsonschema.Schema) error {
 	return nil
 }
 
+// DecodeForemanResult validates bounded JSON against the decision schema,
+// decodes it, and checks domain rules. Invalid results wrap ErrInvalid.
+// Whether the selected agent is available is checked by the owning workflow.
 func DecodeForemanResult(body []byte) (ForemanResult, error) {
 	var result ForemanResult
 	if err := decodeResult(body, &result, foremanResultSchema); err != nil {
@@ -82,6 +95,9 @@ func DecodeForemanResult(body []byte) (ForemanResult, error) {
 	return result, ValidateForemanResult(result)
 }
 
+// ValidateForemanResult checks action-specific fields on a decoded decision.
+// It does not validate raw JSON structure or agent availability; callers decoding
+// external answers should use DecodeForemanResult. Violations wrap ErrInvalid.
 func ValidateForemanResult(result ForemanResult) error {
 	switch result.Action {
 	case ActionDelegate:

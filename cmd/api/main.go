@@ -1,4 +1,4 @@
-// api hosts Briquettes's HTTP endpoints and its Temporal worker in one process.
+// Command api hosts Briquettes's HTTP endpoints and its Temporal worker in one process.
 package main
 
 import (

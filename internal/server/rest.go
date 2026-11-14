@@ -10,6 +10,8 @@ import (
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
 )
 
+// SubmitWorkItem translates a validated REST submission into an application call
+// and returns acceptance without waiting for agent execution.
 func (h *handlers) SubmitWorkItem(ctx context.Context, r briquettesapi.SubmitWorkItemRequestObject) (briquettesapi.SubmitWorkItemResponseObject, error) {
 	if r.Body == nil {
 		return briquettesapi.SubmitWorkItem400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(workitems.ErrInvalid))}, nil
@@ -28,6 +30,7 @@ func (h *handlers) SubmitWorkItem(ctx context.Context, r briquettesapi.SubmitWor
 	return briquettesapi.SubmitWorkItem202JSONResponse{WorkItemID: id}, nil
 }
 
+// GetWorkItem returns the public work-item representation or a transport-safe error.
 func (h *handlers) GetWorkItem(ctx context.Context, r briquettesapi.GetWorkItemRequestObject) (briquettesapi.GetWorkItemResponseObject, error) {
 	ctx = logging.Enrich(ctx, slog.String(logging.WorkItemID, r.ID))
 	item, err := h.service.Get(ctx, r.ID)

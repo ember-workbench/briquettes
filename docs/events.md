@@ -24,6 +24,6 @@ A fetched structured result is recorded through activity completion before the w
 
 There is no independent event bus, transcript archive, database projection, or polling loop. kagent retains its own conversations. A missing callback can leave the example waiting: recovery/reconciliation is deferred, and uncertain external sends are not automatically repeated.
 
-kagent's default push policy rejects HTTP and private-network destinations. Internal development routes require the external Helm values `config.push.allowHttp: true` (HTTP) and `config.push.allowPrivateNetworks: true` (private/loopback addresses). See [external setup](../README.md#external-agents); these are kagent deployment settings, not Briquettes auth settings.
+kagent's default push policy rejects HTTP and private-network destinations. Internal development routes require the external Helm values `config.push.allowHttp: true` (HTTP) and `config.push.allowPrivateNetworks: true` (private/loopback addresses). See [Briquettes's agent contract](../README.md#agent-contract); these are kagent deployment settings, not Briquettes auth settings.
 
 REST and callbacks are unauthenticated in this first example. Deploy only on a trusted development network. Issuer trust and injected identity remain later work. See [sequence/state diagrams](superpowers/specs/2026-11-14-kagent-foreman-design.md).

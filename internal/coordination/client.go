@@ -20,7 +20,9 @@ import (
 
 const workflowIDPrefix = "briquettes-work-item-"
 
-// Service translates application operations into Temporal messages.
+// Service translates application operations into durable Temporal workflows,
+// queries, and callback signals. The composition root owns Client's lifetime;
+// Config must remain immutable while the service handles submissions.
 type Service struct {
 	Client          client.Client
 	Config          *config.Config
@@ -29,6 +31,9 @@ type Service struct {
 
 func workflowID(id string) string { return workflowIDPrefix + id }
 
+// Submit resolves repository configuration, allocates a work-item ID, and starts
+// an independent workflow with captured agent bindings. It returns after Temporal
+// accepts the workflow, without waiting for agents to complete.
 func (s *Service) Submit(ctx context.Context, submission workitems.Submission) (string, error) {
 	item, err := s.Config.Resolve(submission)
 	if err != nil {
@@ -47,6 +52,9 @@ func (s *Service) Submit(ctx context.Context, submission workitems.Submission) (
 	return item.ID, nil
 }
 
+// Get queries the public work-item state without exposing provider bookkeeping.
+// Reads of closed workflows remain subject to Temporal history retention.
+// Invalid or missing IDs return workitems.ErrNotFound.
 func (s *Service) Get(ctx context.Context, id string) (workitems.WorkItem, error) {
 	if !workitems.ValidID(id) {
 		return workitems.WorkItem{}, workitems.ErrNotFound
@@ -62,6 +70,9 @@ func (s *Service) Get(ctx context.Context, id string) (workitems.WorkItem, error
 	return item, nil
 }
 
+// Notify signals the workflow with a callback hint for an invocation.
+// The workflow verifies correlation and fetches the authoritative task separately.
+// Notifications for an existing closed workflow are acknowledged without effect.
 func (s *Service) Notify(ctx context.Context, id string, n Notification) error {
 	if !workitems.ValidID(id) || !workitems.ValidID(n.InvocationID) || n.TaskID == "" || n.ContextID == "" {
 		return workitems.ErrInvalid
@@ -93,12 +104,17 @@ func publicError(ctx context.Context, err error) error {
 	return workitems.ErrUnavailable
 }
 
-// Register uses the same names in tests, production, and live smoke verification.
+// Registry is the registration surface shared by Temporal workers and test environments.
 type Registry interface {
+	// RegisterWorkflowWithOptions binds the workflow implementation to its durable name.
 	RegisterWorkflowWithOptions(any, workflow.RegisterOptions)
+	// RegisterActivityWithOptions binds an activity implementation to its durable name.
 	RegisterActivityWithOptions(any, activity.RegisterOptions)
 }
 
+// Register installs the work-item workflow and its network activities using
+// the same durable names in production, workflow tests, and live smoke tests.
+// The caller owns remote and any connections it holds.
 func Register(reg Registry, remote Remote) {
 	reg.RegisterWorkflowWithOptions(Workflow, workflow.RegisterOptions{Name: workflowName})
 	activities := &Activities{Remote: remote}

@@ -11,11 +11,16 @@ import (
 
 // Correlation field names are shared by HTTP and activity logging.
 const (
+	// Service names the application component that emitted the record.
 	Service = "service"
-	Error   = "error"
+	// Error carries the error associated with a failed operation.
+	Error = "error"
 
-	RequestID    = "request_id"
-	WorkItemID   = "work_item_id"
+	// RequestID correlates log records within one incoming HTTP request.
+	RequestID = "request_id"
+	// WorkItemID correlates operations for one application work item.
+	WorkItemID = "work_item_id"
+	// InvocationID correlates one dispatched agent turn across lifecycle boundaries.
 	InvocationID = "invocation_id"
 )
 

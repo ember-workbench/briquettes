@@ -6,7 +6,9 @@ import "runtime/debug"
 // Version and Revision are injected by release builds. Go module/VCS metadata
 // supplies their values for go install and builds from a checkout.
 var (
-	Version  string
+	// Version is the release version injected at build time, or empty for fallback.
+	Version string
+	// Revision is the source revision injected at build time, or empty for VCS fallback.
 	Revision string
 )
 

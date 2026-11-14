@@ -33,13 +33,19 @@ const (
 
 // Service is the application surface consumed by REST and callbacks.
 type Service interface {
+	// Submit accepts a work item and returns its application identity.
 	Submit(context.Context, workitems.Submission) (string, error)
+	// Get returns current or retained completed public state for an application ID.
 	Get(context.Context, string) (workitems.WorkItem, error)
+	// Notify durably forwards a callback hint without interpreting its result.
 	Notify(context.Context, string, coordination.Notification) error
 }
 
 type handlers struct{ service Service }
 
+// New builds the REST, callback, and health handler with OpenAPI validation,
+// bounded request bodies, and per-request logging correlation. It does not start
+// a listener or own the lifetime of service.
 func New(service Service) (http.Handler, error) {
 	spec, err := briquettesapi.GetSpec()
 	if err != nil {

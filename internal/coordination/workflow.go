@@ -21,26 +21,32 @@ const (
 	maxAgentInvocations      = 5
 	invocationLimitErrorType = "InvocationLimitExceeded"
 	workflowName             = "BriquettesWorkItem"
-	TaskQueue                = "briquettes"
-	stateQuery               = "work_item"
-	callbackSignal           = "invocation_changed"
-	invalidRequestType       = "InvalidRequest"
-	prepareActivity          = "Prepare"
-	sendActivity             = "Send"
-	taskActivity             = "Task"
-	activityTimeout          = 30 * time.Second
-	activityScheduleTimeout  = time.Minute
-	activityAttempts         = 1
-	callbackPath             = "/api/work-items/%s/callbacks/%s"
+	// TaskQueue is the shared Temporal queue for coordination and its activities.
+	TaskQueue               = "briquettes"
+	stateQuery              = "work_item"
+	callbackSignal          = "invocation_changed"
+	invalidRequestType      = "InvalidRequest"
+	prepareActivity         = "Prepare"
+	sendActivity            = "Send"
+	taskActivity            = "Task"
+	activityTimeout         = 30 * time.Second
+	activityScheduleTimeout = time.Minute
+	activityAttempts        = 1
+	callbackPath            = "/api/work-items/%s/callbacks/%s"
 )
 
-// Input keeps provider configuration separate from the public work item.
+// Input captures one workflow's initial work item, agent bindings, and callback
+// base URL. Provider configuration stays separate from the public Item, and
+// changes to deployment configuration do not alter an existing workflow's input.
 type Input struct {
 	Item            workitems.WorkItem
 	Foreman         config.AgentRef
 	Agents          map[string]config.AgentRef
 	CallbackBaseURL string
 }
+
+// Notification is a callback hint identifying an application invocation and
+// its provider task and conversation. It contains no trusted application result.
 type Notification struct{ InvocationID, TaskID, ContextID string }
 
 // Only one invocation is active: each foreman turn returns one action.
@@ -55,6 +61,12 @@ func invalid(message string) error {
 	return temporal.NewNonRetryableApplicationError(message, invalidRequestType, nil)
 }
 
+// Workflow coordinates one work item through sequential agent invocations.
+// Each foreman turn returns one delegate or complete decision. The workflow
+// waits durably for callback signals between activities, validates fetched
+// answers, and attaches reports before continuing the foreman conversation.
+// A bounded invocation budget prevents unending delegation loops; uncertain
+// sends and technical failures surface without automatic resubmission.
 func Workflow(ctx workflow.Context, input Input) (workitems.WorkItem, error) {
 	item := input.Item
 	if item.Delegations == nil {

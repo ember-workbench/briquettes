@@ -49,7 +49,7 @@ To finish:
 {"action":"complete","summary":"Research complete."}
 ```
 
-Briquettes owns these application contracts. It validates the fetched result before interpreting the action. Unknown fields/actions, missing or incompatible fields, blank instructions/summaries, and unavailable agent selections fail coordination. An unstructured answer or an empty completed turn does not imply work-item completion. Briquettes currently uses strict JSON decoding and explicit field/domain checks; application-side JSON Schema validation is deferred.
+Briquettes owns these application contracts. It validates the fetched result before interpreting the action. Unknown fields/actions, missing or incompatible fields, blank instructions/summaries, and unavailable agent selections fail coordination. An unstructured answer or an empty completed turn does not imply work-item completion. Briquettes validates application-owned JSON Schemas, then uses strict JSON decoding and explicit field/domain checks.
 
 A `delegate` result creates an outstanding delegation with Briquettes IDs, then a separate activity sends the assignment to the selected agent. That agent returns `{"summary":"..."}`. Briquettes attaches the report to the same delegation and sends the updated item to the existing foreman session. No agent calls back into Briquettes tools; there is no Briquettes MCP endpoint or Temporal tool Update contract.
 
