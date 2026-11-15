@@ -1,0 +1,68 @@
+{
+  "repository": "https://github.com/warpdotdev/warp-factory-examples",
+  "revision": "d7bb88cfebdc35f42f829f2068d299b915f6495b",
+  "retrieved_at": "2026-11-15T17:09:17.568799+00:00",
+  "scope": "Complete examples/00-warp-default-agents directory, repository README and license",
+  "files": [
+    {
+      "path": "upstream/LICENSE",
+      "upstream_path": "LICENSE",
+      "source_url": "https://github.com/warpdotdev/warp-factory-examples/blob/d7bb88cfebdc35f42f829f2068d299b915f6495b/LICENSE",
+      "sha256": "098047eb3ddfc34b0afbbed297ce408b3ea1ef43d146156e7075da349ec3e2af"
+    },
+    {
+      "path": "upstream/README.md",
+      "upstream_path": "README.md",
+      "source_url": "https://github.com/warpdotdev/warp-factory-examples/blob/d7bb88cfebdc35f42f829f2068d299b915f6495b/README.md",
+      "sha256": "6810415b9101c2b688eab374fa8c531202ce3f28b0527276a5d78a1c872de5d5"
+    },
+    {
+      "path": "upstream/examples/00-warp-default-agents/README.md",
+      "upstream_path": "examples/00-warp-default-agents/README.md",
+      "source_url": "https://github.com/warpdotdev/warp-factory-examples/blob/d7bb88cfebdc35f42f829f2068d299b915f6495b/examples/00-warp-default-agents/README.md",
+      "sha256": "b536b34232613a3b5179b7518d6a529897b7c3cbb8e88aa0fc3a8bfd3e065de7"
+    },
+    {
+      "path": "upstream/examples/00-warp-default-agents/agents/foreman/agent.md",
+      "upstream_path": "examples/00-warp-default-agents/agents/foreman/agent.md",
+      "source_url": "https://github.com/warpdotdev/warp-factory-examples/blob/d7bb88cfebdc35f42f829f2068d299b915f6495b/examples/00-warp-default-agents/agents/foreman/agent.md",
+      "sha256": "a7f0d8df5c923d1c2a2b000000000120a471ebb09a6d403159e7ba7da6dc1a63"
+    },
+    {
+      "path": "upstream/examples/00-warp-default-agents/agents/implement/agent.md",
+      "upstream_path": "examples/00-warp-default-agents/agents/implement/agent.md",
+      "source_url": "https://github.com/warpdotdev/warp-factory-examples/blob/d7bb88cfebdc35f42f829f2068d299b915f6495b/examples/00-warp-default-agents/agents/implement/agent.md",
+      "sha256": "29792117c93efc57aba8c8e8d18867bb2761b6dd51d5c01d5b6add7cce2ce68c"
+    },
+    {
+      "path": "upstream/examples/00-warp-default-agents/agents/review/agent.md",
+      "upstream_path": "examples/00-warp-default-agents/agents/review/agent.md",
+      "source_url": "https://github.com/warpdotdev/warp-factory-examples/blob/d7bb88cfebdc35f42f829f2068d299b915f6495b/examples/00-warp-default-agents/agents/review/agent.md",
+      "sha256": "13819a3db776b122c11c7ac9fdbff9bab9c842d6b3cf0b2fd661af3bf736e2ec"
+    },
+    {
+      "path": "upstream/examples/00-warp-default-agents/agents/spec/agent.md",
+      "upstream_path": "examples/00-warp-default-agents/agents/spec/agent.md",
+      "source_url": "https://github.com/warpdotdev/warp-factory-examples/blob/d7bb88cfebdc35f42f829f2068d299b915f6495b/examples/00-warp-default-agents/agents/spec/agent.md",
+      "sha256": "3a3493efdb55ec8c31ed342a484fc7a52a8b52572026696ab05aa74a397978f1"
+    },
+    {
+      "path": "upstream/examples/00-warp-default-agents/agents/triage/agent.md",
+      "upstream_path": "examples/00-warp-default-agents/agents/triage/agent.md",
+      "source_url": "https://github.com/warpdotdev/warp-factory-examples/blob/d7bb88cfebdc35f42f829f2068d299b915f6495b/examples/00-warp-default-agents/agents/triage/agent.md",
+      "sha256": "52ed8a34021a8869685aea466abee1c556d1d7784e374bb9edc7967f91c637a2"
+    },
+    {
+      "path": "upstream/examples/00-warp-default-agents/factory.yaml",
+      "upstream_path": "examples/00-warp-default-agents/factory.yaml",
+      "source_url": "https://github.com/warpdotdev/warp-factory-examples/blob/d7bb88cfebdc35f42f829f2068d299b915f6495b/examples/00-warp-default-agents/factory.yaml",
+      "sha256": "5136877c9920251e594cdcd6fdc51149cf6ad0598286d4e26c7548fca4e8b0ec"
+    },
+    {
+      "path": "upstream/examples/00-warp-default-agents/runners/linux-standard.yaml",
+      "upstream_path": "examples/00-warp-default-agents/runners/linux-standard.yaml",
+      "source_url": "https://github.com/warpdotdev/warp-factory-examples/blob/d7bb88cfebdc35f42f829f2068d299b915f6495b/examples/00-warp-default-agents/runners/linux-standard.yaml",
+      "sha256": "df03ccbf874a1c7346860cc3a55a071af7932b96e03f0e31b9b32de4591ac6fd"
+    }
+  ]
+}

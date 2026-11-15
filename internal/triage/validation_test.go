@@ -1,0 +1,19 @@
+package triage
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ember-workbench/briquettes/internal/workitems"
+)
+
+func TestMessageAndResponseValidation(t *testing.T) {
+	require.NoError(t, ValidateMessage(MessageRequest{Message: "Respond with ordinary prose"}))
+	for _, message := range []string{"", " ", strings.Repeat("x", 1048577)} {
+		require.ErrorIs(t, ValidateMessage(MessageRequest{Message: message}), workitems.ErrInvalid)
+	}
+	require.NoError(t, ValidateResponse(ResponseRequest{ResponseID: "opaque/task:1"}))
+	require.ErrorIs(t, ValidateResponse(ResponseRequest{}), workitems.ErrInvalid)
+}

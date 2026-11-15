@@ -2,69 +2,34 @@ openapi: 3.0.3
 info:
   title: Briquettes
   version: 1.0.0
-  description: Foreman-led work items with durable asynchronous delegation.
+  description: Agentic Software Factory
 paths:
   /api/work-items:
-    post:
-      operationId: submitWorkItem
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/Submission'}
+    get:
+      operationId: findWorkItems
       responses:
-        '202':
-          description: Work item accepted by Temporal.
+        '200':
+          description: All retained work items. Visibility is eventually consistent.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Accepted'}
-        '400': {$ref: '#/components/responses/BadRequest'}
+              schema: {$ref: '#/components/schemas/WorkItemCollection'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /api/work-items/{id}:
     get:
       operationId: getWorkItem
       parameters:
-        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: id, in: path, required: true, schema: {type: string, minLength: 1}}
       responses:
         '200':
-          description: Application work-item state, excluding provider bookkeeping.
+          description: Current or retained completed work-item state.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WorkItem'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /api/work-items/{id}/callbacks/{invocation}:
-    post:
-      operationId: notifyInvocation
-      description: Internal A2A push notification. The callback is a hint; Briquettes fetches the task separately.
-      parameters:
-        - {name: id, in: path, required: true, schema: {type: string}}
-        - {name: invocation, in: path, required: true, schema: {type: string}}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {type: object, additionalProperties: true}
-      responses:
-        '204': {description: Notification durably accepted or item already completed.}
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
 components:
   schemas:
-    Submission:
-      type: object
-      additionalProperties: false
-      required: [title, description, repository]
-      properties:
-        title: {type: string, minLength: 1}
-        description: {type: string, minLength: 1}
-        repository: {type: string, minLength: 1, description: Configured repository name.}
-    Accepted:
-      type: object
-      required: [work_item_id]
-      properties:
-        work_item_id: {type: string}
     Repository:
       type: object
       required: [name, url, base_branch]
@@ -72,35 +37,61 @@ components:
         name: {type: string}
         url: {type: string}
         base_branch: {type: string}
-    Report:
+    Attribution:
       type: object
       additionalProperties: false
-      required: [summary]
+      required: [actor_name, actor_id]
       properties:
-        summary: {type: string, minLength: 1, maxLength: 16384}
-    Delegation:
+        issuer: {type: string}
+        subject: {type: string}
+        actor_name: {type: string}
+        actor_id: {type: string}
+        session_id: {type: string}
+    Foreman:
       type: object
-      required: [id, invocation_id, agent, instructions, status]
+      required: [actor_id, session_id]
       properties:
-        id: {type: string}
-        invocation_id: {type: string}
-        agent: {type: string}
-        instructions: {type: string}
-        status: {type: string, enum: [outstanding, completed]}
-        result: {$ref: '#/components/schemas/Report'}
+        actor_id: {type: string}
+        session_id: {type: string}
+    ExpertTask:
+      type: object
+      required: [task_id, caller]
+      properties:
+        task_id: {type: string}
+        caller: {$ref: '#/components/schemas/Attribution'}
+    ExpertSession:
+      type: object
+      required: [session_id, tasks]
+      properties:
+        session_id: {type: string}
+        tasks: {type: array, items: {$ref: '#/components/schemas/ExpertTask'}}
+    Completion:
+      type: object
+      required: [summary, caller]
+      properties:
+        summary: {type: string}
+        caller: {$ref: '#/components/schemas/Attribution'}
     WorkItem:
       type: object
-      required: [id, title, description, repository, status, delegations]
+      required: [id, caller, foreman, title, description, repository, status, experts]
       properties:
         id: {type: string}
+        caller: {$ref: '#/components/schemas/Attribution'}
+        foreman: {$ref: '#/components/schemas/Foreman'}
         title: {type: string}
         description: {type: string}
         repository: {$ref: '#/components/schemas/Repository'}
         status: {type: string, enum: [open, completed]}
-        delegations:
-          type: array
-          items: {$ref: '#/components/schemas/Delegation'}
+        experts:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/ExpertSession'}
+        completion: {$ref: '#/components/schemas/Completion'}
         summary: {type: string}
+    WorkItemCollection:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/WorkItem'}}
     Error:
       type: object
       required: [code, message]
@@ -114,12 +105,12 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     NotFound:
-      description: Work item not found.
+      description: Work item or request not found.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     Unavailable:
-      description: Coordination service unavailable.
+      description: Coordination unavailable.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}

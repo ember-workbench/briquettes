@@ -1,0 +1,220 @@
+package integration
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/a2aproject/a2a-go/v2/a2agrpc/v1"
+	"github.com/a2aproject/a2a-go/v2/a2asrv"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+
+	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/coordination"
+	"github.com/ember-workbench/briquettes/internal/kagent"
+	"github.com/ember-workbench/briquettes/internal/mcpserver"
+	"github.com/ember-workbench/briquettes/internal/server"
+	"github.com/ember-workbench/briquettes/internal/triage"
+	"github.com/ember-workbench/briquettes/internal/workitems"
+)
+
+const foremanSession = "8ea51fb9-ef91-44f3-b27e-617266c69a5d"
+
+type actorTransport struct{ sessionID string }
+
+func (a actorTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	claims := `{"actor.ate.dev":{"atespace":"team","actorName":"session-` + a.sessionID + `","actorUID":"foreman-actor"}}`
+	r.Header.Set("Authorization", "Bearer e30."+base64.RawURLEncoding.EncodeToString([]byte(claims))+".")
+	return http.DefaultTransport.RoundTrip(r)
+}
+func connectMCP(ctx context.Context, endpoint, sessionID string) (*mcp.ClientSession, error) {
+	c := mcp.NewClient(&mcp.Implementation{Name: "integration", Version: "1"}, nil)
+	return c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &http.Client{Transport: actorTransport{sessionID}}}, nil)
+}
+func callTool(ctx context.Context, c *mcp.ClientSession, name string, args any, target any) error {
+	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+	if err != nil {
+		return err
+	}
+	if result.IsError {
+		return fmt.Errorf("tool %s failed: %v", name, result.Content)
+	}
+	body, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(body, target)
+}
+
+// toolAgent is an in-process A2A server. It creates a new session only when the
+// incoming context is empty, so the test cannot accidentally conceal lost reuse.
+type toolAgent struct {
+	a2asrv.RequestHandler
+	mu       sync.Mutex
+	tasks    map[a2a.TaskID]*a2a.Task
+	requests []*a2a.SendMessageRequest
+}
+
+func (a *toolAgent) SendMessage(_ context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+	if r.Tenant != "briquettes/triage" || r.Config == nil || !r.Config.ReturnImmediately || r.Config.PushConfig != nil {
+		return nil, a2a.ErrInvalidParams
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	sessionID := r.Message.ContextID
+	if sessionID == "" {
+		sessionID = "expert-session-" + r.Message.ID
+	}
+	task := &a2a.Task{ID: a2a.TaskID("expert-task-" + r.Message.ID), ContextID: sessionID, Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}
+	if a.tasks == nil {
+		a.tasks = map[a2a.TaskID]*a2a.Task{}
+	}
+	a.tasks[task.ID] = task
+	a.requests = append(a.requests, r)
+	return task, nil
+}
+func (a *toolAgent) GetTask(_ context.Context, r *a2a.GetTaskRequest) (*a2a.Task, error) {
+	if r.Tenant != "briquettes/triage" {
+		return nil, a2a.ErrTaskNotFound
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	task, ok := a.tasks[r.ID]
+	if !ok {
+		return nil, a2a.ErrTaskNotFound
+	}
+	return task, nil
+}
+func (a *toolAgent) finish(id, answer string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	task := *a.tasks[a2a.TaskID(id)]
+	task.Status.State = a2a.TaskStateCompleted
+	task.Artifacts = []*a2a.Artifact{{ID: "answer", Parts: []*a2a.Part{a2a.NewTextPart(answer)}}}
+	a.tasks[task.ID] = &task
+}
+func agentGateway(t *testing.T, agent *toolAgent) string {
+	t.Helper()
+	grpcServer := grpc.NewServer()
+	a2agrpc.NewHandler(agent).RegisterWith(grpcServer)
+	gateway := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor == 2 {
+			grpcServer.ServeHTTP(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	gateway.Config.Protocols = new(http.Protocols)
+	gateway.Config.Protocols.SetHTTP1(true)
+	gateway.Config.Protocols.SetUnencryptedHTTP2(true)
+	gateway.Start()
+	t.Cleanup(gateway.Close)
+	t.Cleanup(grpcServer.Stop)
+	return gateway.URL
+}
+func testConfig() *config.Config {
+	return &config.Config{Triage: config.AgentRef{Namespace: "briquettes", Name: "triage"}, Repositories: map[string]config.RepositoryConfig{"demo": {URL: "https://github.com/example/demo.git"}}}
+}
+
+func TestForemanMessageResponseAndCompletion(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	agent := &toolAgent{}
+	remote, err := kagent.New(agentGateway(t, agent))
+	require.NoError(t, err)
+	defer remote.Close()
+	memory := newMemoryTemporal(t)
+	memory.remote = remote
+	service := &coordination.Service{Client: memory.client, Config: testConfig(), Remote: remote}
+	handler, err := server.New(service, mcpserver.New(service))
+	require.NoError(t, err)
+	app := httptest.NewServer(handler)
+	defer app.Close()
+	foreman, err := connectMCP(ctx, app.URL+"/mcp", foremanSession)
+	require.NoError(t, err)
+	defer foreman.Close()
+	var sent triage.MessageResponse
+	require.Error(t, callTool(ctx, foreman, "send_triage_message", map[string]any{"message": "Too early"}, &sent))
+	agent.mu.Lock()
+	require.Empty(t, agent.requests)
+	agent.mu.Unlock()
+	var created struct {
+		ID string `json:"work_item_id"`
+	}
+	args := map[string]any{"title": "Messaging", "description": "Get an expert answer", "repository": "demo"}
+	require.NoError(t, callTool(ctx, foreman, "create_work_item", args, &created))
+	require.NotEmpty(t, created.ID)
+	require.NoError(t, callTool(ctx, foreman, "send_triage_message", map[string]any{"message": "Say hello in ordinary prose"}, &sent))
+	first := sent.ResponseID
+	require.NotEmpty(t, first)
+	var item workitems.WorkItem
+	require.NoError(t, callTool(ctx, foreman, "get_work_item", map[string]any{"work_item_id": created.ID}, &item))
+	require.Equal(t, foremanSession, item.Foreman.SessionID)
+	require.Equal(t, "foreman-actor", item.Foreman.ActorID)
+	require.Equal(t, first, item.Experts["triage"].Tasks[0].TaskID)
+	require.Equal(t, "demo", item.Repository.Name)
+	var response triage.Response
+	require.NoError(t, callTool(ctx, foreman, "get_triage_response", map[string]any{"response_id": first}, &response))
+	require.Equal(t, "pending", response.Status)
+	require.Empty(t, response.Response)
+	agent.finish(first, "Hello foreman. This answer is not JSON.")
+	require.NoError(t, callTool(ctx, foreman, "get_triage_response", map[string]any{"response_id": first}, &response))
+	require.Equal(t, "completed", response.Status)
+	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
+	// A fresh application/MCP transport uses the same durable references.
+	changedConfig := testConfig()
+	changedConfig.Triage.Name = "changed-triage"
+	recovered := &coordination.Service{Client: memory.client, Config: changedConfig, Remote: remote}
+	recoveredHandler, err := server.New(recovered, mcpserver.New(recovered))
+	require.NoError(t, err)
+	restarted := httptest.NewServer(recoveredHandler)
+	defer restarted.Close()
+	resumed, err := connectMCP(ctx, restarted.URL+"/mcp", foremanSession)
+	require.NoError(t, err)
+	defer resumed.Close()
+	require.NoError(t, callTool(ctx, resumed, "send_triage_message", map[string]any{"message": "Now say goodbye"}, &sent))
+	second := sent.ResponseID
+	require.NotEqual(t, first, second)
+	agent.finish(second, "Goodbye.")
+	require.NoError(t, callTool(ctx, resumed, "get_triage_response", map[string]any{"response_id": first}, &response))
+	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
+	require.Error(t, callTool(ctx, resumed, "get_triage_response", map[string]any{"response_id": "unknown"}, &response))
+	require.NoError(t, callTool(ctx, resumed, "get_work_item", map[string]any{"work_item_id": created.ID}, &item))
+	require.Equal(t, "open", item.Status)
+	require.Len(t, item.Experts["triage"].Tasks, 2)
+	agent.mu.Lock()
+	require.Len(t, agent.requests, 2)
+	require.Empty(t, agent.requests[0].Message.ContextID)
+	require.Equal(t, item.Experts["triage"].SessionID, agent.requests[1].Message.ContextID)
+	require.Equal(t, "Say hello in ordinary prose", agent.requests[0].Message.Parts[0].Text())
+	require.Equal(t, "Now say goodbye", agent.requests[1].Message.Parts[0].Text())
+	agent.mu.Unlock()
+	complete := map[string]any{"work_item_id": created.ID, "summary": "Received the requested answers"}
+	require.NoError(t, callTool(ctx, resumed, "complete_work_item", complete, &item))
+	require.Equal(t, "completed", item.Status)
+	require.NoError(t, callTool(ctx, resumed, "complete_work_item", complete, &item))
+	require.Error(t, callTool(ctx, resumed, "send_triage_message", map[string]any{"message": "After completion"}, &sent))
+	require.NoError(t, callTool(ctx, resumed, "get_triage_response", map[string]any{"response_id": second}, &response))
+	require.Equal(t, "Goodbye.", response.Response)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, app.URL+"/api/work-items/"+created.ID, nil)
+	require.NoError(t, err)
+	result, err := app.Client().Do(request)
+	require.NoError(t, err)
+	var wire map[string]any
+	require.NoError(t, json.NewDecoder(result.Body).Decode(&wire))
+	require.NoError(t, result.Body.Close())
+	require.Equal(t, 200, result.StatusCode)
+	require.NotContains(t, wire, "history")
+	require.NotContains(t, wire, "request")
+	require.Equal(t, foremanSession, wire["foreman"].(map[string]any)["session_id"])
+}

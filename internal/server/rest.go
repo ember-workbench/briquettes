@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 
@@ -10,51 +11,46 @@ import (
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
 )
 
-// SubmitWorkItem translates a validated REST submission into an application call
-// and returns acceptance without waiting for agent execution.
-func (h *handlers) SubmitWorkItem(ctx context.Context, r briquettesapi.SubmitWorkItemRequestObject) (briquettesapi.SubmitWorkItemResponseObject, error) {
-	if r.Body == nil {
-		return briquettesapi.SubmitWorkItem400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(workitems.ErrInvalid))}, nil
-	}
-	submission := workitems.Submission{Title: r.Body.Title, Description: r.Body.Description, Repository: r.Body.Repository}
-	if err := workitems.ValidateSubmission(submission); err != nil {
-		return briquettesapi.SubmitWorkItem400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(err))}, nil
-	}
-	id, err := h.service.Submit(ctx, submission)
-	if errors.Is(err, workitems.ErrInvalid) {
-		return briquettesapi.SubmitWorkItem400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(err))}, nil
-	}
+// FindWorkItems returns all retained items without public filters or pagination.
+func (h *handlers) FindWorkItems(ctx context.Context, _ briquettesapi.FindWorkItemsRequestObject) (briquettesapi.FindWorkItemsResponseObject, error) {
+	items, err := h.service.FindWorkItems(ctx)
 	if err != nil {
-		return briquettesapi.SubmitWorkItem503JSONResponse{UnavailableJSONResponse: briquettesapi.UnavailableJSONResponse(applicationError(err))}, nil
+		return briquettesapi.FindWorkItems503JSONResponse{UnavailableJSONResponse: briquettesapi.UnavailableJSONResponse(applicationError(err))}, nil
 	}
-	return briquettesapi.SubmitWorkItem202JSONResponse{WorkItemID: id}, nil
+	result := briquettesapi.WorkItemCollection{Items: make([]briquettesapi.WorkItem, 0, len(items))}
+	for _, item := range items {
+		wire, err := toWire(item)
+		if err != nil {
+			return nil, err
+		}
+		result.Items = append(result.Items, wire)
+	}
+	return briquettesapi.FindWorkItems200JSONResponse(result), nil
 }
 
-// GetWorkItem returns the public work-item representation or a transport-safe error.
+// GetWorkItem translates current or retained item state into the wire contract.
 func (h *handlers) GetWorkItem(ctx context.Context, r briquettesapi.GetWorkItemRequestObject) (briquettesapi.GetWorkItemResponseObject, error) {
 	ctx = logging.Enrich(ctx, slog.String(logging.WorkItemID, r.ID))
-	item, err := h.service.Get(ctx, r.ID)
-	if errors.Is(err, workitems.ErrNotFound) {
+	item, err := h.service.GetWorkItem(ctx, r.ID)
+	switch {
+	case errors.Is(err, workitems.ErrInvalid):
+		return briquettesapi.GetWorkItem400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(err))}, nil
+	case errors.Is(err, workitems.ErrNotFound):
 		return briquettesapi.GetWorkItem404JSONResponse{NotFoundJSONResponse: briquettesapi.NotFoundJSONResponse(applicationError(err))}, nil
-	}
-	if err != nil {
+	case err != nil:
 		return briquettesapi.GetWorkItem503JSONResponse{UnavailableJSONResponse: briquettesapi.UnavailableJSONResponse(applicationError(err))}, nil
 	}
-	return briquettesapi.GetWorkItem200JSONResponse(toWire(item)), nil
+	wire, err := toWire(item)
+	return briquettesapi.GetWorkItem200JSONResponse(wire), err
 }
 
-func toWire(item workitems.WorkItem) briquettesapi.WorkItem {
-	result := briquettesapi.WorkItem{ID: item.ID, Title: item.Title, Description: item.Description, Repository: briquettesapi.Repository{Name: item.Repository.Name, URL: item.Repository.URL, BaseBranch: item.Repository.BaseBranch}, Status: briquettesapi.WorkItemStatus(item.Status), Delegations: make([]briquettesapi.Delegation, 0, len(item.Delegations))}
-	if item.Summary != "" {
-		summary := item.Summary
-		result.Summary = &summary
+func toWire(item workitems.WorkItem) (briquettesapi.WorkItem, error) {
+	// JSON names are the explicit boundary: generated wire models never enter domain code.
+	var wire briquettesapi.WorkItem
+	body, err := json.Marshal(item)
+	if err != nil {
+		return wire, err
 	}
-	for _, entry := range item.Delegations {
-		d := briquettesapi.Delegation{ID: entry.ID, InvocationID: entry.InvocationID, Agent: entry.Agent, Instructions: entry.Instructions, Status: briquettesapi.DelegationStatus(entry.Status)}
-		if entry.Result != nil {
-			d.Result = &briquettesapi.Report{Summary: entry.Result.Summary}
-		}
-		result.Delegations = append(result.Delegations, d)
-	}
-	return result
+	err = json.Unmarshal(body, &wire)
+	return wire, err
 }

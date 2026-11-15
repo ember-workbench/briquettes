@@ -1,24 +1,21 @@
 package workitems
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"strings"
-
-	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 const (
 	identityExpression = `^[a-zA-Z0-9][a-zA-Z0-9_-]*$`
 
-	resultLimit      = 1024 * 1024
-	instructionLimit = 1024 * 1024
-	summaryLimit     = 16 * 1024
-	identityLimit    = 128
+	summaryLimit  = 16 * 1024
+	identityLimit = 128
+	// TitleLimit bounds a work-item title in bytes.
+	TitleLimit = 16 * 1024
+	// DescriptionLimit bounds a work-item description in bytes.
+	DescriptionLimit = 1024 * 1024
 )
 
 var (
@@ -34,11 +31,20 @@ var (
 // ValidID reports whether id meets Briquettes's application identifier syntax and byte limit.
 func ValidID(id string) bool { return len(id) <= identityLimit && identityPattern.MatchString(id) }
 
-// ValidateSubmission checks required request fields and repository-name syntax.
-// It does not resolve the repository; invalid submissions wrap ErrInvalid.
-func ValidateSubmission(s Submission) error {
-	if strings.TrimSpace(s.Title) == "" || strings.TrimSpace(s.Description) == "" || !ValidID(s.Repository) {
+// ValidateCreation checks required request fields and repository-name syntax.
+// It does not resolve the repository; invalid creation inputs wrap ErrInvalid.
+func ValidateCreation(s Creation) error {
+	if strings.TrimSpace(s.Title) == "" || len(s.Title) > TitleLimit || strings.TrimSpace(s.Description) == "" || len(s.Description) > DescriptionLimit || !ValidID(s.Repository) {
 		return fmt.Errorf("title, description, and repository name are required: %w", ErrInvalid)
+	}
+	return nil
+}
+
+// ValidateAttribution requires a reported actor ID and name.
+// It does not authenticate the caller or authorize any operation.
+func ValidateAttribution(a Attribution) error {
+	if strings.TrimSpace(a.ActorID) == "" || strings.TrimSpace(a.ActorName) == "" {
+		return fmt.Errorf("caller identity required: %w", ErrInvalid)
 	}
 	return nil
 }
@@ -52,65 +58,19 @@ func ValidateSummary(s string) error {
 	return nil
 }
 
-// DecodeReport validates bounded JSON against the report schema, decodes it,
-// and checks summary rules. Malformed or invalid results wrap ErrInvalid.
-func DecodeReport(body []byte) (Report, error) {
-	var report Report
-	if err := decodeResult(body, &report, reportSchema); err != nil {
-		return report, err
-	}
-	return report, ValidateSummary(report.Summary)
+// ValidateCreate checks the required ticket fields; violations wrap ErrInvalid.
+func ValidateCreate(r CreateRequest) error {
+	return ValidateCreation(Creation{Title: r.Title, Description: r.Description, Repository: r.Repository})
 }
 
-func decodeResult(body []byte, result any, schema *jsonschema.Schema) error {
-	if len(body) > resultLimit {
-		return fmt.Errorf("result exceeds size limit: %w", ErrInvalid)
+// ValidateSession requires actor attribution and a conversation reference.
+// It checks application input completeness without authenticating the caller.
+func ValidateSession(a Attribution) error {
+	if err := ValidateAttribution(a); err != nil {
+		return err
 	}
-	var document any
-	if err := json.Unmarshal(body, &document); err != nil {
-		return fmt.Errorf("decode result: %w", ErrInvalid)
-	}
-	if err := schema.Validate(document); err != nil {
-		return fmt.Errorf("result does not match JSON Schema: %v: %w", err, ErrInvalid)
-	}
-	d := json.NewDecoder(bytes.NewReader(body))
-	d.DisallowUnknownFields()
-	if err := d.Decode(result); err != nil {
-		return fmt.Errorf("decode result: %w", ErrInvalid)
-	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		return fmt.Errorf("result contains trailing data: %w", ErrInvalid)
-	}
-	return nil
-}
-
-// DecodeForemanResult validates bounded JSON against the decision schema,
-// decodes it, and checks domain rules. Invalid results wrap ErrInvalid.
-// Whether the selected agent is available is checked by the owning workflow.
-func DecodeForemanResult(body []byte) (ForemanResult, error) {
-	var result ForemanResult
-	if err := decodeResult(body, &result, foremanResultSchema); err != nil {
-		return result, err
-	}
-	return result, ValidateForemanResult(result)
-}
-
-// ValidateForemanResult checks action-specific fields on a decoded decision.
-// It does not validate raw JSON structure or agent availability; callers decoding
-// external answers should use DecodeForemanResult. Violations wrap ErrInvalid.
-func ValidateForemanResult(result ForemanResult) error {
-	switch result.Action {
-	case ActionDelegate:
-		if !ValidID(result.Agent) || strings.TrimSpace(result.Instructions) == "" || len(result.Instructions) > instructionLimit || result.Summary != "" {
-			return fmt.Errorf("delegation requires an agent and instructions only: %w", ErrInvalid)
-		}
-	case ActionComplete:
-		if result.Agent != "" || result.Instructions != "" {
-			return fmt.Errorf("completion requires a summary only: %w", ErrInvalid)
-		}
-		return ValidateSummary(result.Summary)
-	default:
-		return fmt.Errorf("unknown foreman action: %w", ErrInvalid)
+	if !ValidID(a.SessionID) {
+		return fmt.Errorf("caller session required: %w", ErrInvalid)
 	}
 	return nil
 }

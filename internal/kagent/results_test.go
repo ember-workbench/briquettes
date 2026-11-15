@@ -52,3 +52,13 @@ func TestTerminalMessageCanCarryTheAnswer(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"summary":"Answer."}`, string(body))
 }
+
+func TestTaskHistoryCanCarryFinalAnswer(t *testing.T) {
+	task := &a2a.Task{Status: a2a.TaskStatus{State: a2a.TaskStateCompleted}, History: []*a2a.Message{
+		a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart("Question")),
+		a2a.NewMessage(a2a.MessageRoleAgent, a2a.NewTextPart("A plain answer")),
+	}}
+	answer, err := resultFromTask(task)
+	require.NoError(t, err)
+	require.Equal(t, "A plain answer", string(answer))
+}

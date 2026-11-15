@@ -1,5 +1,16 @@
 # Coding conventions
 
+## Project stage and compatibility
+
+Treat Briquettes as an evolving prototype until the user changes this
+policy. On pivots, prefer replacing superseded behavior directly. Backward
+compatibility is not a requirement unless the user explicitly requests it.
+This includes API contracts, configuration, agent prompts, persisted workflow
+replay, and internal interfaces. Do not add legacy modes, compatibility adapters,
+parallel old/new execution paths, or migration scaffolding solely to preserve a
+superseded design. Update documentation and tests to the resulting behavior.
+Apply this default without repeatedly asking for compatibility decisions.
+
 ## Branches and commits
 
 Use semantic branch names: `<type>/<short-kebab-case-description>`, such as
@@ -33,7 +44,37 @@ when it owns meaningful behavior. Define narrow interfaces at their consumers
 when substitution or testing needs them; otherwise prefer concrete types.
 Keep dependency construction in the executable composition roots.
 
+Keep domain and agent-facing abstractions independent of infrastructure.
+Agent prompts, tool names, arguments, results, and application contracts should
+describe requests, work items, assignments, findings, and completion rather than
+Temporal workflows or kagent execution mechanics. Keep provider protocol types
+and behavior at integration boundaries. Reusing an external identifier's value
+is fine; name and explain it by its domain purpose without adding needless ID
+aliases or translation layers. Apply this boundary in implementation and review
+without requiring repeated reminders.
+
 ## Go implementation
+
+Write idiomatic Go with `gofmt` formatting. Group imports into standard-library,
+third-party, and module-local blocks, separated by blank
+lines and sorted within each block. Use `goimports` with the module's local
+prefix when available to organize imports, then retain `gofmt` formatting.
+Write idiomatic GoDoc comments for exported production types, functions,
+methods, constants, and variables, plus
+package comments for new packages. Start symbol comments with the symbol's
+name and explain its purpose, contract, and relevant behavior rather than
+merely restating its declaration. Document ownership, cancellation, side
+effects, and error semantics where they matter to callers. Update comments
+when changing the behavior they describe.
+
+Store agent prompts and instruction templates in separate files rather than
+inline Go string literals. Use `go:embed` for prompt files Briquettes needs at
+runtime. Supply request-specific values as data instead of duplicating prompt
+text in code; prompts deployed only into kagent remain file-based configuration.
+
+Store authored JSON Schemas in separate `.json` files rather than inline Go
+literals. Use `go:embed` for schemas needed at runtime and compile/validate them
+through the owning module. Keep generated transport schemas generated.
 
 Use supported APIs and dependencies. Do not introduce deprecated code unless
 there is no viable supported alternative; document why any unavoidable use is
@@ -79,6 +120,12 @@ with existing data. Repositories own SQL and transactions; services own when
 application operations commit atomically.
 
 ## Test placement
+
+For Temporal coordination, prefer the SDK's in-memory test environment and
+virtual time, exercising workflow/activity logic with external I/O substituted.
+Keep default checks independent of Docker, external infrastructure, and model
+calls. Use focused, opt-in live-service tests only for behavior the in-memory
+suite cannot establish; follow [test boundaries](docs/development.md#test-boundaries).
 
 Keep unit tests beside the module they exercise. Focused repository integration
 tests may also live beside repositories and exercise their SQL and transactions

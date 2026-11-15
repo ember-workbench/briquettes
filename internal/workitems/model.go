@@ -1,76 +1,88 @@
 // Package workitems defines Briquettes's application model, independent of execution providers.
 package workitems
 
-const (
-	// StatusOpen identifies a work item still being coordinated.
-	StatusOpen = "open"
-	// StatusCompleted identifies an item explicitly completed by its foreman.
-	StatusCompleted = "completed"
-	// AssignmentOutstanding identifies a delegation awaiting a validated report.
-	AssignmentOutstanding = "outstanding"
-	// AssignmentCompleted identifies a delegation with an attached report.
-	AssignmentCompleted = "completed"
-	// ActionDelegate requests dispatch to an agent from the captured allowed set.
-	ActionDelegate = "delegate"
-	// ActionComplete requests completion of the work item with a final summary.
-	ActionComplete = "complete"
-)
+// Attribution identifies the reported actor and conversation of an operation.
+// An identity adapter supplies these values; they do not authenticate a caller.
+type Attribution struct {
+	Issuer    string `json:"issuer,omitempty"`
+	Subject   string `json:"subject,omitempty"`
+	ActorName string `json:"actor_name"`
+	ActorID   string `json:"actor_id"`
+	SessionID string `json:"session_id,omitempty"`
+}
 
-// Submission is a caller's request before repository resolution and ID allocation.
-// Repository names a configured repository; it is not a URL.
-type Submission struct {
+// Foreman binds a work item to its owning actor and conversation.
+type Foreman struct {
+	ActorID   string `json:"actor_id"`
+	SessionID string `json:"session_id"`
+}
+
+// ExpertTask retains an accepted task reference and the caller who sent it.
+// Its status, answer, and transcript remain in the conversation provider.
+type ExpertTask struct {
+	TaskID string      `json:"task_id"`
+	Caller Attribution `json:"caller"`
+}
+
+// ExpertSession groups one expert conversation and its accepted tasks.
+type ExpertSession struct {
+	SessionID string       `json:"session_id"`
+	Tasks     []ExpertTask `json:"tasks"`
+}
+
+// Completion records the foreman's explicit completion of an item.
+type Completion struct {
+	Summary string      `json:"summary"`
+	Caller  Attribution `json:"caller"`
+}
+
+// CreateRequest supplies the ticket fields for the caller's conversation.
+type CreateRequest struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Repository  string `json:"repository"`
 }
 
-// Repository is the repository binding frozen into a work item at submission.
-// Later configuration changes do not change this binding.
+// CompleteRequest explicitly identifies the item and its completion summary.
+type CompleteRequest struct {
+	WorkItemID string `json:"work_item_id"`
+	Summary    string `json:"summary"`
+}
+
+const (
+	// StatusOpen identifies a work item still being coordinated.
+	StatusOpen = "open"
+	// StatusCompleted identifies an item explicitly completed by its foreman.
+	StatusCompleted = "completed"
+	// TriageExpert identifies the triage conversation on a work item.
+	TriageExpert = "triage"
+)
+
+// Creation supplies ticket fields before resolving the configured repository.
+type Creation struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Repository  string `json:"repository"`
+}
+
+// Repository is the repository binding frozen into a work item at creation.
 type Repository struct {
 	Name       string `json:"name"`
 	URL        string `json:"url"`
 	BaseBranch string `json:"base_branch"`
 }
 
-// Report is the application result returned by a delegated agent.
-// It describes the outcome; execution transcripts remain in kagent.
-type Report struct {
-	Summary string `json:"summary"`
-}
-
-// ForemanResult is exactly one orchestration decision returned at the end of a turn.
-// A delegate decision uses Agent and Instructions; a complete decision uses Summary.
-// Briquettes executes the decision after validating the result contract.
-type ForemanResult struct {
-	Action       string `json:"action"`
-	Agent        string `json:"agent,omitempty"`
-	Instructions string `json:"instructions,omitempty"`
-	Summary      string `json:"summary,omitempty"`
-}
-
-// Delegation records an assignment and its latest state, not an individual event.
-// ID identifies the assignment; InvocationID identifies its dispatched agent turn.
-// Agent is a logical configured name, never a provider resource reference.
-// Result is nil until a validated report is attached to this same entry.
-type Delegation struct {
-	ID           string  `json:"id"`
-	InvocationID string  `json:"invocation_id"`
-	Agent        string  `json:"agent"`
-	Instructions string  `json:"instructions"`
-	Status       string  `json:"status"`
-	Result       *Report `json:"result,omitempty"`
-}
-
-// WorkItem is the public application state owned by one Temporal workflow.
-// Delegations are appended on assignment and updated in place on completion.
-// Summary is populated when the foreman completes the item. Provider identities
-// and execution bookkeeping remain separate private workflow state.
+// WorkItem contains ticket state and conversation references, without transcripts.
+// One foreman conversation owns the item; each expert has one continuing session.
 type WorkItem struct {
-	ID          string       `json:"id"`
-	Title       string       `json:"title"`
-	Description string       `json:"description"`
-	Repository  Repository   `json:"repository"`
-	Status      string       `json:"status"`
-	Delegations []Delegation `json:"delegations"`
-	Summary     string       `json:"summary,omitempty"`
+	ID          string                   `json:"id"`
+	Title       string                   `json:"title"`
+	Description string                   `json:"description"`
+	Repository  Repository               `json:"repository"`
+	Status      string                   `json:"status"`
+	Caller      Attribution              `json:"caller"`
+	Foreman     Foreman                  `json:"foreman"`
+	Experts     map[string]ExpertSession `json:"experts"`
+	Completion  *Completion              `json:"completion,omitempty"`
+	Summary     string                   `json:"summary,omitempty"`
 }

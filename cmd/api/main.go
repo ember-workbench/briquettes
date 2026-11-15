@@ -8,31 +8,30 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
+
+	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/worker"
 
 	"github.com/ember-workbench/briquettes/internal/buildinfo"
 	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/coordination"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
-	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/worker"
 )
 
 const (
-	serviceName         = "briquettes"
-	listenNetwork       = "tcp"
-	callbackSchemeHTTP  = "http"
-	callbackSchemeHTTPS = "https"
-	logAddress          = "address"
-	logVersion          = "version"
-	logRevision         = "revision"
+	serviceName   = "briquettes"
+	listenNetwork = "tcp"
+	logAddress    = "address"
+	logVersion    = "version"
+	logRevision   = "revision"
 
 	shutdownTimeout      = 5 * time.Second
 	headerTimeout        = 5 * time.Second
@@ -40,7 +39,6 @@ const (
 	defaultConfigPath    = "config/briquettes.yaml"
 	envConfig            = "BRIQUETTES_CONFIG"
 	envListen            = "BRIQUETTES_LISTEN_ADDRESS"
-	envCallback          = "BRIQUETTES_CALLBACK_URL"
 	envKagent            = "KAGENT_URL"
 )
 
@@ -55,11 +53,6 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	callback := os.Getenv(envCallback)
-	u, err := url.Parse(callback)
-	if err != nil || (u.Scheme != callbackSchemeHTTP && u.Scheme != callbackSchemeHTTPS) || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("%s must be an HTTP(S) service URL", envCallback)
-	}
 	file, err := os.Open(setting(envConfig, defaultConfigPath))
 	if err != nil {
 		return err
@@ -80,12 +73,13 @@ func run(ctx context.Context) error {
 	}
 	defer temporalClient.Close()
 	w := worker.New(temporalClient, coordination.TaskQueue, worker.Options{WorkerStopTimeout: shutdownTimeout})
+	service := &coordination.Service{Client: temporalClient, Config: cfg, Remote: remote}
 	coordination.Register(w, remote)
 	if err := w.Start(); err != nil {
 		return err
 	}
 	defer w.Stop()
-	handler, err := server.New(&coordination.Service{Client: temporalClient, Config: cfg, CallbackBaseURL: callback})
+	handler, err := server.New(service, mcpserver.New(service))
 	if err != nil {
 		return err
 	}

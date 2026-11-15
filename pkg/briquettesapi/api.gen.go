@@ -22,59 +22,38 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for DelegationStatus.
-const (
-	DelegationStatusCompleted   DelegationStatus = "completed"
-	DelegationStatusOutstanding DelegationStatus = "outstanding"
-)
-
-// Valid indicates whether the value is a known member of the DelegationStatus enum.
-func (e DelegationStatus) Valid() bool {
-	switch e {
-	case DelegationStatusCompleted:
-		return true
-	case DelegationStatusOutstanding:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for WorkItemStatus.
 const (
-	WorkItemStatusCompleted WorkItemStatus = "completed"
-	WorkItemStatusOpen      WorkItemStatus = "open"
+	Completed WorkItemStatus = "completed"
+	Open      WorkItemStatus = "open"
 )
 
 // Valid indicates whether the value is a known member of the WorkItemStatus enum.
 func (e WorkItemStatus) Valid() bool {
 	switch e {
-	case WorkItemStatusCompleted:
+	case Completed:
 		return true
-	case WorkItemStatusOpen:
+	case Open:
 		return true
 	default:
 		return false
 	}
 }
 
-// Accepted defines model for Accepted.
-type Accepted struct {
-	WorkItemID string `json:"work_item_id"`
+// Attribution defines model for Attribution.
+type Attribution struct {
+	ActorID   string  `json:"actor_id"`
+	ActorName string  `json:"actor_name"`
+	Issuer    *string `json:"issuer,omitempty"`
+	SessionID *string `json:"session_id,omitempty"`
+	Subject   *string `json:"subject,omitempty"`
 }
 
-// Delegation defines model for Delegation.
-type Delegation struct {
-	Agent        string           `json:"agent"`
-	ID           string           `json:"id"`
-	Instructions string           `json:"instructions"`
-	InvocationID string           `json:"invocation_id"`
-	Result       *Report          `json:"result,omitempty"`
-	Status       DelegationStatus `json:"status"`
+// Completion defines model for Completion.
+type Completion struct {
+	Caller  Attribution `json:"caller"`
+	Summary string      `json:"summary"`
 }
-
-// DelegationStatus defines model for Delegation.Status.
-type DelegationStatus string
 
 // Error defines model for Error.
 type Error struct {
@@ -82,9 +61,22 @@ type Error struct {
 	Message string `json:"message"`
 }
 
-// Report defines model for Report.
-type Report struct {
-	Summary string `json:"summary"`
+// ExpertSession defines model for ExpertSession.
+type ExpertSession struct {
+	SessionID string       `json:"session_id"`
+	Tasks     []ExpertTask `json:"tasks"`
+}
+
+// ExpertTask defines model for ExpertTask.
+type ExpertTask struct {
+	Caller Attribution `json:"caller"`
+	TaskID string      `json:"task_id"`
+}
+
+// Foreman defines model for Foreman.
+type Foreman struct {
+	ActorID   string `json:"actor_id"`
+	SessionID string `json:"session_id"`
 }
 
 // Repository defines model for Repository.
@@ -94,28 +86,27 @@ type Repository struct {
 	URL        string `json:"url"`
 }
 
-// Submission defines model for Submission.
-type Submission struct {
-	Description string `json:"description"`
-
-	// Repository Configured repository name.
-	Repository string `json:"repository"`
-	Title      string `json:"title"`
-}
-
 // WorkItem defines model for WorkItem.
 type WorkItem struct {
-	Delegations []Delegation   `json:"delegations"`
-	Description string         `json:"description"`
-	ID          string         `json:"id"`
-	Repository  Repository     `json:"repository"`
-	Status      WorkItemStatus `json:"status"`
-	Summary     *string        `json:"summary,omitempty"`
-	Title       string         `json:"title"`
+	Caller      Attribution              `json:"caller"`
+	Completion  *Completion              `json:"completion,omitempty"`
+	Description string                   `json:"description"`
+	Experts     map[string]ExpertSession `json:"experts"`
+	Foreman     Foreman                  `json:"foreman"`
+	ID          string                   `json:"id"`
+	Repository  Repository               `json:"repository"`
+	Status      WorkItemStatus           `json:"status"`
+	Summary     *string                  `json:"summary,omitempty"`
+	Title       string                   `json:"title"`
 }
 
 // WorkItemStatus defines model for WorkItem.Status.
 type WorkItemStatus string
+
+// WorkItemCollection defines model for WorkItemCollection.
+type WorkItemCollection struct {
+	Items []WorkItem `json:"items"`
+}
 
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
@@ -125,15 +116,6 @@ type NotFound = Error
 
 // Unavailable defines model for Unavailable.
 type Unavailable = Error
-
-// NotifyInvocationJSONBody defines parameters for NotifyInvocation.
-type NotifyInvocationJSONBody map[string]interface{}
-
-// SubmitWorkItemJSONRequestBody defines body for SubmitWorkItem for application/json ContentType.
-type SubmitWorkItemJSONRequestBody = Submission
-
-// NotifyInvocationJSONRequestBody defines body for NotifyInvocation for application/json ContentType.
-type NotifyInvocationJSONRequestBody NotifyInvocationJSONBody
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -209,48 +191,16 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
-	// SubmitWorkItemWithBody performs a POST /api/work-items (the `SubmitWorkItem` operationId) request,
-	// with any type of body and a specified content type.
-	SubmitWorkItemWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// SubmitWorkItem performs a POST /api/work-items (the `SubmitWorkItem` operationId) request.
-	// Takes a body of the `application/json` content type.
-	SubmitWorkItem(ctx context.Context, body SubmitWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
+	FindWorkItems(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkItem performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
 	GetWorkItem(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// NotifyInvocationWithBody performs a POST /api/work-items/{id}/callbacks/{invocation} (the `NotifyInvocation` operationId) request,
-	// with any type of body and a specified content type.
-	//
-	// Internal A2A push notification. The callback is a hint; Briquettes fetches the task separately.
-	NotifyInvocationWithBody(ctx context.Context, id string, invocation string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// NotifyInvocation performs a POST /api/work-items/{id}/callbacks/{invocation} (the `NotifyInvocation` operationId) request.
-	// Takes a body of the `application/json` content type.
-	//
-	// Internal A2A push notification. The callback is a hint; Briquettes fetches the task separately.
-	NotifyInvocation(ctx context.Context, id string, invocation string, body NotifyInvocationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
-// SubmitWorkItemWithBody performs a POST /api/work-items (the `SubmitWorkItem` operationId) request,
-// with any type of body and a specified content type.
-func (c *Client) SubmitWorkItemWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSubmitWorkItemRequestWithBody(c.Server, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// SubmitWorkItem performs a POST /api/work-items (the `SubmitWorkItem` operationId) request.
-// Takes a body of the `application/json` content type.
-func (c *Client) SubmitWorkItem(ctx context.Context, body SubmitWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSubmitWorkItemRequest(c.Server, body)
+// FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
+func (c *Client) FindWorkItems(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewFindWorkItemsRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -274,51 +224,8 @@ func (c *Client) GetWorkItem(ctx context.Context, id string, reqEditors ...Reque
 	return c.Client.Do(req)
 }
 
-// NotifyInvocationWithBody performs a POST /api/work-items/{id}/callbacks/{invocation} (the `NotifyInvocation` operationId) request,
-// with any type of body and a specified content type.
-//
-// Internal A2A push notification. The callback is a hint; Briquettes fetches the task separately.
-func (c *Client) NotifyInvocationWithBody(ctx context.Context, id string, invocation string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewNotifyInvocationRequestWithBody(c.Server, id, invocation, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// NotifyInvocation performs a POST /api/work-items/{id}/callbacks/{invocation} (the `NotifyInvocation` operationId) request.
-// Takes a body of the `application/json` content type.
-//
-// Internal A2A push notification. The callback is a hint; Briquettes fetches the task separately.
-func (c *Client) NotifyInvocation(ctx context.Context, id string, invocation string, body NotifyInvocationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewNotifyInvocationRequest(c.Server, id, invocation, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// NewSubmitWorkItemRequest calls the generic SubmitWorkItem builder with application/json body
-func NewSubmitWorkItemRequest(server string, body SubmitWorkItemJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewSubmitWorkItemRequestWithBody(server, "application/json", bodyReader)
-}
-
-// NewSubmitWorkItemRequestWithBody constructs an http.Request for the SubmitWorkItem method, with any body, and a specified content type
-func NewSubmitWorkItemRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+// NewFindWorkItemsRequest constructs an http.Request for the FindWorkItems method
+func NewFindWorkItemsRequest(server string) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -336,12 +243,10 @@ func NewSubmitWorkItemRequestWithBody(server string, contentType string, body io
 		return nil, err
 	}
 
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
-
-	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -376,60 +281,6 @@ func NewGetWorkItemRequest(server string, id string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	return req, nil
-}
-
-// NewNotifyInvocationRequest calls the generic NotifyInvocation builder with application/json body
-func NewNotifyInvocationRequest(server string, id string, invocation string, body NotifyInvocationJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewNotifyInvocationRequestWithBody(server, id, invocation, "application/json", bodyReader)
-}
-
-// NewNotifyInvocationRequestWithBody constructs an http.Request for the NotifyInvocation method, with any body, and a specified content type
-func NewNotifyInvocationRequestWithBody(server string, id string, invocation string, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "invocation", invocation, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/work-items/%s/callbacks/%s", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -478,69 +329,43 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
-	// SubmitWorkItemWithBodyWithResponse performs a POST /api/work-items (the `SubmitWorkItem` operationId) request,
-	// with any type of body and a specified content type.
+	// FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	SubmitWorkItemWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubmitWorkItemResponse, error)
-
-	// SubmitWorkItemWithResponse performs a POST /api/work-items (the `SubmitWorkItem` operationId) request.
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	SubmitWorkItemWithResponse(ctx context.Context, body SubmitWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*SubmitWorkItemResponse, error)
+	FindWorkItemsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*FindWorkItemsResponse, error)
 
 	// GetWorkItemWithResponse performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetWorkItemWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetWorkItemResponse, error)
-
-	// NotifyInvocationWithBodyWithResponse performs a POST /api/work-items/{id}/callbacks/{invocation} (the `NotifyInvocation` operationId) request,
-	// with any type of body and a specified content type.
-	//
-	// Internal A2A push notification. The callback is a hint; Briquettes fetches the task separately.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	NotifyInvocationWithBodyWithResponse(ctx context.Context, id string, invocation string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*NotifyInvocationResponse, error)
-
-	// NotifyInvocationWithResponse performs a POST /api/work-items/{id}/callbacks/{invocation} (the `NotifyInvocation` operationId) request.
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// Internal A2A push notification. The callback is a hint; Briquettes fetches the task separately.
-	NotifyInvocationWithResponse(ctx context.Context, id string, invocation string, body NotifyInvocationJSONRequestBody, reqEditors ...RequestEditorFn) (*NotifyInvocationResponse, error)
 }
 
-type SubmitWorkItemResponse struct {
+type FindWorkItemsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	// JSON202 the response for an HTTP 202 `application/json` response
-	JSON202 *Accepted
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *BadRequest
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *WorkItemCollection
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *Unavailable
 }
 
-// GetJSON202 returns the response for an HTTP 202 `application/json` response
-func (r SubmitWorkItemResponse) GetJSON202() *Accepted {
-	return r.JSON202
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r SubmitWorkItemResponse) GetJSON400() *BadRequest {
-	return r.JSON400
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r FindWorkItemsResponse) GetJSON200() *WorkItemCollection {
+	return r.JSON200
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r SubmitWorkItemResponse) GetJSON503() *Unavailable {
+func (r FindWorkItemsResponse) GetJSON503() *Unavailable {
 	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
-func (r SubmitWorkItemResponse) GetBody() []byte {
+func (r FindWorkItemsResponse) GetBody() []byte {
 	return r.Body
 }
 
 // Status returns HTTPResponse.Status
-func (r SubmitWorkItemResponse) Status() string {
+func (r FindWorkItemsResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -548,7 +373,7 @@ func (r SubmitWorkItemResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r SubmitWorkItemResponse) StatusCode() int {
+func (r FindWorkItemsResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -556,7 +381,7 @@ func (r SubmitWorkItemResponse) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r SubmitWorkItemResponse) ContentType() string {
+func (r FindWorkItemsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -568,6 +393,8 @@ type GetWorkItemResponse struct {
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *WorkItem
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
 	// JSON503 the response for an HTTP 503 `application/json` response
@@ -577,6 +404,11 @@ type GetWorkItemResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetWorkItemResponse) GetJSON200() *WorkItem {
 	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWorkItemResponse) GetJSON400() *BadRequest {
+	return r.JSON400
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
@@ -618,81 +450,15 @@ func (r GetWorkItemResponse) ContentType() string {
 	return ""
 }
 
-type NotifyInvocationResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *BadRequest
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *NotFound
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Unavailable
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r NotifyInvocationResponse) GetJSON400() *BadRequest {
-	return r.JSON400
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r NotifyInvocationResponse) GetJSON404() *NotFound {
-	return r.JSON404
-}
-
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r NotifyInvocationResponse) GetJSON503() *Unavailable {
-	return r.JSON503
-}
-
-// GetBody returns the raw response body bytes
-func (r NotifyInvocationResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r NotifyInvocationResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r NotifyInvocationResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r NotifyInvocationResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-// SubmitWorkItemWithBodyWithResponse performs a POST /api/work-items (the `SubmitWorkItem` operationId) request,
-// with any type of body and a specified content type.
+// FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) SubmitWorkItemWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SubmitWorkItemResponse, error) {
-	rsp, err := c.SubmitWorkItemWithBody(ctx, contentType, body, reqEditors...)
+func (c *ClientWithResponses) FindWorkItemsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*FindWorkItemsResponse, error) {
+	rsp, err := c.FindWorkItems(ctx, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseSubmitWorkItemResponse(rsp)
-}
-
-// SubmitWorkItemWithResponse performs a POST /api/work-items (the `SubmitWorkItem` operationId) request.
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) SubmitWorkItemWithResponse(ctx context.Context, body SubmitWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*SubmitWorkItemResponse, error) {
-	rsp, err := c.SubmitWorkItem(ctx, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseSubmitWorkItemResponse(rsp)
+	return ParseFindWorkItemsResponse(rsp)
 }
 
 // GetWorkItemWithResponse performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
@@ -706,59 +472,26 @@ func (c *ClientWithResponses) GetWorkItemWithResponse(ctx context.Context, id st
 	return ParseGetWorkItemResponse(rsp)
 }
 
-// NotifyInvocationWithBodyWithResponse performs a POST /api/work-items/{id}/callbacks/{invocation} (the `NotifyInvocation` operationId) request,
-// with any type of body and a specified content type.
-//
-// Internal A2A push notification. The callback is a hint; Briquettes fetches the task separately.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) NotifyInvocationWithBodyWithResponse(ctx context.Context, id string, invocation string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*NotifyInvocationResponse, error) {
-	rsp, err := c.NotifyInvocationWithBody(ctx, id, invocation, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseNotifyInvocationResponse(rsp)
-}
-
-// NotifyInvocationWithResponse performs a POST /api/work-items/{id}/callbacks/{invocation} (the `NotifyInvocation` operationId) request.
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// Internal A2A push notification. The callback is a hint; Briquettes fetches the task separately.
-func (c *ClientWithResponses) NotifyInvocationWithResponse(ctx context.Context, id string, invocation string, body NotifyInvocationJSONRequestBody, reqEditors ...RequestEditorFn) (*NotifyInvocationResponse, error) {
-	rsp, err := c.NotifyInvocation(ctx, id, invocation, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseNotifyInvocationResponse(rsp)
-}
-
-// ParseSubmitWorkItemResponse parses an HTTP response from a SubmitWorkItemWithResponse call
-func ParseSubmitWorkItemResponse(rsp *http.Response) (*SubmitWorkItemResponse, error) {
+// ParseFindWorkItemsResponse parses an HTTP response from a FindWorkItemsWithResponse call
+func ParseFindWorkItemsResponse(rsp *http.Response) (*FindWorkItemsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &SubmitWorkItemResponse{
+	response := &FindWorkItemsResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
-		var dest Accepted
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest WorkItemCollection
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
-		response.JSON202 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
 		var dest Unavailable
@@ -793,42 +526,6 @@ func ParseGetWorkItemResponse(rsp *http.Response) (*GetWorkItemResponse, error) 
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest Unavailable
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseNotifyInvocationResponse parses an HTTP response from a NotifyInvocationWithResponse call
-func ParseNotifyInvocationResponse(rsp *http.Response) (*NotifyInvocationResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &NotifyInvocationResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case rsp.StatusCode == 204:
-		break // No content-type
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest BadRequest
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -858,14 +555,11 @@ func ParseNotifyInvocationResponse(rsp *http.Response) (*NotifyInvocationRespons
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
-	// (POST /api/work-items)
-	SubmitWorkItem(w http.ResponseWriter, r *http.Request)
+	// (GET /api/work-items)
+	FindWorkItems(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/work-items/{id})
 	GetWorkItem(w http.ResponseWriter, r *http.Request, id string)
-
-	// (POST /api/work-items/{id}/callbacks/{invocation})
-	NotifyInvocation(w http.ResponseWriter, r *http.Request, id string, invocation string)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -877,11 +571,11 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
-// SubmitWorkItem operation middleware
-func (siw *ServerInterfaceWrapper) SubmitWorkItem(w http.ResponseWriter, r *http.Request) {
+// FindWorkItems operation middleware
+func (siw *ServerInterfaceWrapper) FindWorkItems(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SubmitWorkItem(w, r)
+		siw.Handler.FindWorkItems(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -908,41 +602,6 @@ func (siw *ServerInterfaceWrapper) GetWorkItem(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetWorkItem(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// NotifyInvocation operation middleware
-func (siw *ServerInterfaceWrapper) NotifyInvocation(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "invocation" -------------
-	var invocation string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "invocation", r.PathValue("invocation"), &invocation, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "invocation", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.NotifyInvocation(w, r, id, invocation)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1072,9 +731,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items", wrapper.SubmitWorkItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items", wrapper.FindWorkItems)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}", wrapper.GetWorkItem)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/callbacks/{invocation}", wrapper.NotifyInvocation)
 
 	return m
 }
@@ -1085,45 +743,30 @@ type NotFoundJSONResponse Error
 
 type UnavailableJSONResponse Error
 
-type SubmitWorkItemRequestObject struct {
-	Body *SubmitWorkItemJSONRequestBody
+type FindWorkItemsRequestObject struct {
 }
 
-type SubmitWorkItemResponseObject interface {
-	VisitSubmitWorkItemResponse(w http.ResponseWriter) error
+type FindWorkItemsResponseObject interface {
+	VisitFindWorkItemsResponse(w http.ResponseWriter) error
 }
 
-type SubmitWorkItem202JSONResponse Accepted
+type FindWorkItems200JSONResponse WorkItemCollection
 
-func (response SubmitWorkItem202JSONResponse) VisitSubmitWorkItemResponse(w http.ResponseWriter) error {
+func (response FindWorkItems200JSONResponse) VisitFindWorkItemsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(202)
+	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
 }
 
-type SubmitWorkItem400JSONResponse struct{ BadRequestJSONResponse }
+type FindWorkItems503JSONResponse struct{ UnavailableJSONResponse }
 
-func (response SubmitWorkItem400JSONResponse) VisitSubmitWorkItemResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SubmitWorkItem503JSONResponse struct{ UnavailableJSONResponse }
-
-func (response SubmitWorkItem503JSONResponse) VisitSubmitWorkItemResponse(w http.ResponseWriter) error {
+func (response FindWorkItems503JSONResponse) VisitFindWorkItemsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -1157,6 +800,20 @@ func (response GetWorkItem200JSONResponse) VisitGetWorkItemResponse(w http.Respo
 	return err
 }
 
+type GetWorkItem400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetWorkItem400JSONResponse) VisitGetWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetWorkItem404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetWorkItem404JSONResponse) VisitGetWorkItemResponse(w http.ResponseWriter) error {
@@ -1185,77 +842,14 @@ func (response GetWorkItem503JSONResponse) VisitGetWorkItemResponse(w http.Respo
 	return err
 }
 
-type NotifyInvocationRequestObject struct {
-	ID         string `json:"id"`
-	Invocation string `json:"invocation"`
-	Body       *NotifyInvocationJSONRequestBody
-}
-
-type NotifyInvocationResponseObject interface {
-	VisitNotifyInvocationResponse(w http.ResponseWriter) error
-}
-
-type NotifyInvocation204Response struct {
-}
-
-func (response NotifyInvocation204Response) VisitNotifyInvocationResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type NotifyInvocation400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response NotifyInvocation400JSONResponse) VisitNotifyInvocationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type NotifyInvocation404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response NotifyInvocation404JSONResponse) VisitNotifyInvocationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type NotifyInvocation503JSONResponse struct{ UnavailableJSONResponse }
-
-func (response NotifyInvocation503JSONResponse) VisitNotifyInvocationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(503)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
-	// (POST /api/work-items)
-	SubmitWorkItem(ctx context.Context, request SubmitWorkItemRequestObject) (SubmitWorkItemResponseObject, error)
+	// (GET /api/work-items)
+	FindWorkItems(ctx context.Context, request FindWorkItemsRequestObject) (FindWorkItemsResponseObject, error)
 
 	// (GET /api/work-items/{id})
 	GetWorkItem(ctx context.Context, request GetWorkItemRequestObject) (GetWorkItemResponseObject, error)
-
-	// (POST /api/work-items/{id}/callbacks/{invocation})
-	NotifyInvocation(ctx context.Context, request NotifyInvocationRequestObject) (NotifyInvocationResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -1297,30 +891,23 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
-// SubmitWorkItem operation middleware
-func (sh *strictHandler) SubmitWorkItem(w http.ResponseWriter, r *http.Request) {
-	var request SubmitWorkItemRequestObject
-
-	var body SubmitWorkItemJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
+// FindWorkItems operation middleware
+func (sh *strictHandler) FindWorkItems(w http.ResponseWriter, r *http.Request) {
+	var request FindWorkItemsRequestObject
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SubmitWorkItem(ctx, request.(SubmitWorkItemRequestObject))
+		return sh.ssi.FindWorkItems(ctx, request.(FindWorkItemsRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SubmitWorkItem")
+		handler = middleware(handler, "FindWorkItems")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SubmitWorkItemResponseObject); ok {
-		if err := validResponse.VisitSubmitWorkItemResponse(w); err != nil {
+	} else if validResponse, ok := response.(FindWorkItemsResponseObject); ok {
+		if err := validResponse.VisitFindWorkItemsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -1354,62 +941,25 @@ func (sh *strictHandler) GetWorkItem(w http.ResponseWriter, r *http.Request, id 
 	}
 }
 
-// NotifyInvocation operation middleware
-func (sh *strictHandler) NotifyInvocation(w http.ResponseWriter, r *http.Request, id string, invocation string) {
-	var request NotifyInvocationRequestObject
-
-	request.ID = id
-	request.Invocation = invocation
-
-	var body NotifyInvocationJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.NotifyInvocation(ctx, request.(NotifyInvocationRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "NotifyInvocation")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(NotifyInvocationResponseObject); ok {
-		if err := validResponse.VisitNotifyInvocationResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"vFZRb9s2EP4rBLdH1naTbBi8p2RbhwBDMHQd9lAUAS2eLdYSyR5PTo1A/304SZYlWa6aIumbZFN3333f",
-	"3cd7lInPg3fgKMrlo0SIwbsI1cuNNm/hUwGR+C3xjsBVjzqEzCaarHfzj9E7/i0mKeSan35EWMul/GF+",
-	"DD2v/43zPxA9yrIslTQQE7SBg8ilvHU7nVkjOqEF1slnslTyztMbXzjz8kj+87gVliAXzpNYc9IKwb9O",
-	"77TN9CqDlwfxm/dorKt5iIA7m4Aojghmkr9pwnCW6ySBQFDxE9AHQLK1ig8et/dcz72t/qV9ALmUkdC6",
-	"TRWGebbI377vn/6gDqf96iMkxDT8DhlsdA1zmEpvGkYGOZQcTa2kdZGwSDhaPHNg52tm78+EQIhFRlNE",
-	"v4XgscIfSVNRJQNX5FyyLyiSdoYDqmoeMiDoVn+GK2vkEKFqOBiU1qYdY7RughMyE29gtOIcYtQbmNay",
-	"inA8P5a74YW1M8YyWJ393YGx1lkENUAWizzXuOfHXH/+C9yGUrl8/fPlL1dK5ta1v0wReAh0Dlm05Os8",
-	"fQArHeF+hdol6ShDTufj1BWYTdNWfV2fVb1UYzD/KVa5jbEZhyeQ2Jv3xy/Txvi6bAy9wq3tpkAw4nhM",
-	"cBUzqaYCk6Xaz56iW/1R37N6GMeYYl+9JchP5TStpVSv7D5xaqA7NlS2yTSi3suhmX69HfVZnvKT5uS4",
-	"pwRwE2aiunN0XpevsKBJOVqEqsf1qUplZblrf9pkbzxCrt2rDIx4ONyQUTxYSoUpkO8koePeJSl654so",
-	"jolmLcSlvEH7qQAiYCw7wHpw5OvZYrbgspk3HaxcysvZYnYplQya0orauQ52zqlftQ0SfL2acDNVqW6N",
-	"XNYjSW271YRBpBtv9s92c3fmvuyLQlhAqfqb1MXi4tkytzf9F3cX3ZwSq714B3nwqLNqjblaLM5laCHP",
-	"O5tfqeRPi8vpT7rrUVlBGwg2f7Sm5DgbGBHtT+gqFjTqHAgwyuX7R2m5Nm4EefD2uvH7pKsOgcOp+XAi",
-	"yOLZBGlxjwhy3VlnWyoETyMoAZ+TrOC1QwT0O2sAxcr77RYgWLdp1Lqapr7djZ9Xq3mis2ylky2/tltO",
-	"2R284Q5PgE5n4vriWoQiprxB23VT/0y8S0EcYgobhRapdfSrOJqCWAMlKURBKQjScSsicC8QZHu2kX7P",
-	"3HH0/W0L7SUaR40H6eZ8Yhd+mxeNbxZ1whETn7Kjq1P17jpaNZa+P9qIx8ZXMgRt9qK92b7VVL5PZ5fl",
-	"/wMA",
+	"vFdNb+NGDP0rA7ZH1fY224tu2aApAhRFsduPw2KxGEu0w81oRsuhkhqG/nsxI+vD8dgKimxvsmdIPr5H",
+	"UtQeClfVzqIVD/keGH3trMf4450u3+PXBr2EX4WzgjY+6ro2VGghZ5dfvLPhP1/cY6XD0/eMG8jhu+Xo",
+	"etmd+uXPzI6hbdsMSvQFUx2cQA539lEbKtXEteIu+ALaDH5zcusaW357JH87flAkWCnHPQRlnahNiB/B",
+	"/Gn1oyaj1wa/PZ4b57gk21HSjJEXEO4ezIP3axGmddOZ7UGXJYVnbX5nVyMLBVU32njMoJ78tQddiOPP",
+	"FMmVXY2Qgxcmuw3JdodWV5g8Ju8b5OSRR+/J2XOOfbP+goUkztoMAvHEWEL+cYogG7F+ynoz1/lpM7hx",
+	"VW2wZ+A4yUIbgzwnw5TEiLGqNO/mMfYXsz5OCl6n8SkyV6a5rdB7vcX56NHDeD8Z+58Q8UMnySmGGa1E",
+	"+4d4LzSGn63lGOsP7R+ibedMM+vdKW9j3D7KefTR4+sIG0Klk30GsL94Udhbx1jpBK0XO+si58keiDgm",
+	"Ziks77F2nsTx7hTOWnv8vGZti/skorNd3rCZx3jo0HA3OwqVghnG7J1g9Up6Fkedf8lwMiOez9pE4hgL",
+	"z58fqC/phL7r2gQPm7F0LjnqKyxM3HQ18ZHul3xNKiRUoWhpYiJomyro6Gq0MFCK0zKbTu9zkzEDITEv",
+	"mFrTrhqJ6M2PtTnKbwA96nOpxG6cMVik3wrDPHvRYOs9zo61ztspqHCP7MaFQMev+estWqFCfXAbedKM",
+	"6lYXh2QPdMI7pq8NimBI/BG5m+TwZrFarAKioJuuCXK4WqwWV5BBreU+JrXUNS2fHD/8MOS5xfjqDWTE",
+	"3eKuhBxuyZZ9kh6y433wx9Xq1dadhDaJ3efaGMUomiyW6qlfzPxC/UWe1mRIdoq8wke00mhjdqpw1pMP",
+	"+OKm9tPq6hySIbXldJ1rI4pndC33VLZnOfsFZaiLQDnrCgXZQ/5xDxTSCDJAP127sh+LRbjBbMJaRfZX",
+	"tFu5h/zNSd+1n/4HTZJbaMOMVrqd+CDIMCDUQJUKjYmR+rer1bmAI/WTT4xo8nbeZPgS+K/ytu2/AwA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

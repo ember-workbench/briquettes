@@ -1,0 +1,55 @@
+// Package mcpserver translates Briquettes's native tools to application operations.
+package mcpserver
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/triage"
+	"github.com/ember-workbench/briquettes/internal/workitems"
+)
+
+const (
+	implementationName    = "briquettes"
+	implementationVersion = "1"
+)
+
+// Service is the application boundary consumed by the MCP transport.
+type Service interface {
+	SendTriageMessage(context.Context, triage.MessageRequest, workitems.Attribution) (triage.MessageResponse, error)
+	GetTriageResponse(context.Context, triage.ResponseRequest, workitems.Attribution) (triage.Response, error)
+	FindWorkItems(context.Context) ([]workitems.WorkItem, error)
+	GetWorkItem(context.Context, string) (workitems.WorkItem, error)
+	CreateWorkItem(context.Context, workitems.CreateRequest, workitems.Attribution) (string, error)
+	CompleteWorkItem(context.Context, workitems.CompleteRequest, workitems.Attribution) (workitems.WorkItem, error)
+}
+
+// New returns a stateless Streamable HTTP handler. Its caller owns the service
+// dependencies; no MCP session or caller-role authorization is introduced here.
+func New(service Service) http.Handler {
+	server := mcp.NewServer(&mcp.Implementation{Name: implementationName, Version: implementationVersion}, nil)
+	registerTools(server, service)
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
+}
+
+func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(context.Context, In, workitems.Attribution) (Out, error)) {
+	mcp.AddTool(server, tool, func(ctx context.Context, r *mcp.CallToolRequest, input In) (*mcp.CallToolResult, Out, error) {
+		var output Out
+		ctx = logging.NewContext(ctx, slog.String("tool", tool.Name))
+		var header string
+		if r.Extra != nil {
+			header = r.Extra.Header.Get("Authorization")
+		}
+		caller, err := ExtractAttribution(header)
+		if err != nil {
+			return nil, output, err
+		}
+		ctx = logging.Enrich(ctx, slog.String("actor_id", caller.ActorID), slog.String("session_id", caller.SessionID))
+		output, err = handler(ctx, input, caller)
+		return nil, output, err
+	})
+}

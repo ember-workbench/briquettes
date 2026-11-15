@@ -7,8 +7,9 @@ import (
 	"io"
 	"net/url"
 
-	"github.com/ember-workbench/briquettes/internal/workitems"
 	"gopkg.in/yaml.v3"
+
+	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
 const (
@@ -31,11 +32,10 @@ type RepositoryConfig struct {
 }
 
 // Config binds logical repository and agent names to deployment resources.
-// Agents is the set offered to the foreman; Foreman selects its own agent resource.
+// Triage selects the dedicated expert; the foreman starts in the user interface.
 type Config struct {
 	Repositories map[string]RepositoryConfig `yaml:"repositories"`
-	Foreman      AgentRef                    `yaml:"foreman"`
-	Agents       map[string]AgentRef         `yaml:"agents"`
+	Triage       AgentRef                    `yaml:"triage"`
 }
 
 // Load reads and validates one bounded YAML configuration document from r.
@@ -58,13 +58,8 @@ func Load(r io.Reader) (*Config, error) {
 	if err := d.Decode(new(any)); err != io.EOF {
 		return nil, fmt.Errorf("configuration must contain one document")
 	}
-	if !validAgent(cfg.Foreman) || len(cfg.Agents) == 0 || len(cfg.Repositories) == 0 {
-		return nil, fmt.Errorf("foreman, agents, and repositories are required")
-	}
-	for name, ref := range cfg.Agents {
-		if !workitems.ValidID(name) || !validAgent(ref) {
-			return nil, fmt.Errorf("invalid agent %q", name)
-		}
+	if !validAgent(cfg.Triage) || len(cfg.Repositories) == 0 {
+		return nil, fmt.Errorf("triage and repositories are required")
 	}
 	for name, repo := range cfg.Repositories {
 		u, err := url.Parse(repo.URL)
@@ -77,16 +72,16 @@ func Load(r io.Reader) (*Config, error) {
 
 func validAgent(a AgentRef) bool { return workitems.ValidID(a.Namespace) && workitems.ValidID(a.Name) }
 
-// Resolve validates a submission and freezes its configured repository binding.
+// Resolve validates a creation input and freezes its configured repository binding.
 // It returns an open work item without an ID; the application service allocates
 // that identity. Invalid input and unknown repositories wrap workitems.ErrInvalid.
-func (c *Config) Resolve(s workitems.Submission) (workitems.WorkItem, error) {
-	if err := workitems.ValidateSubmission(s); err != nil {
+func (c *Config) Resolve(s workitems.Creation) (workitems.WorkItem, error) {
+	if err := workitems.ValidateCreation(s); err != nil {
 		return workitems.WorkItem{}, err
 	}
 	repo, ok := c.Repositories[s.Repository]
 	if !ok {
 		return workitems.WorkItem{}, fmt.Errorf("unknown repository %q: %w", s.Repository, workitems.ErrInvalid)
 	}
-	return workitems.WorkItem{Title: s.Title, Description: s.Description, Repository: workitems.Repository{Name: s.Repository, URL: repo.URL, BaseBranch: startingBranch}, Status: workitems.StatusOpen, Delegations: []workitems.Delegation{}}, nil
+	return workitems.WorkItem{Title: s.Title, Description: s.Description, Repository: workitems.Repository{Name: s.Repository, URL: repo.URL, BaseBranch: startingBranch}, Status: workitems.StatusOpen}, nil
 }

@@ -19,7 +19,6 @@ services:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: briquettes
       KAGENT_URL: ${KAGENT_URL:?Set KAGENT_URL to your kagent gateway}
-      BRIQUETTES_CALLBACK_URL: ${BRIQUETTES_CALLBACK_URL:?Set BRIQUETTES_CALLBACK_URL to an agent-reachable Briquettes URL}
     volumes:
       - ./config/briquettes.yaml:/app/config/briquettes.yaml:ro
 

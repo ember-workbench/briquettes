@@ -1,21 +1,59 @@
 # Storage and recovery
 
-Temporal is the only durable work-item store in this example. The workflow's state contains the public item and separate private execution mappings. Workflow input, callback Signals, and completed activity results in history allow the SDK to reconstruct state by replay. Briquettes does not maintain an application database, separate event projection, or local item cache.
+Temporal stores Briquettes's work-item state: ticket fields, frozen repository
+binding, owning foreman, expert session/task references, caller attribution, and
+explicit completion. One work-item workflow owns this state. Kagent stores task
+statuses, answers, and conversation histories; Briquettes has no separate
+application database or transcript archive.
 
-`GET /api/work-items/{id}` queries that workflow. Queries also work after completion while history is retained. **Configure Temporal namespace retention for the desired visibility window.** After history expires, Briquettes has no durable application record to fall back to. Temporal history is not an indefinite document store; payload/history growth limits still apply. This first example has small text inputs and one researcher, with no attachments or Continue-As-New strategy.
+Each expert has one session entry with its accepted task references grouped
+underneath it. References are recorded before the message tool returns. The
+foreman's `response_id` uses the corresponding native task ID, allowing a later
+read to find the exact answer even after subsequent messages in the same session.
 
-A researcher result is first persisted as a completed fetch activity's result, then replayed into its existing delegation. A subsequent send activity delivers the updated item. If a worker restarts after recording the result, replay restores it before deciding what to send. Query results expose the item only; private Temporal/kagent references remain inside workflow execution state and operational logs.
+## Accepted work and restart
 
-Briquettes API instances all host workers on the same task queue. Any replica can accept a request or callback. Temporal dispatches workflow/activity tasks; no sticky application ownership or in-memory registry is required. HTTP shutdown cancels request contexts, drains the listener, stops the worker, and closes clients.
+API replicas share the workflow task queue. A workflow Update executes a short
+send activity and records accepted session/task references. Recorded activity
+results are reused on replay, so completed recorded sends are not repeated by
+worker restart. The continuing session reference is rebuilt with the item state.
+A workflow mutex prevents overlapping updates from creating parallel first
+sessions or closing the item before an accepted message update finishes.
 
-## First-cut limits
+Canceling an HTTP/MCP wait does not undo an already accepted dispatch. Dispatch
+attempts remain one. A send can succeed while its response/activity completion is
+lost; Briquettes reports that uncertainty rather than blindly resending.
+This does not promise exactly-once external execution. If the tool response is
+lost after references are retained, read the item's expert references before
+sending again; the recorded task ID is the response handle.
 
-The workflow privately tracks a budget of five dispatched agent invocations per work item, including all foreman turns. Temporal replay reconstructs the counter alongside activity history, so a worker restart does not reset the allowance. There is no separate database or public budget field. Before a sixth send, coordination fails with `InvocationLimitExceeded`; the public item retains its latest state and is not automatically completed. The fifth invocation may complete normally. This does not add an overall timeout or bound calls made internally by kagent.
+Response retrieval reads kagent directly and does not persist answers in the
+work-item record. It works after an API restart, and while a completed work-item
+workflow is retained, using the same recorded references. No webhook, background
+poller, or automated foreman continuation is required.
 
-An external send can succeed while its response or activity completion is lost. Activity retry attempts are set to one; the example surfaces that technical failure instead of blindly sending the same turn again. This is **not** an exactly-once external-send guarantee. Duplicate callbacks for an earlier invocation do not reapply its result. A new foreman turn may deliberately return another delegation; that is a new invocation and consumes the same five-call budget. Automated reconciliation, technical-failure investigation, reruns, and repair commands are deferred.
+## Retention and completion
 
-Briquettes assumes exclusive orchestration of the foreman session. A foreman turn returns one decision; its delegated agent finishes before Briquettes sends the next item snapshot to the foreman. Losing a callback can leave the workflow waiting; there is no periodic poller in this cut.
+REST reads query current or retained completed workflow state. Collection
+visibility is eventually consistent; exact get is the read-after-create path.
+Temporal namespace retention is unchanged. Once workflow histories expire, there
+is no independent work-item projection to recover. Kagent's retention separately
+determines how long referenced conversation histories and answers remain readable.
+Event archival and retention management are deferred.
 
-A foreman `complete` result has no business-readiness gates. With one active invocation, there is no concurrent delegated task to wait for. Late callbacks are ignored rather than reopening the item. Technical errors fail workflow coordination; they do not become a worker-declared business-failure field. Inspect Temporal history and application logs for development diagnosis.
+Expert completion never completes a work item. The foreman's explicit completion
+command records summary/caller and closes the workflow after accepted handlers
+finish. Equal retries return retained state; different summaries conflict. The
+foreman conversation remains available in kagent. One conversation owns one item;
+new tracked work uses a new foreman conversation and item.
 
-Compose stores its development Temporal SQLite file in the `temporal-data` volume. Removing that volume loses local work items. A persistent/production Temporal service and its backups are deployment concerns outside this repository. Old PostgreSQL/workspace/artifact stores have no migration into the replacement; this is a new example on a feature branch.
+Shutdown cancels request waits, drains HTTP, stops the worker, and closes owned
+clients. The [opt-in restart smoke](../development.md#test-boundaries) exercises a
+real Temporal worker restart with fake agents. In-memory tests do not establish
+OS-process restart, model behavior, or deployment compatibility.
+
+Compose persists development Temporal data in its `temporal-data` volume.
+Production persistence and backups belong to the Temporal deployment. Existing
+application database declarations remain untouched. Superseded workflows and tool
+contracts have no compatibility or migration scaffolding; use fresh conversations
+and development runs for this pivot. Stored histories are not deleted.

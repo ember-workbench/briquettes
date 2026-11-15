@@ -1,74 +1,97 @@
 # Work-item and tool contracts
 
-The REST contract lives in [api/openapi.yaml](../api/openapi.yaml). Go wire models, server interfaces/routing, and client are generated into `pkg/briquettesapi`; application types remain independent.
+The read-only REST contract lives in [OpenAPI](../api/openapi.yaml). Go wire types,
+interfaces, routing, and clients are generated into `pkg/briquettesapi`; domain models
+remain independent of generated transports.
 
-## Submission
+## Briquettes tools
 
-`POST /api/work-items` accepts:
+| Tool | Input | Output | Exposure |
+| --- | --- | --- | --- |
+| `create_work_item` | `title`, `description`, `repository` | `work_item_id` | Foreman |
+| `find_work_items` | None | All retained `items` | Foreman |
+| `get_work_item` | `work_item_id` | Current/retained item | Foreman |
+| `send_triage_message` | `message` | `response_id` | Foreman |
+| `get_triage_response` | `response_id` | `status`, available `response` | Foreman |
+| `complete_work_item` | `work_item_id`, `summary` | Completed item | Foreman |
 
-```json
-{"title":"Research","description":"Summarize this supplied context.","repository":"briquettes-demo"}
-```
+Triage has no work-item tools. Experts receive the context the foreman chooses to
+send, without automatic ticket, repository, or result-schema injection.
 
-The title and description must be nonblank; repository must match a configured logical name. Unknown fields are rejected. HTTP 202 returns `{"work_item_id":"<id>"}` once the workflow is accepted. Invalid requests return 400; unavailable coordination returns 503. The frozen repository contains name, URL, and base branch `main`; no issue URL or workflow selection is required.
+Tools use stateless Streamable HTTP at `/mcp`. Authored input schemas live in
+[`internal/mcpserver/schemas`](../internal/mcpserver/schemas/) as separate JSON
+files. The MCP SDK generates output schemas from the tool response types. Expert
+answers have no business-result JSON Schema: only explicit work-item commands
+validate changes to application state.
 
-`GET /api/work-items/{id}` returns HTTP 200 with current application state, 404 when absent/outside retention, or 503 when coordination is unavailable:
+## Creation and ownership
 
-```json
-{
-  "id":"work-1",
-  "title":"Research",
-  "description":"Summarize this supplied context.",
-  "repository":{"name":"briquettes-demo","url":"https://github.com/example-org/project-20.git","base_branch":"main"},
-  "status":"completed",
-  "delegations":[{
-    "id":"work-1-delegation-1",
-    "invocation_id":"work-1-invocation-2",
-    "agent":"researcher",
-    "instructions":"Summarize this supplied context.",
-    "status":"completed",
-    "result":{"summary":"The researcher report."}
-  }],
-  "summary":"Research complete."
-}
-```
+Creation requires a configured repository name and freezes its name, URL, and base
+branch. Briquettes binds the caller's actor/session identity automatically.
+One foreman conversation owns one work item. Equal creation retries return the
+same item; conflicting ticket fields fail. The foreman creates the item before
+messaging an expert. An absent item produces a validation error before dispatch.
 
-Work items are `open` or `completed`; delegations are `outstanding` or `completed`. The same delegation is updated with its result. It remains on the work item for the rest of the run. IDs are application identities, not Temporal or kagent references. Technical failures are not a worker-declared business outcome.
+The repository stays on the item. Sending an expert message does not automatically
+include it. The foreman supplies any relevant repository context in message text.
 
-## Agent result contracts
+## Messaging and responses
 
-The foreman returns **one decision per turn** through its completed A2A task. To delegate:
+Sending returns after kagent accepts the message and its session/task references
+are recorded on the work item. `response_id` identifies the response being awaited;
+its opaque value reuses the accepted kagent task ID. Session routing is managed
+internally, with one continuing session per expert on each work item.
 
-```json
-{"action":"delegate","agent":"researcher","instructions":"Summarize the supplied context."}
-```
+Response retrieval selects that exact task on the caller's item. It never starts
+another task. It returns one of these statuses:
 
-To finish:
+| Status | Meaning |
+| --- | --- |
+| `pending` | Awaiting execution or still working |
+| `completed` | Final answer available in `response` |
+| `failed` | Expert execution failed |
+| `canceled` | Task canceled |
+| `rejected` | Expert rejected the request |
+| `needs_input` | Native task requires further input |
+| `needs_authentication` | Native task requires authentication |
 
-```json
-{"action":"complete","summary":"Research complete."}
-```
+`response` is free-form text when available. The adapter extracts the selected
+task's answer, excluding tool/thought parts, rather than returning the entire
+session. Native input/authentication continuation is not implemented by this
+first-cut tool pair. Transport failures and missing/mismatched references are
+errors. A response does not automatically change or complete a ticket.
 
-Briquettes owns these application contracts. It validates the fetched result before interpreting the action. Unknown fields/actions, missing or incompatible fields, blank instructions/summaries, and unavailable agent selections fail coordination. An unstructured answer or an empty completed turn does not imply work-item completion. Briquettes validates application-owned JSON Schemas, then uses strict JSON decoding and explicit field/domain checks.
+## Stored record and completion
 
-A `delegate` result creates an outstanding delegation with Briquettes IDs, then a separate activity sends the assignment to the selected agent. That agent returns `{"summary":"..."}`. Briquettes attaches the report to the same delegation and sends the updated item to the existing foreman session. No agent calls back into Briquettes tools; there is no Briquettes MCP endpoint or Temporal tool Update contract.
+Each item retains ticket fields, repository, creation `caller`, one `foreman`
+actor/session binding, and `experts`. Each expert entry contains `session_id` and
+ordered `tasks`; each task entry contains `task_id` and its sending `caller`.
+Task status, answers, and conversation histories remain in kagent. There is no
+separate flat task history or transcript copy on the work item.
 
-A `complete` result records the final summary and closes the workflow. The foreman judges whether the goal is met. There are **no** PR, review, quality, or approval gates in this example. It may complete on its first turn without delegating.
+Completion requires the explicit item ID and a nonblank bounded summary. It has
+no issue, PR, approval, or artifact prerequisite. It records a separate completion
+summary/caller and closes the item workflow after accepted handlers finish.
+Equal summaries return recorded state; conflicting summaries fail, including
+after workflow closure while retained. The foreman conversation can continue.
 
-## Invocation budget
+## Attribution and reads
 
-Each work item may dispatch at most **five agent invocations** in total. The initial foreman turn, every foreman continuation, and each delegated agent invocation count toward the same budget. Agent Card discovery, task fetches, callbacks, duplicate notifications, and tool calls within an agent do not consume it.
+Caller attribution contains `actor_id`, `actor_name`, `session_id`, and optional
+`issuer` and `subject`. The JWT adapter derives the session from the pinned
+provider's `session-<UUID>` actor name, preserving actor identity fields. Provider
+scope remains inside that adapter. Missing/malformed required identity fails
+before application operations. JWT verification and role authorization remain
+deferred; allowlists determine which agents receive tools. Raw tokens and full
+claim payloads are not retained or logged.
 
-The fifth invocation may still return a `complete` result. Attempting to dispatch a sixth fails Temporal coordination with the nonretryable `InvocationLimitExceeded` error before another agent call is sent. The latest public item is retained; hitting the budget does not mark it completed. This bounds orchestration churn, not elapsed waiting time or an agent's own internal loop.
+`GET /api/work-items` returns all retained items as `{"items":[...]}`.
+`GET /api/work-items/{id}` returns current or retained completed state. Visibility
+is eventually consistent; get by ID is the immediate read-after-create path.
+REST reads return 200, invalid detail IDs 400, missing/expired items 404, and
+unavailable coordination 503. REST creation and callbacks are absent.
 
-## Agent inputs and report
-
-The initial foreman input includes standing instructions for exactly one JSON decision and `{"work_item": <current item>, "available_agents": [{"name":"researcher","description":"<Agent Card description>"}]}`. Later inputs are just the latest public work item in the same conversation. Card descriptions are fetched once; there is no duplicate agent-description catalog.
-
-This first example runs one invocation at a time. Every foreman turn returns one action. Briquettes waits for the delegated result before starting the next foreman turn. Duplicate or mismatched callback notifications cannot repeat a decision or attach a report to another delegation.
-
-Briquettes accepts the final ordinary A2A text answer containing JSON, or a JSON data part, without requiring kagent output-schema metadata. Text fragments within the final answer artifact are joined; tool and thought parts are excluded. Timeline metadata orders answer artifacts when available, otherwise artifact order is used. A terminal agent message is accepted when no answer artifact exists. The adapter preserves the answer bytes, including malformed JSON, for durable recording before application validation; it does not search earlier answers for a valid result.
-
-Briquettes validates each completed answer against its application-owned JSON Schema, then decodes it and applies field/domain checks. The foreman schema allows exactly one of the delegate and complete shapes; the report schema requires only a string summary. Unknown fields, wrong types, and fields belonging to the other action are rejected. Schemas are compiled once locally; kagent template output schemas and provider-constrained generation are optional. The initial foreman prompt explains both decisions; every delegated assignment includes its report contract.
-
-Request and result bodies are limited to 1 MiB. Report/completion summaries are nonblank and limited to 16 KiB UTF-8 bytes. Provider mappings remain private workflow state and never appear in the public item. Public errors use application codes/messages rather than provider details.
+Message/answer and HTTP body limits are 1 MiB. Titles and completion summaries are
+bounded to 16 KiB; descriptions to 1 MiB; response handles to 1 KiB. Application
+identifiers use the bounded identifier syntax. JWT extraction is bounded to
+16 KiB. No invocation budget or generic future lifecycle is imposed.

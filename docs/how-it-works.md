@@ -1,40 +1,77 @@
 # How Briquettes works
 
-An API submission starts one Temporal workflow and a new foreman session. The foreman returns one structured decision per turn: delegate an assignment or complete the work item. Briquettes validates, records, and applies that result. No workflow YAML or deterministic graph selects the next agent.
+The foreman owns one work item in one conversation. It creates the item before
+consulting triage, sends the context triage needs, retrieves the answer, and
+explicitly completes the item when the goal is satisfied.
 
-One application hosts the HTTP listener and Temporal worker. REST handlers and callbacks translate transport requests into application operations. The worker executes workflow tasks and network activities. Multiple application replicas may share the same task queue; request handlers do not own local item state.
+## Ownership and tools
 
-## Ownership
+One HTTP process hosts native MCP, generated read-only REST routes, and a Temporal
+worker. Transports translate requests; application services own operations;
+activities perform expert dispatch I/O. Replicas share a Temporal task queue.
 
-The workflow owns the public work item: original request, frozen repository binding, status, delegations, structured results, and final summary. It also owns **separate private state** mapping Briquettes invocation IDs to kagent agent/session/task references. The public query and foreman context expose only application identities.
+The `workitems` package owns ticket fields, ownership, conversation references,
+attribution, and completion. `triage` owns message and response tool contracts.
+The kagent adapter owns A2A conversion and final-answer extraction. Provider
+protocol types stay outside application contracts.
 
-Temporal records workflow inputs, callback Signals, and activity results. Replaying them rebuilds state. There is no second database or projection to synchronize. The same workflow query supplies API reads while running and after closure within retention.
+The foreman has creation, discovery, read, messaging, response retrieval, and
+completion tools. Triage has no work-item tools and receives only the foreman's
+message. Repository context remains attached to the item and is not automatically
+sent to the expert. Tool descriptions explain usage; identities describe roles
+and ownership. No additional skills are needed for this first cut.
 
-kagent owns agent execution, sessions, tools, and transcripts. Briquettes's client adapts that execution boundary; the application owns result instructions and validation. Agent identities, models, and tools are configured by the deployment. See [agent contracts](../README.md#agent-contract) for the boundary Briquettes expects.
+Canonical identities live in [config/agents](../config/agents/). Homelab installs
+revision-recorded copies, binds tools, and configures models and harnesses. Kagent
+pins the prepared identity for a conversation; incompatible tool changes require
+fresh conversations. Models reuse the shared kagent ModelConfig objects, while
+harnesses and other namespace-local references stay under briquettes.
 
-## Coordination
+## Durable coordination
 
-1. Resolve the submitted logical repository name and freeze its URL and `main` base branch. Capture private configured agent references for that workflow.
-2. Fetch the foreman and allowed worker cards once. Seed a new foreman session with the item and logical agent options.
-3. Send the current input through an activity with immediate-return A2A semantics and a callback URL. Persist the returned task/session reference privately.
-4. On callback, signal the workflow durably. Match both application and provider identities, then fetch the authoritative task through a separate activity. A callback is a notification, not the result.
-5. Validate the foreman's structured decision. `delegate` creates an outstanding delegation with application IDs; a separate activity dispatches that assignment. `complete` records the final summary and closes the item without readiness gates.
-6. Fetch and validate the researcher's completed report, then attach it to its existing delegation. The fetch activity's result is durable before a separate activity sends the updated item to the same foreman session.
-7. Repeat, with one action per foreman turn and one active invocation at a time. The work item has a shared budget of five agent invocations, including all foreman turns.
+Creation derives the caller's session from the incoming JWT actor name inside the
+identity adapter. Briquettes records the foreman's actor/session binding and
+freezes the configured repository. The item ID derives from the owning session,
+so equal creation retries resolve the same item. Conflicting fields fail. A new
+foreman conversation is needed for a different work item.
 
-Briquettes exclusively orchestrates its foreman conversation. External callers must not inject turns into that session. Old/duplicate callbacks are ignored; task/context mismatches cannot apply a result. Network/technical failures surface without automatic resubmission or agent diagnosis. See [storage and recovery](operations/storage-and-recovery.md).
+`send_triage_message` resolves the caller's item and submits a workflow Update.
+The item workflow sends the supplied message through an activity, requests
+immediate acceptance, and records the returned session/task references before the
+Update returns `response_id`. This value is the accepted task's native ID; no
+extra identifier translation is introduced. The first message creates the expert
+conversation; subsequent messages reuse it. A workflow mutex protects session
+creation against overlapping updates. Kagent serializes active work within each
+session; different experts can use separate sessions concurrently.
 
-There is no Briquettes MCP server or tool Update handler. Foreman and researcher results use the same generic kagent task-fetch boundary. Briquettes validates their application contracts using JSON Schema, strict decoding, and domain checks. Ordinary final JSON text or JSON data parts are accepted without requiring kagent template output schemas or schema metadata.
+`get_triage_response(response_id)` resolves the selected recorded reference and
+reads its current state directly from kagent. It returns status and the selected
+task's available answer as tool output. Answers can be ordinary text; they are
+information for the foreman and never implicit ticket mutations. Reading an old
+response does not retrieve the latest answer from the whole session.
 
-## Diagrams
+Kagent owns task status, answers, and transcripts. Work-item state contains one
+foreman binding and an `experts` map, with each expert's session and task references
+grouped together. It contains no transcript copies or mirrored task statuses.
+Temporal necessarily records dispatch inputs and activity/update results in its
+execution history; these are separate from the public work-item record.
 
-The approved design owns these diagrams, rather than maintaining duplicate versions here:
+Completion records a summary and caller, marks the item completed, and closes its
+workflow after accepted handlers finish. Equal completion summaries return retained
+state; conflicting summaries fail. Expert task completion never closes the item.
 
-- [Deployment and responsibilities](superpowers/specs/2026-11-14-kagent-foreman-design.md#responsibilities-and-deployment)
-- [Public item and private workflow state](superpowers/specs/2026-11-14-kagent-foreman-design.md#public-work-item-versus-private-workflow-state)
-- [Work-item lifecycle](superpowers/specs/2026-11-14-kagent-foreman-design.md#work-item-lifecycle)
-- [Assignment lifecycle](superpowers/specs/2026-11-14-kagent-foreman-design.md#assignment-lifecycle)
-- [End-to-end sequence](superpowers/specs/2026-11-14-kagent-foreman-design.md#successful-end-to-end-sequence)
-- [One-action coordination lifecycle and invocation budget](superpowers/specs/2026-11-14-kagent-foreman-design.md#foreman-delivery-and-invocation-budget)
+## Discovery and recovery boundaries
 
-The first acceptance example uses one researcher and sequential delegation. Parallel assignments are deferred. Authentication, frontend tabs, Git operations, approvals, technical recovery, and document integrations are deferred.
+REST and MCP collection reads return all retained work items. Backend visibility
+paging is internal and eventually consistent; exact reads work after creation.
+There are no public filters or cursors and no REST creation endpoint.
+
+All MCP operations require decodable caller/session identity. Signature, issuer,
+audience, expiry verification and caller-role authorization remain deferred.
+Dedicated tool allowlists determine exposure. No raw JWT is retained or logged.
+
+There are no completion callbacks, automated foreman continuation messages, or
+background pollers in this first cut. Direct kagent UI transcripts remain in
+kagent; Briquettes records only its tool operations and associated references.
+See [contracts](workflow-contract.md), [events](events.md), and
+[storage/recovery](operations/storage-and-recovery.md).

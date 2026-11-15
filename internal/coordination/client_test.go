@@ -7,10 +7,11 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/temporal"
+
+	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
 func TestPublicErrorLogsOnlyUnexpectedFailures(t *testing.T) {

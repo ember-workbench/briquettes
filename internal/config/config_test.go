@@ -10,13 +10,9 @@ import (
 const exampleConfig = `repositories:
   demo:
     url: https://github.com/example/demo.git
-foreman:
+triage:
   namespace: briquettes
-  name: foreman
-agents:
-  researcher:
-    namespace: briquettes
-    name: researcher
+  name: triage
 `
 
 func TestResolveFreezesRepositoryBinding(t *testing.T) {
@@ -24,7 +20,7 @@ func TestResolveFreezesRepositoryBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item, err := cfg.Resolve(workitems.Submission{Title: "Summarize", Description: "Describe the change.", Repository: "demo"})
+	item, err := cfg.Resolve(workitems.Creation{Title: "Summarize", Description: "Describe the change.", Repository: "demo"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,13 +35,13 @@ func TestResolveRejectsUnknownRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cfg.Resolve(workitems.Submission{Title: "Task", Description: "Description", Repository: "missing"}); err == nil {
+	if _, err := cfg.Resolve(workitems.Creation{Title: "Task", Description: "Description", Repository: "missing"}); err == nil {
 		t.Fatal("unknown repository accepted")
 	}
 }
 
 func TestLoadRejectsLegacyOrInvalidConfiguration(t *testing.T) {
-	for _, source := range []string{exampleConfig + "workers: {}\n", strings.Replace(exampleConfig, "https://github.com/example/demo.git", "file:///tmp/repo", 1), strings.Replace(exampleConfig, "name: foreman", "name: ''", 1)} {
+	for _, source := range []string{exampleConfig + "workers: {}\n", strings.Replace(exampleConfig, "https://github.com/example/demo.git", "file:///tmp/repo", 1), strings.Replace(exampleConfig, "name: triage", "name: ''", 1)} {
 		if _, err := Load(strings.NewReader(source)); err == nil {
 			t.Error("invalid configuration accepted")
 		}

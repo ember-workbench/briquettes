@@ -1,88 +1,70 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"github.com/ember-workbench/briquettes/internal/coordination"
-	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/stretchr/testify/require"
+
+	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
-type fakeService struct {
-	item         workitems.WorkItem
-	notification coordination.Notification
-	notifiedID   string
-}
+type fakeService struct{ items []workitems.WorkItem }
 
-func (s *fakeService) Submit(_ context.Context, r workitems.Submission) (string, error) {
-	if r.Repository != "demo" {
-		return "", workitems.ErrInvalid
+func (s *fakeService) FindWorkItems(context.Context) ([]workitems.WorkItem, error) {
+	return s.items, nil
+}
+func (s *fakeService) GetWorkItem(_ context.Context, id string) (workitems.WorkItem, error) {
+	if !workitems.ValidID(id) {
+		return workitems.WorkItem{}, workitems.ErrInvalid
 	}
-	return "work-1", nil
-}
-func (s *fakeService) Get(_ context.Context, id string) (workitems.WorkItem, error) {
-	if id != "work-1" {
-		return workitems.WorkItem{}, workitems.ErrNotFound
+	for _, item := range s.items {
+		if item.ID == id {
+			return item, nil
+		}
 	}
-	return s.item, nil
+	return workitems.WorkItem{}, workitems.ErrNotFound
 }
-func (s *fakeService) Notify(_ context.Context, id string, n coordination.Notification) error {
-	s.notification = n
-	s.notifiedID = id
-	return nil
-}
-
-func TestSubmitAndReadApplicationWorkItem(t *testing.T) {
-	service := &fakeService{item: workitems.WorkItem{ID: "work-1", Title: "Task", Description: "Description", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Delegations: []workitems.Delegation{}}}
-	h, err := New(service)
+func TestWorkItemCollectionAndDetail(t *testing.T) {
+	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"triage": {SessionID: "session-1", Tasks: []workitems.ExpertTask{{TaskID: "task-1"}}}}}}}
+	h, err := New(s, http.NotFoundHandler())
 	require.NoError(t, err)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items", strings.NewReader(`{"title":"Task","description":"Description","repository":"demo"}`)))
-	require.Equal(t, http.StatusAccepted, w.Code)
-	require.JSONEq(t, `{"work_item_id":"work-1"}`, w.Body.String())
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/work-items/work-1", nil))
-	require.Equal(t, http.StatusOK, w.Code)
-	var item map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &item))
-	require.Equal(t, "work-1", item["id"])
-	require.NotContains(t, item, "session_id")
-	require.NotContains(t, item, "workflow_id")
-}
-
-func TestMalformedOrOversizedBodyIsRejected(t *testing.T) {
-	h, err := New(&fakeService{})
-	require.NoError(t, err)
-	for _, body := range []string{`{"title":"Task","repository":"demo"}`, `{"title":"Task","description":"Desc","repository":"demo","workflow":"legacy"}`, `{"title":"Task","description":"` + strings.Repeat("x", 1024*1024) + `","repository":"demo"}`} {
+	for _, path := range []string{"/api/work-items", "/api/work-items/work-1"} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items", strings.NewReader(body)))
-		require.GreaterOrEqual(t, w.Code, 400)
-		require.Less(t, w.Code, 500)
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		require.Contains(t, w.Body.String(), `"foreman":{"actor_id":"owner","session_id":"foreman-session"}`)
+		require.Contains(t, w.Body.String(), `"session_id":"session-1"`)
+		require.Contains(t, w.Body.String(), `"task_id":"task-1"`)
+		require.NotContains(t, w.Body.String(), "workflow_id")
 	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items", strings.NewReader(`{}`)))
+	require.Equal(t, http.StatusMethodNotAllowed, w.Code)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/work-items/missing", nil))
+	require.Equal(t, http.StatusNotFound, w.Code)
 }
 
-func TestWebhookRoutesByApplicationInvocationIdentity(t *testing.T) {
-	s := &fakeService{}
-	h, err := New(s)
+func TestWorkItemEmptyCollectionAndMCPMount(t *testing.T) {
+	h, err := New(&fakeService{}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) }))
 	require.NoError(t, err)
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items/work-1/callbacks/invocation-1", bytes.NewBufferString(`{"statusUpdate":{"taskId":"private-task","contextId":"private-session","status":{"state":"TASK_STATE_COMPLETED"}}}`)))
-	require.Equal(t, http.StatusNoContent, w.Code)
-	require.Equal(t, "work-1", s.notifiedID)
-	require.Equal(t, "invocation-1", s.notification.InvocationID)
-	require.Equal(t, "private-task", s.notification.TaskID)
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/work-items", nil))
+	require.Equal(t, http.StatusOK, w.Code)
+	require.JSONEq(t, `{"items":[]}`, w.Body.String())
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/mcp", nil))
+	require.Equal(t, http.StatusAccepted, w.Code)
 }
 
-func TestBriquettesDoesNotExposeMCP(t *testing.T) {
-	h, err := New(&fakeService{})
+func TestRemovedCallbackRoute(t *testing.T) {
+	h, err := New(&fakeService{}, http.NotFoundHandler())
 	require.NoError(t, err)
 	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/mcp", nil))
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/intakes/request-1/callback", strings.NewReader(`{}`)))
 	require.Equal(t, http.StatusNotFound, w.Code)
 }

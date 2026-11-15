@@ -10,21 +10,27 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2agrpc/v1"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
-	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+
+	"github.com/ember-workbench/briquettes/internal/config"
 )
 
 type wireAgent struct {
 	a2asrv.RequestHandler
 	send func(context.Context, *a2a.SendMessageRequest) (a2a.SendMessageResult, error)
 	task *a2a.Task
+	get  func(*a2a.GetTaskRequest)
 }
 
 func (s *wireAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
 	return s.send(ctx, r)
 }
-func (s *wireAgent) GetTask(context.Context, *a2a.GetTaskRequest) (*a2a.Task, error) {
+func (s *wireAgent) GetTask(_ context.Context, r *a2a.GetTaskRequest) (*a2a.Task, error) {
+	if s.get != nil {
+		s.get(r)
+	}
 	return s.task, nil
 }
 func (s *wireAgent) GetExtendedAgentCard(context.Context, *a2a.GetExtendedAgentCardRequest) (*a2a.AgentCard, error) {
@@ -54,22 +60,19 @@ func wireServer(t *testing.T, stub *wireAgent) string {
 	return httpServer.URL
 }
 
-func TestMissingCardAndMalformedTaskReportReturnErrors(t *testing.T) {
+func TestCompletedTaskWithoutAnswerReturnsError(t *testing.T) {
 	c, err := New(wireServer(t, &wireAgent{task: &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateCompleted}}}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := c.Card(t.Context(), "missing", config.AgentRef{Namespace: "briquettes", Name: "missing"}); err == nil {
-		t.Fatal("missing card accepted")
-	}
-	_, err = c.Task(t.Context(), TaskRequest{Target: config.AgentRef{Namespace: "briquettes", Name: "researcher"}, Ref: TaskRef{TaskID: "task-1", ContextID: "session-1"}})
+	_, err = c.Task(t.Context(), TaskRequest{Target: config.AgentRef{Namespace: "briquettes", Name: "researcher"}, Ref: TaskRef{TaskID: "task-1", SessionID: "session-1"}})
 	if err == nil {
 		t.Fatal("completed task without structured report accepted")
 	}
 }
 
-func TestOfficialClientUsesA2AV1ImmediateReturnAndCallback(t *testing.T) {
+func TestOfficialClientUsesA2AV1ImmediateReturnWithoutCallback(t *testing.T) {
 	var sends atomic.Int32
 	stub := &wireAgent{send: func(ctx context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
 		sends.Add(1)
@@ -77,7 +80,7 @@ func TestOfficialClientUsesA2AV1ImmediateReturnAndCallback(t *testing.T) {
 		if len(headers.Get("a2a-version")) != 1 || headers.Get("a2a-version")[0] != "1.0" {
 			t.Errorf("version=%v", headers.Get("a2a-version"))
 		}
-		if r.Tenant != "briquettes/researcher" || !r.Config.ReturnImmediately || r.Config.PushConfig.URL != "http://briquettes/callback" || r.Message.ID != "invocation-1" || r.Message.ContextID != "existing-session" {
+		if r.Tenant != "briquettes/researcher" || !r.Config.ReturnImmediately || r.Config.PushConfig != nil || r.Message.ID != "invocation-1" || r.Message.ContextID != "existing-session" {
 			t.Errorf("unexpected request: %+v", r)
 		}
 		return &a2a.Task{ID: "task-1", ContextID: "existing-session", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, nil
@@ -88,11 +91,7 @@ func TestOfficialClientUsesA2AV1ImmediateReturnAndCallback(t *testing.T) {
 	}
 	defer c.Close()
 	target := config.AgentRef{Namespace: "briquettes", Name: "researcher"}
-	option, err := c.Card(t.Context(), "researcher", target)
-	if err != nil || option.Name != "researcher" || option.Description != "Summarizes supplied context." {
-		t.Fatalf("option=%+v err=%v", option, err)
-	}
-	ref, err := c.Send(t.Context(), SendRequest{Target: target, InvocationID: "invocation-1", Message: "Task", ContextID: "existing-session", CallbackURL: "http://briquettes/callback"})
+	ref, err := c.Send(t.Context(), SendRequest{Target: target, MessageID: "invocation-1", Message: "Task", SessionID: "existing-session"})
 	if err != nil || ref.TaskID != "task-1" || sends.Load() != 1 {
 		t.Fatalf("ref=%+v err=%v calls=%d", ref, err, sends.Load())
 	}
@@ -107,7 +106,7 @@ func TestSendDoesNotRetryUncertainResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_, err = c.Send(t.Context(), SendRequest{Target: config.AgentRef{Namespace: "ns", Name: "agent"}, InvocationID: "i-1", Message: "Task", CallbackURL: "http://briquettes/callback"})
+	_, err = c.Send(t.Context(), SendRequest{Target: config.AgentRef{Namespace: "ns", Name: "agent"}, MessageID: "i-1", Message: "Task"})
 	if err == nil || calls.Load() != 1 {
 		t.Fatalf("err=%v calls=%d", err, calls.Load())
 	}
@@ -122,10 +121,70 @@ func TestOfficialClientReturnsOrdinaryAnswerForApplicationValidation(t *testing.
 				t.Fatal(err)
 			}
 			defer c.Close()
-			result, err := c.Task(t.Context(), TaskRequest{Target: config.AgentRef{Namespace: "briquettes", Name: "researcher"}, Ref: TaskRef{TaskID: "task-1", ContextID: "session-1"}})
-			if err != nil || !result.Done || string(result.Result) != answer {
+			result, err := c.Task(t.Context(), TaskRequest{Target: config.AgentRef{Namespace: "briquettes", Name: "researcher"}, Ref: TaskRef{TaskID: "task-1", SessionID: "session-1"}})
+			if err != nil || result.Status != "completed" || string(result.Result) != answer {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
 		})
 	}
+}
+
+func TestSendForPollingDoesNotRegisterWebhook(t *testing.T) {
+	stub := &wireAgent{send: func(_ context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+		if r.Config == nil || !r.Config.ReturnImmediately || r.Config.PushConfig != nil {
+			t.Errorf("polling dispatch must return immediately without a webhook: %+v", r.Config)
+		}
+		return &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, nil
+	}}
+	c, err := New(wireServer(t, stub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, err = c.Send(t.Context(), SendRequest{Target: config.AgentRef{Namespace: "ns", Name: "agent"}, MessageID: "message-1", Message: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTaskStatusAndReferenceIsolation(t *testing.T) {
+	for _, tc := range []struct {
+		state a2a.TaskState
+		want  string
+	}{
+		{a2a.TaskStateSubmitted, "pending"}, {a2a.TaskStateWorking, "pending"},
+		{a2a.TaskStateFailed, "failed"}, {a2a.TaskStateCanceled, "canceled"},
+		{a2a.TaskStateRejected, "rejected"}, {a2a.TaskStateInputRequired, "needs_input"},
+		{a2a.TaskStateAuthRequired, "needs_authentication"},
+	} {
+		t.Run(tc.want+string(tc.state), func(t *testing.T) {
+			c, err := New(wireServer(t, &wireAgent{task: &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: tc.state}}}))
+			require.NoError(t, err)
+			defer c.Close()
+			request := TaskRequest{Target: config.AgentRef{Namespace: "team", Name: "triage"}, Ref: TaskRef{TaskID: "task-1", SessionID: "session-1"}}
+			result, err := c.Task(t.Context(), request)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, result.Status)
+			request.Ref.TaskID = "other-task"
+			_, err = c.Task(t.Context(), request)
+			require.Error(t, err)
+			request.Ref = TaskRef{TaskID: "task-1", SessionID: "other-session"}
+			_, err = c.Task(t.Context(), request)
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestResponseReadLimitsTaskHistory(t *testing.T) {
+	stub := &wireAgent{task: &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, get: func(r *a2a.GetTaskRequest) {
+		if r.HistoryLength == nil || *r.HistoryLength != 1 {
+			t.Errorf("expected one history message, got %v", r.HistoryLength)
+		}
+	}}
+	c, err := New(wireServer(t, stub))
+	require.NoError(t, err)
+	defer c.Close()
+	result, err := c.Task(t.Context(), TaskRequest{Target: config.AgentRef{Namespace: "team", Name: "triage"}, Ref: TaskRef{TaskID: "task-1", SessionID: "session-1"}})
+	require.NoError(t, err)
+	require.Equal(t, "pending", result.Status)
 }

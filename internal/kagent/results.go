@@ -3,6 +3,7 @@ package kagent
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,6 +39,21 @@ func resultFromTask(task *a2a.Task) ([]byte, error) {
 		found, err = answerFromParts(task.Status.Message.Parts)
 		if err != nil {
 			return nil, err
+		}
+	}
+	if found == nil {
+		for _, message := range slices.Backward(task.History) {
+			if message == nil || message.Role != a2a.MessageRoleAgent {
+				continue
+			}
+			var err error
+			found, err = answerFromParts(message.Parts)
+			if err != nil {
+				return nil, err
+			}
+			if found != nil {
+				break
+			}
 		}
 	}
 	if found == nil {
