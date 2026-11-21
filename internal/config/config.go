@@ -6,20 +6,33 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"regexp"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
 const (
 	repositoryURLScheme = "https"
 
-	startingBranch = "main"
-	configLimit    = 1024 * 1024
+	startingBranch          = "main"
+	configLimit             = 1024 * 1024
+	namespaceNameLimit      = 63
+	agentNameLimit          = 253
+	dnsLabelExpression      = `[a-z0-9]([-a-z0-9]*[a-z0-9])?`
+	namespaceNameExpression = `^` + dnsLabelExpression + `$`
+	agentNameExpression     = `^` + dnsLabelExpression + `(\.` + dnsLabelExpression + `)*$`
+)
+
+var (
+	namespaceNamePattern = regexp.MustCompile(namespaceNameExpression)
+	agentNamePattern     = regexp.MustCompile(agentNameExpression)
 )
 
 // AgentRef identifies a kagent Agent resource by its explicit namespace and name.
+// Load requires a DNS label namespace and a DNS subdomain resource name.
 // These provider references stay out of public work-item state.
 type AgentRef struct {
 	Namespace string `yaml:"namespace" json:"namespace"`
@@ -32,10 +45,10 @@ type RepositoryConfig struct {
 }
 
 // Config binds logical repository and agent names to deployment resources.
-// Triage selects the dedicated expert; the foreman starts in the user interface.
+// Experts selects each dedicated expert; the foreman starts in the user interface.
 type Config struct {
 	Repositories map[string]RepositoryConfig `yaml:"repositories"`
-	Triage       AgentRef                    `yaml:"triage"`
+	Experts      map[experts.Role]AgentRef   `yaml:"experts"`
 }
 
 // Load reads and validates one bounded YAML configuration document from r.
@@ -58,8 +71,18 @@ func Load(r io.Reader) (*Config, error) {
 	if err := d.Decode(new(any)); err != io.EOF {
 		return nil, fmt.Errorf("configuration must contain one document")
 	}
-	if !validAgent(cfg.Triage) || len(cfg.Repositories) == 0 {
-		return nil, fmt.Errorf("triage and repositories are required")
+	if len(cfg.Repositories) == 0 {
+		return nil, fmt.Errorf("repositories are required")
+	}
+	for _, role := range experts.Roles() {
+		if !validAgent(cfg.Experts[role]) {
+			return nil, fmt.Errorf("valid %s expert binding is required", role)
+		}
+	}
+	for role := range cfg.Experts {
+		if !experts.ValidRole(role) {
+			return nil, fmt.Errorf("unknown expert role %q", role)
+		}
 	}
 	for name, repo := range cfg.Repositories {
 		u, err := url.Parse(repo.URL)
@@ -70,7 +93,10 @@ func Load(r io.Reader) (*Config, error) {
 	return &cfg, nil
 }
 
-func validAgent(a AgentRef) bool { return workitems.ValidID(a.Namespace) && workitems.ValidID(a.Name) }
+func validAgent(a AgentRef) bool {
+	return len(a.Namespace) <= namespaceNameLimit && namespaceNamePattern.MatchString(a.Namespace) &&
+		len(a.Name) <= agentNameLimit && agentNamePattern.MatchString(a.Name)
+}
 
 // Resolve validates a creation input and freezes its configured repository binding.
 // It returns an open work item without an ID; the application service allocates

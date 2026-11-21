@@ -14,8 +14,8 @@ import (
 	"go.temporal.io/sdk/worker"
 
 	"github.com/ember-workbench/briquettes/internal/coordination"
+	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/kagent"
-	"github.com/ember-workbench/briquettes/internal/triage"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -68,7 +68,7 @@ func TestTemporalMessagingWorkerRestart(t *testing.T) {
 	who := workitems.Attribution{ActorID: "foreman", ActorName: "session-" + sessionID, SessionID: sessionID}
 	id, err := service.CreateWorkItem(ctx, workitems.CreateRequest{Title: "Smoke", Description: "Worker restart", Repository: "demo"}, who)
 	require.NoError(t, err)
-	sent, err := service.SendTriageMessage(ctx, triage.MessageRequest{Message: "First"}, who)
+	sent, err := service.SendExpertMessage(ctx, experts.Triage, experts.MessageRequest{Message: "First"}, who)
 	require.NoError(t, err)
 	agent.finish(sent.ResponseID, "First answer")
 	before, err := service.GetWorkItem(ctx, id)
@@ -79,10 +79,10 @@ func TestTemporalMessagingWorkerRestart(t *testing.T) {
 	after, err := service.GetWorkItem(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, before.Experts, after.Experts)
-	response, err := service.GetTriageResponse(ctx, triage.ResponseRequest{ResponseID: sent.ResponseID}, who)
+	response, err := service.GetExpertResponse(ctx, experts.Triage, experts.ResponseRequest{ResponseID: sent.ResponseID}, who)
 	require.NoError(t, err)
 	require.Equal(t, "First answer", response.Response)
-	_, err = service.SendTriageMessage(ctx, triage.MessageRequest{Message: "Follow up"}, who)
+	_, err = service.SendExpertMessage(ctx, experts.Triage, experts.MessageRequest{Message: "Follow up"}, who)
 	require.NoError(t, err)
 	agent.mu.Lock()
 	require.Equal(t, before.Experts["triage"].SessionID, agent.requests[1].Message.ContextID)

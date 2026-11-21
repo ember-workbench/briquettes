@@ -13,7 +13,7 @@ import (
 	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 
 	"github.com/ember-workbench/briquettes/internal/config"
-	"github.com/ember-workbench/briquettes/internal/triage"
+	"github.com/ember-workbench/briquettes/internal/experts"
 )
 
 const (
@@ -119,25 +119,25 @@ func (c *Client) Task(ctx context.Context, r TaskRequest) (TaskSnapshot, error) 
 	snapshot := TaskSnapshot{}
 	switch task.Status.State {
 	case a2a.TaskStateSubmitted, a2a.TaskStateWorking:
-		snapshot.Status = triage.StatusPending
+		snapshot.Status = experts.StatusPending
 		return snapshot, nil
 	case a2a.TaskStateCompleted:
-		snapshot.Status = triage.StatusCompleted
+		snapshot.Status = experts.StatusCompleted
 	case a2a.TaskStateFailed:
-		snapshot.Status = triage.StatusFailed
+		snapshot.Status = experts.StatusFailed
 	case a2a.TaskStateCanceled:
-		snapshot.Status = triage.StatusCanceled
+		snapshot.Status = experts.StatusCanceled
 	case a2a.TaskStateRejected:
-		snapshot.Status = triage.StatusRejected
+		snapshot.Status = experts.StatusRejected
 	case a2a.TaskStateInputRequired:
-		snapshot.Status = triage.StatusNeedsInput
+		snapshot.Status = experts.StatusNeedsInput
 	case a2a.TaskStateAuthRequired:
-		snapshot.Status = triage.StatusNeedsAuthentication
+		snapshot.Status = experts.StatusNeedsAuthentication
 	default:
 		return TaskSnapshot{}, fmt.Errorf("agent task has an unknown state")
 	}
 	snapshot.Result, err = resultFromTask(task)
-	if err != nil && snapshot.Status == triage.StatusCompleted {
+	if err != nil && snapshot.Status == experts.StatusCompleted {
 		return TaskSnapshot{}, err
 	}
 	return snapshot, nil

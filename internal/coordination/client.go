@@ -14,8 +14,8 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/kagent"
-	"github.com/ember-workbench/briquettes/internal/triage"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -58,62 +58,68 @@ func (s *Service) callerItem(ctx context.Context, caller workitems.Attribution) 
 	return item, err
 }
 
-// MessageTriage sends into the owning item's continuing triage conversation.
+// SendExpertMessage sends into the owning item's continuing expert conversation.
 // The update records accepted references before returning; cancellation stops
 // waiting for the update without undoing a dispatch already accepted by kagent.
-func (s *Service) SendTriageMessage(ctx context.Context, r triage.MessageRequest, caller workitems.Attribution) (triage.MessageResponse, error) {
-	if err := triage.ValidateMessage(r); err != nil {
-		return triage.MessageResponse{}, err
+func (s *Service) SendExpertMessage(ctx context.Context, role experts.Role, r experts.MessageRequest, caller workitems.Attribution) (experts.MessageResponse, error) {
+	if !experts.ValidRole(role) {
+		return experts.MessageResponse{}, workitems.ErrInvalid
+	}
+	if err := experts.ValidateMessage(r); err != nil {
+		return experts.MessageResponse{}, err
 	}
 	item, err := s.callerItem(ctx, caller)
 	if err != nil {
-		return triage.MessageResponse{}, err
+		return experts.MessageResponse{}, err
 	}
 	if item.Status != workitems.StatusOpen {
-		return triage.MessageResponse{}, workitems.ErrInvalid
+		return experts.MessageResponse{}, workitems.ErrInvalid
 	}
 	messageID := uuid.NewString()
-	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(item.ID), UpdateName: messageTriageUpdate, UpdateID: messageID, Args: []any{r, caller, messageID}, WaitForStage: client.WorkflowUpdateStageCompleted})
+	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(item.ID), UpdateName: messageExpertUpdate, UpdateID: messageID, Args: []any{role, r, caller, messageID}, WaitForStage: client.WorkflowUpdateStageCompleted})
 	if err != nil {
-		return triage.MessageResponse{}, publicError(ctx, err)
+		return experts.MessageResponse{}, publicError(ctx, err)
 	}
-	var result triage.MessageResponse
+	var result experts.MessageResponse
 	if err := handle.Get(ctx, &result); err != nil {
 		return result, publicError(ctx, err)
 	}
 	return result, nil
 }
 
-// GetTriageResponse retrieves exactly the selected task's status and answer.
+// GetExpertResponse retrieves exactly the selected task's status and answer.
 // It does not persist transcripts, start new work, or mutate ticket business state.
-func (s *Service) GetTriageResponse(ctx context.Context, r triage.ResponseRequest, caller workitems.Attribution) (triage.Response, error) {
-	if err := triage.ValidateResponse(r); err != nil {
-		return triage.Response{}, err
+func (s *Service) GetExpertResponse(ctx context.Context, role experts.Role, r experts.ResponseRequest, caller workitems.Attribution) (experts.Response, error) {
+	if !experts.ValidRole(role) {
+		return experts.Response{}, workitems.ErrInvalid
+	}
+	if err := experts.ValidateResponse(r); err != nil {
+		return experts.Response{}, err
 	}
 	item, err := s.callerItem(ctx, caller)
 	if err != nil {
-		return triage.Response{}, err
+		return experts.Response{}, err
 	}
-	session := item.Experts[workitems.TriageExpert]
+	session := item.Experts[string(role)]
 	for _, task := range session.Tasks {
 		if task.TaskID != r.ResponseID {
 			continue
 		}
-		binding, err := s.Client.QueryWorkflow(ctx, workflowID(item.ID), "", triageBindingQuery)
+		binding, err := s.Client.QueryWorkflow(ctx, workflowID(item.ID), "", expertBindingQuery, role)
 		if err != nil {
-			return triage.Response{}, publicError(ctx, err)
+			return experts.Response{}, publicError(ctx, err)
 		}
 		var target config.AgentRef
 		if err := binding.Get(&target); err != nil {
-			return triage.Response{}, publicError(ctx, err)
+			return experts.Response{}, publicError(ctx, err)
 		}
 		snapshot, err := s.Remote.Task(ctx, kagent.TaskRequest{Target: target, WorkItemID: item.ID, Ref: kagent.TaskRef{TaskID: task.TaskID, SessionID: session.SessionID}})
 		if err != nil {
-			return triage.Response{}, publicError(ctx, err)
+			return experts.Response{}, publicError(ctx, err)
 		}
-		return triage.Response{Status: snapshot.Status, Response: string(snapshot.Result)}, nil
+		return experts.Response{Status: snapshot.Status, Response: string(snapshot.Result)}, nil
 	}
-	return triage.Response{}, fmt.Errorf("response does not belong to this work item: %w", workitems.ErrInvalid)
+	return experts.Response{}, fmt.Errorf("response does not belong to this expert on this work item: %w", workitems.ErrInvalid)
 }
 
 func publicError(ctx context.Context, err error) error {

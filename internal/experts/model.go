@@ -1,5 +1,5 @@
-// Package triage defines the foreman's message and response tool contracts.
-package triage
+// Package experts defines the foreman's message and response tool contracts.
+package experts
 
 const (
 	// MessageLimit bounds one message in bytes.
@@ -41,4 +41,33 @@ type ResponseRequest struct {
 type Response struct {
 	Status   string `json:"status"`
 	Response string `json:"response,omitempty"`
+}
+
+// Role identifies an expert's responsibility independently of its deployed agent.
+type Role string
+
+const (
+	// Triage assesses requests and identifies useful next steps.
+	Triage Role = "triage"
+	// Researcher answers bounded questions using supplied evidence.
+	Researcher Role = "researcher"
+	// Spec clarifies requirements and proposes specifications.
+	Spec Role = "spec"
+	// Implement reasons about implementation requests and proposed changes.
+	Implement Role = "implement"
+	// Review evaluates supplied changes and reports findings.
+	Review Role = "review"
+)
+
+// Roles returns all supported expert roles in stable registration order.
+// The caller owns the returned slice.
+func Roles() []Role { return []Role{Triage, Researcher, Spec, Implement, Review} }
+
+// ValidRole reports whether role is a supported expert responsibility.
+func ValidRole(role Role) bool {
+	switch role {
+	case Triage, Researcher, Spec, Implement, Review:
+		return true
+	}
+	return false
 }

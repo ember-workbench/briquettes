@@ -112,7 +112,7 @@ func newMemoryTemporal(t *testing.T) *memoryTemporal {
 		}
 		return r, nil
 	})
-	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", mock.Anything).Return(func(_ context.Context, id, _ string, query string, _ ...any) (converter.EncodedValue, error) {
+	query := func(_ context.Context, id, _ string, query string, args ...any) (converter.EncodedValue, error) {
 		m.mu.Lock()
 		r := m.runs[id]
 		m.mu.Unlock()
@@ -124,14 +124,16 @@ func newMemoryTemporal(t *testing.T) *memoryTemporal {
 			err   error
 		}
 		replies := make(chan answer, 1)
-		r.env.RegisterDelayedCallback(func() { value, err := r.env.QueryWorkflow(query); replies <- answer{value: value, err: err} }, 0)
+		r.env.RegisterDelayedCallback(func() { value, err := r.env.QueryWorkflow(query, args...); replies <- answer{value: value, err: err} }, 0)
 		select {
 		case reply := <-replies:
 			return reply.value, reply.err
 		case <-r.done:
-			return r.env.QueryWorkflow(query)
+			return r.env.QueryWorkflow(query, args...)
 		}
-	})
+	}
+	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", "work_item").Return(query)
+	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", "expert_binding", mock.Anything).Return(query)
 	m.client.On("SignalWorkflow", mock.Anything, mock.Anything, "", mock.Anything, mock.Anything).Return(func(_ context.Context, id, _ string, name string, arg any) error {
 		m.mu.Lock()
 		r := m.runs[id]

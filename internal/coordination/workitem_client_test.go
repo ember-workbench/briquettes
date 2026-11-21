@@ -11,7 +11,7 @@ import (
 	"go.temporal.io/sdk/mocks"
 
 	"github.com/ember-workbench/briquettes/internal/config"
-	"github.com/ember-workbench/briquettes/internal/triage"
+	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -44,7 +44,7 @@ func TestMessageWithoutWorkItemFailsBeforeDispatch(t *testing.T) {
 	tc := &mocks.Client{}
 	s := &Service{Client: tc}
 	tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-"+creationID(caller().SessionID), "", "work_item").Return(nil, serviceerror.NewNotFound("missing"))
-	_, err := s.SendTriageMessage(context.Background(), triage.MessageRequest{Message: "Hello"}, caller())
+	_, err := s.SendExpertMessage(context.Background(), experts.Triage, experts.MessageRequest{Message: "Hello"}, caller())
 	require.ErrorIs(t, err, workitems.ErrInvalid)
 	tc.AssertNotCalled(t, "UpdateWorkflow", mock.Anything, mock.Anything)
 }

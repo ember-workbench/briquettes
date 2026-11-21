@@ -10,9 +10,22 @@ import (
 const exampleConfig = `repositories:
   demo:
     url: https://github.com/example/demo.git
-triage:
-  namespace: briquettes
-  name: triage
+experts:
+  triage:
+    namespace: briquettes
+    name: triage
+  researcher:
+    namespace: briquettes
+    name: researcher
+  spec:
+    namespace: briquettes
+    name: spec
+  implement:
+    namespace: briquettes
+    name: implement
+  review:
+    namespace: briquettes
+    name: review
 `
 
 func TestResolveFreezesRepositoryBinding(t *testing.T) {
@@ -45,5 +58,64 @@ func TestLoadRejectsLegacyOrInvalidConfiguration(t *testing.T) {
 		if _, err := Load(strings.NewReader(source)); err == nil {
 			t.Error("invalid configuration accepted")
 		}
+	}
+}
+
+func TestLoadRequiresEveryExpertBinding(t *testing.T) {
+	if _, err := Load(strings.NewReader(exampleConfig)); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"triage", "researcher", "spec", "implement", "review"} {
+		t.Run(role, func(t *testing.T) {
+			block := "  " + role + ":\n    namespace: briquettes\n    name: " + role + "\n"
+			for _, source := range []string{
+				strings.Replace(exampleConfig, block, "", 1),
+				strings.Replace(exampleConfig, block, strings.Replace(block, "name: "+role, "name: ''", 1), 1),
+			} {
+				if _, err := Load(strings.NewReader(source)); err == nil {
+					t.Fatal("invalid expert binding accepted")
+				}
+			}
+		})
+	}
+	for _, source := range []string{
+		exampleConfig + "  unknown:\n    namespace: briquettes\n    name: unknown\n",
+		"repositories:\n  demo:\n    url: https://github.com/example/demo.git\ntriage:\n  namespace: briquettes\n  name: triage\n",
+	} {
+		if _, err := Load(strings.NewReader(source)); err == nil {
+			t.Fatal("unsupported expert configuration accepted")
+		}
+	}
+}
+
+func TestLoadValidatesExpertResourceNames(t *testing.T) {
+	const binding = "  researcher:\n    namespace: briquettes\n    name: researcher\n"
+	for _, row := range []struct {
+		namespace, name string
+		valid           bool
+	}{
+		{"bad_namespace", "researcher", false},
+		{"Bad-Namespace", "researcher", false},
+		{"namespace-", "researcher", false},
+		{"space.name", "researcher", false},
+		{strings.Repeat("n", 64), "researcher", false},
+		{"briquettes", "Bad-Agent", false},
+		{"briquettes", "bad_agent", false},
+		{"briquettes", "agent-", false},
+		{"briquettes", "agent..name", false},
+		{"briquettes", strings.Repeat("a", 254), false},
+		{strings.Repeat("n", 63), "researcher.v2", true},
+		{"briquettes", strings.Repeat("a", 253), true},
+	} {
+		t.Run(row.namespace+"/"+row.name, func(t *testing.T) {
+			replacement := "  researcher:\n    namespace: " + row.namespace + "\n    name: " + row.name + "\n"
+			_, err := Load(strings.NewReader(strings.Replace(exampleConfig, binding, replacement, 1)))
+			if row.valid && err != nil {
+				t.Fatal(err)
+			}
+			if !row.valid && err == nil {
+				t.Fatal("malformed resource binding accepted")
+			}
+		})
 	}
 }

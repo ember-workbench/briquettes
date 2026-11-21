@@ -8,8 +8,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/triage"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -20,8 +20,8 @@ const (
 
 // Service is the application boundary consumed by the MCP transport.
 type Service interface {
-	SendTriageMessage(context.Context, triage.MessageRequest, workitems.Attribution) (triage.MessageResponse, error)
-	GetTriageResponse(context.Context, triage.ResponseRequest, workitems.Attribution) (triage.Response, error)
+	SendExpertMessage(context.Context, experts.Role, experts.MessageRequest, workitems.Attribution) (experts.MessageResponse, error)
+	GetExpertResponse(context.Context, experts.Role, experts.ResponseRequest, workitems.Attribution) (experts.Response, error)
 	FindWorkItems(context.Context) ([]workitems.WorkItem, error)
 	GetWorkItem(context.Context, string) (workitems.WorkItem, error)
 	CreateWorkItem(context.Context, workitems.CreateRequest, workitems.Attribution) (string, error)

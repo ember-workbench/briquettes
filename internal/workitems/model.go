@@ -54,8 +54,6 @@ const (
 	StatusOpen = "open"
 	// StatusCompleted identifies an item explicitly completed by its foreman.
 	StatusCompleted = "completed"
-	// TriageExpert identifies the triage conversation on a work item.
-	TriageExpert = "triage"
 )
 
 // Creation supplies ticket fields before resolving the configured repository.

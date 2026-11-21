@@ -8,8 +8,8 @@ import (
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/kagent"
-	"github.com/ember-workbench/briquettes/internal/triage"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -18,8 +18,8 @@ const (
 	// TaskQueue is shared by Briquettes's workflows and dispatch activities.
 	TaskQueue               = "briquettes"
 	stateQuery              = "work_item"
-	triageBindingQuery      = "triage_binding"
-	messageTriageUpdate     = "send_triage_message"
+	expertBindingQuery      = "expert_binding"
+	messageExpertUpdate     = "send_expert_message"
 	completeWorkItemUpdate  = "complete_work_item"
 	invalidRequestType      = "InvalidRequest"
 	sendActivity            = "Send"
@@ -31,8 +31,8 @@ const (
 // WorkItemInput captures the ticket and expert binding at creation. Deployment
 // changes do not redirect subsequent messages in an existing workflow.
 type WorkItemInput struct {
-	Item   workitems.WorkItem
-	Triage config.AgentRef
+	Item    workitems.WorkItem
+	Experts map[experts.Role]config.AgentRef
 }
 
 func invalid(message string) error {
@@ -55,39 +55,49 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	if err := workflow.SetQueryHandler(ctx, stateQuery, func() (workitems.WorkItem, error) { return item, nil }); err != nil {
 		return item, err
 	}
-	if err := workflow.SetQueryHandler(ctx, triageBindingQuery, func() (config.AgentRef, error) { return input.Triage, nil }); err != nil {
+	if err := workflow.SetQueryHandler(ctx, expertBindingQuery, func(role experts.Role) (config.AgentRef, error) {
+		target, ok := input.Experts[role]
+		if !ok || !experts.ValidRole(role) {
+			return config.AgentRef{}, invalid("unknown expert binding")
+		}
+		return target, nil
+	}); err != nil {
 		return item, err
 	}
 	lock := workflow.NewMutex(ctx)
-	if err := workflow.SetUpdateHandler(ctx, messageTriageUpdate, func(updateCtx workflow.Context, r triage.MessageRequest, caller workitems.Attribution, messageID string) (triage.MessageResponse, error) {
-		if err := triage.ValidateMessage(r); err != nil {
-			return triage.MessageResponse{}, invalid(err.Error())
+	if err := workflow.SetUpdateHandler(ctx, messageExpertUpdate, func(updateCtx workflow.Context, role experts.Role, r experts.MessageRequest, caller workitems.Attribution, messageID string) (experts.MessageResponse, error) {
+		target, ok := input.Experts[role]
+		if !experts.ValidRole(role) || !ok {
+			return experts.MessageResponse{}, invalid("unknown expert binding")
+		}
+		if err := experts.ValidateMessage(r); err != nil {
+			return experts.MessageResponse{}, invalid(err.Error())
 		}
 		if err := workitems.ValidateSession(caller); err != nil {
-			return triage.MessageResponse{}, invalid(err.Error())
+			return experts.MessageResponse{}, invalid(err.Error())
 		}
 		if err := lock.Lock(updateCtx); err != nil {
-			return triage.MessageResponse{}, err
+			return experts.MessageResponse{}, err
 		}
 		defer lock.Unlock()
 		if item.Status != workitems.StatusOpen {
-			return triage.MessageResponse{}, invalid("work item is completed")
+			return experts.MessageResponse{}, invalid("work item is completed")
 		}
-		session := item.Experts[workitems.TriageExpert]
+		session := item.Experts[string(role)]
 		var ref kagent.TaskRef
 		updateCtx = workflow.WithActivityOptions(updateCtx, workflow.GetActivityOptions(ctx))
-		err := workflow.ExecuteActivity(updateCtx, sendActivity, kagent.SendRequest{Target: input.Triage, WorkItemID: item.ID, MessageID: messageID, Message: r.Message, SessionID: session.SessionID}).Get(updateCtx, &ref)
+		err := workflow.ExecuteActivity(updateCtx, sendActivity, kagent.SendRequest{Target: target, WorkItemID: item.ID, MessageID: messageID, Message: r.Message, SessionID: session.SessionID}).Get(updateCtx, &ref)
 		if err != nil {
-			return triage.MessageResponse{}, err
+			return experts.MessageResponse{}, err
 		}
 		if strings.TrimSpace(ref.TaskID) == "" || strings.TrimSpace(ref.SessionID) == "" || (session.SessionID != "" && session.SessionID != ref.SessionID) {
-			return triage.MessageResponse{}, invalid("invalid expert task or conversation reference")
+			return experts.MessageResponse{}, invalid("invalid expert task or conversation reference")
 		}
 		session.SessionID = ref.SessionID
 		session.Tasks = append(session.Tasks, workitems.ExpertTask{TaskID: ref.TaskID, Caller: caller})
-		item.Experts[workitems.TriageExpert] = session
-		workflow.GetLogger(ctx).Info("expert message accepted", "work_item_id", item.ID, "response_id", ref.TaskID)
-		return triage.MessageResponse{ResponseID: ref.TaskID}, nil
+		item.Experts[string(role)] = session
+		workflow.GetLogger(ctx).Info("expert message accepted", "work_item_id", item.ID, "response_id", ref.TaskID, "expert", string(role))
+		return experts.MessageResponse{ResponseID: ref.TaskID}, nil
 	}); err != nil {
 		return item, err
 	}

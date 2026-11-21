@@ -1,6 +1,19 @@
 repositories:
   briquettes-demo:
     url: https://github.com/example-org/project-20.git
-triage:
-  namespace: briquettes
-  name: triage
+experts:
+  triage:
+    namespace: briquettes
+    name: triage
+  researcher:
+    namespace: briquettes
+    name: researcher
+  spec:
+    namespace: briquettes
+    name: spec
+  implement:
+    namespace: briquettes
+    name: implement
+  review:
+    namespace: briquettes
+    name: review

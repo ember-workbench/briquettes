@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,10 +21,10 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/coordination"
+	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/server"
-	"github.com/ember-workbench/briquettes/internal/triage"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -61,12 +62,13 @@ func callTool(ctx context.Context, c *mcp.ClientSession, name string, args any, 
 type toolAgent struct {
 	a2asrv.RequestHandler
 	mu       sync.Mutex
-	tasks    map[a2a.TaskID]*a2a.Task
+	tasks    map[string]map[a2a.TaskID]*a2a.Task
+	reads    int
 	requests []*a2a.SendMessageRequest
 }
 
 func (a *toolAgent) SendMessage(_ context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
-	if r.Tenant != "briquettes/triage" || r.Config == nil || !r.Config.ReturnImmediately || r.Config.PushConfig != nil {
+	if !experts.ValidRole(experts.Role(strings.TrimPrefix(r.Tenant, "briquettes/"))) || r.Config == nil || !r.Config.ReturnImmediately || r.Config.PushConfig != nil {
 		return nil, a2a.ErrInvalidParams
 	}
 	a.mu.Lock()
@@ -75,33 +77,38 @@ func (a *toolAgent) SendMessage(_ context.Context, r *a2a.SendMessageRequest) (a
 	if sessionID == "" {
 		sessionID = "expert-session-" + r.Message.ID
 	}
-	task := &a2a.Task{ID: a2a.TaskID("expert-task-" + r.Message.ID), ContextID: sessionID, Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}
 	if a.tasks == nil {
-		a.tasks = map[a2a.TaskID]*a2a.Task{}
+		a.tasks = map[string]map[a2a.TaskID]*a2a.Task{}
 	}
-	a.tasks[task.ID] = task
+	if a.tasks[r.Tenant] == nil {
+		a.tasks[r.Tenant] = map[a2a.TaskID]*a2a.Task{}
+	}
+	task := &a2a.Task{ID: a2a.TaskID(fmt.Sprintf("task-%d", len(a.tasks[r.Tenant])+1)), ContextID: sessionID, Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}
+	a.tasks[r.Tenant][task.ID] = task
 	a.requests = append(a.requests, r)
 	return task, nil
 }
 func (a *toolAgent) GetTask(_ context.Context, r *a2a.GetTaskRequest) (*a2a.Task, error) {
-	if r.Tenant != "briquettes/triage" {
+	if !experts.ValidRole(experts.Role(strings.TrimPrefix(r.Tenant, "briquettes/"))) {
 		return nil, a2a.ErrTaskNotFound
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	task, ok := a.tasks[r.ID]
+	a.reads++
+	task, ok := a.tasks[r.Tenant][r.ID]
 	if !ok {
 		return nil, a2a.ErrTaskNotFound
 	}
 	return task, nil
 }
-func (a *toolAgent) finish(id, answer string) {
+func (a *toolAgent) finish(id, answer string) { a.finishFor("triage", id, answer) }
+func (a *toolAgent) finishFor(role, id, answer string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	task := *a.tasks[a2a.TaskID(id)]
+	task := *a.tasks["briquettes/"+role][a2a.TaskID(id)]
 	task.Status.State = a2a.TaskStateCompleted
 	task.Artifacts = []*a2a.Artifact{{ID: "answer", Parts: []*a2a.Part{a2a.NewTextPart(answer)}}}
-	a.tasks[task.ID] = &task
+	a.tasks["briquettes/"+role][task.ID] = &task
 }
 func agentGateway(t *testing.T, agent *toolAgent) string {
 	t.Helper()
@@ -123,7 +130,11 @@ func agentGateway(t *testing.T, agent *toolAgent) string {
 	return gateway.URL
 }
 func testConfig() *config.Config {
-	return &config.Config{Triage: config.AgentRef{Namespace: "briquettes", Name: "triage"}, Repositories: map[string]config.RepositoryConfig{"demo": {URL: "https://github.com/example/demo.git"}}}
+	bindings := map[experts.Role]config.AgentRef{}
+	for _, role := range []experts.Role{"triage", "researcher", "spec", "implement", "review"} {
+		bindings[role] = config.AgentRef{Namespace: "briquettes", Name: string(role)}
+	}
+	return &config.Config{Experts: bindings, Repositories: map[string]config.RepositoryConfig{"demo": {URL: "https://github.com/example/demo.git"}}}
 }
 
 func TestForemanMessageResponseAndCompletion(t *testing.T) {
@@ -143,7 +154,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	foreman, err := connectMCP(ctx, app.URL+"/mcp", foremanSession)
 	require.NoError(t, err)
 	defer foreman.Close()
-	var sent triage.MessageResponse
+	var sent experts.MessageResponse
 	require.Error(t, callTool(ctx, foreman, "send_triage_message", map[string]any{"message": "Too early"}, &sent))
 	agent.mu.Lock()
 	require.Empty(t, agent.requests)
@@ -163,7 +174,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.Equal(t, "foreman-actor", item.Foreman.ActorID)
 	require.Equal(t, first, item.Experts["triage"].Tasks[0].TaskID)
 	require.Equal(t, "demo", item.Repository.Name)
-	var response triage.Response
+	var response experts.Response
 	require.NoError(t, callTool(ctx, foreman, "get_triage_response", map[string]any{"response_id": first}, &response))
 	require.Equal(t, "pending", response.Status)
 	require.Empty(t, response.Response)
@@ -173,7 +184,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
 	// A fresh application/MCP transport uses the same durable references.
 	changedConfig := testConfig()
-	changedConfig.Triage.Name = "changed-triage"
+	changedConfig.Experts[experts.Triage] = config.AgentRef{Namespace: "briquettes", Name: "changed-triage"}
 	recovered := &coordination.Service{Client: memory.client, Config: changedConfig, Remote: remote}
 	recoveredHandler, err := server.New(recovered, mcpserver.New(recovered))
 	require.NoError(t, err)
