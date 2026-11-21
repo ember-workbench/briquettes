@@ -31,9 +31,6 @@ const (
 )
 
 type empty struct{}
-type itemRequest struct {
-	WorkItemID string `json:"work_item_id"`
-}
 type createdItem struct {
 	WorkItemID string `json:"work_item_id"`
 }
@@ -60,11 +57,8 @@ func registerTools(server *mcp.Server, service Service) {
 		}
 		return result, nil
 	})
-	addTool(server, &mcp.Tool{Name: toolGetWorkItem, Description: "Read ticket state and retained conversation/task references by work-item ID.", InputSchema: toolSchema(toolGetWorkItem)}, func(ctx context.Context, r itemRequest, _ workitems.Attribution) (briquettesapi.WorkItem, error) {
-		if !workitems.ValidID(r.WorkItemID) {
-			return briquettesapi.WorkItem{}, workitems.ErrInvalid
-		}
-		item, err := service.GetWorkItem(ctx, r.WorkItemID)
+	addTool(server, &mcp.Tool{Name: toolGetWorkItem, Description: "Read your current conversation's work item and retained expert references. Your item is resolved automatically; no work-item ID is accepted.", InputSchema: toolSchema(toolGetWorkItem)}, func(ctx context.Context, _ empty, a workitems.Attribution) (briquettesapi.WorkItem, error) {
+		item, err := service.GetConversationWorkItem(ctx, a)
 		if err != nil {
 			return briquettesapi.WorkItem{}, err
 		}
@@ -77,10 +71,7 @@ func registerTools(server *mcp.Server, service Service) {
 		id, err := service.CreateWorkItem(ctx, r, a)
 		return createdItem{WorkItemID: id}, err
 	})
-	addTool(server, &mcp.Tool{Name: toolCompleteWorkItem, Description: "Explicitly complete a work item with a summary when its goal is satisfied. Completing an agent task does not complete an item.", InputSchema: toolSchema(toolCompleteWorkItem)}, func(ctx context.Context, r workitems.CompleteRequest, a workitems.Attribution) (briquettesapi.WorkItem, error) {
-		if !workitems.ValidID(r.WorkItemID) {
-			return briquettesapi.WorkItem{}, workitems.ErrInvalid
-		}
+	addTool(server, &mcp.Tool{Name: toolCompleteWorkItem, Description: "Explicitly complete your current conversation's work item with a summary when its goal is satisfied. The item is resolved automatically; no work-item ID is accepted. Returns the full completed work item. Completing an agent task does not complete an item.", InputSchema: toolSchema(toolCompleteWorkItem)}, func(ctx context.Context, r workitems.CompleteRequest, a workitems.Attribution) (briquettesapi.WorkItem, error) {
 		if err := workitems.ValidateSummary(r.Summary); err != nil {
 			return briquettesapi.WorkItem{}, err
 		}

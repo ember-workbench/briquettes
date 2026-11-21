@@ -23,7 +23,7 @@ type Service interface {
 	SendExpertMessage(context.Context, experts.Role, experts.MessageRequest, workitems.Attribution) (experts.MessageResponse, error)
 	GetExpertResponse(context.Context, experts.Role, experts.ResponseRequest, workitems.Attribution) (experts.Response, error)
 	FindWorkItems(context.Context) ([]workitems.WorkItem, error)
-	GetWorkItem(context.Context, string) (workitems.WorkItem, error)
+	GetConversationWorkItem(context.Context, workitems.Attribution) (workitems.WorkItem, error)
 	CreateWorkItem(context.Context, workitems.CreateRequest, workitems.Attribution) (string, error)
 	CompleteWorkItem(context.Context, workitems.CompleteRequest, workitems.Attribution) (workitems.WorkItem, error)
 }

@@ -56,18 +56,17 @@ func (s *Service) CreateWorkItem(ctx context.Context, r workitems.CreateRequest,
 	return item.ID, nil
 }
 
-// CompleteWorkItem records completion once. Equal retries return retained state, including after closure; conflicting summaries wrap ErrInvalid.
+// CompleteWorkItem completes only the caller's conversation-bound item and returns
+// its full state. Equal retries return retained state, including after closure;
+// conflicting summaries and mismatched ownership wrap ErrInvalid.
 func (s *Service) CompleteWorkItem(ctx context.Context, r workitems.CompleteRequest, caller workitems.Attribution) (workitems.WorkItem, error) {
-	if !workitems.ValidID(r.WorkItemID) {
-		return workitems.WorkItem{}, workitems.ErrInvalid
-	}
 	if err := workitems.ValidateSummary(r.Summary); err != nil {
 		return workitems.WorkItem{}, err
 	}
 	if err := workitems.ValidateSession(caller); err != nil {
 		return workitems.WorkItem{}, err
 	}
-	item, err := s.GetWorkItem(ctx, r.WorkItemID)
+	item, err := s.GetConversationWorkItem(ctx, caller)
 	if err != nil {
 		return item, err
 	}
@@ -77,11 +76,11 @@ func (s *Service) CompleteWorkItem(ctx context.Context, r workitems.CompleteRequ
 		}
 		return item, nil
 	}
-	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(r.WorkItemID), UpdateName: completeWorkItemUpdate, Args: []any{r, caller}, WaitForStage: client.WorkflowUpdateStageCompleted})
+	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(item.ID), UpdateName: completeWorkItemUpdate, Args: []any{r, caller}, WaitForStage: client.WorkflowUpdateStageCompleted})
 	if err != nil {
 		var closed *serviceerror.NotFound
 		if errors.As(err, &closed) {
-			latest, readErr := s.GetWorkItem(ctx, r.WorkItemID)
+			latest, readErr := s.GetConversationWorkItem(ctx, caller)
 			if readErr == nil && latest.Completion != nil {
 				if latest.Completion.Summary != r.Summary {
 					return latest, workitems.ErrInvalid

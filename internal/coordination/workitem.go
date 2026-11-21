@@ -102,13 +102,10 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		return item, err
 	}
 	if err := workflow.SetUpdateHandler(ctx, completeWorkItemUpdate, func(updateCtx workflow.Context, r workitems.CompleteRequest, caller workitems.Attribution) (workitems.WorkItem, error) {
-		if r.WorkItemID != item.ID {
-			return item, invalid("work item identity mismatch")
-		}
 		if err := workitems.ValidateSummary(r.Summary); err != nil {
 			return item, invalid(err.Error())
 		}
-		if err := workitems.ValidateSession(caller); err != nil {
+		if err := workitems.ValidateOwner(item.Foreman, caller); err != nil {
 			return item, invalid(err.Error())
 		}
 		if err := lock.Lock(updateCtx); err != nil {

@@ -87,6 +87,6 @@ func TestTemporalMessagingWorkerRestart(t *testing.T) {
 	agent.mu.Lock()
 	require.Equal(t, before.Experts["triage"].SessionID, agent.requests[1].Message.ContextID)
 	agent.mu.Unlock()
-	_, err = service.CompleteWorkItem(ctx, workitems.CompleteRequest{WorkItemID: id, Summary: "Restart verified"}, who)
+	_, err = service.CompleteWorkItem(ctx, workitems.CompleteRequest{Summary: "Restart verified"}, who)
 	require.NoError(t, err)
 }

@@ -68,6 +68,11 @@ statuses. Temporal necessarily records dispatch inputs and activity/update
 results in its execution history; these are separate from the public work-item
 record.
 
+The MCP read and completion tools resolve the caller's item from its conversation,
+without accepting an item ID. Briquettes verifies the recorded foreman actor and
+session in the application service, and the workflow independently checks
+completion ownership. The list tool and ID-based REST detail reads remain global.
+
 Completion records a summary and caller, marks the item completed, and closes
 its workflow after accepted handlers finish. Equal completion summaries return
 retained state; conflicting summaries fail. Expert task completion never closes

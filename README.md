@@ -67,6 +67,12 @@ Configure all five bindings under `experts` in
 and `review`. Each specifies its namespace and agent name. Briquettes freezes these
 bindings when creating an item.
 
+`get_work_item()` reads the current conversation's item without an ID.
+`complete_work_item(summary)` completes that same item and returns its full state.
+Briquettes checks the recorded foreman actor and session; another conversation's item
+cannot be completed. `find_work_items()` still lists all retained items, and REST
+reads still accept an item ID.
+
 One work item belongs to one foreman conversation. Creation attaches the
 configured repository and derives the caller's session from its JWT. Expert
 messaging fails until that work item exists. The repository is not automatically

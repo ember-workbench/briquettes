@@ -69,7 +69,7 @@ func TestForemanAllExpertConversations(t *testing.T) {
 			first[p.role] = sent.ResponseID
 		}
 		var item workitems.WorkItem
-		require.NoError(t, callTool(ctx, foreman, "get_work_item", map[string]any{"work_item_id": created.ID}, &item))
+		require.NoError(t, callTool(ctx, foreman, "get_work_item", map[string]any{}, &item))
 		require.Equal(t, first[p.role], item.Experts[p.role].Tasks[0].TaskID)
 		require.NoError(t, callTool(ctx, foreman, p.read, map[string]any{"response_id": first[p.role]}, &response))
 		require.Equal(t, "pending", response.Status)
@@ -136,7 +136,7 @@ func TestForemanAllExpertConversations(t *testing.T) {
 		require.Equal(t, "Follow-up "+p.role, agent.requests[i+5].Message.Parts[0].Text())
 	}
 	agent.mu.Unlock()
-	require.NoError(t, callTool(ctx, resumed, "complete_work_item", map[string]any{"work_item_id": item.ID, "summary": "Communication verified"}, &item))
+	require.NoError(t, callTool(ctx, resumed, "complete_work_item", map[string]any{"summary": "Communication verified"}, &item))
 	for _, p := range pairs {
 		require.Error(t, callTool(ctx, resumed, p.send, map[string]any{"message": "Too late"}, &sent))
 		require.NoError(t, callTool(ctx, resumed, p.read, map[string]any{"response_id": ids[p.role]}, &response))

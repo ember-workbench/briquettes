@@ -74,3 +74,16 @@ func ValidateSession(a Attribution) error {
 	}
 	return nil
 }
+
+// ValidateOwner requires complete caller attribution matching the work item's
+// recorded foreman actor and conversation. It authorizes against the reported
+// identity; authentication of that identity belongs to the transport adapter.
+func ValidateOwner(owner Foreman, caller Attribution) error {
+	if err := ValidateSession(caller); err != nil {
+		return err
+	}
+	if owner.ActorID != caller.ActorID || owner.SessionID != caller.SessionID {
+		return fmt.Errorf("work item belongs to another foreman conversation: %w", ErrInvalid)
+	}
+	return nil
+}

@@ -169,7 +169,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	first := sent.ResponseID
 	require.NotEmpty(t, first)
 	var item workitems.WorkItem
-	require.NoError(t, callTool(ctx, foreman, "get_work_item", map[string]any{"work_item_id": created.ID}, &item))
+	require.NoError(t, callTool(ctx, foreman, "get_work_item", map[string]any{}, &item))
 	require.Equal(t, foremanSession, item.Foreman.SessionID)
 	require.Equal(t, "foreman-actor", item.Foreman.ActorID)
 	require.Equal(t, first, item.Experts["triage"].Tasks[0].TaskID)
@@ -200,7 +200,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NoError(t, callTool(ctx, resumed, "get_triage_response", map[string]any{"response_id": first}, &response))
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
 	require.Error(t, callTool(ctx, resumed, "get_triage_response", map[string]any{"response_id": "unknown"}, &response))
-	require.NoError(t, callTool(ctx, resumed, "get_work_item", map[string]any{"work_item_id": created.ID}, &item))
+	require.NoError(t, callTool(ctx, resumed, "get_work_item", map[string]any{}, &item))
 	require.Equal(t, "open", item.Status)
 	require.Len(t, item.Experts["triage"].Tasks, 2)
 	agent.mu.Lock()
@@ -210,7 +210,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.Equal(t, "Say hello in ordinary prose", agent.requests[0].Message.Parts[0].Text())
 	require.Equal(t, "Now say goodbye", agent.requests[1].Message.Parts[0].Text())
 	agent.mu.Unlock()
-	complete := map[string]any{"work_item_id": created.ID, "summary": "Received the requested answers"}
+	complete := map[string]any{"summary": "Received the requested answers"}
 	require.NoError(t, callTool(ctx, resumed, "complete_work_item", complete, &item))
 	require.Equal(t, "completed", item.Status)
 	require.NoError(t, callTool(ctx, resumed, "complete_work_item", complete, &item))

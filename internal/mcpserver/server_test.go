@@ -40,8 +40,9 @@ func (s *fakeService) FindWorkItems(context.Context) ([]workitems.WorkItem, erro
 	s.calls++
 	return []workitems.WorkItem{}, s.err
 }
-func (s *fakeService) GetWorkItem(context.Context, string) (workitems.WorkItem, error) {
+func (s *fakeService) GetConversationWorkItem(_ context.Context, a workitems.Attribution) (workitems.WorkItem, error) {
 	s.calls++
+	s.caller = a
 	return s.item, s.err
 }
 
@@ -53,7 +54,7 @@ func (s *fakeService) CreateWorkItem(_ context.Context, _ workitems.CreateReques
 func (s *fakeService) CompleteWorkItem(_ context.Context, _ workitems.CompleteRequest, a workitems.Attribution) (workitems.WorkItem, error) {
 	s.calls++
 	s.caller = a
-	return workitems.WorkItem{}, s.err
+	return s.item, s.err
 }
 
 type headersTransport struct{ header string }
@@ -117,7 +118,7 @@ func TestMCPRequiredIdentityBeforeService(t *testing.T) {
 	for _, header := range []string{"", "Bearer broken", token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d"}}`)} {
 		s := &fakeService{}
 		ctx, c := session(t, s, header)
-		for _, call := range []*mcp.CallToolParams{{Name: "send_triage_message", Arguments: map[string]any{"message": "hello"}}, {Name: "get_triage_response", Arguments: map[string]any{"response_id": "response-1"}}, {Name: "create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "complete_work_item", Arguments: map[string]any{"work_item_id": "item-1", "summary": "Done"}}, {Name: "find_work_items", Arguments: map[string]any{}}, {Name: "get_work_item", Arguments: map[string]any{"work_item_id": "item-1"}}} {
+		for _, call := range []*mcp.CallToolParams{{Name: "send_triage_message", Arguments: map[string]any{"message": "hello"}}, {Name: "get_triage_response", Arguments: map[string]any{"response_id": "response-1"}}, {Name: "create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "complete_work_item", Arguments: map[string]any{"summary": "Done"}}, {Name: "find_work_items", Arguments: map[string]any{}}, {Name: "get_work_item", Arguments: map[string]any{}}} {
 			result, err := c.CallTool(ctx, call)
 			require.NoError(t, err)
 			require.True(t, result.IsError)
@@ -176,4 +177,31 @@ func TestDedicatedExpertToolRouting(t *testing.T) {
 			require.Equal(t, 2, s.calls)
 		})
 	}
+}
+
+func TestWorkItemToolsDoNotAcceptIDs(t *testing.T) {
+	s := &fakeService{item: workitems.WorkItem{ID: "item-1", Title: "Owned item", Status: "completed", Summary: "Done", Experts: map[string]workitems.ExpertSession{}}}
+	ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
+	for _, call := range []*mcp.CallToolParams{
+		{Name: "get_work_item", Arguments: map[string]any{}},
+		{Name: "complete_work_item", Arguments: map[string]any{"summary": "Done"}},
+	} {
+		result, err := c.CallTool(ctx, call)
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		body, err := json.Marshal(result.StructuredContent)
+		require.NoError(t, err)
+		var item workitems.WorkItem
+		require.NoError(t, json.Unmarshal(body, &item))
+		require.Equal(t, s.item, item)
+		require.Equal(t, "uid", s.caller.ActorID)
+	}
+	for _, call := range []*mcp.CallToolParams{
+		{Name: "get_work_item", Arguments: map[string]any{"work_item_id": "other-item"}},
+		{Name: "complete_work_item", Arguments: map[string]any{"work_item_id": "other-item", "summary": "Done"}},
+	} {
+		result, err := c.CallTool(ctx, call)
+		require.True(t, err != nil || result.IsError)
+	}
+	require.Equal(t, 2, s.calls)
 }

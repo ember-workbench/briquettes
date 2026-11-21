@@ -47,11 +47,29 @@ func (s *Service) GetWorkItem(ctx context.Context, id string) (workitems.WorkIte
 	return item, nil
 }
 
-func (s *Service) callerItem(ctx context.Context, caller workitems.Attribution) (workitems.WorkItem, error) {
+// GetConversationWorkItem reads the current caller's retained work item without
+// accepting an item ID. It verifies the recorded owner and returns ErrNotFound
+// when the conversation has not created an item or retention has expired.
+func (s *Service) GetConversationWorkItem(ctx context.Context, caller workitems.Attribution) (workitems.WorkItem, error) {
 	if err := workitems.ValidateSession(caller); err != nil {
 		return workitems.WorkItem{}, err
 	}
-	item, err := s.GetWorkItem(ctx, creationID(caller.SessionID))
+	id := creationID(caller.SessionID)
+	item, err := s.GetWorkItem(ctx, id)
+	if err != nil {
+		return workitems.WorkItem{}, err
+	}
+	if item.ID != id {
+		return workitems.WorkItem{}, workitems.ErrInvalid
+	}
+	if err := workitems.ValidateOwner(item.Foreman, caller); err != nil {
+		return workitems.WorkItem{}, err
+	}
+	return item, nil
+}
+
+func (s *Service) callerItem(ctx context.Context, caller workitems.Attribution) (workitems.WorkItem, error) {
+	item, err := s.GetConversationWorkItem(ctx, caller)
 	if errors.Is(err, workitems.ErrNotFound) {
 		return item, fmt.Errorf("create a work item before messaging experts: %w", workitems.ErrInvalid)
 	}

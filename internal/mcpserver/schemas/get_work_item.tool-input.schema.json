@@ -1,13 +1,5 @@
 {
   "type": "object",
-  "properties": {
-    "work_item_id": {
-      "type": "string",
-      "minLength": 1
-    }
-  },
-  "additionalProperties": false,
-  "required": [
-    "work_item_id"
-  ]
+  "properties": {},
+  "additionalProperties": false
 }

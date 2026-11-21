@@ -10,7 +10,7 @@ domain models remain independent of generated transports.
 | --- | --- | --- | --- |
 | `create_work_item` | `title`, `description`, `repository` | `work_item_id` | Foreman |
 | `find_work_items` | None | All retained `items` | Foreman |
-| `get_work_item` | `work_item_id` | Current/retained item | Foreman |
+| `get_work_item` | None | Current conversation's current/retained item | Foreman |
 | `send_triage_message` | `message` | `response_id` | Foreman |
 | `get_triage_response` | `response_id` | `status`, available `response` | Foreman |
 | `send_research_message` | `message` | `response_id` | Foreman |
@@ -21,7 +21,7 @@ domain models remain independent of generated transports.
 | `get_implement_response` | `response_id` | `status`, available `response` | Foreman |
 | `send_review_message` | `message` | `response_id` | Foreman |
 | `get_review_response` | `response_id` | `status`, available `response` | Foreman |
-| `complete_work_item` | `work_item_id`, `summary` | Completed item | Foreman |
+| `complete_work_item` | `summary` | Full completed item | Foreman |
 
 No expert has work-item or peer-messaging tools. Experts receive the context the
 foreman chooses to send, without automatic ticket, repository, or result-schema
@@ -92,10 +92,14 @@ and ordered `tasks`; each task entry contains `task_id` and its sending
 `caller`. Task status, answers, and conversation histories remain in kagent.
 There is no separate flat task history or transcript copy on the work item.
 
-Completion requires the explicit item ID and a nonblank bounded summary. It has
-no issue, PR, approval, or artifact prerequisite. It records a separate
-completion summary/caller and closes the item workflow after accepted handlers
-finish. Equal summaries return recorded state; conflicting summaries fail,
+MCP reads and completion resolve the item from the caller's conversation; neither
+accepts a work-item ID. Both verify the recorded foreman actor and session.
+Listing still returns all retained items, and REST detail reads remain ID-based.
+
+Completion requires a nonblank bounded summary for that conversation's item.
+It has no issue, PR, approval, or artifact prerequisite. It records a separate
+completion summary/caller and returns the full item. It closes the item workflow
+after accepted handlers finish. Equal summaries return recorded state; conflicting summaries fail,
 including after workflow closure while retained. The foreman conversation can
 continue.
 

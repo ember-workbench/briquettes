@@ -44,6 +44,11 @@ is no independent work-item projection to recover. Kagent's retention separately
 determines how long referenced conversation histories and answers remain
 readable. Event archival and retention management are deferred.
 
+MCP detail reads and completion derive their target from the caller's conversation
+and validate the recorded owner. Listing and REST detail reads remain available
+across retained items. Completion retries validate ownership before returning
+retained state, including when workflow closure races the request.
+
 Expert completion never completes a work item. The foreman's explicit completion
 command records summary/caller and closes the workflow after accepted handlers
 finish. Equal retries return retained state; different summaries conflict. The

@@ -43,10 +43,9 @@ type CreateRequest struct {
 	Repository  string `json:"repository"`
 }
 
-// CompleteRequest explicitly identifies the item and its completion summary.
+// CompleteRequest supplies a summary for the current conversation's work item.
 type CompleteRequest struct {
-	WorkItemID string `json:"work_item_id"`
-	Summary    string `json:"summary"`
+	Summary string `json:"summary"`
 }
 
 const (

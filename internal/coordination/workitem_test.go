@@ -62,7 +62,7 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 		env.UpdateWorkflow("send_expert_message", "two", &second, experts.Triage, experts.MessageRequest{Message: "Follow up"}, caller(), "message-2")
 	}, 2*time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{WorkItemID: "item-1", Summary: "Finished"}, caller())
+		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
 	}, 3*time.Second)
 	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Triage: {Namespace: "briquettes", Name: "triage"}}})
 	require.NoError(t, env.GetWorkflowError())
@@ -85,10 +85,10 @@ func TestWorkItemRejectsInvalidCompletion(t *testing.T) {
 	env := suite.NewTestWorkflowEnvironment()
 	var bad, done updateResult
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("complete_work_item", "bad", &bad, workitems.CompleteRequest{WorkItemID: "item-1", Summary: " "}, caller())
+		env.UpdateWorkflow("complete_work_item", "bad", &bad, workitems.CompleteRequest{Summary: " "}, caller())
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{WorkItemID: "item-1", Summary: "Done"}, caller())
+		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
 	}, 2*time.Second)
 	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Triage: {Namespace: "briquettes", Name: "triage"}}})
 	require.NoError(t, env.GetWorkflowError())
@@ -109,7 +109,7 @@ func TestOverlappingSendsReuseFirstAcceptedSession(t *testing.T) {
 		env.UpdateWorkflow("send_expert_message", "second", &second, experts.Triage, experts.MessageRequest{Message: "Second"}, caller(), "two")
 	}, 1500*time.Millisecond)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{WorkItemID: "item-1", Summary: "Done"}, caller())
+		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
 	}, 5*time.Second)
 	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Triage: {Namespace: "briquettes", Name: "triage"}}})
 	require.NoError(t, env.GetWorkflowError())
@@ -167,7 +167,7 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 			require.NoError(t, v.Get(&target))
 			require.Equal(t, string(role), target.Name)
 		}
-		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{WorkItemID: "item-1", Summary: "Done"}, caller())
+		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
 	}, 11*time.Second)
 	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: bindings})
 	require.NoError(t, env.GetWorkflowError())
@@ -184,5 +184,35 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 		require.Equal(t, string(role)+"-session", r[1].SessionID)
 		require.Equal(t, fmt.Sprintf("Question %d", i), r[0].Message)
 		require.Equal(t, fmt.Sprintf("Question %d", i+5), r[1].Message)
+	}
+}
+
+func TestWorkItemRejectsCompletionByAnotherOwner(t *testing.T) {
+	for _, field := range []string{"actor", "session"} {
+		t.Run(field, func(t *testing.T) {
+			var suite testsuite.WorkflowTestSuite
+			env := suite.NewTestWorkflowEnvironment()
+			other := caller()
+			if field == "actor" {
+				other.ActorID = "other-actor"
+			} else {
+				other.SessionID = "other-session"
+				other.ActorName = "session-other"
+			}
+			var denied, done updateResult
+			env.RegisterDelayedCallback(func() {
+				env.UpdateWorkflow("complete_work_item", "denied", &denied, workitems.CompleteRequest{Summary: "Wrong owner"}, other)
+			}, time.Second)
+			env.RegisterDelayedCallback(func() {
+				env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
+			}, 2*time.Second)
+			env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem()})
+			require.NoError(t, env.GetWorkflowError())
+			require.Error(t, denied.err)
+			var item workitems.WorkItem
+			require.NoError(t, env.GetWorkflowResult(&item))
+			require.Equal(t, "Done", item.Completion.Summary)
+			require.Equal(t, caller(), item.Completion.Caller)
+		})
 	}
 }

@@ -53,13 +53,14 @@ func TestWorkItemCompletedRetryAfterClosure(t *testing.T) {
 	tc := &mocks.Client{}
 	s := &Service{Client: tc}
 	item := openItem()
+	item.ID = creationID(caller().SessionID)
 	item.Status = "completed"
 	item.Completion = &workitems.Completion{Summary: "Done", Caller: caller()}
-	tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "work_item").Return(encoded{item}, nil)
-	got, err := s.CompleteWorkItem(context.Background(), workitems.CompleteRequest{WorkItemID: "item-1", Summary: "Done"}, caller())
+	tc.On("QueryWorkflow", mock.Anything, workflowID(creationID(caller().SessionID)), "", "work_item").Return(encoded{item}, nil)
+	got, err := s.CompleteWorkItem(context.Background(), workitems.CompleteRequest{Summary: "Done"}, caller())
 	require.NoError(t, err)
 	require.Equal(t, item, got)
-	_, err = s.CompleteWorkItem(context.Background(), workitems.CompleteRequest{WorkItemID: "item-1", Summary: "Different"}, caller())
+	_, err = s.CompleteWorkItem(context.Background(), workitems.CompleteRequest{Summary: "Different"}, caller())
 	require.ErrorIs(t, err, workitems.ErrInvalid)
 	tc.AssertNotCalled(t, "UpdateWorkflow", mock.Anything, mock.Anything)
 }
@@ -70,19 +71,42 @@ func TestWorkItemCompletionClosesDuringUpdate(t *testing.T) {
 			tc := &mocks.Client{}
 			s := &Service{Client: tc}
 			open := openItem()
+			open.ID = creationID(caller().SessionID)
 			closed := open
 			closed.Status = "completed"
 			closed.Completion = &workitems.Completion{Summary: "Done", Caller: caller()}
-			tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "work_item").Return(encoded{open}, nil).Once()
+			tc.On("QueryWorkflow", mock.Anything, workflowID(creationID(caller().SessionID)), "", "work_item").Return(encoded{open}, nil).Once()
 			tc.On("UpdateWorkflow", mock.Anything, mock.Anything).Return((*mocks.WorkflowUpdateHandle)(nil), serviceerror.NewNotFound("closed")).Once()
-			tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "work_item").Return(encoded{closed}, nil).Once()
-			item, err := s.CompleteWorkItem(context.Background(), workitems.CompleteRequest{WorkItemID: "item-1", Summary: summary}, caller())
+			tc.On("QueryWorkflow", mock.Anything, workflowID(creationID(caller().SessionID)), "", "work_item").Return(encoded{closed}, nil).Once()
+			item, err := s.CompleteWorkItem(context.Background(), workitems.CompleteRequest{Summary: summary}, caller())
 			if summary == "Done" {
 				require.NoError(t, err)
 				require.Equal(t, closed, item)
 			} else {
 				require.ErrorIs(t, err, workitems.ErrInvalid)
 			}
+		})
+	}
+}
+
+func TestCompletionRejectsMismatchedOwner(t *testing.T) {
+	for _, field := range []string{"actor", "session"} {
+		t.Run(field, func(t *testing.T) {
+			tc := &mocks.Client{}
+			item := openItem()
+			item.ID = creationID(caller().SessionID)
+			item.Status = "completed"
+			item.Completion = &workitems.Completion{Summary: "Done", Caller: caller()}
+			if field == "actor" {
+				item.Foreman.ActorID = "other-actor"
+			} else {
+				item.Foreman.SessionID = "other-session"
+			}
+			tc.On("QueryWorkflow", mock.Anything, workflowID(item.ID), "", "work_item").Return(encoded{item}, nil).Once()
+			s := &Service{Client: tc}
+			_, err := s.CompleteWorkItem(context.Background(), workitems.CompleteRequest{Summary: "Done"}, caller())
+			require.ErrorIs(t, err, workitems.ErrInvalid)
+			tc.AssertNotCalled(t, "UpdateWorkflow", mock.Anything, mock.Anything)
 		})
 	}
 }
