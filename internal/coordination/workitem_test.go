@@ -37,6 +37,7 @@ func (u *updateResult) Complete(value any, err error) { u.value = value; u.err =
 func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
+	registerExpertCreation(env)
 	var requests []kagent.SendRequest
 	env.RegisterActivityWithOptions(func(_ context.Context, r kagent.SendRequest) (kagent.TaskRef, error) {
 		requests = append(requests, r)
@@ -44,7 +45,7 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 		if len(requests) == 2 {
 			id = "task-2"
 		}
-		return kagent.TaskRef{TaskID: id, SessionID: "expert-session"}, nil
+		return kagent.TaskRef{TaskID: id, SessionID: "triage-session"}, nil
 	}, activity.RegisterOptions{Name: "Send"})
 	var first, second, done updateResult
 	env.RegisterDelayedCallback(func() {
@@ -57,7 +58,7 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 		require.NoError(t, err)
 		var item workitems.WorkItem
 		require.NoError(t, v.Get(&item))
-		require.Equal(t, "expert-session", item.Experts["triage"].SessionID)
+		require.Equal(t, "triage-session", item.Experts["triage"].SessionID)
 		require.Equal(t, "task-1", item.Experts["triage"].Tasks[0].TaskID)
 		env.UpdateWorkflow("send_expert_message", "two", &second, experts.Triage, experts.MessageRequest{Message: "Follow up"}, caller(), "message-2")
 	}, 2*time.Second)
@@ -69,8 +70,8 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 	require.NoError(t, second.err)
 	require.NoError(t, done.err)
 	require.Len(t, requests, 2)
-	require.Empty(t, requests[0].SessionID)
-	require.Equal(t, "expert-session", requests[1].SessionID)
+	require.Equal(t, "triage-session", requests[0].SessionID)
+	require.Equal(t, "triage-session", requests[1].SessionID)
 	require.Equal(t, "First question", requests[0].Message)
 	require.Equal(t, "Follow up", requests[1].Message)
 	var item workitems.WorkItem
@@ -83,6 +84,7 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 func TestWorkItemRejectsInvalidCompletion(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
+	registerExpertCreation(env)
 	var bad, done updateResult
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow("complete_work_item", "bad", &bad, workitems.CompleteRequest{Summary: " "}, caller())
@@ -98,9 +100,10 @@ func TestWorkItemRejectsInvalidCompletion(t *testing.T) {
 func TestOverlappingSendsReuseFirstAcceptedSession(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
+	registerExpertCreation(env)
 	env.RegisterActivityWithOptions(func(context.Context, kagent.SendRequest) (kagent.TaskRef, error) { return kagent.TaskRef{}, nil }, activity.RegisterOptions{Name: "Send"})
-	env.OnActivity("Send", mock.Anything, mock.MatchedBy(func(r kagent.SendRequest) bool { return r.SessionID == "" && r.Message == "First" })).After(2*time.Second).Return(kagent.TaskRef{TaskID: "task-1", SessionID: "expert-session"}, nil).Once()
-	env.OnActivity("Send", mock.Anything, mock.MatchedBy(func(r kagent.SendRequest) bool { return r.SessionID == "expert-session" && r.Message == "Second" })).Return(kagent.TaskRef{}, fmt.Errorf("session busy")).Once()
+	env.OnActivity("Send", mock.Anything, mock.MatchedBy(func(r kagent.SendRequest) bool { return r.SessionID == "triage-session" && r.Message == "First" })).After(2*time.Second).Return(kagent.TaskRef{TaskID: "task-1", SessionID: "triage-session"}, nil).Once()
+	env.OnActivity("Send", mock.Anything, mock.MatchedBy(func(r kagent.SendRequest) bool { return r.SessionID == "triage-session" && r.Message == "Second" })).Return(kagent.TaskRef{}, fmt.Errorf("session busy")).Once()
 	var first, second, done updateResult
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow("send_expert_message", "first", &first, experts.Triage, experts.MessageRequest{Message: "First"}, caller(), "one")
@@ -124,6 +127,7 @@ func TestOverlappingSendsReuseFirstAcceptedSession(t *testing.T) {
 func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
+	registerExpertCreation(env)
 	bindings := map[experts.Role]config.AgentRef{}
 	for _, role := range []experts.Role{"triage", "researcher", "spec", "implement", "review"} {
 		bindings[role] = config.AgentRef{Namespace: "briquettes", Name: string(role)}
@@ -180,7 +184,7 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 	for i, role := range roles {
 		r := requests[string(role)]
 		require.Len(t, r, 2)
-		require.Empty(t, r[0].SessionID)
+		require.Equal(t, string(role)+"-session", r[0].SessionID)
 		require.Equal(t, string(role)+"-session", r[1].SessionID)
 		require.Equal(t, fmt.Sprintf("Question %d", i), r[0].Message)
 		require.Equal(t, fmt.Sprintf("Question %d", i+5), r[1].Message)
@@ -192,6 +196,7 @@ func TestWorkItemRejectsCompletionByAnotherOwner(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			var suite testsuite.WorkflowTestSuite
 			env := suite.NewTestWorkflowEnvironment()
+			registerExpertCreation(env)
 			other := caller()
 			if field == "actor" {
 				other.ActorID = "other-actor"
@@ -215,4 +220,31 @@ func TestWorkItemRejectsCompletionByAnotherOwner(t *testing.T) {
 			require.Equal(t, caller(), item.Completion.Caller)
 		})
 	}
+}
+
+func TestExpertSessionIsRecordedBeforeFirstDispatch(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	registerExpertCreation(env)
+	env.RegisterActivityWithOptions(func(context.Context, config.AgentRef, string) (string, error) { return "precreated", nil }, activity.RegisterOptions{Name: "CreateExpertSession"})
+	env.RegisterActivityWithOptions(func(_ context.Context, r kagent.SendRequest) (kagent.TaskRef, error) {
+		require.Equal(t, "precreated", r.SessionID)
+		return kagent.TaskRef{SessionID: r.SessionID, TaskID: "task"}, nil
+	}, activity.RegisterOptions{Name: "Send"})
+	var sent, done updateResult
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow("send_expert_message", "one", &sent, experts.Triage, experts.MessageRequest{Message: "Go"}, caller(), "message")
+	}, time.Second)
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
+	}, 2*time.Second)
+	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Triage: {Namespace: "team", Name: "triage"}}})
+	require.NoError(t, env.GetWorkflowError())
+	require.NoError(t, sent.err)
+}
+
+func registerExpertCreation(env *testsuite.TestWorkflowEnvironment) {
+	env.RegisterActivityWithOptions(func(_ context.Context, target config.AgentRef, _ string) (string, error) {
+		return target.Name + "-session", nil
+	}, activity.RegisterOptions{Name: "CreateExpertSession"})
 }

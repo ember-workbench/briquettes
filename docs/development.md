@@ -70,3 +70,35 @@ schema.
 
 See [architecture](how-it-works.md) for responsibility boundaries and [workflow
 contracts](workflow-contract.md) for the expected agent results.
+
+## Shared sandbox verification
+
+The default suite composes native MCP, application services, the production
+work-item workflow/activities in Temporal's in-memory environment, and local
+kagent protocol fixtures. It checks preparation acceptance, frozen bindings,
+shared file access across expert sessions, first-message tool routing, generic
+Git-command forwarding, uncertain-start handling, notification outcomes and
+completed-item rejection. It makes no model calls, cluster requests or GitHub
+writes. Fake guest commands establish routing, not successful Git execution.
+
+After separately authorized homelab preparation/deployment, use a fresh foreman
+conversation and the configured demo repository for a manual acceptance run:
+
+1. Ask for a small Markdown contribution, allowing a specification if useful.
+2. Confirm the work item exists before a sandbox is requested; discussion alone
+   must not allocate one. Confirm the request returns while preparation runs.
+3. Verify the release-matching guest/tools image starts with writable runtime
+   directories, configured Git author identity and credential-free Git-proxy
+   clone access. Check the foreman receives a sandbox readiness message.
+4. Let the foreman choose experts and direct authoring/review in the shared
+   sandbox. Confirm their distinct sessions see the same document without IDs
+   in tool arguments. Inspect the actual diff and reported verification.
+5. Push a new semantic branch through the configured proxy, report its name and
+   commit, and confirm it exists remotely. Do not create a PR or merge.
+6. Check native expiration using the configured lifetime; do not infer cleanup
+   or process recovery from the unit suite. Any cluster check requires the
+   homelab repository's explicit permission, including read-only inspection.
+
+The shared gateway origin intentionally permits more than Git paths initially.
+Dedicated Git-only routing, JWT hardening, exclusive writer control and expert
+completion webhooks remain separate increments.

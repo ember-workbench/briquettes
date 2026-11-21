@@ -16,23 +16,25 @@ import (
 const (
 	workflowName = "BriquettesWorkItem"
 	// TaskQueue is shared by Briquettes's workflows and dispatch activities.
-	TaskQueue               = "briquettes"
-	stateQuery              = "work_item"
-	expertBindingQuery      = "expert_binding"
-	messageExpertUpdate     = "send_expert_message"
-	completeWorkItemUpdate  = "complete_work_item"
-	invalidRequestType      = "InvalidRequest"
-	sendActivity            = "Send"
-	activityTimeout         = 30 * time.Second
-	activityScheduleTimeout = time.Minute
-	dispatchAttempts        = 1
+	TaskQueue                   = "briquettes"
+	stateQuery                  = "work_item"
+	expertBindingQuery          = "expert_binding"
+	messageExpertUpdate         = "send_expert_message"
+	completeWorkItemUpdate      = "complete_work_item"
+	invalidRequestType          = "InvalidRequest"
+	createExpertSessionActivity = "CreateExpertSession"
+	sendActivity                = "Send"
+	activityTimeout             = 30 * time.Second
+	activityScheduleTimeout     = time.Minute
+	dispatchAttempts            = 1
 )
 
 // WorkItemInput captures the ticket and expert binding at creation. Deployment
 // changes do not redirect subsequent messages in an existing workflow.
 type WorkItemInput struct {
-	Item    workitems.WorkItem
-	Experts map[experts.Role]config.AgentRef
+	Item            workitems.WorkItem
+	Experts         map[experts.Role]config.AgentRef
+	SandboxTemplate *config.SandboxTemplateRef
 }
 
 func invalid(message string) error {
@@ -64,6 +66,10 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	}); err != nil {
 		return item, err
 	}
+	sandboxState, err := registerSandbox(ctx, &item, input.SandboxTemplate)
+	if err != nil {
+		return item, err
+	}
 	lock := workflow.NewMutex(ctx)
 	if err := workflow.SetUpdateHandler(ctx, messageExpertUpdate, func(updateCtx workflow.Context, role experts.Role, r experts.MessageRequest, caller workitems.Attribution, messageID string) (experts.MessageResponse, error) {
 		target, ok := input.Experts[role]
@@ -84,6 +90,17 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 			return experts.MessageResponse{}, invalid("work item is completed")
 		}
 		session := item.Experts[string(role)]
+		if session.SessionID == "" {
+			createCtx := workflow.WithActivityOptions(updateCtx, workflow.ActivityOptions{StartToCloseTimeout: lifecycleAttemptTimeout, ScheduleToCloseTimeout: preparationTimeout, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 1}})
+			if err := workflow.ExecuteActivity(createCtx, createExpertSessionActivity, target, item.ID+"/"+string(role)).Get(createCtx, &session.SessionID); err != nil {
+				return experts.MessageResponse{}, err
+			}
+			if strings.TrimSpace(session.SessionID) == "" {
+				return experts.MessageResponse{}, invalid("expert session identity missing")
+			}
+			session.Tasks = []workitems.ExpertTask{}
+			item.Experts[string(role)] = session
+		}
 		var ref kagent.TaskRef
 		updateCtx = workflow.WithActivityOptions(updateCtx, workflow.GetActivityOptions(ctx))
 		err := workflow.ExecuteActivity(updateCtx, sendActivity, kagent.SendRequest{Target: target, WorkItemID: item.ID, MessageID: messageID, Message: r.Message, SessionID: session.SessionID}).Get(updateCtx, &ref)
@@ -120,13 +137,18 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		}
 		item.Completion = &workitems.Completion{Summary: r.Summary, Caller: caller}
 		item.Status = workitems.StatusCompleted
+		if sandboxState.Cancel != nil {
+			sandboxState.Cancel()
+		}
 		item.Summary = r.Summary
 		workflow.GetLogger(ctx).Info("work item completed", "work_item_id", item.ID)
 		return item, nil
 	}); err != nil {
 		return item, err
 	}
-	if err := workflow.Await(ctx, func() bool { return item.Status == workitems.StatusCompleted && workflow.AllHandlersFinished(ctx) }); err != nil {
+	if err := workflow.Await(ctx, func() bool {
+		return item.Status == workitems.StatusCompleted && workflow.AllHandlersFinished(ctx) && !sandboxState.Running
+	}); err != nil {
 		return item, err
 	}
 	return item, nil

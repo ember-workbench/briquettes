@@ -15,6 +15,8 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2agrpc/v1"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
+	"github.com/google/uuid"
+	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -61,15 +63,22 @@ func callTool(ctx context.Context, c *mcp.ClientSession, name string, args any, 
 // incoming context is empty, so the test cannot accidentally conceal lost reuse.
 type toolAgent struct {
 	a2asrv.RequestHandler
+	apiv1.UnimplementedSessionServiceServer
 	mu       sync.Mutex
 	tasks    map[string]map[a2a.TaskID]*a2a.Task
 	reads    int
 	requests []*a2a.SendMessageRequest
+	onSend   func(context.Context, *a2a.SendMessageRequest) error
 }
 
-func (a *toolAgent) SendMessage(_ context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
-	if !experts.ValidRole(experts.Role(strings.TrimPrefix(r.Tenant, "briquettes/"))) || r.Config == nil || !r.Config.ReturnImmediately || r.Config.PushConfig != nil {
+func (a *toolAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+	if (r.Tenant != "briquettes/foreman" && !experts.ValidRole(experts.Role(strings.TrimPrefix(r.Tenant, "briquettes/")))) || r.Config == nil || !r.Config.ReturnImmediately || r.Config.PushConfig != nil {
 		return nil, a2a.ErrInvalidParams
+	}
+	if a.onSend != nil {
+		if err := a.onSend(ctx, r); err != nil {
+			return nil, err
+		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -110,10 +119,14 @@ func (a *toolAgent) finishFor(role, id, answer string) {
 	task.Artifacts = []*a2a.Artifact{{ID: "answer", Parts: []*a2a.Part{a2a.NewTextPart(answer)}}}
 	a.tasks["briquettes/"+role][task.ID] = &task
 }
-func agentGateway(t *testing.T, agent *toolAgent) string {
+func agentGateway(t *testing.T, agent *toolAgent, register ...func(*grpc.Server)) string {
 	t.Helper()
 	grpcServer := grpc.NewServer()
 	a2agrpc.NewHandler(agent).RegisterWith(grpcServer)
+	apiv1.RegisterSessionServiceServer(grpcServer, agent)
+	for _, registration := range register {
+		registration(grpcServer)
+	}
 	gateway := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 {
 			grpcServer.ServeHTTP(w, r)
@@ -147,7 +160,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	memory := newMemoryTemporal(t)
 	memory.remote = remote
 	service := &coordination.Service{Client: memory.client, Config: testConfig(), Remote: remote}
-	handler, err := server.New(service, mcpserver.New(service))
+	handler, err := server.New(service, mcpserver.New(service, nil))
 	require.NoError(t, err)
 	app := httptest.NewServer(handler)
 	defer app.Close()
@@ -186,7 +199,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	changedConfig := testConfig()
 	changedConfig.Experts[experts.Triage] = config.AgentRef{Namespace: "briquettes", Name: "changed-triage"}
 	recovered := &coordination.Service{Client: memory.client, Config: changedConfig, Remote: remote}
-	recoveredHandler, err := server.New(recovered, mcpserver.New(recovered))
+	recoveredHandler, err := server.New(recovered, mcpserver.New(recovered, nil))
 	require.NoError(t, err)
 	restarted := httptest.NewServer(recoveredHandler)
 	defer restarted.Close()
@@ -205,7 +218,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.Len(t, item.Experts["triage"].Tasks, 2)
 	agent.mu.Lock()
 	require.Len(t, agent.requests, 2)
-	require.Empty(t, agent.requests[0].Message.ContextID)
+	require.Equal(t, item.Experts["triage"].SessionID, agent.requests[0].Message.ContextID)
 	require.Equal(t, item.Experts["triage"].SessionID, agent.requests[1].Message.ContextID)
 	require.Equal(t, "Say hello in ordinary prose", agent.requests[0].Message.Parts[0].Text())
 	require.Equal(t, "Now say goodbye", agent.requests[1].Message.Parts[0].Text())
@@ -228,4 +241,13 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NotContains(t, wire, "history")
 	require.NotContains(t, wire, "request")
 	require.Equal(t, foremanSession, wire["foreman"].(map[string]any)["session_id"])
+}
+
+func (a *toolAgent) CreateSession(_ context.Context, r *apiv1.CreateSessionRequest) (*apiv1.CreateSessionResponse, error) {
+	id := uuid.NewSHA1(uuid.NameSpaceURL, []byte(r.RequestId)).String()
+	return &apiv1.CreateSessionResponse{Session: &apiv1.Session{Id: id, Agent: &apiv1.AgentProvenance{Ref: r.Agent}}}, nil
+}
+
+func (a *toolAgent) GetSession(_ context.Context, r *apiv1.GetSessionRequest) (*apiv1.GetSessionResponse, error) {
+	return &apiv1.GetSessionResponse{Session: &apiv1.Session{Id: r.SessionId, Agent: &apiv1.AgentProvenance{Ref: &apiv1.ResourceReference{Namespace: "briquettes", Name: "foreman"}}}}, nil
 }

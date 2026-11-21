@@ -17,7 +17,7 @@ import (
 
 func TestCreateWorkItemBindsForemanWithoutIntake(t *testing.T) {
 	tc := &mocks.Client{}
-	s := &Service{Client: tc, Config: &config.Config{Repositories: map[string]config.RepositoryConfig{"demo": {URL: "https://github.com/example/demo.git"}}}}
+	s := &Service{Client: tc, Config: &config.Config{Repositories: map[string]config.RepositoryConfig{"demo": {URL: "https://github.com/example/demo.git", Sandbox: &config.SandboxTemplateRef{Namespace: "briquettes", Template: "markdown"}}}}}
 	r := workitems.CreateRequest{Title: "Task", Description: "Details", Repository: "demo"}
 	var saved WorkItemInput
 	tc.On("ExecuteWorkflow", mock.Anything, mock.MatchedBy(func(o client.StartWorkflowOptions) bool {
@@ -26,6 +26,10 @@ func TestCreateWorkItemBindsForemanWithoutIntake(t *testing.T) {
 	id, err := s.CreateWorkItem(context.Background(), r, caller())
 	require.NoError(t, err)
 	require.Equal(t, creationID(caller().SessionID), id)
+	s.Config.Repositories["demo"].Sandbox.Template = "changed"
+	require.Equal(t, "markdown", saved.SandboxTemplate.Template)
+	require.Equal(t, "briquettes", saved.SandboxTemplate.Namespace)
+	require.Nil(t, saved.Item.Sandbox)
 	require.Equal(t, caller().SessionID, saved.Item.Foreman.SessionID)
 	require.Equal(t, caller().ActorID, saved.Item.Foreman.ActorID)
 	tc.AssertNotCalled(t, "QueryWorkflow", mock.Anything, mock.Anything, mock.Anything, mock.Anything)

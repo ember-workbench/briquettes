@@ -39,9 +39,17 @@ type AgentRef struct {
 	Name      string `yaml:"name" json:"name"`
 }
 
-// RepositoryConfig supplies the HTTPS URL for a logical repository name.
+// SandboxTemplateRef selects the prepared sandbox template for a repository.
+// It is frozen privately into a work item, not supplied by an expert.
+type SandboxTemplateRef struct {
+	Namespace string `yaml:"namespace" json:"namespace"`
+	Template  string `yaml:"template" json:"template"`
+}
+
+// RepositoryConfig supplies a repository URL and optional sandbox template.
 type RepositoryConfig struct {
-	URL string `yaml:"url"`
+	URL     string              `yaml:"url"`
+	Sandbox *SandboxTemplateRef `yaml:"sandbox,omitempty"`
 }
 
 // Config binds logical repository and agent names to deployment resources.
@@ -85,6 +93,9 @@ func Load(r io.Reader) (*Config, error) {
 		}
 	}
 	for name, repo := range cfg.Repositories {
+		if repo.Sandbox != nil && !validAgent(AgentRef{Namespace: repo.Sandbox.Namespace, Name: repo.Sandbox.Template}) {
+			return nil, fmt.Errorf("invalid sandbox binding for repository %q", name)
+		}
 		u, err := url.Parse(repo.URL)
 		if !workitems.ValidID(name) || err != nil || u.Scheme != repositoryURLScheme || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 			return nil, fmt.Errorf("invalid repository %q", name)

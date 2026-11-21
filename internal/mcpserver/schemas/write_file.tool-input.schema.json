@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "data_base64": {
+      "type": "string",
+      "maxLength": 1398104
+    },
+    "mode": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 511
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "path",
+    "data_base64"
+  ]
+}

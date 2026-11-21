@@ -71,6 +71,13 @@ components:
       properties:
         summary: {type: string}
         caller: {$ref: '#/components/schemas/Attribution'}
+    Sandbox:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [preparing, ready, failed]}
+        expires_at: {type: string, format: date-time}
+        error: {type: string}
     WorkItem:
       type: object
       required: [id, caller, foreman, title, description, repository, status, experts]
@@ -85,6 +92,7 @@ components:
         experts:
           type: object
           additionalProperties: {$ref: '#/components/schemas/ExpertSession'}
+        sandbox: {$ref: '#/components/schemas/Sandbox'}
         completion: {$ref: '#/components/schemas/Completion'}
         summary: {type: string}
     WorkItemCollection:

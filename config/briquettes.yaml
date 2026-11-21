@@ -1,6 +1,9 @@
 repositories:
   briquettes-demo:
     url: https://github.com/example-org/project-20.git
+    sandbox:
+      namespace: briquettes
+      template: markdown
 experts:
   triage:
     namespace: briquettes

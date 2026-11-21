@@ -119,3 +119,21 @@ func TestLoadValidatesExpertResourceNames(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadRepositorySandboxBinding(t *testing.T) {
+	valid := strings.Replace(exampleConfig, "    url: https://github.com/example/demo.git", "    url: https://github.com/example/demo.git\n    sandbox:\n      namespace: briquettes\n      template: markdown", 1)
+	if _, err := Load(strings.NewReader(valid)); err != nil {
+		t.Fatalf("valid sandbox binding rejected: %v", err)
+	}
+	for _, source := range []string{
+		strings.Replace(valid, "      namespace: briquettes\n", "", 1),
+		strings.Replace(valid, "      template: markdown\n", "", 1),
+		strings.Replace(valid, "template: markdown", "template: bad_template", 1),
+		strings.Replace(valid, "namespace: briquettes", "namespace: Bad", 1),
+		strings.Replace(valid, "template: markdown", "unknown: markdown", 1),
+	} {
+		if _, err := Load(strings.NewReader(source)); err == nil {
+			t.Fatalf("invalid sandbox binding accepted: %s", source)
+		}
+	}
+}

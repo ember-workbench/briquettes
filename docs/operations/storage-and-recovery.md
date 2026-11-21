@@ -66,3 +66,40 @@ application database declarations remain untouched. Superseded workflows and
 tool contracts have no compatibility or migration scaffolding; use fresh
 conversations and development runs for this pivot. Stored histories are not
 deleted.
+
+## Sandbox preparation
+
+The item workflow privately freezes the repository's optional sandbox template
+binding and retains its stable creation request, provider sandbox reference,
+clone process reference and outcome-notification references. The public item
+exposes only preparation status, expiration and bounded failure. An accepted
+request survives cancellation of its HTTP/MCP wait. Repeated requests return
+that same state and never automatically replace failed preparation.
+
+Lifecycle creation retries use identical inputs and request identity. Starting
+the clone has one activity attempt: a lost start response or activity completion
+records uncertainty instead of starting another clone. Once its process reference
+is recorded, output observation can reconnect without starting work. Loss of the recorded clone process, expiry and unsuccessful clone exits fail
+preparation. Completed process handles can later be evicted independently of
+repository files; a missing handle fails that process operation, without
+invalidating the entire sandbox. Temporal replay preserves
+recorded progress; it does not make arbitrary external commands exactly-once.
+
+After preparation, Briquettes sends a ready/failed message to the existing foreman
+session. Only explicit proof of nonacceptance permits a retry. Ambiguous delivery
+is retained/logged without automatically starting another foreman turn. The
+sandbox can remain ready even if notification failed; read the work item to
+recover the preparation outcome.
+
+Completion stops new preparation steps and notification attempts and drains active
+bounded activities before workflow closure. It does not delete the sandbox.
+Kagent's native expiration owns cleanup; activity does not extend lifetime and
+there are no renewal, replacement or suspend/resume tools in this increment.
+Completed workflows may retain a ready summary after native expiration; expert
+tools check live readiness/expiration before guest I/O.
+
+Expert sessions are created and recorded before their first message is dispatched,
+so immediate tool calls can resolve their item. Routing scans retained items using
+existing discovery; visibility lag can produce transient unavailability. Missing,
+ambiguous or completed-item membership never falls back to a shared global sandbox.
+This is a prototype lookup, not a scalable index or a verified identity boundary.

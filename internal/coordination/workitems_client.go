@@ -12,6 +12,7 @@ import (
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 
+	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -38,7 +39,12 @@ func (s *Service) CreateWorkItem(ctx context.Context, r workitems.CreateRequest,
 	item.Caller = caller
 	item.Foreman = workitems.Foreman{ActorID: caller.ActorID, SessionID: caller.SessionID}
 	item.Experts = map[string]workitems.ExpertSession{}
-	_, err = s.Client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: workflowID(item.ID), TaskQueue: TaskQueue, WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, WorkflowExecutionErrorWhenAlreadyStarted: true}, workflowName, WorkItemInput{Item: item, Experts: maps.Clone(s.Config.Experts)})
+	var template *config.SandboxTemplateRef
+	if configured := s.Config.Repositories[r.Repository].Sandbox; configured != nil {
+		copy := *configured
+		template = &copy
+	}
+	_, err = s.Client.ExecuteWorkflow(ctx, client.StartWorkflowOptions{ID: workflowID(item.ID), TaskQueue: TaskQueue, WorkflowIDReusePolicy: enums.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE, WorkflowExecutionErrorWhenAlreadyStarted: true}, workflowName, WorkItemInput{Item: item, Experts: maps.Clone(s.Config.Experts), SandboxTemplate: template})
 	if err != nil {
 		var exists *serviceerror.WorkflowExecutionAlreadyStarted
 		if !errors.As(err, &exists) {

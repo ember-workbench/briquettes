@@ -1,0 +1,80 @@
+package kagent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/a2aproject/a2a-go/v2/errordetails"
+	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
+
+	"github.com/ember-workbench/briquettes/internal/config"
+)
+
+const notAcceptedReason = "KAGENT_SEND_NOT_ACCEPTED"
+
+// ConversationNotice supplies factual information to an existing conversation.
+// MessageID correlates the send; it is not a continuation idempotency guarantee.
+type ConversationNotice struct{ WorkItemID, SessionID, MessageID, Message string }
+
+// NotAccepted identifies an upstream guarantee that retrying a send is safe.
+func NotAccepted(err error) bool {
+	var e *a2a.Error
+	if !errors.As(err, &e) || !errors.Is(err, a2a.ErrUnsupportedOperation) {
+		return false
+	}
+	for _, d := range e.TypedDetails {
+		if d == nil || d.TypeURL != errordetails.ErrorInfoType {
+			continue
+		}
+		body, marshalErr := json.Marshal(d.Value)
+		if marshalErr != nil {
+			continue
+		}
+		var info struct {
+			Domain   string            `json:"domain"`
+			Metadata map[string]string `json:"metadata"`
+		}
+		if json.Unmarshal(body, &info) == nil && info.Domain == a2a.ProtocolDomain && info.Metadata["reason"] == notAcceptedReason {
+			return true
+		}
+	}
+	return false
+}
+
+// CreateExpertSession creates a continuing expert conversation before its first dispatch.
+// Equal request IDs and inputs permit idempotent recovery of an uncertain creation.
+func (c *Client) CreateExpertSession(ctx context.Context, target config.AgentRef, requestID string) (string, error) {
+	v, err := c.api.Session.CreateSession(ctx, &apiv1.CreateSessionRequest{RequestId: requestID, Agent: &apiv1.ResourceReference{Namespace: target.Namespace, Name: target.Name}})
+	if err != nil {
+		return "", err
+	}
+	if v.GetSession().GetId() == "" {
+		return "", fmt.Errorf("session creation returned no identity")
+	}
+	return v.GetSession().GetId(), nil
+}
+
+// NotifyConversation submits a message into the supplied existing session, once.
+// It returns after task acceptance, not after the foreman finishes its next turn.
+func (c *Client) NotifyConversation(ctx context.Context, r ConversationNotice) (TaskRef, error) {
+	a, err := c.gateway.A2A.ForSession(ctx, r.SessionID)
+	if err != nil {
+		return TaskRef{}, err
+	}
+	defer a.Destroy()
+	m := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(r.Message))
+	m.ID = r.MessageID
+	m.ContextID = r.SessionID
+	v, err := a.SendMessage(ctx, &a2a.SendMessageRequest{Message: m, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
+	if err != nil {
+		return TaskRef{}, err
+	}
+	task, ok := v.(*a2a.Task)
+	if !ok || task.ID == "" || task.ContextID != r.SessionID {
+		return TaskRef{}, fmt.Errorf("notification returned invalid conversation reference")
+	}
+	return TaskRef{TaskID: string(task.ID), SessionID: task.ContextID}, nil
+}

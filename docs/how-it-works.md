@@ -17,14 +17,14 @@ and the five role identifiers. The kagent adapter owns A2A conversion and
 final-answer extraction. Provider protocol types stay outside application
 contracts.
 
-The foreman has creation, discovery, read, messaging, response retrieval, and
-completion tools. Experts have no work-item tools and receive only the foreman's
-message. Repository context remains attached to the item and is not
-automatically sent to the expert. Tool descriptions explain usage; identities
-describe roles and ownership. The expert identities are triage, researcher,
-spec, implement, and review. All are limited to supplied context; repository
-inspection and code execution are outside this communication milestone. No
-additional skills are installed.
+The foreman has creation, discovery, read, messaging, response retrieval,
+sandbox request, and completion tools. Experts receive the foreman's message
+and can inspect or change a prepared sandbox using file/process tools. Briquettes
+resolves the sandbox from their recorded expert sessions. The foreman directs
+work and coordination; concurrent access is permitted without writer locks.
+Repository context remains attached to the item; preparation clones it when
+requested, rather than injecting its contents into every message. There is no
+mandatory expert stage order, automatic PR creation, or merge operation.
 
 Canonical identities live in [config/agents](../config/agents/). Homelab
 installs revision-recorded copies, binds tools, and configures models and
@@ -46,8 +46,8 @@ Each dedicated expert send tool resolves the caller's item and submits a
 workflow Update. The item workflow sends the supplied message through an
 activity, requests immediate acceptance, and records the returned session/task
 references before the Update returns `response_id`. This value is the accepted
-task's native ID; no extra identifier translation is introduced. The first
-message creates the expert conversation; subsequent messages reuse it. A
+task's native ID; no extra identifier translation is introduced. Briquettes explicitly creates and records the expert conversation before its first
+message can execute sandbox tools; subsequent messages reuse it. A
 workflow mutex protects session creation against overlapping updates. Kagent
 serializes active work within each session; different experts can use separate
 sessions concurrently.
@@ -94,3 +94,32 @@ pollers in this first cut. Direct kagent UI transcripts remain in kagent;
 Briquettes records only its tool operations and associated references. See
 [contracts](workflow-contract.md), [events](events.md), and
 [storage/recovery](operations/storage-and-recovery.md).
+
+## Shared sandbox
+
+Repository configuration optionally selects a sandbox template. Its binding is
+frozen privately when the work item is created. Creating an item never creates
+a sandbox. The foreman's argument-free `request_sandbox` Update records
+preparation and returns while a workflow coroutine creates the sandbox, starts
+Git clone inside it, and observes that process to completion. Public work-item
+state exposes only status, expiration and bounded failure; provider references
+remain private Temporal state.
+
+The existing worker hosts separate preparation activities using the official
+kagent sandbox API. The application root owns both API and gateway connections.
+Creation retries reuse one request identity; uncertain process starts do not
+retry. After recording readiness/failure, a bounded notification activity sends
+into the existing foreman session using A2A. This is direct continuation, not a
+webhook receiver or a general event system.
+
+Expert sandbox routing reuses retained-item discovery, matching the unique
+recorded expert session. It fails closed on absent/ambiguous membership or a
+completed item. This prototype scans retained items and inherits eventual
+visibility; a newly invisible association can yield temporary unavailability.
+File/process operations additionally check live sandbox readiness and expiration.
+No default/global sandbox is selected. These checks organize access under the
+existing reported-identity model; JWT verification remains deferred.
+
+The sandbox's own egress and Git proxy credentials bound its external authority;
+expert integrations stay in their sessions. Initial shared-gateway-origin egress
+also permits other paths on that origin; it is not Git-only isolation.

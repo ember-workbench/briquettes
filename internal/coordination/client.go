@@ -165,5 +165,6 @@ type Registry interface {
 // Register installs the work-item workflow and its dispatch activity.
 func Register(reg Registry, remote Remote) {
 	reg.RegisterWorkflowWithOptions(WorkItemWorkflow, workflow.RegisterOptions{Name: workflowName})
+	reg.RegisterActivityWithOptions((&Activities{Remote: remote}).CreateExpertSession, activity.RegisterOptions{Name: createExpertSessionActivity})
 	reg.RegisterActivityWithOptions((&Activities{Remote: remote}).Send, activity.RegisterOptions{Name: sendActivity})
 }

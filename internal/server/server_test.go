@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -67,4 +69,22 @@ func TestRemovedCallbackRoute(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/intakes/request-1/callback", strings.NewReader(`{}`)))
 	require.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestWorkItemSandboxSummary(t *testing.T) {
+	for _, state := range []string{"preparing", "ready", "failed"} {
+		t.Run(state, func(t *testing.T) {
+			expires := time.Date(2026, 11, 21, 16, 0, 0, 0, time.UTC)
+			wire, err := toWire(workitems.WorkItem{Sandbox: &workitems.Sandbox{Status: state, ExpiresAt: &expires, Error: "clone failed"}})
+			require.NoError(t, err)
+			body, err := json.Marshal(wire)
+			require.NoError(t, err)
+			require.Contains(t, string(body), `"status":"`+state+`"`)
+			require.Contains(t, string(body), `"expires_at":"2026-11-21T16:00:00Z"`)
+			require.Contains(t, string(body), `"error":"clone failed"`)
+		})
+	}
+	wire, err := toWire(workitems.WorkItem{})
+	require.NoError(t, err)
+	require.Nil(t, wire.Sandbox)
 }

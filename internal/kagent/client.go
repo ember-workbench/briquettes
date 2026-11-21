@@ -3,6 +3,7 @@ package kagent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -20,9 +21,13 @@ const (
 	taskIDLogKey    = "task_id"
 	sessionIDLogKey = "session_id"
 
-	requestTimeout    = 15 * time.Second
-	responseLimit     = 1024 * 1024
-	taskHistoryLength = 1
+	// Lifecycle mutations execute inline; guest output records can reach 10 MiB
+	// before tool pagination. Keep these budgets separate from A2A limits.
+	sandboxAPITimeout       = 2 * time.Minute
+	sandboxWireMessageLimit = 16 << 20
+	requestTimeout          = 15 * time.Second
+	responseLimit           = 1024 * 1024
+	taskHistoryLength       = 1
 )
 
 // SendRequest sends a foreman-supplied message. MessageID correlates the dispatch
@@ -53,6 +58,7 @@ type TaskSnapshot struct {
 // It owns the gateway connection and must be closed by its creator.
 type Client struct {
 	gateway *client.GatewayClientSet
+	api     *client.APIClientSet
 }
 
 // New constructs a client for a kagent gateway base URL.
@@ -62,11 +68,16 @@ func New(base string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{gateway: gateway}, nil
+	api, err := client.NewAPI(base, client.WithGRPCTimeout(sandboxAPITimeout), client.WithGRPCMaxMessageSize(sandboxWireMessageLimit))
+	if err != nil {
+		_ = gateway.Close()
+		return nil, err
+	}
+	return &Client{gateway: gateway, api: api}, nil
 }
 
 // Close releases the gateway connection owned by c.
-func (c *Client) Close() error { return c.gateway.Close() }
+func (c *Client) Close() error { return errors.Join(c.gateway.Close(), c.api.Close()) }
 
 func (c *Client) connect(ctx context.Context, t config.AgentRef) (*a2aclient.Client, error) {
 	return c.gateway.A2A.ForAgent(ctx, &apiv1.ResourceReference{Namespace: t.Namespace, Name: t.Name})

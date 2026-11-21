@@ -24,7 +24,11 @@ start fresh conversations when deploying these changed tool contracts.
 ## Run
 
 Edit [config/briquettes.yaml](config/briquettes.yaml) for repository and expert
-bindings. Briquettes does not provision repositories or agents.
+bindings. Agents and sandbox templates are provisioned separately. A repository may select
+a sandbox template with `sandbox.namespace` and `sandbox.template`; Briquettes
+freezes this selection at work-item creation and clones the repository into a
+sandbox only when the foreman requests one. Configure a Git remote reachable
+through the template's egress policy.
 
 ```sh
 cp .env.example .env
@@ -61,6 +65,11 @@ gateway first. Completion callbacks are not required by this first cut.
 | `send_implement_message` / `get_implement_response` | Yes | |
 | `send_review_message` / `get_review_response` | Yes | |
 | `complete_work_item` | Yes | |
+| `request_sandbox` | Yes | |
+| `get_sandbox` | | Yes |
+| `read_file` / `write_file` | | Yes |
+| `start_process` / `get_process` | | Yes |
+| `read_process_outputs` / `kill_process` | | Yes |
 
 Configure all five bindings under `experts` in
 [briquettes.yaml](config/briquettes.yaml): `triage`, `researcher`, `spec`, `implement`,
@@ -88,14 +97,25 @@ are not pushed into its conversation. Responses are free-form information for
 the foreman, and task completion does not complete a work item. The foreman uses
 the explicit completion tool.
 
-MCP descriptions and schemas explain tool usage. Identities define roles and
-ownership; this slice adds no skills. Experts have no work-item or
-external-system tools. Researcher, spec, implement, and review are initial
-conversation-only roles: they assess supplied context and propose answers,
-specifications, changes, or findings. They cannot inspect repositories, edit
-files, or execute checks. Caller/session identity is required, while JWT
-verification and caller-role authorization remain deferred. Tool allowlists
-determine exposure. REST reads have no authentication enforcement in this slice.
+MCP descriptions and schemas explain tool usage. Experts can use the shared
+sandbox's file and process tools after preparation. Briquettes resolves it from
+their recorded conversations; no sandbox IDs are passed in tool calls. The
+foreman directs the work, including Markdown/specification authoring, review,
+and pushing a branch. There is no mandatory stage order or writer lock, and
+this increment does not create PRs or merge changes. Session-specific
+integrations and credentials remain separate from sandbox capabilities.
+
+`request_sandbox()` returns preparation status promptly. Temporal runs creation
+and clone, then Briquettes sends a ready or failed message into the original foreman
+conversation. Repeated requests observe the same outcome; failed preparation is
+not automatically replaced. Native expiration handles cleanup. Expert answers
+still use the existing response-read tools; expert-completion webhooks remain
+absent.
+
+Caller/session identity is required, while JWT verification and caller-role
+authorization remain deferred. Membership routing and deployment allowlists do
+not add a verified security boundary. REST reads have no authentication
+enforcement in this slice.
 
 ## Read work items
 

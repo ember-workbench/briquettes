@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/experts"
+	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -69,7 +70,7 @@ func session(t *testing.T, s *fakeService, header string) (context.Context, *mcp
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
-	server := httptest.NewServer(New(s))
+	server := httptest.NewServer(New(s, nil))
 	t.Cleanup(server.Close)
 	c := mcp.NewClient(&mcp.Implementation{Name: "wire-test", Version: "1"}, nil)
 	connection, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: &http.Client{Transport: headersTransport{header}}}, nil)
@@ -92,7 +93,7 @@ func TestMCPMessageToolsAndStrictSchemas(t *testing.T) {
 		require.Contains(t, string(b), `"additionalProperties":false`)
 	}
 	sort.Strings(names)
-	require.Equal(t, []string{"complete_work_item", "create_work_item", "find_work_items", "get_implement_response", "get_research_response", "get_review_response", "get_spec_response", "get_triage_response", "get_work_item", "send_implement_message", "send_research_message", "send_review_message", "send_spec_message", "send_triage_message"}, names)
+	require.Equal(t, []string{"complete_work_item", "create_work_item", "find_work_items", "get_implement_response", "get_process", "get_research_response", "get_review_response", "get_sandbox", "get_spec_response", "get_triage_response", "get_work_item", "kill_process", "read_file", "read_process_outputs", "request_sandbox", "send_implement_message", "send_research_message", "send_review_message", "send_spec_message", "send_triage_message", "start_process", "write_file"}, names)
 	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "send_triage_message", Arguments: map[string]any{"message": "Question"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
@@ -204,4 +205,26 @@ func TestWorkItemToolsDoNotAcceptIDs(t *testing.T) {
 		require.True(t, err != nil || result.IsError)
 	}
 	require.Equal(t, 2, s.calls)
+}
+
+func (s *fakeService) RequestSandbox(_ context.Context, a workitems.Attribution) (sandboxes.RequestResponse, error) {
+	s.calls++
+	s.caller = a
+	return sandboxes.RequestResponse{Status: "preparing"}, s.err
+}
+
+func TestSandboxToolSchemasRejectInfrastructureSelectors(t *testing.T) {
+	s := &fakeService{}
+	ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
+	for name, args := range map[string]map[string]any{
+		"request_sandbox": {"repository": "demo"}, "get_sandbox": {"sandbox_id": "other"}, "read_file": {"path": "README.md", "sandbox_id": "other"}, "write_file": {"path": "README.md", "data_base64": "", "work_item_id": "other"}, "start_process": {"command": []string{"git"}, "sandbox_id": "other"}, "get_process": {"process_id": "p", "sandbox_id": "other"}, "read_process_outputs": {"process_id": "p", "stdout_offset": -1}, "kill_process": {"process_id": "p", "sandbox_id": "other"},
+	} {
+		result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		require.True(t, err != nil || result.IsError, name)
+	}
+	require.Zero(t, s.calls)
+	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "request_sandbox", Arguments: map[string]any{}})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.Equal(t, 1, s.calls)
 }

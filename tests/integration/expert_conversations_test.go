@@ -27,7 +27,7 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	memory := newMemoryTemporal(t)
 	memory.remote = remote
 	service := &coordination.Service{Client: memory.client, Config: testConfig(), Remote: remote}
-	handler, err := server.New(service, mcpserver.New(service))
+	handler, err := server.New(service, mcpserver.New(service, nil))
 	require.NoError(t, err)
 	app := httptest.NewServer(handler)
 	defer app.Close()
@@ -101,7 +101,7 @@ func TestForemanAllExpertConversations(t *testing.T) {
 		changed.Experts[role] = config.AgentRef{Namespace: "different", Name: "changed-" + string(role)}
 	}
 	recovered := &coordination.Service{Client: memory.client, Config: changed, Remote: remote}
-	handler, err = server.New(recovered, mcpserver.New(recovered))
+	handler, err = server.New(recovered, mcpserver.New(recovered, nil))
 	require.NoError(t, err)
 	restarted := httptest.NewServer(handler)
 	defer restarted.Close()

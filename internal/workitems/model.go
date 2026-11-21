@@ -1,6 +1,8 @@
 // Package workitems defines Briquettes's application model, independent of execution providers.
 package workitems
 
+import "time"
+
 // Attribution identifies the reported actor and conversation of an operation.
 // An identity adapter supplies these values; they do not authenticate a caller.
 type Attribution struct {
@@ -69,9 +71,18 @@ type Repository struct {
 	BaseBranch string `json:"base_branch"`
 }
 
+// Sandbox summarizes repository preparation without exposing provider references.
+// Readiness is retained preparation state; expiration still bounds live access.
+type Sandbox struct {
+	Status    string     `json:"status"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Error     string     `json:"error,omitempty"`
+}
+
 // WorkItem contains ticket state and conversation references, without transcripts.
 // One foreman conversation owns the item; each expert has one continuing session.
 type WorkItem struct {
+	Sandbox     *Sandbox                 `json:"sandbox,omitempty"`
 	ID          string                   `json:"id"`
 	Title       string                   `json:"title"`
 	Description string                   `json:"description"`

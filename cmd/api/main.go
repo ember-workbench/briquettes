@@ -22,6 +22,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
+	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 )
@@ -75,11 +76,12 @@ func run(ctx context.Context) error {
 	w := worker.New(temporalClient, coordination.TaskQueue, worker.Options{WorkerStopTimeout: shutdownTimeout})
 	service := &coordination.Service{Client: temporalClient, Config: cfg, Remote: remote}
 	coordination.Register(w, remote)
+	coordination.RegisterSandbox(w, remote, remote)
 	if err := w.Start(); err != nil {
 		return err
 	}
 	defer w.Stop()
-	handler, err := server.New(service, mcpserver.New(service))
+	handler, err := server.New(service, mcpserver.New(service, &sandboxes.Service{Runtime: remote, Resolver: service}))
 	if err != nil {
 		return err
 	}

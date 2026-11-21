@@ -26,6 +26,7 @@ const (
 	unavailableMessage      = "Coordination is unavailable."
 
 	bodyLimit       = 1024 * 1024
+	mcpBodyLimit    = 2 << 20
 	mcpPath         = "/mcp"
 	healthPath      = "/healthz"
 	apiPrefix       = "/api/"
@@ -73,7 +74,11 @@ func New(service Service, mcpHandler http.Handler) (http.Handler, error) {
 		if strings.HasPrefix(r.URL.Path, apiPrefix) && r.Header.Get(headerContentType) == "" && r.Body != nil {
 			r.Header.Set(headerContentType, jsonContentType)
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, bodyLimit)
+		limit := int64(bodyLimit)
+		if r.URL.Path == mcpPath {
+			limit = mcpBodyLimit
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	}), nil
 }

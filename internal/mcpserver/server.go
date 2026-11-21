@@ -10,6 +10,7 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -20,6 +21,7 @@ const (
 
 // Service is the application boundary consumed by the MCP transport.
 type Service interface {
+	RequestSandbox(context.Context, workitems.Attribution) (sandboxes.RequestResponse, error)
 	SendExpertMessage(context.Context, experts.Role, experts.MessageRequest, workitems.Attribution) (experts.MessageResponse, error)
 	GetExpertResponse(context.Context, experts.Role, experts.ResponseRequest, workitems.Attribution) (experts.Response, error)
 	FindWorkItems(context.Context) ([]workitems.WorkItem, error)
@@ -30,9 +32,10 @@ type Service interface {
 
 // New returns a stateless Streamable HTTP handler. Its caller owns the service
 // dependencies; no MCP session or caller-role authorization is introduced here.
-func New(service Service) http.Handler {
+func New(service Service, boxes *sandboxes.Service) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: implementationName, Version: implementationVersion}, nil)
 	registerTools(server, service)
+	registerSandboxTools(server, service, boxes)
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
 }
 
