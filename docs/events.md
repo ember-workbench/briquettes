@@ -8,7 +8,7 @@ expert responses. Expert answers do not implicitly mutate a work item.
 
 ## Sandbox outcome messages
 
-The foreman's `request_sandbox()` returns promptly while Temporal runs sandbox
+The foreman's `br_request_sandbox()` returns promptly while Temporal runs sandbox
 creation and repository clone. Briquettes records `ready` or `failed` first, then
 submits a short factual message into the existing owning foreman conversation.
 The message starts a new foreman turn, which chooses the next action. It is not
@@ -19,7 +19,7 @@ state. A proven-unaccepted/busy response permits a bounded retry using Temporal
 timers. An uncertain send or lost activity result does not trigger an automatic
 resend: message IDs are correlation, not a continuation deduplication guarantee.
 A notification failure leaves sandbox readiness intact and is logged separately;
-`get_work_item()` remains the recovery read. No new notification begins after
+`br_get_work_item()` remains the recovery read. No new notification begins after
 work-item completion, and active bounded operations settle before workflow closure.
 
 The notification operation can support other triggers later, but this increment

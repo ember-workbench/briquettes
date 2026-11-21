@@ -69,7 +69,7 @@
 **Interfaces:**
 
 - MCP's consumer interface exposes Task 1's two shared application methods, plus the existing four work-item operations.
-- Dedicated tool pairs are `send_triage_message`/`get_triage_response`, `send_research_message`/`get_research_response`, `send_spec_message`/`get_spec_response`, `send_implement_message`/`get_implement_response`, and `send_review_message`/`get_review_response`.
+- Dedicated tool pairs are `br_send_triage_message`/`br_get_triage_response`, `br_send_research_message`/`br_get_research_response`, `br_send_spec_message`/`br_get_spec_response`, `br_send_implement_message`/`br_get_implement_response`, and `br_send_review_message`/`br_get_review_response`.
 - Every send accepts only `message`; every read accepts only `response_id`. Each tool has a separate authored input schema, with the existing limits and `additionalProperties: false`.
 - Define the tool/role mapping once in the MCP package; registration uses shared handlers while each description explains that expert's purpose and the existing acceptance/polling semantics.
 

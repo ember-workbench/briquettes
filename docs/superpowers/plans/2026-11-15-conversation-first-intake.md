@@ -33,12 +33,12 @@ Both PRs remain drafts. Nothing is deployed.
 
 | Operation | Arguments | Result |
 | --- | --- | --- |
-| `create_work_item` | `title`, `description`, `repository` | `work_item_id` |
-| `find_work_items` | None | All retained `items` |
-| `get_work_item` | `work_item_id` | Current/retained ticket state |
-| `send_triage_message` | `message` | `response_id` |
-| `get_triage_response` | `response_id` | `status`, available free-form `response` |
-| `complete_work_item` | `work_item_id`, `summary` | Completed ticket state |
+| `br_create_work_item` | `title`, `description`, `repository` | `work_item_id` |
+| `br_find_work_items` | None | All retained `items` |
+| `br_get_work_item` | `work_item_id` | Current/retained ticket state |
+| `br_send_triage_message` | `message` | `response_id` |
+| `br_get_triage_response` | `response_id` | `status`, available free-form `response` |
+| `br_complete_work_item` | `work_item_id`, `summary` | Completed ticket state |
 
 Only the foreman receives these tools. Missing work-item state produces a
 validation error before expert dispatch; there is no automatic ticket creation.

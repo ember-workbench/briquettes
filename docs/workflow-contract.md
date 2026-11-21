@@ -8,27 +8,27 @@ domain models remain independent of generated transports.
 
 | Tool | Input | Output | Exposure |
 | --- | --- | --- | --- |
-| `create_work_item` | `title`, `description`, `repository` | `work_item_id` | Foreman |
-| `find_work_items` | None | All retained `items` | Foreman |
-| `get_work_item` | None | Current conversation's current/retained item | Foreman |
-| `send_triage_message` | `message` | `response_id` | Foreman |
-| `get_triage_response` | `response_id` | `status`, available `response` | Foreman |
-| `send_research_message` | `message` | `response_id` | Foreman |
-| `get_research_response` | `response_id` | `status`, available `response` | Foreman |
-| `send_spec_message` | `message` | `response_id` | Foreman |
-| `get_spec_response` | `response_id` | `status`, available `response` | Foreman |
-| `send_implement_message` | `message` | `response_id` | Foreman |
-| `get_implement_response` | `response_id` | `status`, available `response` | Foreman |
-| `send_review_message` | `message` | `response_id` | Foreman |
-| `get_review_response` | `response_id` | `status`, available `response` | Foreman |
-| `complete_work_item` | `summary` | Full completed item | Foreman |
-| `request_sandbox` | None | `status`, optional `error` | Foreman |
-| `get_sandbox` | None | `status`, optional `expires_at`, `error` | Experts |
-| `read_file` | `path`, optional `offset`, `limit` | Numbered `text`, optional `next_offset` | Experts |
-| `write_file` | `path`, `data_base64`, optional decimal `mode` | `bytes_written` | Experts |
-| `start_process` | `command` argv, optional `cwd`, `env` | `process_id`, `state`, optional `exit_code` | Experts |
-| `get_process` / `kill_process` | `process_id` | Process state, optional exit code | Experts |
-| `read_process_outputs` | `process_id`, optional stdout/stderr offsets | Base64 outputs, next offsets, `truncated` | Experts |
+| `br_create_work_item` | `title`, `description`, `repository` | `work_item_id` | Foreman |
+| `br_find_work_items` | None | All retained `items` | Foreman |
+| `br_get_work_item` | None | Current conversation's current/retained item | Foreman |
+| `br_send_triage_message` | `message` | `response_id` | Foreman |
+| `br_get_triage_response` | `response_id` | `status`, available `response` | Foreman |
+| `br_send_research_message` | `message` | `response_id` | Foreman |
+| `br_get_research_response` | `response_id` | `status`, available `response` | Foreman |
+| `br_send_spec_message` | `message` | `response_id` | Foreman |
+| `br_get_spec_response` | `response_id` | `status`, available `response` | Foreman |
+| `br_send_implement_message` | `message` | `response_id` | Foreman |
+| `br_get_implement_response` | `response_id` | `status`, available `response` | Foreman |
+| `br_send_review_message` | `message` | `response_id` | Foreman |
+| `br_get_review_response` | `response_id` | `status`, available `response` | Foreman |
+| `br_complete_work_item` | `summary` | Full completed item | Foreman |
+| `br_request_sandbox` | None | `status`, optional `error` | Foreman |
+| `br_get_sandbox` | None | `status`, optional `expires_at`, `error` | Experts |
+| `br_read_sandbox_file` | `path`, optional `offset`, `limit` | Numbered `text`, optional `next_offset` | Experts |
+| `br_write_sandbox_file` | `path`, `data_base64`, optional decimal `mode` | `bytes_written` | Experts |
+| `br_start_sandbox_process` | `command` argv, optional `cwd`, `env` | `process_id`, `state`, optional `exit_code` | Experts |
+| `br_get_sandbox_process` / `br_kill_sandbox_process` | `process_id` | Process state, optional exit code | Experts |
+| `br_read_sandbox_outputs` | `process_id`, optional stdout/stderr offsets | Base64 outputs, next offsets, `truncated` | Experts |
 
 No expert has work-item or peer-messaging tools. Experts receive the context the
 foreman chooses to send, without automatic ticket, repository, or result-schema
@@ -135,7 +135,7 @@ bounded to 16 KiB. No invocation budget or generic future lifecycle is imposed.
 ## Sandbox preparation and tools
 
 Repository configuration may contain `sandbox: {namespace, template}`. The
-binding and configured repository are frozen for the item. `request_sandbox()`
+binding and configured repository are frozen for the item. `br_request_sandbox()`
 requires its recorded foreman and an open item, and fails before I/O if no
 template is configured. It accepts no selection arguments and returns promptly.
 Its statuses are `preparing`, `ready`, and `failed`. Repeated requests observe
@@ -143,7 +143,7 @@ the same preparation, including failures, rather than replacing the sandbox.
 
 The optional public `sandbox` summary has `status`, optional `expires_at`, and
 optional bounded `error`. Raw sandbox/request/clone identifiers remain private.
-`get_sandbox` is an expert-scoped read; it can additionally report `expired` from
+`br_get_sandbox` is an expert-scoped read; it can additionally report `expired` from
 live state. Other expert operations require a ready unexpired sandbox and an
 open item. Every recorded expert on the item shares its files and processes.
 No process ownership registry or writer lock restricts their coordination.
@@ -166,3 +166,9 @@ states. No native provider fields are needed in agent calls.
 Git operations use the frozen repository remote. The initial demo publishes a
 non-base branch only; no PR or merge is part of this contract. Sandbox
 suspend/resume/delete/renewal and automatic replacement are not exposed.
+
+All Briquettes MCP tools use the `br_` prefix to coexist with kagent's built-in
+session tools and native sandbox MCP tools in ADK's flat tool registry. Briquettes
+resolves the work item's shared sandbox from the expert session; native kagent
+sandbox tools take an explicit sandbox ID. Deploy matching Briquettes tool names and
+kagent allowlists, then use fresh conversations after rollout.

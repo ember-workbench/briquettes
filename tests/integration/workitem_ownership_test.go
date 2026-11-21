@@ -36,43 +36,43 @@ func TestForemenReadAndCompleteOnlyTheirOwnWorkItems(t *testing.T) {
 	require.NoError(t, err)
 	defer second.Close()
 	var item workitems.WorkItem
-	require.Error(t, callTool(ctx, first, "get_work_item", map[string]any{}, &item))
-	require.Error(t, callTool(ctx, first, "complete_work_item", map[string]any{"summary": "Before creation"}, &item))
+	require.Error(t, callTool(ctx, first, "br_get_work_item", map[string]any{}, &item))
+	require.Error(t, callTool(ctx, first, "br_complete_work_item", map[string]any{"summary": "Before creation"}, &item))
 	var created struct {
 		ID string `json:"work_item_id"`
 	}
-	require.NoError(t, callTool(ctx, first, "create_work_item", map[string]any{"title": "First", "description": "First goal", "repository": "demo"}, &created))
+	require.NoError(t, callTool(ctx, first, "br_create_work_item", map[string]any{"title": "First", "description": "First goal", "repository": "demo"}, &created))
 	firstID := created.ID
-	require.NoError(t, callTool(ctx, second, "create_work_item", map[string]any{"title": "Second", "description": "Second goal", "repository": "demo"}, &created))
+	require.NoError(t, callTool(ctx, second, "br_create_work_item", map[string]any{"title": "Second", "description": "Second goal", "repository": "demo"}, &created))
 	secondID := created.ID
 	require.NotEqual(t, firstID, secondID)
-	require.NoError(t, callTool(ctx, first, "get_work_item", map[string]any{}, &item))
+	require.NoError(t, callTool(ctx, first, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, firstID, item.ID)
 	require.Equal(t, "First", item.Title)
 	require.Equal(t, foremanSession, item.Foreman.SessionID)
 	require.Equal(t, "demo", item.Repository.Name)
-	require.NoError(t, callTool(ctx, second, "get_work_item", map[string]any{}, &item))
+	require.NoError(t, callTool(ctx, second, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, secondID, item.ID)
 	require.Equal(t, "Second", item.Title)
 	var collection struct {
 		Items []workitems.WorkItem `json:"items"`
 	}
-	require.NoError(t, callTool(ctx, first, "find_work_items", map[string]any{}, &collection))
+	require.NoError(t, callTool(ctx, first, "br_find_work_items", map[string]any{}, &collection))
 	require.Len(t, collection.Items, 2)
-	require.Error(t, callTool(ctx, first, "get_work_item", map[string]any{"work_item_id": secondID}, &item))
-	require.Error(t, callTool(ctx, first, "complete_work_item", map[string]any{"work_item_id": secondID, "summary": "Close another item"}, &item))
-	require.NoError(t, callTool(ctx, first, "complete_work_item", map[string]any{"summary": "First goal satisfied"}, &item))
+	require.Error(t, callTool(ctx, first, "br_get_work_item", map[string]any{"work_item_id": secondID}, &item))
+	require.Error(t, callTool(ctx, first, "br_complete_work_item", map[string]any{"work_item_id": secondID, "summary": "Close another item"}, &item))
+	require.NoError(t, callTool(ctx, first, "br_complete_work_item", map[string]any{"summary": "First goal satisfied"}, &item))
 	require.Equal(t, firstID, item.ID)
 	require.Equal(t, "First", item.Title)
 	require.Equal(t, "completed", item.Status)
 	require.Equal(t, "First goal satisfied", item.Completion.Summary)
 	require.Equal(t, foremanSession, item.Completion.Caller.SessionID)
-	require.NoError(t, callTool(ctx, first, "get_work_item", map[string]any{}, &item))
+	require.NoError(t, callTool(ctx, first, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "completed", item.Status)
-	require.NoError(t, callTool(ctx, first, "complete_work_item", map[string]any{"summary": "First goal satisfied"}, &item))
-	require.Error(t, callTool(ctx, first, "complete_work_item", map[string]any{"summary": "Different summary"}, &item))
+	require.NoError(t, callTool(ctx, first, "br_complete_work_item", map[string]any{"summary": "First goal satisfied"}, &item))
+	require.Error(t, callTool(ctx, first, "br_complete_work_item", map[string]any{"summary": "Different summary"}, &item))
 	item = workitems.WorkItem{}
-	require.NoError(t, callTool(ctx, second, "get_work_item", map[string]any{}, &item))
+	require.NoError(t, callTool(ctx, second, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, secondID, item.ID)
 	require.Equal(t, "open", item.Status)
 	require.Nil(t, item.Completion)

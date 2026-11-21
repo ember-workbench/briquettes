@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,24 +94,24 @@ func TestMCPMessageToolsAndStrictSchemas(t *testing.T) {
 		require.Contains(t, string(b), `"additionalProperties":false`)
 	}
 	sort.Strings(names)
-	require.Equal(t, []string{"complete_work_item", "create_work_item", "find_work_items", "get_implement_response", "get_process", "get_research_response", "get_review_response", "get_sandbox", "get_spec_response", "get_triage_response", "get_work_item", "kill_process", "read_file", "read_process_outputs", "request_sandbox", "send_implement_message", "send_research_message", "send_review_message", "send_spec_message", "send_triage_message", "start_process", "write_file"}, names)
-	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "send_triage_message", Arguments: map[string]any{"message": "Question"}})
+	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_implement_response", "br_get_research_response", "br_get_review_response", "br_get_sandbox", "br_get_sandbox_process", "br_get_spec_response", "br_get_triage_response", "br_get_work_item", "br_kill_sandbox_process", "br_read_sandbox_file", "br_read_sandbox_outputs", "br_request_sandbox", "br_send_implement_message", "br_send_research_message", "br_send_review_message", "br_send_spec_message", "br_send_triage_message", "br_start_sandbox_process", "br_write_sandbox_file"}, names)
+	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_triage_message", Arguments: map[string]any{"message": "Question"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, 1, s.calls)
 	require.Equal(t, "uid", s.caller.ActorID)
 	require.Equal(t, "session-8ea51fb9-ef91-44f3-b27e-617266c69a5d", s.caller.ActorName)
-	response, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "get_triage_response", Arguments: map[string]any{"response_id": "response-1"}})
+	response, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_get_triage_response", Arguments: map[string]any{"response_id": "response-1"}})
 	require.NoError(t, err)
 	require.False(t, response.IsError)
 	body, err := json.Marshal(response.StructuredContent)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"status":"completed","response":"An ordinary answer"}`, string(body))
 	for _, args := range []map[string]any{{}, {"message": " "}, {"message": "hello", "request_id": "old"}} {
-		result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "send_triage_message", Arguments: args})
+		result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_triage_message", Arguments: args})
 		require.True(t, err != nil || result.IsError)
 	}
-	result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "find_work_items", Arguments: map[string]any{"repository": "demo"}})
+	result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "br_find_work_items", Arguments: map[string]any{"repository": "demo"}})
 	require.True(t, err != nil || result.IsError)
 	require.Equal(t, 2, s.calls)
 }
@@ -119,7 +120,7 @@ func TestMCPRequiredIdentityBeforeService(t *testing.T) {
 	for _, header := range []string{"", "Bearer broken", token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d"}}`)} {
 		s := &fakeService{}
 		ctx, c := session(t, s, header)
-		for _, call := range []*mcp.CallToolParams{{Name: "send_triage_message", Arguments: map[string]any{"message": "hello"}}, {Name: "get_triage_response", Arguments: map[string]any{"response_id": "response-1"}}, {Name: "create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "complete_work_item", Arguments: map[string]any{"summary": "Done"}}, {Name: "find_work_items", Arguments: map[string]any{}}, {Name: "get_work_item", Arguments: map[string]any{}}} {
+		for _, call := range []*mcp.CallToolParams{{Name: "br_send_triage_message", Arguments: map[string]any{"message": "hello"}}, {Name: "br_get_triage_response", Arguments: map[string]any{"response_id": "response-1"}}, {Name: "br_create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "br_complete_work_item", Arguments: map[string]any{"summary": "Done"}}, {Name: "br_find_work_items", Arguments: map[string]any{}}, {Name: "br_get_work_item", Arguments: map[string]any{}}} {
 			result, err := c.CallTool(ctx, call)
 			require.NoError(t, err)
 			require.True(t, result.IsError)
@@ -131,7 +132,7 @@ func TestMCPRequiredIdentityBeforeService(t *testing.T) {
 func TestMCPApplicationErrorsAreToolErrors(t *testing.T) {
 	s := &fakeService{err: workitems.ErrUnavailable}
 	ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
-	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "find_work_items", Arguments: map[string]any{}})
+	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_find_work_items", Arguments: map[string]any{}})
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 }
@@ -141,11 +142,11 @@ func TestDedicatedExpertToolRouting(t *testing.T) {
 		role       experts.Role
 		send, read string
 	}{
-		{"triage", "send_triage_message", "get_triage_response"},
-		{"researcher", "send_research_message", "get_research_response"},
-		{"spec", "send_spec_message", "get_spec_response"},
-		{"implement", "send_implement_message", "get_implement_response"},
-		{"review", "send_review_message", "get_review_response"},
+		{"triage", "br_send_triage_message", "br_get_triage_response"},
+		{"researcher", "br_send_research_message", "br_get_research_response"},
+		{"spec", "br_send_spec_message", "br_get_spec_response"},
+		{"implement", "br_send_implement_message", "br_get_implement_response"},
+		{"review", "br_send_review_message", "br_get_review_response"},
 	} {
 		t.Run(string(row.role), func(t *testing.T) {
 			s := &fakeService{}
@@ -184,8 +185,8 @@ func TestWorkItemToolsDoNotAcceptIDs(t *testing.T) {
 	s := &fakeService{item: workitems.WorkItem{ID: "item-1", Title: "Owned item", Status: "completed", Summary: "Done", Experts: map[string]workitems.ExpertSession{}}}
 	ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
 	for _, call := range []*mcp.CallToolParams{
-		{Name: "get_work_item", Arguments: map[string]any{}},
-		{Name: "complete_work_item", Arguments: map[string]any{"summary": "Done"}},
+		{Name: "br_get_work_item", Arguments: map[string]any{}},
+		{Name: "br_complete_work_item", Arguments: map[string]any{"summary": "Done"}},
 	} {
 		result, err := c.CallTool(ctx, call)
 		require.NoError(t, err)
@@ -198,8 +199,8 @@ func TestWorkItemToolsDoNotAcceptIDs(t *testing.T) {
 		require.Equal(t, "uid", s.caller.ActorID)
 	}
 	for _, call := range []*mcp.CallToolParams{
-		{Name: "get_work_item", Arguments: map[string]any{"work_item_id": "other-item"}},
-		{Name: "complete_work_item", Arguments: map[string]any{"work_item_id": "other-item", "summary": "Done"}},
+		{Name: "br_get_work_item", Arguments: map[string]any{"work_item_id": "other-item"}},
+		{Name: "br_complete_work_item", Arguments: map[string]any{"work_item_id": "other-item", "summary": "Done"}},
 	} {
 		result, err := c.CallTool(ctx, call)
 		require.True(t, err != nil || result.IsError)
@@ -217,14 +218,48 @@ func TestSandboxToolSchemasRejectInfrastructureSelectors(t *testing.T) {
 	s := &fakeService{}
 	ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
 	for name, args := range map[string]map[string]any{
-		"request_sandbox": {"repository": "demo"}, "get_sandbox": {"sandbox_id": "other"}, "read_file": {"path": "README.md", "sandbox_id": "other"}, "write_file": {"path": "README.md", "data_base64": "", "work_item_id": "other"}, "start_process": {"command": []string{"git"}, "sandbox_id": "other"}, "get_process": {"process_id": "p", "sandbox_id": "other"}, "read_process_outputs": {"process_id": "p", "stdout_offset": -1}, "kill_process": {"process_id": "p", "sandbox_id": "other"},
+		"br_request_sandbox": {"repository": "demo"}, "br_get_sandbox": {"sandbox_id": "other"}, "br_read_sandbox_file": {"path": "README.md", "sandbox_id": "other"}, "br_write_sandbox_file": {"path": "README.md", "data_base64": "", "work_item_id": "other"}, "br_start_sandbox_process": {"command": []string{"git"}, "sandbox_id": "other"}, "br_get_sandbox_process": {"process_id": "p", "sandbox_id": "other"}, "br_read_sandbox_outputs": {"process_id": "p", "stdout_offset": -1}, "br_kill_sandbox_process": {"process_id": "p", "sandbox_id": "other"},
 	} {
 		result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 		require.True(t, err != nil || result.IsError, name)
 	}
 	require.Zero(t, s.calls)
-	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "request_sandbox", Arguments: map[string]any{}})
+	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_request_sandbox", Arguments: map[string]any{}})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, 1, s.calls)
+}
+
+func TestMCPNamesDoNotCollideWithKagentTools(t *testing.T) {
+	// External contract: kagent v1.0.0 built-ins and core sandbox MCP tools
+	// must coexist with Briquettes tools in the flat ADK tool registry.
+	nativeTools := map[string]bool{
+		"read_file":              true,
+		"write_file":             true,
+		"edit_file":              true,
+		"list_files":             true,
+		"grep_file":              true,
+		"bash":                   true,
+		"ask_user":               true,
+		"list_sandbox_templates": true,
+		"create_sandbox":         true,
+		"list_sandboxes":         true,
+		"get_sandbox":            true,
+		"suspend_sandbox":        true,
+		"resume_sandbox":         true,
+		"delete_sandbox":         true,
+		"read_sandbox_file":      true,
+		"write_sandbox_file":     true,
+		"start_sandbox_process":  true,
+		"get_sandbox_process":    true,
+		"kill_sandbox_process":   true,
+		"read_sandbox_outputs":   true,
+	}
+	ctx, c := session(t, &fakeService{}, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
+	list, err := c.ListTools(ctx, nil)
+	require.NoError(t, err)
+	for _, tool := range list.Tools {
+		require.True(t, strings.HasPrefix(tool.Name, "br_"), "Briquettes MCP tool %q must use the br_ namespace", tool.Name)
+		require.False(t, nativeTools[tool.Name], "Briquettes MCP tool %q collides with a native kagent tool", tool.Name)
+	}
 }

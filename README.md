@@ -54,32 +54,34 @@ gateway first. Completion callbacks are not required by this first cut.
 
 ## Agent contract
 
+All Briquettes MCP tools use the `br_` prefix.
+
 | Tool | Foreman | Experts |
 | --- | --- | --- |
-| `create_work_item` | Yes | |
-| `find_work_items` | Yes | |
-| `get_work_item` | Yes | |
-| `send_triage_message` / `get_triage_response` | Yes | |
-| `send_research_message` / `get_research_response` | Yes | |
-| `send_spec_message` / `get_spec_response` | Yes | |
-| `send_implement_message` / `get_implement_response` | Yes | |
-| `send_review_message` / `get_review_response` | Yes | |
-| `complete_work_item` | Yes | |
-| `request_sandbox` | Yes | |
-| `get_sandbox` | | Yes |
-| `read_file` / `write_file` | | Yes |
-| `start_process` / `get_process` | | Yes |
-| `read_process_outputs` / `kill_process` | | Yes |
+| `br_create_work_item` | Yes | |
+| `br_find_work_items` | Yes | |
+| `br_get_work_item` | Yes | |
+| `br_send_triage_message` / `br_get_triage_response` | Yes | |
+| `br_send_research_message` / `br_get_research_response` | Yes | |
+| `br_send_spec_message` / `br_get_spec_response` | Yes | |
+| `br_send_implement_message` / `br_get_implement_response` | Yes | |
+| `br_send_review_message` / `br_get_review_response` | Yes | |
+| `br_complete_work_item` | Yes | |
+| `br_request_sandbox` | Yes | |
+| `br_get_sandbox` | | Yes |
+| `br_read_sandbox_file` / `br_write_sandbox_file` | | Yes |
+| `br_start_sandbox_process` / `br_get_sandbox_process` | | Yes |
+| `br_read_sandbox_outputs` / `br_kill_sandbox_process` | | Yes |
 
 Configure all five bindings under `experts` in
 [briquettes.yaml](config/briquettes.yaml): `triage`, `researcher`, `spec`, `implement`,
 and `review`. Each specifies its namespace and agent name. Briquettes freezes these
 bindings when creating an item.
 
-`get_work_item()` reads the current conversation's item without an ID.
-`complete_work_item(summary)` completes that same item and returns its full state.
+`br_get_work_item()` reads the current conversation's item without an ID.
+`br_complete_work_item(summary)` completes that same item and returns its full state.
 Briquettes checks the recorded foreman actor and session; another conversation's item
-cannot be completed. `find_work_items()` still lists all retained items, and REST
+cannot be completed. `br_find_work_items()` still lists all retained items, and REST
 reads still accept an item ID.
 
 One work item belongs to one foreman conversation. Creation attaches the
@@ -88,8 +90,8 @@ messaging fails until that work item exists. The repository is not automatically
 sent to experts; the foreman supplies the context each expert needs in the
 message.
 
-`send_triage_message(message)` returns `response_id` after acceptance and
-durable reference recording. `get_triage_response(response_id)` returns status
+`br_send_triage_message(message)` returns `response_id` after acceptance and
+durable reference recording. `br_get_triage_response(response_id)` returns status
 and the selected expert answer. Each expert has a separate continuing session;
 successive messages reuse it. All five tool pairs follow this send/read pattern.
 The foreman polls the matching read tool until the response resolves; responses
@@ -105,7 +107,7 @@ and pushing a branch. There is no mandatory stage order or writer lock, and
 this increment does not create PRs or merge changes. Session-specific
 integrations and credentials remain separate from sandbox capabilities.
 
-`request_sandbox()` returns preparation status promptly. Temporal runs creation
+`br_request_sandbox()` returns preparation status promptly. Temporal runs creation
 and clone, then Briquettes sends a ready or failed message into the original foreman
 conversation. Repeated requests observe the same outcome; failed preparation is
 not automatically replaced. Native expiration handles cleanup. Expert answers

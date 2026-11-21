@@ -139,7 +139,7 @@ func TestSharedSandboxMarkdownCoordinationAndFirstDispatchTools(t *testing.T) {
 	var created struct {
 		ID string `json:"work_item_id"`
 	}
-	require.NoError(t, callTool(ctx, foreman, "create_work_item", map[string]any{"title": "Document", "description": "Write a small spec and push a branch", "repository": "demo"}, &created))
+	require.NoError(t, callTool(ctx, foreman, "br_create_work_item", map[string]any{"title": "Document", "description": "Write a small spec and push a branch", "repository": "demo"}, &created))
 	cfg.Repositories["demo"].Sandbox.Template = "changed-after-creation"
 	ready := make(chan struct{}, 1)
 	agent.onSend = func(_ context.Context, r *a2a.SendMessageRequest) error {
@@ -159,11 +159,11 @@ func TestSharedSandboxMarkdownCoordinationAndFirstDispatchTools(t *testing.T) {
 		}
 		defer expert.Close()
 		var written sandboxes.Written
-		return callTool(ctx, expert, "write_file", map[string]any{"path": "SPEC.md", "data_base64": base64.StdEncoding.EncodeToString([]byte("# Proposal\n"))}, &written)
+		return callTool(ctx, expert, "br_write_sandbox_file", map[string]any{"path": "SPEC.md", "data_base64": base64.StdEncoding.EncodeToString([]byte("# Proposal\n"))}, &written)
 	}
 	var requested sandboxes.RequestResponse
 	requestCtx, cancelRequest := context.WithCancel(ctx)
-	require.NoError(t, callTool(requestCtx, foreman, "request_sandbox", map[string]any{}, &requested))
+	require.NoError(t, callTool(requestCtx, foreman, "br_request_sandbox", map[string]any{}, &requested))
 	cancelRequest()
 	select {
 	case <-ready:
@@ -171,23 +171,23 @@ func TestSharedSandboxMarkdownCoordinationAndFirstDispatchTools(t *testing.T) {
 		t.Fatal("sandbox notice not received")
 	}
 	var sent experts.MessageResponse
-	require.NoError(t, callTool(ctx, foreman, "send_spec_message", map[string]any{"message": "Write a proposal"}, &sent))
-	require.NoError(t, callTool(ctx, foreman, "send_review_message", map[string]any{"message": "Review the proposal in the sandbox"}, &sent))
+	require.NoError(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Write a proposal"}, &sent))
+	require.NoError(t, callTool(ctx, foreman, "br_send_review_message", map[string]any{"message": "Review the proposal in the sandbox"}, &sent))
 	var item workitems.WorkItem
-	require.NoError(t, callTool(ctx, foreman, "get_work_item", map[string]any{}, &item))
+	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "ready", item.Sandbox.Status)
 	reviewer, err := connectMCP(ctx, app.URL+"/mcp", item.Experts["review"].SessionID)
 	require.NoError(t, err)
 	defer reviewer.Close()
 	var page sandboxes.FilePage
-	require.NoError(t, callTool(ctx, reviewer, "read_file", map[string]any{"path": "SPEC.md"}, &page))
+	require.NoError(t, callTool(ctx, reviewer, "br_read_sandbox_file", map[string]any{"path": "SPEC.md"}, &page))
 	require.Equal(t, "1\t# Proposal\n", page.Text)
 	var largeWrite sandboxes.Written
-	require.NoError(t, callTool(ctx, reviewer, "write_file", map[string]any{"path": "large.md", "data_base64": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 1<<20)))}, &largeWrite))
+	require.NoError(t, callTool(ctx, reviewer, "br_write_sandbox_file", map[string]any{"path": "large.md", "data_base64": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 1<<20)))}, &largeWrite))
 	require.Equal(t, int64(1048576), largeWrite.BytesWritten)
 	var process sandboxes.Process
 	for _, argv := range [][]string{{"git", "switch", "-c", "docs/proposal"}, {"git", "add", "SPEC.md"}, {"git", "commit", "-m", "docs: add proposal"}, {"git", "push", "origin", "HEAD"}} {
-		require.NoError(t, callTool(ctx, reviewer, "start_process", map[string]any{"command": argv}, &process))
+		require.NoError(t, callTool(ctx, reviewer, "br_start_sandbox_process", map[string]any{"command": argv}, &process))
 	}
 	guest.mu.Lock()
 	require.Len(t, guest.creates, 1)
@@ -202,31 +202,31 @@ func TestSharedSandboxMarkdownCoordinationAndFirstDispatchTools(t *testing.T) {
 	other, err := connectMCP(ctx, app.URL+"/mcp", "41924c9a-005f-46dc-a3a0-5b556bba721d")
 	require.NoError(t, err)
 	defer other.Close()
-	require.NoError(t, callTool(ctx, other, "create_work_item", map[string]any{"title": "Other", "description": "Independent sandbox", "repository": "demo"}, &created))
-	require.NoError(t, callTool(ctx, other, "request_sandbox", map[string]any{}, &requested))
+	require.NoError(t, callTool(ctx, other, "br_create_work_item", map[string]any{"title": "Other", "description": "Independent sandbox", "repository": "demo"}, &created))
+	require.NoError(t, callTool(ctx, other, "br_request_sandbox", map[string]any{}, &requested))
 	select {
 	case <-ready:
 	case <-ctx.Done():
 		t.Fatal("second sandbox notice not received")
 	}
-	require.NoError(t, callTool(ctx, other, "send_spec_message", map[string]any{"message": "Other proposal"}, &sent))
+	require.NoError(t, callTool(ctx, other, "br_send_spec_message", map[string]any{"message": "Other proposal"}, &sent))
 	var otherItem workitems.WorkItem
-	require.NoError(t, callTool(ctx, other, "get_work_item", map[string]any{}, &otherItem))
+	require.NoError(t, callTool(ctx, other, "br_get_work_item", map[string]any{}, &otherItem))
 	otherSpec, err := connectMCP(ctx, app.URL+"/mcp", otherItem.Experts["spec"].SessionID)
 	require.NoError(t, err)
 	defer otherSpec.Close()
 	var written sandboxes.Written
-	require.NoError(t, callTool(ctx, otherSpec, "write_file", map[string]any{"path": "SPEC.md", "data_base64": base64.StdEncoding.EncodeToString([]byte("# Other\n"))}, &written))
-	require.NoError(t, callTool(ctx, reviewer, "read_file", map[string]any{"path": "SPEC.md"}, &page))
+	require.NoError(t, callTool(ctx, otherSpec, "br_write_sandbox_file", map[string]any{"path": "SPEC.md", "data_base64": base64.StdEncoding.EncodeToString([]byte("# Other\n"))}, &written))
+	require.NoError(t, callTool(ctx, reviewer, "br_read_sandbox_file", map[string]any{"path": "SPEC.md"}, &page))
 	require.Equal(t, "1\t# Proposal\n", page.Text)
 	for _, expert := range []*mcp.ClientSession{reviewer, otherSpec} {
-		require.NoError(t, callTool(ctx, expert, "get_process", map[string]any{"process_id": "same-process"}, &process))
+		require.NoError(t, callTool(ctx, expert, "br_get_sandbox_process", map[string]any{"process_id": "same-process"}, &process))
 	}
 	guest.mu.Lock()
 	require.Len(t, guest.processReads, 2)
 	require.NotEqual(t, guest.processReads[0], guest.processReads[1])
 	guest.mu.Unlock()
-	require.NoError(t, callTool(ctx, other, "complete_work_item", map[string]any{"summary": "Other done"}, &otherItem))
-	require.NoError(t, callTool(ctx, foreman, "complete_work_item", map[string]any{"summary": "Branch prepared"}, &item))
-	require.Error(t, callTool(ctx, reviewer, "read_file", map[string]any{"path": "SPEC.md"}, &page))
+	require.NoError(t, callTool(ctx, other, "br_complete_work_item", map[string]any{"summary": "Other done"}, &otherItem))
+	require.NoError(t, callTool(ctx, foreman, "br_complete_work_item", map[string]any{"summary": "Branch prepared"}, &item))
+	require.Error(t, callTool(ctx, reviewer, "br_read_sandbox_file", map[string]any{"path": "SPEC.md"}, &page))
 }

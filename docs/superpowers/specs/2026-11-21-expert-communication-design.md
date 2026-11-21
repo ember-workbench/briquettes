@@ -53,11 +53,11 @@ Briquettes work-item or peer-messaging tools.
 
 | Expert | Send tool | Read tool |
 | --- | --- | --- |
-| Triage | `send_triage_message` | `get_triage_response` |
-| Researcher | `send_research_message` | `get_research_response` |
-| Spec | `send_spec_message` | `get_spec_response` |
-| Implement | `send_implement_message` | `get_implement_response` |
-| Review | `send_review_message` | `get_review_response` |
+| Triage | `br_send_triage_message` | `br_get_triage_response` |
+| Researcher | `br_send_research_message` | `br_get_research_response` |
+| Spec | `br_send_spec_message` | `br_get_spec_response` |
+| Implement | `br_send_implement_message` | `br_get_implement_response` |
+| Review | `br_send_review_message` | `br_get_review_response` |
 
 Send accepts `message` and returns `response_id` after acceptance and durable
 recording. Read accepts `response_id` and returns normalized `status` and the

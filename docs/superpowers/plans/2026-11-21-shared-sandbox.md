@@ -12,8 +12,8 @@
 
 ## Global Constraints
 
-- Use **sandbox** consistently. One on-demand sandbox per work item; no creation on `create_work_item`.
-- `request_sandbox()` accepts no arguments; repository configuration freezes `sandbox.namespace` and `sandbox.template` at work-item creation.
+- Use **sandbox** consistently. One on-demand sandbox per work item; no creation on `br_create_work_item`.
+- `br_request_sandbox()` accepts no arguments; repository configuration freezes `sandbox.namespace` and `sandbox.template` at work-item creation.
 - All recorded experts may share the sandbox concurrently. No writer locks, role permission matrix, process ownership registry, or environment selectors.
 - No raw work-item/sandbox IDs in expert sandbox inputs. Process handles and output offsets remain explicit.
 - Clone runs inside the sandbox at `/data/workspace/repository`. All relative expert paths and default command working directories resolve there.
@@ -49,7 +49,7 @@
 
 ### Task 1: Define the sandbox contract and frozen configuration
 
-**Interfaces:** `config.SandboxTemplateRef{Namespace, Template string}`; `RepositoryConfig.Sandbox *SandboxTemplateRef`; `WorkItemInput.SandboxTemplate *config.SandboxTemplateRef`. Add `workitems.WorkItem.Sandbox *workitems.Sandbox`, where `Sandbox` contains `Status string`, optional `ExpiresAt *time.Time`, and optional bounded `Error string`. Sandbox state constants live in `internal/sandboxes`; workitems stores the projection without importing that package, avoiding a service/model import cycle. `sandboxes.RequestResponse` has `Status` and optional `Error`. State values are `preparing`, `ready`, `failed`; absence means never requested. Live `get_sandbox` may additionally report `expired` without background state mirroring.
+**Interfaces:** `config.SandboxTemplateRef{Namespace, Template string}`; `RepositoryConfig.Sandbox *SandboxTemplateRef`; `WorkItemInput.SandboxTemplate *config.SandboxTemplateRef`. Add `workitems.WorkItem.Sandbox *workitems.Sandbox`, where `Sandbox` contains `Status string`, optional `ExpiresAt *time.Time`, and optional bounded `Error string`. Sandbox state constants live in `internal/sandboxes`; workitems stores the projection without importing that package, avoiding a service/model import cycle. `sandboxes.RequestResponse` has `Status` and optional `Error`. State values are `preparing`, `ready`, `failed`; absence means never requested. Live `br_get_sandbox` may additionally report `expired` without background state mirroring.
 
 - [x] Add failing config tests for a valid template pair, omitted binding, partial/invalid bindings, unknown fields, and a frozen binding unaffected by later config edits. Preserve conversation-only repository use.
 - [x] Run `go test ./internal/config ./internal/coordination` and observe the new contract tests fail.
@@ -90,7 +90,7 @@
 - [x] Add resolver tests for two experts sharing one sandbox, unrelated/absent/ambiguous session membership, closed item, preparing/failed sandbox, and rebuilt application objects using the same Temporal state. Add the first-message regression: an expert tool call during message dispatch resolves the already-recorded session.
 - [x] Add sandbox service tests for live expiration, default checkout paths, argv/env preservation, bounded files/output, offset continuation, and identical native process handles in two sandboxes. Assert failure paths do no guest I/O. Starting/killing processes uses the resolved sandbox, without a per-expert process ownership registry.
 - [x] Run `go test ./internal/sandboxes ./internal/coordination` and observe failures before implementing routing and the application service.
-- [x] Add the eight authored schemas and handlers: foreman `request_sandbox`; expert `get_sandbox`, `read_file`, `write_file`, `start_process`, `get_process`, `read_process_outputs`, `kill_process`. `get_sandbox` resolves recorded expert membership even while preparing/failed; guest operations require readiness and an unexpired live sandbox.
+- [x] Add the eight authored schemas and handlers: foreman `br_request_sandbox`; expert `br_get_sandbox`, `br_read_sandbox_file`, `br_write_sandbox_file`, `br_start_sandbox_process`, `br_get_sandbox_process`, `br_read_sandbox_outputs`, `br_kill_sandbox_process`. `br_get_sandbox` resolves recorded expert membership even while preparing/failed; guest operations require readiness and an unexpired live sandbox.
 - [x] Add MCP contract tests for strict argument-free request/status tools, rejection of raw item/sandbox IDs, generated outputs, missing caller identity, domain limits, and correct file/process error translation. Text file reads return numbered pages; unsupported image/binary content is explicit rather than silently decoded.
 - [x] Build dependencies in `cmd/api/main.go`, preserving connection ownership and shutdown. Ensure no expert guest tool starts a sandbox implicitly.
 - [x] Run `go test ./internal/sandboxes ./internal/coordination ./internal/mcpserver ./cmd/api` and confirm success. Commit as `feat(mcp): expose shared sandbox file and process tools`.
@@ -114,7 +114,7 @@
 - [x] Follow homelab AGENTS.md: preserve unrelated files, fetch and branch from updated main using `feat/shared-sandbox`. Do not run cluster commands or inspect secrets.
 - [x] Configure the release-matching verified digest under `config.sandboxes.guestImage` in the kagent release and use it as template tools image. Set non-secret Git author identity in template env. Keep existing native default TTL and worker selection.
 - [x] Change homelab Briquettes's configured repository to the demo Git-proxy URL and add its sandbox template binding. Add egress for the existing gateway origin with no injected GitHub credentials or special Actor grant required for the permissive Git route. Reuse the existing gateway policy if its resource scope is appropriate; otherwise create the sandbox-specific policy file above.
-- [x] Bind `request_sandbox` only to the foreman and the seven guest/status tools to each expert, using the existing Briquettes RemoteMCPServer. Copy the six canonical prompts with exact source-revision annotations. Do not expose native kagent owner credentials/tools directly to experts.
+- [x] Bind `br_request_sandbox` only to the foreman and the seven guest/status tools to each expert, using the existing Briquettes RemoteMCPServer. Copy the six canonical prompts with exact source-revision annotations. Do not expose native kagent owner credentials/tools directly to experts.
 - [x] Run `kustomize build apps/base/briquettes` in homelab and its applicable local schema checks. Verify rendered template refs, guest digest, tool allowlists, prompt provenance, Git author configuration and egress origin. Keep preparation-versus-deployment reporting explicit.
 - [x] Write an opt-in acceptance procedure in the existing development guide: after separately authorized deployment, request a Markdown contribution via foreman, observe sandbox readiness, let useful experts coordinate and inspect their resulting diff, push a new semantic branch, and report its name/commit. No PR/merge. Verify the initial image/permissions and credential-free proxy clone/push as part of this live run, not as assumed results.
 - [x] Obtain the selected execution workflow's final independent review, address findings, and rerun only affected checks. Commit homelab changes as `feat(briquettes): configure shared demo sandbox`. Do not deploy or run live tests without the required cluster permission.

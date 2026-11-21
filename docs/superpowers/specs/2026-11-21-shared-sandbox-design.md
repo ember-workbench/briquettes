@@ -13,7 +13,7 @@ order; there is no mandatory spec/implement/review pipeline.
 
 Call the environment a **sandbox** consistently. A work item is created first.
 Its repository configuration selects the sandbox template, but creation remains
-on demand through the foreman's argument-free `request_sandbox()` tool. Briquettes
+on demand through the foreman's argument-free `br_request_sandbox()` tool. Briquettes
 creates the sandbox and clones the configured repository inside it. The request
 returns promptly; Briquettes later sends a readiness or failure message into the
 existing foreman conversation.
@@ -70,23 +70,24 @@ Keep concrete endpoint and image values in their owning manifests.
 
 ## Tool contract
 
-The foreman receives `request_sandbox()` in addition to its existing tools.
+The foreman receives `br_request_sandbox()` in addition to its existing tools.
 It returns `status: preparing|ready|failed`, plus a bounded `error` for a failed
 request. Calling it repeatedly observes the same preparation; it never creates
 another sandbox or automatically reruns a failed/uncertain clone.
 
 All five experts receive these tools, scoped automatically to their item's
-sandbox:
+sandbox. The `br_` prefix distinguishes Briquettes's tools from both kagent's
+built-in session tools and native sandbox MCP tools:
 
 | Tool | Arguments and behavior |
 | --- | --- |
-| `get_sandbox` | No arguments; preparation status, expiration and bounded failure; observe live expiration when ready |
-| `read_file` | `path`, optional `offset`/`limit`; numbered text pages |
-| `write_file` | `path`, `data_base64`, optional decimal `mode`; replace file |
-| `start_process` | `command` argv array, optional `cwd` and `env`; returns `process_id` immediately |
-| `get_process` | `process_id`; state and exit code when exited |
-| `read_process_outputs` | `process_id`, optional stdout/stderr offsets; available base64 output and continuation offsets |
-| `kill_process` | `process_id`; kill within the item's shared sandbox |
+| `br_get_sandbox` | No arguments; preparation status, expiration and bounded failure; observe live expiration when ready |
+| `br_read_sandbox_file` | `path`, optional `offset`/`limit`; numbered text pages |
+| `br_write_sandbox_file` | `path`, `data_base64`, optional decimal `mode`; replace file |
+| `br_start_sandbox_process` | `command` argv array, optional `cwd` and `env`; returns `process_id` immediately |
+| `br_get_sandbox_process` | `process_id`; state and exit code when exited |
+| `br_read_sandbox_outputs` | `process_id`, optional stdout/stderr offsets; available base64 output and continuation offsets |
+| `br_kill_sandbox_process` | `process_id`; kill within the item's shared sandbox |
 
 No process ownership/permission registry is added. A process handle is scoped by
 the resolved sandbox; knowing a handle for another sandbox grants no access.
@@ -151,7 +152,7 @@ Retry a send only when kagent's structured error proves it was not accepted
 (including the supported busy case); use Temporal timers, not a local queue.
 An ambiguous send or lost activity completion must not cause an automatic
 duplicate turn. Retain delivery failure/uncertainty separately from sandbox
-readiness, log it, and let `get_work_item()` remain the recovery read. No general
+readiness, log it, and let `br_get_work_item()` remain the recovery read. No general
 notification reconciliation service is added. Message IDs alone do not provide
 continuation-send deduplication.
 

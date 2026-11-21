@@ -13,21 +13,21 @@ import (
 )
 
 const (
-	toolSendTriageMessage    = "send_triage_message"
-	toolGetTriageResponse    = "get_triage_response"
-	toolSendResearchMessage  = "send_research_message"
-	toolGetResearchResponse  = "get_research_response"
-	toolSendSpecMessage      = "send_spec_message"
-	toolGetSpecResponse      = "get_spec_response"
-	toolSendImplementMessage = "send_implement_message"
-	toolGetImplementResponse = "get_implement_response"
-	toolSendReviewMessage    = "send_review_message"
-	toolGetReviewResponse    = "get_review_response"
+	toolSendTriageMessage    = "br_send_triage_message"
+	toolGetTriageResponse    = "br_get_triage_response"
+	toolSendResearchMessage  = "br_send_research_message"
+	toolGetResearchResponse  = "br_get_research_response"
+	toolSendSpecMessage      = "br_send_spec_message"
+	toolGetSpecResponse      = "br_get_spec_response"
+	toolSendImplementMessage = "br_send_implement_message"
+	toolGetImplementResponse = "br_get_implement_response"
+	toolSendReviewMessage    = "br_send_review_message"
+	toolGetReviewResponse    = "br_get_review_response"
 
-	toolFindWorkItems    = "find_work_items"
-	toolGetWorkItem      = "get_work_item"
-	toolCreateWorkItem   = "create_work_item"
-	toolCompleteWorkItem = "complete_work_item"
+	toolFindWorkItems    = "br_find_work_items"
+	toolGetWorkItem      = "br_get_work_item"
+	toolCreateWorkItem   = "br_create_work_item"
+	toolCompleteWorkItem = "br_complete_work_item"
 )
 
 type empty struct{}

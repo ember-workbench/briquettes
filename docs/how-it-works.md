@@ -99,8 +99,8 @@ Briquettes records only its tool operations and associated references. See
 
 Repository configuration optionally selects a sandbox template. Its binding is
 frozen privately when the work item is created. Creating an item never creates
-a sandbox. The foreman's argument-free `request_sandbox` Update records
-preparation and returns while a workflow coroutine creates the sandbox, starts
+a sandbox. The foreman's argument-free `br_request_sandbox` tool submits the
+`request_sandbox` Update, which records preparation and returns while a workflow coroutine creates the sandbox, starts
 Git clone inside it, and observes that process to completion. Public work-item
 state exposes only status, expiration and bounded failure; provider references
 remain private Temporal state.

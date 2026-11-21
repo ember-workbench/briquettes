@@ -10,14 +10,14 @@ import (
 )
 
 const (
-	toolRequestSandbox     = "request_sandbox"
-	toolGetSandbox         = "get_sandbox"
-	toolReadFile           = "read_file"
-	toolWriteFile          = "write_file"
-	toolStartProcess       = "start_process"
-	toolGetProcess         = "get_process"
-	toolReadProcessOutputs = "read_process_outputs"
-	toolKillProcess        = "kill_process"
+	toolRequestSandbox     = "br_request_sandbox"
+	toolGetSandbox         = "br_get_sandbox"
+	toolReadFile           = "br_read_sandbox_file"
+	toolWriteFile          = "br_write_sandbox_file"
+	toolStartProcess       = "br_start_sandbox_process"
+	toolGetProcess         = "br_get_sandbox_process"
+	toolReadProcessOutputs = "br_read_sandbox_outputs"
+	toolKillProcess        = "br_kill_sandbox_process"
 )
 
 func registerSandboxTools(server *mcp.Server, service Service, boxes *sandboxes.Service) {
@@ -29,8 +29,8 @@ func registerSandboxTools(server *mcp.Server, service Service, boxes *sandboxes.
 	})
 	addTool(server, &mcp.Tool{Name: toolReadFile, Description: "Read a text file in the shared sandbox as numbered lines. Relative paths start at the repository checkout. Use next_offset to continue. Binary and image reads are unsupported.", InputSchema: toolSchema(toolReadFile)}, boxes.ReadFile)
 	addTool(server, &mcp.Tool{Name: toolWriteFile, Description: "Replace a shared sandbox file with base64 content, up to 1 MiB decoded. Relative paths start at the repository checkout. A failed write may leave partial content.", InputSchema: toolSchema(toolWriteFile)}, boxes.WriteFile)
-	addTool(server, &mcp.Tool{Name: toolStartProcess, Description: "Start one command in the shared sandbox using an executable and argument array. Use bash -c explicitly for shell syntax. Defaults to the repository directory. Returns process_id immediately; use get_process and read_process_outputs. An uncertain response may mean the command started; do not blindly repeat it.", InputSchema: toolSchema(toolStartProcess)}, boxes.StartProcess)
+	addTool(server, &mcp.Tool{Name: toolStartProcess, Description: "Start one command in the shared sandbox using an executable and argument array. Use bash -c explicitly for shell syntax. Defaults to the repository directory. Returns process_id immediately; use br_get_sandbox_process and br_read_sandbox_outputs. An uncertain response may mean the command started; do not blindly repeat it.", InputSchema: toolSchema(toolStartProcess)}, boxes.StartProcess)
 	addTool(server, &mcp.Tool{Name: toolGetProcess, Description: "Inspect a process in your shared sandbox. exit_code is present only once it exits. Handles are lost when the guest restarts.", InputSchema: toolSchema(toolGetProcess)}, boxes.GetProcess)
 	addTool(server, &mcp.Tool{Name: toolReadProcessOutputs, Description: "Read currently available stdout/stderr as base64, up to 1 MiB combined. Pass the returned byte offsets to continue. This does not wait for completion.", InputSchema: toolSchema(toolReadProcessOutputs)}, boxes.ReadOutputs)
-	addTool(server, &mcp.Tool{Name: toolKillProcess, Description: "Send a kill request to a process in the shared sandbox. Use get_process to observe exit.", InputSchema: toolSchema(toolKillProcess)}, boxes.KillProcess)
+	addTool(server, &mcp.Tool{Name: toolKillProcess, Description: "Send a kill request to a process in the shared sandbox. Use br_get_sandbox_process to observe exit.", InputSchema: toolSchema(toolKillProcess)}, boxes.KillProcess)
 }
