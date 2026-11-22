@@ -5,6 +5,8 @@ import (
 	"context"
 	"log/slog"
 
+	"go.temporal.io/sdk/temporal"
+
 	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/logging"
@@ -20,16 +22,41 @@ type Remote interface {
 }
 
 // Activities performs dispatch I/O outside deterministic workflow execution.
-type Activities struct{ Remote Remote }
+type Activities struct {
+	Remote   Remote
+	Webhooks *kagent.ResponseWebhooks
+}
 
 // Send dispatches once. Temporal records accepted task/session references so
 // workflow replay does not resend a successfully recorded activity.
 func (a *Activities) Send(ctx context.Context, r kagent.SendRequest) (kagent.TaskRef, error) {
 	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, r.WorkItemID), slog.String("message_id", r.MessageID))
-	return a.Remote.Send(ctx, r)
+	if a.Webhooks != nil {
+		r.ResponseWebhookURL = a.Webhooks.URL(r.WorkItemID, r.MessageID)
+	}
+	ref, err := a.Remote.Send(ctx, r)
+	switch {
+	case kagent.DispatchBusy(err):
+		return ref, temporal.NewNonRetryableApplicationError("expert conversation could not accept the request", conversationNotAccepted, err)
+	case kagent.DispatchRejected(err):
+		return ref, temporal.NewNonRetryableApplicationError("expert request rejected", expertDispatchRejected, err)
+	default:
+		return ref, err
+	}
 }
 
 // CreateExpertSession establishes an expert conversation before it can call scoped tools.
 func (a *Activities) CreateExpertSession(ctx context.Context, target config.AgentRef, requestID string) (string, error) {
 	return a.Remote.CreateExpertSession(ctx, target, requestID)
+}
+
+// DeliverResponseNotice opens a foreman turn with a stable message ID.
+// Retryable dispatch failures leave delivery pending in Temporal.
+func (a *Activities) DeliverResponseNotice(ctx context.Context, r kagent.ConversationNotice) (kagent.TaskRef, error) {
+	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, r.WorkItemID), slog.String("session_id", r.SessionID))
+	ref, err := a.Remote.NotifyConversation(ctx, r)
+	if err != nil && !kagent.NoticeRetryable(err) {
+		return ref, temporal.NewNonRetryableApplicationError("response notice could not be sent", responseNoticeRejected, err)
+	}
+	return ref, err
 }

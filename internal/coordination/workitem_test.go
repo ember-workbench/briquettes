@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/ember-workbench/briquettes/internal/config"
@@ -53,13 +54,13 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
 		require.NoError(t, first.err)
-		require.Equal(t, experts.MessageResponse{ResponseID: "task-1"}, first.value)
+		require.Equal(t, experts.MessageResponse{ResponseID: "message-1"}, first.value)
 		v, err := env.QueryWorkflow("work_item")
 		require.NoError(t, err)
 		var item workitems.WorkItem
 		require.NoError(t, v.Get(&item))
 		require.Equal(t, "triage-session", item.Experts["triage"].SessionID)
-		require.Equal(t, "task-1", item.Experts["triage"].Tasks[0].TaskID)
+		require.Equal(t, "message-1", item.Experts["triage"].Requests[0].ResponseID)
 		env.UpdateWorkflow("send_expert_message", "two", &second, experts.Triage, experts.MessageRequest{Message: "Follow up"}, caller(), "message-2")
 	}, 2*time.Second)
 	env.RegisterDelayedCallback(func() {
@@ -76,7 +77,7 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 	require.Equal(t, "Follow up", requests[1].Message)
 	var item workitems.WorkItem
 	require.NoError(t, env.GetWorkflowResult(&item))
-	require.Len(t, item.Experts["triage"].Tasks, 2)
+	require.Len(t, item.Experts["triage"].Requests, 2)
 	require.Equal(t, "completed", item.Status)
 	require.Equal(t, "Finished", item.Completion.Summary)
 }
@@ -97,11 +98,16 @@ func TestWorkItemRejectsInvalidCompletion(t *testing.T) {
 	require.Error(t, bad.err)
 }
 
-func TestOverlappingSendsReuseFirstAcceptedSession(t *testing.T) {
+func TestQueuedRequestsReturnBeforeDispatchAndReuseSession(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
 	registerExpertCreation(env)
 	env.RegisterActivityWithOptions(func(context.Context, kagent.SendRequest) (kagent.TaskRef, error) { return kagent.TaskRef{}, nil }, activity.RegisterOptions{Name: "Send"})
+	var notice kagent.ConversationNotice
+	env.RegisterActivityWithOptions(func(_ context.Context, r kagent.ConversationNotice) (kagent.TaskRef, error) {
+		notice = r
+		return kagent.TaskRef{TaskID: "notice-task", SessionID: r.SessionID}, nil
+	}, activity.RegisterOptions{Name: "DeliverResponseNotice"})
 	env.OnActivity("Send", mock.Anything, mock.MatchedBy(func(r kagent.SendRequest) bool { return r.SessionID == "triage-session" && r.Message == "First" })).After(2*time.Second).Return(kagent.TaskRef{TaskID: "task-1", SessionID: "triage-session"}, nil).Once()
 	env.OnActivity("Send", mock.Anything, mock.MatchedBy(func(r kagent.SendRequest) bool { return r.SessionID == "triage-session" && r.Message == "Second" })).Return(kagent.TaskRef{}, fmt.Errorf("session busy")).Once()
 	var first, second, done updateResult
@@ -109,6 +115,13 @@ func TestOverlappingSendsReuseFirstAcceptedSession(t *testing.T) {
 		env.UpdateWorkflow("send_expert_message", "first", &first, experts.Triage, experts.MessageRequest{Message: "First"}, caller(), "one")
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
+		require.Equal(t, experts.MessageResponse{ResponseID: "one"}, first.value)
+		value, err := env.QueryWorkflow("expert_response", experts.Triage, "one")
+		require.NoError(t, err)
+		var response expertResponse
+		require.NoError(t, value.Get(&response))
+		require.Equal(t, "pending", response.Status)
+		require.Empty(t, response.Ref.TaskID)
 		env.UpdateWorkflow("send_expert_message", "second", &second, experts.Triage, experts.MessageRequest{Message: "Second"}, caller(), "two")
 	}, 1500*time.Millisecond)
 	env.RegisterDelayedCallback(func() {
@@ -117,10 +130,18 @@ func TestOverlappingSendsReuseFirstAcceptedSession(t *testing.T) {
 	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Triage: {Namespace: "briquettes", Name: "triage"}}})
 	require.NoError(t, env.GetWorkflowError())
 	require.NoError(t, first.err)
-	require.Error(t, second.err)
+	require.NoError(t, second.err)
+	require.Equal(t, experts.MessageResponse{ResponseID: "two"}, second.value)
+	require.Contains(t, notice.Message, `response_id "two" could not be confirmed`)
+	require.NotContains(t, notice.Message, "session busy")
+	value, err := env.QueryWorkflow("expert_response", experts.Triage, "two")
+	require.NoError(t, err)
+	var response expertResponse
+	require.NoError(t, value.Get(&response))
+	require.Equal(t, "dispatch_unconfirmed", response.Status)
 	var item workitems.WorkItem
 	require.NoError(t, env.GetWorkflowResult(&item))
-	require.Len(t, item.Experts["triage"].Tasks, 1)
+	require.Len(t, item.Experts["triage"].Requests, 2)
 	env.AssertExpectations(t)
 }
 
@@ -159,17 +180,18 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 		require.NoError(t, err)
 		var item workitems.WorkItem
 		require.NoError(t, v.Get(&item))
-		for _, role := range roles {
+		for i, role := range roles {
 			session := item.Experts[string(role)]
 			require.Equal(t, string(role)+"-session", session.SessionID)
-			require.Len(t, session.Tasks, 2)
-			require.Equal(t, string(role)+"-task-1", session.Tasks[0].TaskID)
-			require.Equal(t, string(role)+"-task-2", session.Tasks[1].TaskID)
-			v, err := env.QueryWorkflow("expert_binding", role)
+			require.Len(t, session.Requests, 2)
+			require.Equal(t, fmt.Sprint(i), session.Requests[0].ResponseID)
+			require.Equal(t, fmt.Sprint(i+len(roles)), session.Requests[1].ResponseID)
+			v, err := env.QueryWorkflow("expert_response", role, fmt.Sprint(i))
 			require.NoError(t, err)
-			var target config.AgentRef
-			require.NoError(t, v.Get(&target))
-			require.Equal(t, string(role), target.Name)
+			var response expertResponse
+			require.NoError(t, v.Get(&response))
+			require.Equal(t, string(role), response.Target.Name)
+			require.Equal(t, string(role)+"-task-1", response.Ref.TaskID)
 		}
 		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
 	}, 11*time.Second)
@@ -178,7 +200,7 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 	for i, result := range results {
 		require.NoError(t, result.err)
 		require.NoError(t, result.rejected)
-		require.Equal(t, experts.MessageResponse{ResponseID: fmt.Sprintf("%s-task-%d", roles[i%5], i/5+1)}, result.value)
+		require.Equal(t, experts.MessageResponse{ResponseID: fmt.Sprint(i)}, result.value)
 	}
 	require.Len(t, requests, 5)
 	for i, role := range roles {
@@ -247,4 +269,86 @@ func registerExpertCreation(env *testsuite.TestWorkflowEnvironment) {
 	env.RegisterActivityWithOptions(func(_ context.Context, target config.AgentRef, _ string) (string, error) {
 		return target.Name + "-session", nil
 	}, activity.RegisterOptions{Name: "CreateExpertSession"})
+}
+
+func TestResponseReadyNoticeDeliversOnceAfterBusyForeman(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	registerExpertCreation(env)
+	env.RegisterActivityWithOptions(func(context.Context, kagent.SendRequest) (kagent.TaskRef, error) {
+		return kagent.TaskRef{TaskID: "task-1", SessionID: "triage-session"}, nil
+	}, activity.RegisterOptions{Name: "Send"})
+	// The foreman stays busy past the sandbox notice's two-minute window.
+	const busyAttempts = 9
+	var notices []kagent.ConversationNotice
+	env.RegisterActivityWithOptions(func(_ context.Context, notice kagent.ConversationNotice) (kagent.TaskRef, error) {
+		notices = append(notices, notice)
+		if len(notices) <= busyAttempts {
+			return kagent.TaskRef{}, temporal.NewApplicationError("active foreman", conversationNotAccepted)
+		}
+		return kagent.TaskRef{TaskID: "notice-task", SessionID: notice.SessionID}, nil
+	}, activity.RegisterOptions{Name: "DeliverResponseNotice"})
+	var sent, done updateResult
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow("send_expert_message", "send", &sent, experts.Triage, experts.MessageRequest{Message: "Question"}, caller(), "message-1")
+		event := ResponseReady{RequestID: "message-1", ProviderTaskID: "task-1", SessionID: "triage-session"}
+		env.SignalWorkflow("expert_response_ready", ResponseReady{RequestID: event.RequestID, ProviderTaskID: "different-task", SessionID: event.SessionID})
+		env.SignalWorkflow("expert_response_ready", event)
+		env.SignalWorkflow("expert_response_ready", event)
+	}, time.Second)
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
+	}, 5*time.Minute)
+	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Triage: {Namespace: "team", Name: "triage"}}})
+	require.NoError(t, env.GetWorkflowError())
+	require.NoError(t, sent.err)
+	require.NoError(t, done.err)
+	require.Len(t, notices, busyAttempts+1)
+	for _, attempt := range notices[1:] {
+		require.Equal(t, notices[0], attempt)
+	}
+	require.Equal(t, caller().SessionID, notices[0].SessionID)
+	require.Equal(t, experts.MessageResponse{ResponseID: "message-1"}, sent.value)
+	require.Contains(t, notices[0].Message, `response_id "message-1"`)
+	require.NotContains(t, notices[0].Message, "task-1")
+}
+
+func TestBusyDispatchRetriesUnderOriginalResponseIDAndReportsFailure(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	registerExpertCreation(env)
+	var attempts []kagent.SendRequest
+	env.RegisterActivityWithOptions(func(_ context.Context, r kagent.SendRequest) (kagent.TaskRef, error) {
+		attempts = append(attempts, r)
+		return kagent.TaskRef{}, temporal.NewNonRetryableApplicationError("busy", conversationNotAccepted, nil)
+	}, activity.RegisterOptions{Name: "Send"})
+	var notices []kagent.ConversationNotice
+	env.RegisterActivityWithOptions(func(_ context.Context, r kagent.ConversationNotice) (kagent.TaskRef, error) {
+		notices = append(notices, r)
+		return kagent.TaskRef{TaskID: "notice-task", SessionID: r.SessionID}, nil
+	}, activity.RegisterOptions{Name: "DeliverResponseNotice"})
+	var sent, done updateResult
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow("send_expert_message", "send", &sent, experts.Triage, experts.MessageRequest{Message: "Question"}, caller(), "original-id")
+	}, time.Second)
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
+	}, 10*time.Second)
+	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Triage: {Namespace: "team", Name: "triage"}}})
+	require.NoError(t, env.GetWorkflowError())
+	require.NoError(t, sent.err)
+	require.NoError(t, done.err)
+	require.Equal(t, experts.MessageResponse{ResponseID: "original-id"}, sent.value)
+	require.Len(t, attempts, 3)
+	for _, attempt := range attempts {
+		require.Equal(t, "original-id", attempt.MessageID)
+	}
+	require.Len(t, notices, 1)
+	require.Contains(t, notices[0].Message, `response_id "original-id" could not be sent`)
+	require.NotContains(t, notices[0].Message, "busy")
+	value, err := env.QueryWorkflow("expert_response", experts.Triage, "original-id")
+	require.NoError(t, err)
+	var response expertResponse
+	require.NoError(t, value.Get(&response))
+	require.Equal(t, "failed", response.Status)
 }

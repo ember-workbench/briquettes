@@ -100,5 +100,5 @@ conversation and the configured demo repository for a manual acceptance run:
    homelab repository's explicit permission, including read-only inspection.
 
 The shared gateway origin intentionally permits more than Git paths initially.
-Dedicated Git-only routing, JWT hardening, exclusive writer control and expert
-completion webhooks remain separate increments.
+Dedicated Git-only routing, JWT hardening, and exclusive writer control remain
+separate increments.

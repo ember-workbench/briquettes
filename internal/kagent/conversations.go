@@ -13,7 +13,10 @@ import (
 	"github.com/ember-workbench/briquettes/internal/config"
 )
 
-const notAcceptedReason = "KAGENT_SEND_NOT_ACCEPTED"
+const (
+	notAcceptedReason       = "KAGENT_SEND_NOT_ACCEPTED"
+	dispatchConflictMessage = "resource conflict"
+)
 
 // ConversationNotice supplies factual information to an existing conversation.
 // MessageID correlates the send; it is not a continuation idempotency guarantee.
@@ -42,6 +45,26 @@ func NotAccepted(err error) bool {
 		}
 	}
 	return false
+}
+
+// DispatchBusy reports a provider rejection that permits another dispatch attempt.
+func DispatchBusy(err error) bool {
+	var e *a2a.Error
+	return NotAccepted(err) || (errors.As(err, &e) && errors.Is(err, a2a.ErrUnsupportedOperation) && e.Message == dispatchConflictMessage)
+}
+
+// DispatchRejected reports an explicit protocol rejection before acceptance.
+func DispatchRejected(err error) bool {
+	return errors.Is(err, a2a.ErrInvalidRequest) || errors.Is(err, a2a.ErrInvalidParams) ||
+		errors.Is(err, a2a.ErrUnsupportedOperation) || errors.Is(err, a2a.ErrPushNotificationNotSupported) ||
+		errors.Is(err, a2a.ErrTaskNotFound) || errors.Is(err, a2a.ErrUnauthenticated) || errors.Is(err, a2a.ErrUnauthorized)
+}
+
+// NoticeRetryable reports whether an opening-message notice can be retried
+// with the same ID and content. The SDK can map a lost send response to
+// ErrInternalError. Kagent deduplicates opening messages by ID in the session.
+func NoticeRetryable(err error) bool {
+	return DispatchBusy(err) || RetryableLifecycle(err) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, a2a.ErrInternalError)
 }
 
 // CreateExpertSession creates a continuing expert conversation before its first dispatch.

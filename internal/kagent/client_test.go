@@ -129,11 +129,13 @@ func TestOfficialClientReturnsOrdinaryAnswerForApplicationValidation(t *testing.
 	}
 }
 
-func TestSendForPollingDoesNotRegisterWebhook(t *testing.T) {
+func TestSendRegistersResponseWebhook(t *testing.T) {
+	const webhook = "https://briquettes.example/api/work-items/item-1/requests/message-1/responses"
 	stub := &wireAgent{send: func(_ context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
-		if r.Config == nil || !r.Config.ReturnImmediately || r.Config.PushConfig != nil {
-			t.Errorf("polling dispatch must return immediately without a webhook: %+v", r.Config)
-		}
+		require.NotNil(t, r.Config)
+		require.True(t, r.Config.ReturnImmediately)
+		require.NotNil(t, r.Config.PushConfig)
+		require.Equal(t, webhook, r.Config.PushConfig.URL)
 		return &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, nil
 	}}
 	c, err := New(wireServer(t, stub))
@@ -141,7 +143,7 @@ func TestSendForPollingDoesNotRegisterWebhook(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	_, err = c.Send(t.Context(), SendRequest{Target: config.AgentRef{Namespace: "ns", Name: "agent"}, MessageID: "message-1", Message: "hello"})
+	_, err = c.Send(t.Context(), SendRequest{Target: config.AgentRef{Namespace: "ns", Name: "agent"}, MessageID: "message-1", Message: "hello", ResponseWebhookURL: webhook})
 	if err != nil {
 		t.Fatal(err)
 	}

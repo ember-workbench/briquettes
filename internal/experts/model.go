@@ -5,12 +5,14 @@ const (
 	// MessageLimit bounds one message in bytes.
 	MessageLimit    = 1024 * 1024
 	responseIDLimit = 1024
-	// StatusPending means the expert is still working or awaiting execution.
+	// StatusPending means the request is queued or the expert is still working.
 	StatusPending = "pending"
 	// StatusCompleted means an answer is available.
 	StatusCompleted = "completed"
-	// StatusFailed means the expert could not complete the request.
+	// StatusFailed means dispatch failed or the expert could not complete the request.
 	StatusFailed = "failed"
+	// StatusDispatchUnconfirmed means delivery could not be verified and the expert may have started.
+	StatusDispatchUnconfirmed = "dispatch_unconfirmed"
 	// StatusCanceled means the task was canceled.
 	StatusCanceled = "canceled"
 	// StatusRejected means the expert rejected the request.
@@ -26,17 +28,17 @@ type MessageRequest struct {
 	Message string `json:"message"`
 }
 
-// MessageResponse identifies the response the foreman can retrieve later.
+// MessageResponse identifies a durably queued request by its response handle.
 type MessageResponse struct {
 	ResponseID string `json:"response_id"`
 }
 
-// ResponseRequest selects a previously accepted response on the caller's item.
+// ResponseRequest selects a previously queued request on the caller's item.
 type ResponseRequest struct {
 	ResponseID string `json:"response_id"`
 }
 
-// Response reports current task state and its free-form answer when available.
+// Response reports the request outcome and its free-form answer when available.
 // An expert answer is information for the foreman, not an application command.
 type Response struct {
 	Status   string `json:"status"`

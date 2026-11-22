@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	nethttpmiddleware "github.com/oapi-codegen/nethttp-middleware"
 
+	"github.com/ember-workbench/briquettes/internal/coordination"
+	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
@@ -33,8 +35,9 @@ const (
 	jsonContentType = "application/json"
 )
 
-// Service is the application read surface consumed by REST.
+// Service is the application surface consumed by REST and status notifications.
 type Service interface {
+	RecordResponseReady(context.Context, string, coordination.ResponseReady) error
 	// FindWorkItems returns all retained work items.
 	FindWorkItems(context.Context) ([]workitems.WorkItem, error)
 	// GetWorkItem returns current or retained completed public state for an application ID.
@@ -97,5 +100,32 @@ func applicationError(err error) briquettesapi.Error {
 		return briquettesapi.Error{Code: errorCodeNotFound, Message: "Work item not found."}
 	default:
 		return briquettesapi.Error{Code: errorCodeUnavailable, Message: unavailableMessage}
+	}
+}
+
+// ReceiveResponse acknowledges response availability after recording the event.
+// The response text is retrieved independently through the expert's read tool.
+func (h *handlers) ReceiveResponse(ctx context.Context, r briquettesapi.ReceiveResponseRequestObject) (briquettesapi.ReceiveResponseResponseObject, error) {
+	body, err := json.Marshal(r.Body)
+	if err != nil {
+		return briquettesapi.ReceiveResponse400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(workitems.ErrInvalid))}, nil
+	}
+	ref, ready, err := kagent.DecodeResponseWebhook(body)
+	if err != nil {
+		return briquettesapi.ReceiveResponse400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(workitems.ErrInvalid))}, nil
+	}
+	if !ready {
+		return briquettesapi.ReceiveResponse204Response{}, nil
+	}
+	err = h.service.RecordResponseReady(ctx, r.ID, coordination.ResponseReady{RequestID: r.RequestID, ProviderTaskID: ref.TaskID, SessionID: ref.SessionID})
+	switch {
+	case errors.Is(err, workitems.ErrNotFound):
+		return briquettesapi.ReceiveResponse404JSONResponse{NotFoundJSONResponse: briquettesapi.NotFoundJSONResponse(applicationError(err))}, nil
+	case errors.Is(err, workitems.ErrInvalid):
+		return briquettesapi.ReceiveResponse400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(err))}, nil
+	case err != nil:
+		return briquettesapi.ReceiveResponse503JSONResponse{UnavailableJSONResponse: briquettesapi.UnavailableJSONResponse(applicationError(err))}, nil
+	default:
+		return briquettesapi.ReceiveResponse204Response{}, nil
 	}
 }

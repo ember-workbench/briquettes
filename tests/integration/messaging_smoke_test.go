@@ -59,7 +59,7 @@ func TestTemporalMessagingWorkerRestart(t *testing.T) {
 	service := &coordination.Service{Client: tc, Config: testConfig(), Remote: remote}
 	newWorker := func() worker.Worker {
 		w := worker.New(tc, coordination.TaskQueue, worker.Options{})
-		coordination.Register(w, remote)
+		coordination.Register(w, remote, nil)
 		require.NoError(t, w.Start())
 		return w
 	}
@@ -70,7 +70,7 @@ func TestTemporalMessagingWorkerRestart(t *testing.T) {
 	require.NoError(t, err)
 	sent, err := service.SendExpertMessage(ctx, experts.Triage, experts.MessageRequest{Message: "First"}, who)
 	require.NoError(t, err)
-	agent.finish(sent.ResponseID, "First answer")
+	agent.finishFor(t, "triage", sent.ResponseID, "First answer")
 	before, err := service.GetWorkItem(ctx, id)
 	require.NoError(t, err)
 	w.Stop()
@@ -82,8 +82,9 @@ func TestTemporalMessagingWorkerRestart(t *testing.T) {
 	response, err := service.GetExpertResponse(ctx, experts.Triage, experts.ResponseRequest{ResponseID: sent.ResponseID}, who)
 	require.NoError(t, err)
 	require.Equal(t, "First answer", response.Response)
-	_, err = service.SendExpertMessage(ctx, experts.Triage, experts.MessageRequest{Message: "Follow up"}, who)
+	followUp, err := service.SendExpertMessage(ctx, experts.Triage, experts.MessageRequest{Message: "Follow up"}, who)
 	require.NoError(t, err)
+	agent.finishFor(t, "triage", followUp.ResponseID, "Follow-up answer")
 	agent.mu.Lock()
 	require.Equal(t, before.Experts["triage"].SessionID, agent.requests[1].Message.ContextID)
 	agent.mu.Unlock()

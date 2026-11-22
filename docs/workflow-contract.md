@@ -60,27 +60,23 @@ in message text.
 
 ## Messaging and responses
 
-Sending returns after kagent accepts the message and its session/task references
-are recorded on the work item. `response_id` identifies the response being
-awaited; its opaque value reuses the accepted kagent task ID. Session routing is
-managed internally, with one continuing session per expert on each work item.
-All five expert bindings are frozen at creation; deployment configuration
-changes do not redirect existing conversations. Researcher uses the `research`
-tool stem and the `researcher` role/configuration key.
+Sending returns Briquettes's `response_id` when Temporal records the queued request.
+Dispatch runs in the background and records the accepted provider references
+privately. Each expert keeps a continuing session on the work item. Its binding
+is frozen at creation. Researcher uses the `research` tool stem and the
+`researcher` configuration key.
 
-Response retrieval selects that exact task under the chosen expert on the
-caller's item. It never starts another task. Use the read tool corresponding to
-the send tool; a handle absent from that expert's recorded tasks is an error.
-Task IDs may overlap across agents, so routing also uses the retained expert
-target and conversation. The foreman polls while status is pending. It returns
-one of these statuses:
+Use the matching read tool with the response ID from the send result or the
+[notice](events.md). The ID must belong to the selected expert on the caller's
+work item. The read tool returns one of these statuses:
 
 | Status | Meaning |
 | --- | --- |
-| `pending` | Awaiting execution or still working |
+| `pending` | Queued, awaiting execution, or still working |
 | `completed` | Final answer available in `response` |
-| `failed` | Expert execution failed |
-| `canceled` | Task canceled |
+| `failed` | The request could not be sent or expert execution failed |
+| `dispatch_unconfirmed` | Dispatch could not be confirmed and the expert may have started |
+| `canceled` | The request was canceled |
 | `rejected` | Expert rejected the request |
 | `needs_input` | Native task requires further input |
 | `needs_authentication` | Native task requires authentication |
@@ -95,9 +91,10 @@ response does not automatically change or complete a ticket.
 
 Each item retains ticket fields, repository, creation `caller`, one `foreman`
 actor/session binding, and `experts`. Each expert entry contains `session_id`
-and ordered `tasks`; each task entry contains `task_id` and its sending
-`caller`. Task status, answers, and conversation histories remain in kagent.
-There is no separate flat task history or transcript copy on the work item.
+and ordered `requests`. Each entry contains the Briquettes-owned `response_id` and its
+`caller`. Before the expert session is created, `session_id` is empty. Provider
+references and dispatch outcomes are private workflow state. Kagent keeps its
+answers and conversation histories.
 
 MCP reads and completion resolve the item from the caller's conversation; neither
 accepts a work-item ID. Both verify the recorded foreman actor and session.
@@ -106,7 +103,7 @@ Listing still returns all retained items, and REST detail reads remain ID-based.
 Completion requires a nonblank bounded summary for that conversation's item.
 It has no issue, PR, approval, or artifact prerequisite. It records a separate
 completion summary/caller and returns the full item. It closes the item workflow
-after accepted handlers finish. Equal summaries return recorded state; conflicting summaries fail,
+after request and notice delivery operations settle. Equal summaries return recorded state; conflicting summaries fail,
 including after workflow closure while retained. The foreman conversation can
 continue.
 

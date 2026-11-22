@@ -42,6 +42,7 @@ go run ./cmd/api
 | Setting | Purpose | Default |
 | --- | --- | --- |
 | `KAGENT_URL` | kagent gateway endpoint | Required |
+| `BRIQUETTES_WEBHOOK_BASE_URL` | Briquettes origin reachable from kagent | Required |
 | `TEMPORAL_ADDRESS` | Temporal frontend | `localhost:7233` |
 | `TEMPORAL_NAMESPACE` | Work-item workflow namespace | `briquettes` |
 | `BRIQUETTES_CONFIG` | Repository and expert bindings | `config/briquettes.yaml` |
@@ -50,7 +51,9 @@ go run ./cmd/api
 With an installed Temporal CLI, use `temporal server start-dev --namespace
 briquettes`. Alternatively, `docker compose up --build` runs the
 application and persistent development Temporal. Configure a reachable kagent
-gateway first. Completion callbacks are not required by this first cut.
+gateway and a Briquettes origin that kagent can reach. Use HTTPS for the webhook
+origin. For development, set kagent's `config.push.allowHttp` for HTTP or
+`config.push.allowPrivateNetworks` for private addresses.
 
 ## Agent contract
 
@@ -90,14 +93,8 @@ messaging fails until that work item exists. The repository is not automatically
 sent to experts; the foreman supplies the context each expert needs in the
 message.
 
-`br_send_triage_message(message)` returns `response_id` after acceptance and
-durable reference recording. `br_get_triage_response(response_id)` returns status
-and the selected expert answer. Each expert has a separate continuing session;
-successive messages reuse it. All five tool pairs follow this send/read pattern.
-The foreman polls the matching read tool until the response resolves; responses
-are not pushed into its conversation. Responses are free-form information for
-the foreman, and task completion does not complete a work item. The foreman uses
-the explicit completion tool.
+See the tool contracts for [expert messaging](docs/workflow-contract.md#messaging-and-responses)
+and [sandbox preparation](docs/workflow-contract.md#sandbox-preparation-and-tools).
 
 MCP descriptions and schemas explain tool usage. Experts can use the shared
 sandbox's file and process tools after preparation. Briquettes resolves it from
@@ -106,13 +103,6 @@ foreman directs the work, including Markdown/specification authoring, review,
 and pushing a branch. There is no mandatory stage order or writer lock, and
 this increment does not create PRs or merge changes. Session-specific
 integrations and credentials remain separate from sandbox capabilities.
-
-`br_request_sandbox()` returns preparation status promptly. Temporal runs creation
-and clone, then Briquettes sends a ready or failed message into the original foreman
-conversation. Repeated requests observe the same outcome; failed preparation is
-not automatically replaced. Native expiration handles cleanup. Expert answers
-still use the existing response-read tools; expert-completion webhooks remain
-absent.
 
 Caller/session identity is required, while JWT verification and caller-role
 authorization remain deferred. Membership routing and deployment allowlists do

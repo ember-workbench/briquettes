@@ -173,6 +173,7 @@ func TestSharedSandboxMarkdownCoordinationAndFirstDispatchTools(t *testing.T) {
 	var sent experts.MessageResponse
 	require.NoError(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Write a proposal"}, &sent))
 	require.NoError(t, callTool(ctx, foreman, "br_send_review_message", map[string]any{"message": "Review the proposal in the sandbox"}, &sent))
+	agent.waitForAcceptance(t, sent.ResponseID)
 	var item workitems.WorkItem
 	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "ready", item.Sandbox.Status)
@@ -210,6 +211,7 @@ func TestSharedSandboxMarkdownCoordinationAndFirstDispatchTools(t *testing.T) {
 		t.Fatal("second sandbox notice not received")
 	}
 	require.NoError(t, callTool(ctx, other, "br_send_spec_message", map[string]any{"message": "Other proposal"}, &sent))
+	agent.waitForAcceptance(t, sent.ResponseID)
 	var otherItem workitems.WorkItem
 	require.NoError(t, callTool(ctx, other, "br_get_work_item", map[string]any{}, &otherItem))
 	otherSpec, err := connectMCP(ctx, app.URL+"/mcp", otherItem.Experts["spec"].SessionID)

@@ -99,7 +99,7 @@ func newMemoryTemporal(t *testing.T) *memoryTemporal {
 		// External MCP updates arrive outside the virtual scheduler.
 		// Keep the wall-clock test bound, without an artificial virtual run deadline.
 		env.SetWorkflowRunTimeout(0)
-		coordination.Register(env, m.remote)
+		coordination.Register(env, m.remote, nil)
 		if runtime, ok := m.remote.(coordination.SandboxRuntime); ok {
 			coordination.RegisterSandbox(env, runtime, m.remote)
 		}
@@ -137,7 +137,7 @@ func newMemoryTemporal(t *testing.T) *memoryTemporal {
 	}
 	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", "work_item").Return(query)
 	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", "sandbox_binding", mock.Anything).Return(query)
-	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", "expert_binding", mock.Anything).Return(query)
+	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", "expert_response", mock.Anything, mock.Anything).Return(query)
 	m.client.On("SignalWorkflow", mock.Anything, mock.Anything, "", mock.Anything, mock.Anything).Return(func(_ context.Context, id, _ string, name string, arg any) error {
 		m.mu.Lock()
 		r := m.runs[id]

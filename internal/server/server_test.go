@@ -11,10 +11,18 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ember-workbench/briquettes/internal/coordination"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
-type fakeService struct{ items []workitems.WorkItem }
+type fakeService struct {
+	items    []workitems.WorkItem
+	recorded func(context.Context, string, coordination.ResponseReady) error
+}
+
+func (s *fakeService) RecordResponseReady(ctx context.Context, id string, event coordination.ResponseReady) error {
+	return s.recorded(ctx, id, event)
+}
 
 func (s *fakeService) FindWorkItems(context.Context) ([]workitems.WorkItem, error) {
 	return s.items, nil
@@ -31,7 +39,7 @@ func (s *fakeService) GetWorkItem(_ context.Context, id string) (workitems.WorkI
 	return workitems.WorkItem{}, workitems.ErrNotFound
 }
 func TestWorkItemCollectionAndDetail(t *testing.T) {
-	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"triage": {SessionID: "session-1", Tasks: []workitems.ExpertTask{{TaskID: "task-1"}}}}}}}
+	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"triage": {SessionID: "session-1", Requests: []workitems.ExpertRequest{{ResponseID: "response-1"}}}}}}}
 	h, err := New(s, http.NotFoundHandler())
 	require.NoError(t, err)
 	for _, path := range []string{"/api/work-items", "/api/work-items/work-1"} {
@@ -40,7 +48,8 @@ func TestWorkItemCollectionAndDetail(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code)
 		require.Contains(t, w.Body.String(), `"foreman":{"actor_id":"owner","session_id":"foreman-session"}`)
 		require.Contains(t, w.Body.String(), `"session_id":"session-1"`)
-		require.Contains(t, w.Body.String(), `"task_id":"task-1"`)
+		require.Contains(t, w.Body.String(), `"requests":[{"caller":`)
+		require.Contains(t, w.Body.String(), `"response_id":"response-1"`)
 		require.NotContains(t, w.Body.String(), "workflow_id")
 	}
 	w := httptest.NewRecorder()
@@ -87,4 +96,24 @@ func TestWorkItemSandboxSummary(t *testing.T) {
 	wire, err := toWire(workitems.WorkItem{})
 	require.NoError(t, err)
 	require.Nil(t, wire.Sandbox)
+}
+
+func TestResponseWebhookRecordsOnlyReadyStatus(t *testing.T) {
+	var seen []coordination.ResponseReady
+	service := &fakeService{recorded: func(_ context.Context, id string, event coordination.ResponseReady) error {
+		require.Equal(t, "item-1", id)
+		seen = append(seen, event)
+		return nil
+	}}
+	handler, err := New(service, http.NotFoundHandler())
+	require.NoError(t, err)
+	const path = "/api/work-items/item-1/requests/request-1/responses"
+	for _, state := range []string{"TASK_STATE_WORKING", "TASK_STATE_COMPLETED", "TASK_STATE_INPUT_REQUIRED"} {
+		w := httptest.NewRecorder()
+		body := `{"statusUpdate":{"taskId":"task-1","contextId":"session-1","status":{"state":"` + state + `"}}}`
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	}
+	event := coordination.ResponseReady{RequestID: "request-1", ProviderTaskID: "task-1", SessionID: "session-1"}
+	require.Equal(t, []coordination.ResponseReady{event, event}, seen)
 }

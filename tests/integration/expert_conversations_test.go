@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/config"
@@ -70,18 +71,21 @@ func TestForemanAllExpertConversations(t *testing.T) {
 		}
 		var item workitems.WorkItem
 		require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
-		require.Equal(t, first[p.role], item.Experts[p.role].Tasks[0].TaskID)
+		require.Equal(t, first[p.role], item.Experts[p.role].Requests[0].ResponseID)
 		require.NoError(t, callTool(ctx, foreman, p.read, map[string]any{"response_id": first[p.role]}, &response))
 		require.Equal(t, "pending", response.Status)
-		agent.finishFor(p.role, first[p.role], "First answer from "+p.role)
+		agent.finishFor(t, p.role, first[p.role], "First answer from "+p.role)
 		require.NoError(t, callTool(ctx, foreman, p.read, map[string]any{"response_id": first[p.role]}, &response))
 		require.Equal(t, "completed", response.Status)
 		require.Equal(t, "First answer from "+p.role, response.Response)
 	}
 	// Reuse native IDs across agents to verify routing also includes the expert target.
+	agent.mu.Lock()
 	for _, p := range pairs {
-		require.Equal(t, "task-1", first[p.role])
+		require.Equal(t, a2a.TaskID("task-1"), agent.accepted[first[p.role]])
+		require.NotEqual(t, "task-1", first[p.role])
 	}
+	agent.mu.Unlock()
 	other, err := connectMCP(ctx, app.URL+"/mcp", "41924c9a-005f-46dc-a3a0-5b556bba721d")
 	require.NoError(t, err)
 	defer other.Close()
@@ -112,8 +116,7 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	for _, p := range pairs {
 		require.NoError(t, callTool(ctx, resumed, p.send, map[string]any{"message": "Follow-up " + p.role}, &sent))
 		ids[p.role] = sent.ResponseID
-		require.Equal(t, "task-2", sent.ResponseID)
-		agent.finishFor(p.role, sent.ResponseID, "Second answer from "+p.role)
+		agent.finishFor(t, p.role, sent.ResponseID, "Second answer from "+p.role)
 		require.NoError(t, callTool(ctx, resumed, p.read, map[string]any{"response_id": first[p.role]}, &response))
 		require.Equal(t, "First answer from "+p.role, response.Response)
 	}
@@ -122,11 +125,11 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	sessions := map[string]bool{}
 	for _, p := range pairs {
 		entry := item.Experts[p.role]
-		require.Len(t, entry.Tasks, 2)
+		require.Len(t, entry.Requests, 2)
 		require.NotEmpty(t, entry.SessionID)
 		require.False(t, sessions[entry.SessionID])
 		sessions[entry.SessionID] = true
-		require.Equal(t, foremanSession, entry.Tasks[1].Caller.SessionID)
+		require.Equal(t, foremanSession, entry.Requests[1].Caller.SessionID)
 	}
 	agent.mu.Lock()
 	require.Len(t, agent.requests, 10)

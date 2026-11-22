@@ -76,9 +76,9 @@ func (s *Service) callerItem(ctx context.Context, caller workitems.Attribution) 
 	return item, err
 }
 
-// SendExpertMessage sends into the owning item's continuing expert conversation.
-// The update records accepted references before returning; cancellation stops
-// waiting for the update without undoing a dispatch already accepted by kagent.
+// SendExpertMessage durably queues a request for the owning item's expert.
+// Cancellation stops waiting for the update. An already recorded request can
+// continue in the background.
 func (s *Service) SendExpertMessage(ctx context.Context, role experts.Role, r experts.MessageRequest, caller workitems.Attribution) (experts.MessageResponse, error) {
 	if !experts.ValidRole(role) {
 		return experts.MessageResponse{}, workitems.ErrInvalid
@@ -93,8 +93,8 @@ func (s *Service) SendExpertMessage(ctx context.Context, role experts.Role, r ex
 	if item.Status != workitems.StatusOpen {
 		return experts.MessageResponse{}, workitems.ErrInvalid
 	}
-	messageID := uuid.NewString()
-	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(item.ID), UpdateName: messageExpertUpdate, UpdateID: messageID, Args: []any{role, r, caller, messageID}, WaitForStage: client.WorkflowUpdateStageCompleted})
+	responseID := uuid.NewString()
+	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(item.ID), UpdateName: messageExpertUpdate, UpdateID: responseID, Args: []any{role, r, caller, responseID}, WaitForStage: client.WorkflowUpdateStageCompleted})
 	if err != nil {
 		return experts.MessageResponse{}, publicError(ctx, err)
 	}
@@ -118,26 +118,25 @@ func (s *Service) GetExpertResponse(ctx context.Context, role experts.Role, r ex
 	if err != nil {
 		return experts.Response{}, err
 	}
-	session := item.Experts[string(role)]
-	for _, task := range session.Tasks {
-		if task.TaskID != r.ResponseID {
-			continue
-		}
-		binding, err := s.Client.QueryWorkflow(ctx, workflowID(item.ID), "", expertBindingQuery, role)
-		if err != nil {
-			return experts.Response{}, publicError(ctx, err)
-		}
-		var target config.AgentRef
-		if err := binding.Get(&target); err != nil {
-			return experts.Response{}, publicError(ctx, err)
-		}
-		snapshot, err := s.Remote.Task(ctx, kagent.TaskRequest{Target: target, WorkItemID: item.ID, Ref: kagent.TaskRef{TaskID: task.TaskID, SessionID: session.SessionID}})
-		if err != nil {
-			return experts.Response{}, publicError(ctx, err)
-		}
-		return experts.Response{Status: snapshot.Status, Response: string(snapshot.Result)}, nil
+	value, err := s.Client.QueryWorkflow(ctx, workflowID(item.ID), "", expertResponseQuery, role, r.ResponseID)
+	if err != nil {
+		return experts.Response{}, publicError(ctx, err)
 	}
-	return experts.Response{}, fmt.Errorf("response does not belong to this expert on this work item: %w", workitems.ErrInvalid)
+	var result expertResponse
+	if err := value.Get(&result); err != nil {
+		return experts.Response{}, publicError(ctx, err)
+	}
+	if result.Status == "" {
+		return experts.Response{}, fmt.Errorf("response does not belong to this expert on this work item: %w", workitems.ErrInvalid)
+	}
+	if result.Ref.TaskID == "" {
+		return experts.Response{Status: result.Status}, nil
+	}
+	snapshot, err := s.Remote.Task(ctx, kagent.TaskRequest{Target: result.Target, WorkItemID: item.ID, Ref: result.Ref})
+	if err != nil {
+		return experts.Response{}, publicError(ctx, err)
+	}
+	return experts.Response{Status: snapshot.Status, Response: string(snapshot.Result)}, nil
 }
 
 func publicError(ctx context.Context, err error) error {
@@ -163,8 +162,10 @@ type Registry interface {
 }
 
 // Register installs the work-item workflow and its dispatch activity.
-func Register(reg Registry, remote Remote) {
+func Register(reg Registry, remote Remote, webhooks *kagent.ResponseWebhooks) {
+	activities := &Activities{Remote: remote, Webhooks: webhooks}
 	reg.RegisterWorkflowWithOptions(WorkItemWorkflow, workflow.RegisterOptions{Name: workflowName})
-	reg.RegisterActivityWithOptions((&Activities{Remote: remote}).CreateExpertSession, activity.RegisterOptions{Name: createExpertSessionActivity})
-	reg.RegisterActivityWithOptions((&Activities{Remote: remote}).Send, activity.RegisterOptions{Name: sendActivity})
+	reg.RegisterActivityWithOptions(activities.CreateExpertSession, activity.RegisterOptions{Name: createExpertSessionActivity})
+	reg.RegisterActivityWithOptions(activities.Send, activity.RegisterOptions{Name: sendActivity})
+	reg.RegisterActivityWithOptions(activities.DeliverResponseNotice, activity.RegisterOptions{Name: deliverResponseNoticeActivity})
 }

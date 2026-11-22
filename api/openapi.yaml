@@ -28,6 +28,22 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/work-items/{id}/requests/{requestId}/responses:
+    post:
+      operationId: receiveResponse
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, minLength: 1}}
+        - {name: requestId, in: path, required: true, schema: {type: string, minLength: 1}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '204': {description: Notification recorded or already irrelevant.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
 components:
   schemas:
     Repository:
@@ -53,18 +69,18 @@ components:
       properties:
         actor_id: {type: string}
         session_id: {type: string}
-    ExpertTask:
+    ExpertRequest:
       type: object
-      required: [task_id, caller]
+      required: [response_id, caller]
       properties:
-        task_id: {type: string}
+        response_id: {type: string, description: Briquettes-owned response handle for this expert request.}
         caller: {$ref: '#/components/schemas/Attribution'}
     ExpertSession:
       type: object
-      required: [session_id, tasks]
+      required: [session_id, requests]
       properties:
         session_id: {type: string}
-        tasks: {type: array, items: {$ref: '#/components/schemas/ExpertTask'}}
+        requests: {type: array, items: {$ref: '#/components/schemas/ExpertRequest'}}
     Completion:
       type: object
       required: [summary, caller]

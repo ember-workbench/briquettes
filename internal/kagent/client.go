@@ -32,9 +32,11 @@ const (
 
 // SendRequest sends a foreman-supplied message. MessageID correlates the dispatch
 // and identifies the A2A input; SessionID continues an existing conversation.
+// ResponseWebhookURL optionally registers response notifications.
 type SendRequest struct {
 	Target                                    config.AgentRef
 	WorkItemID, MessageID, Message, SessionID string
+	ResponseWebhookURL                        string
 }
 
 // TaskRef contains provider identities returned when a message is accepted.
@@ -95,7 +97,11 @@ func (c *Client) Send(ctx context.Context, r SendRequest) (TaskRef, error) {
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(r.Message))
 	message.ID = r.MessageID
 	message.ContextID = r.SessionID
-	response, err := agentClient.SendMessage(ctx, &a2a.SendMessageRequest{Message: message, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
+	send := &a2a.SendMessageConfig{ReturnImmediately: true}
+	if r.ResponseWebhookURL != "" {
+		send.PushConfig = &a2a.PushConfig{URL: r.ResponseWebhookURL}
+	}
+	response, err := agentClient.SendMessage(ctx, &a2a.SendMessageRequest{Message: message, Config: send})
 	if err != nil {
 		return TaskRef{}, fmt.Errorf("send agent input: %w", err)
 	}

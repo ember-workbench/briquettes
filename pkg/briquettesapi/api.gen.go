@@ -83,16 +83,18 @@ type Error struct {
 	Message string `json:"message"`
 }
 
-// ExpertSession defines model for ExpertSession.
-type ExpertSession struct {
-	SessionID string       `json:"session_id"`
-	Tasks     []ExpertTask `json:"tasks"`
+// ExpertRequest defines model for ExpertRequest.
+type ExpertRequest struct {
+	Caller Attribution `json:"caller"`
+
+	// ResponseID Briquettes-owned response handle for this expert request.
+	ResponseID string `json:"response_id"`
 }
 
-// ExpertTask defines model for ExpertTask.
-type ExpertTask struct {
-	Caller Attribution `json:"caller"`
-	TaskID string      `json:"task_id"`
+// ExpertSession defines model for ExpertSession.
+type ExpertSession struct {
+	Requests  []ExpertRequest `json:"requests"`
+	SessionID string          `json:"session_id"`
 }
 
 // Foreman defines model for Foreman.
@@ -149,6 +151,12 @@ type NotFound = Error
 
 // Unavailable defines model for Unavailable.
 type Unavailable = Error
+
+// ReceiveResponseJSONBody defines parameters for ReceiveResponse.
+type ReceiveResponseJSONBody map[string]interface{}
+
+// ReceiveResponseJSONRequestBody defines body for ReceiveResponse for application/json ContentType.
+type ReceiveResponseJSONRequestBody ReceiveResponseJSONBody
 
 // RequestEditorFn is the function signature for the RequestEditor callback function
 type RequestEditorFn func(ctx context.Context, req *http.Request) error
@@ -229,6 +237,14 @@ type ClientInterface interface {
 
 	// GetWorkItem performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
 	GetWorkItem(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReceiveResponseWithBody performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
+	// with any type of body and a specified content type.
+	ReceiveResponseWithBody(ctx context.Context, id string, requestID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReceiveResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request.
+	// Takes a body of the `application/json` content type.
+	ReceiveResponse(ctx context.Context, id string, requestID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
@@ -247,6 +263,34 @@ func (c *Client) FindWorkItems(ctx context.Context, reqEditors ...RequestEditorF
 // GetWorkItem performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
 func (c *Client) GetWorkItem(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWorkItemRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReceiveResponseWithBody performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ReceiveResponseWithBody(ctx context.Context, id string, requestID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReceiveResponseRequestWithBody(c.Server, id, requestID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReceiveResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) ReceiveResponse(ctx context.Context, id string, requestID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReceiveResponseRequest(c.Server, id, requestID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -318,6 +362,60 @@ func NewGetWorkItemRequest(server string, id string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewReceiveResponseRequest calls the generic ReceiveResponse builder with application/json body
+func NewReceiveResponseRequest(server string, id string, requestID string, body ReceiveResponseJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReceiveResponseRequestWithBody(server, id, requestID, "application/json", bodyReader)
+}
+
+// NewReceiveResponseRequestWithBody constructs an http.Request for the ReceiveResponse method, with any body, and a specified content type
+func NewReceiveResponseRequestWithBody(server string, id string, requestID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "requestId", requestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/work-items/%s/requests/%s/responses", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -371,6 +469,16 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetWorkItemWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetWorkItemResponse, error)
+
+	// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ReceiveResponseWithBodyWithResponse(ctx context.Context, id string, requestID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
+
+	// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	ReceiveResponseWithResponse(ctx context.Context, id string, requestID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
 }
 
 type FindWorkItemsResponse struct {
@@ -483,6 +591,61 @@ func (r GetWorkItemResponse) ContentType() string {
 	return ""
 }
 
+type ReceiveResponseResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ReceiveResponseResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ReceiveResponseResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ReceiveResponseResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ReceiveResponseResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReceiveResponseResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReceiveResponseResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReceiveResponseResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -503,6 +666,28 @@ func (c *ClientWithResponses) GetWorkItemWithResponse(ctx context.Context, id st
 		return nil, err
 	}
 	return ParseGetWorkItemResponse(rsp)
+}
+
+// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReceiveResponseWithBodyWithResponse(ctx context.Context, id string, requestID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error) {
+	rsp, err := c.ReceiveResponseWithBody(ctx, id, requestID, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReceiveResponseResponse(rsp)
+}
+
+// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ReceiveResponseWithResponse(ctx context.Context, id string, requestID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error) {
+	rsp, err := c.ReceiveResponse(ctx, id, requestID, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReceiveResponseResponse(rsp)
 }
 
 // ParseFindWorkItemsResponse parses an HTTP response from a FindWorkItemsWithResponse call
@@ -585,6 +770,49 @@ func ParseGetWorkItemResponse(rsp *http.Response) (*GetWorkItemResponse, error) 
 	return response, nil
 }
 
+// ParseReceiveResponseResponse parses an HTTP response from a ReceiveResponseWithResponse call
+func ParseReceiveResponseResponse(rsp *http.Response) (*ReceiveResponseResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReceiveResponseResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
@@ -593,6 +821,9 @@ type ServerInterface interface {
 
 	// (GET /api/work-items/{id})
 	GetWorkItem(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/work-items/{id}/requests/{requestId}/responses)
+	ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, requestID string)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -635,6 +866,41 @@ func (siw *ServerInterfaceWrapper) GetWorkItem(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetWorkItem(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReceiveResponse operation middleware
+func (siw *ServerInterfaceWrapper) ReceiveResponse(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "requestId" -------------
+	var requestID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "requestId", r.PathValue("requestId"), &requestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "requestId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReceiveResponse(w, r, id, requestID)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -766,6 +1032,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items", wrapper.FindWorkItems)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}", wrapper.GetWorkItem)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/requests/{requestId}/responses", wrapper.ReceiveResponse)
 
 	return m
 }
@@ -875,6 +1142,66 @@ func (response GetWorkItem503JSONResponse) VisitGetWorkItemResponse(w http.Respo
 	return err
 }
 
+type ReceiveResponseRequestObject struct {
+	ID        string `json:"id"`
+	RequestID string `json:"requestId"`
+	Body      *ReceiveResponseJSONRequestBody
+}
+
+type ReceiveResponseResponseObject interface {
+	VisitReceiveResponseResponse(w http.ResponseWriter) error
+}
+
+type ReceiveResponse204Response struct {
+}
+
+func (response ReceiveResponse204Response) VisitReceiveResponseResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ReceiveResponse400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ReceiveResponse400JSONResponse) VisitReceiveResponseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReceiveResponse404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ReceiveResponse404JSONResponse) VisitReceiveResponseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReceiveResponse503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response ReceiveResponse503JSONResponse) VisitReceiveResponseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
@@ -883,6 +1210,9 @@ type StrictServerInterface interface {
 
 	// (GET /api/work-items/{id})
 	GetWorkItem(ctx context.Context, request GetWorkItemRequestObject) (GetWorkItemResponseObject, error)
+
+	// (POST /api/work-items/{id}/requests/{requestId}/responses)
+	ReceiveResponse(ctx context.Context, request ReceiveResponseRequestObject) (ReceiveResponseResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -974,26 +1304,62 @@ func (sh *strictHandler) GetWorkItem(w http.ResponseWriter, r *http.Request, id 
 	}
 }
 
+// ReceiveResponse operation middleware
+func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, requestID string) {
+	var request ReceiveResponseRequestObject
+
+	request.ID = id
+	request.RequestID = requestID
+
+	var body ReceiveResponseJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReceiveResponse(ctx, request.(ReceiveResponseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReceiveResponse")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReceiveResponseResponseObject); ok {
+		if err := validResponse.VisitReceiveResponseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, compressed with deflate, json marshaled OpenAPI spec.
 // Stored as a slice of fixed-width chunks rather than one concatenated
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

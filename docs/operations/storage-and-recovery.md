@@ -1,39 +1,20 @@
 # Storage and recovery
 
-Temporal stores Briquettes's work-item state: ticket fields, frozen
-repository binding, frozen expert targets, owning foreman, expert session/task
-references, caller attribution, and explicit completion. One work-item workflow
-owns this state. Kagent stores task statuses, answers, and conversation
-histories; Briquettes has no separate application database or transcript
-archive.
-
-Triage, researcher, spec, implement, and review each have one session entry with
-its accepted task references grouped underneath it. References are recorded
-before the message tool returns. The foreman's `response_id` uses the
-corresponding native task ID, allowing a later read to find the exact answer
-even after subsequent messages in the same session.
+Temporal stores work-item state, queued expert requests, and their accepted
+provider references. Kagent stores expert execution state, answers, and
+conversation history. Temporal is Briquettes's only application store.
 
 ## Accepted work and restart
 
-API replicas share the workflow task queue. A workflow Update executes a short
-send activity and records accepted session/task references. Recorded activity
-results are reused on replay, so completed recorded sends are not repeated by
-worker restart. The continuing session reference is rebuilt with the item state.
-A workflow mutex prevents overlapping updates from creating parallel first
-sessions or closing the item before an accepted message update finishes.
+Accepted provider references survive a worker restart. If an MCP send
+acknowledgment is lost, check the expert's requests on the work item and reuse
+the recorded response ID. A confirmed busy rejection can be retried with the
+same message ID. An unconfirmed send may have started work, and retrieving an
+answer requires an accepted provider reference.
 
-Canceling an HTTP/MCP wait does not undo an already accepted dispatch. Dispatch
-attempts remain one. A send can succeed while its response/activity completion
-is lost; Briquettes reports that uncertainty rather than blindly resending.
-This does not promise exactly-once external execution. If the tool response is
-lost after references are retained, read the item's expert references before
-sending again; the recorded task ID is the response handle.
-
-Response retrieval reads the selected expert through its frozen binding directly
-from kagent and does not persist answers in the work-item record. It works after
-an API restart, and while a completed work-item workflow is retained, using the
-same recorded references. No webhook, background poller, or automated foreman
-continuation is required.
+If a notice is delayed or unavailable, use the expert's read tool with the
+original response ID. Closing a work item stops pending dispatch and notice
+delivery.
 
 ## Retention and completion
 

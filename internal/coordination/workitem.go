@@ -9,7 +9,6 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/experts"
-	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -18,15 +17,13 @@ const (
 	// TaskQueue is shared by Briquettes's workflows and dispatch activities.
 	TaskQueue                   = "briquettes"
 	stateQuery                  = "work_item"
-	expertBindingQuery          = "expert_binding"
+	expertResponseQuery         = "expert_response"
 	messageExpertUpdate         = "send_expert_message"
 	completeWorkItemUpdate      = "complete_work_item"
 	invalidRequestType          = "InvalidRequest"
 	createExpertSessionActivity = "CreateExpertSession"
 	sendActivity                = "Send"
 	activityTimeout             = 30 * time.Second
-	activityScheduleTimeout     = time.Minute
-	dispatchAttempts            = 1
 )
 
 // WorkItemInput captures the ticket and expert binding at creation. Deployment
@@ -41,10 +38,9 @@ func invalid(message string) error {
 	return temporal.NewNonRetryableApplicationError(message, invalidRequestType, nil)
 }
 
-// WorkItemWorkflow retains one ticket, its owner, and accepted expert references.
-// A message update returns only after recording its references. A workflow mutex
-// protects session creation across overlapping message/completion updates; expert
-// execution remains asynchronous. Only explicit completion closes the item.
+// WorkItemWorkflow retains the ticket, its owner, and expert requests.
+// Message updates record requests before returning. Background activities dispatch
+// requests and deliver notices. Explicit completion stops both operations.
 func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.WorkItem, error) {
 	item := input.Item
 	if !workitems.ValidID(item.ID) || !workitems.ValidID(item.Foreman.SessionID) || strings.TrimSpace(item.Foreman.ActorID) == "" {
@@ -53,16 +49,16 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	if item.Experts == nil {
 		item.Experts = map[string]workitems.ExpertSession{}
 	}
-	ctx = workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: activityTimeout, ScheduleToCloseTimeout: activityScheduleTimeout, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: dispatchAttempts}})
 	if err := workflow.SetQueryHandler(ctx, stateQuery, func() (workitems.WorkItem, error) { return item, nil }); err != nil {
 		return item, err
 	}
-	if err := workflow.SetQueryHandler(ctx, expertBindingQuery, func(role experts.Role) (config.AgentRef, error) {
-		target, ok := input.Experts[role]
-		if !ok || !experts.ValidRole(role) {
-			return config.AgentRef{}, invalid("unknown expert binding")
+	requests := make(map[string]*expertRequest)
+	if err := workflow.SetQueryHandler(ctx, expertResponseQuery, func(role experts.Role, responseID string) (expertResponse, error) {
+		request := requests[responseID]
+		if request == nil || request.role != role {
+			return expertResponse{}, nil
 		}
-		return target, nil
+		return request.outcome, nil
 	}); err != nil {
 		return item, err
 	}
@@ -70,8 +66,16 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	if err != nil {
 		return item, err
 	}
-	lock := workflow.NewMutex(ctx)
-	if err := workflow.SetUpdateHandler(ctx, messageExpertUpdate, func(updateCtx workflow.Context, role experts.Role, r experts.MessageRequest, caller workitems.Attribution, messageID string) (experts.MessageResponse, error) {
+	dispatchLock := workflow.NewMutex(ctx)
+	noticeLock := workflow.NewMutex(ctx)
+	operationsCtx, cancelOperations := workflow.WithCancel(ctx)
+	activeRequests := 0
+	noticesStopped := false
+	workflow.Go(operationsCtx, func(ctx workflow.Context) {
+		defer func() { noticesStopped = true }()
+		runResponseNotices(ctx, &item, noticeLock, requests)
+	})
+	if err := workflow.SetUpdateHandler(ctx, messageExpertUpdate, func(_ workflow.Context, role experts.Role, r experts.MessageRequest, caller workitems.Attribution, responseID string) (experts.MessageResponse, error) {
 		target, ok := input.Experts[role]
 		if !experts.ValidRole(role) || !ok {
 			return experts.MessageResponse{}, invalid("unknown expert binding")
@@ -79,56 +83,39 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		if err := experts.ValidateMessage(r); err != nil {
 			return experts.MessageResponse{}, invalid(err.Error())
 		}
-		if err := workitems.ValidateSession(caller); err != nil {
+		if err := workitems.ValidateOwner(item.Foreman, caller); err != nil {
 			return experts.MessageResponse{}, invalid(err.Error())
 		}
-		if err := lock.Lock(updateCtx); err != nil {
-			return experts.MessageResponse{}, err
-		}
-		defer lock.Unlock()
 		if item.Status != workitems.StatusOpen {
 			return experts.MessageResponse{}, invalid("work item is completed")
 		}
+		if !workitems.ValidID(responseID) || requests[responseID] != nil {
+			return experts.MessageResponse{}, invalid("invalid or duplicate response ID")
+		}
+		request := &expertRequest{role: role, outcome: expertResponse{Status: experts.StatusPending, Target: target}}
+		requests[responseID] = request
 		session := item.Experts[string(role)]
-		if session.SessionID == "" {
-			createCtx := workflow.WithActivityOptions(updateCtx, workflow.ActivityOptions{StartToCloseTimeout: lifecycleAttemptTimeout, ScheduleToCloseTimeout: preparationTimeout, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 1}})
-			if err := workflow.ExecuteActivity(createCtx, createExpertSessionActivity, target, item.ID+"/"+string(role)).Get(createCtx, &session.SessionID); err != nil {
-				return experts.MessageResponse{}, err
-			}
-			if strings.TrimSpace(session.SessionID) == "" {
-				return experts.MessageResponse{}, invalid("expert session identity missing")
-			}
-			session.Tasks = []workitems.ExpertTask{}
-			item.Experts[string(role)] = session
-		}
-		var ref kagent.TaskRef
-		updateCtx = workflow.WithActivityOptions(updateCtx, workflow.GetActivityOptions(ctx))
-		err := workflow.ExecuteActivity(updateCtx, sendActivity, kagent.SendRequest{Target: target, WorkItemID: item.ID, MessageID: messageID, Message: r.Message, SessionID: session.SessionID}).Get(updateCtx, &ref)
-		if err != nil {
-			return experts.MessageResponse{}, err
-		}
-		if strings.TrimSpace(ref.TaskID) == "" || strings.TrimSpace(ref.SessionID) == "" || (session.SessionID != "" && session.SessionID != ref.SessionID) {
-			return experts.MessageResponse{}, invalid("invalid expert task or conversation reference")
-		}
-		session.SessionID = ref.SessionID
-		session.Tasks = append(session.Tasks, workitems.ExpertTask{TaskID: ref.TaskID, Caller: caller})
+		session.Requests = append(session.Requests, workitems.ExpertRequest{ResponseID: responseID, Caller: caller})
 		item.Experts[string(role)] = session
-		workflow.GetLogger(ctx).Info("expert message accepted", "work_item_id", item.ID, "response_id", ref.TaskID, "expert", string(role))
-		return experts.MessageResponse{ResponseID: ref.TaskID}, nil
+		activeRequests++
+		workflow.Go(operationsCtx, func(ctx workflow.Context) {
+			defer func() { activeRequests-- }()
+			dispatchExpertRequest(ctx, &item, dispatchLock, request, responseID, r.Message)
+			if ctx.Err() == nil && request.outcome.Status != experts.StatusPending {
+				deliverResponseNotice(ctx, item, noticeLock, request.role, responseID, request.outcome.Status)
+			}
+		})
+		return experts.MessageResponse{ResponseID: responseID}, nil
 	}); err != nil {
 		return item, err
 	}
-	if err := workflow.SetUpdateHandler(ctx, completeWorkItemUpdate, func(updateCtx workflow.Context, r workitems.CompleteRequest, caller workitems.Attribution) (workitems.WorkItem, error) {
+	if err := workflow.SetUpdateHandler(ctx, completeWorkItemUpdate, func(_ workflow.Context, r workitems.CompleteRequest, caller workitems.Attribution) (workitems.WorkItem, error) {
 		if err := workitems.ValidateSummary(r.Summary); err != nil {
 			return item, invalid(err.Error())
 		}
 		if err := workitems.ValidateOwner(item.Foreman, caller); err != nil {
 			return item, invalid(err.Error())
 		}
-		if err := lock.Lock(updateCtx); err != nil {
-			return item, err
-		}
-		defer lock.Unlock()
 		if item.Completion != nil {
 			if item.Completion.Summary != r.Summary {
 				return item, invalid("conflicting completion summary")
@@ -137,6 +124,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		}
 		item.Completion = &workitems.Completion{Summary: r.Summary, Caller: caller}
 		item.Status = workitems.StatusCompleted
+		cancelOperations()
 		if sandboxState.Cancel != nil {
 			sandboxState.Cancel()
 		}
@@ -147,7 +135,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		return item, err
 	}
 	if err := workflow.Await(ctx, func() bool {
-		return item.Status == workitems.StatusCompleted && workflow.AllHandlersFinished(ctx) && !sandboxState.Running
+		return item.Status == workitems.StatusCompleted && workflow.AllHandlersFinished(ctx) && !sandboxState.Running && noticesStopped && activeRequests == 0
 	}); err != nil {
 		return item, err
 	}

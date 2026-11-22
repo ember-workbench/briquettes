@@ -42,31 +42,10 @@ item ID derives from the owning session, so equal creation retries resolve the
 same item. Conflicting fields fail. A new foreman conversation is needed for a
 different work item.
 
-Each dedicated expert send tool resolves the caller's item and submits a
-workflow Update. The item workflow sends the supplied message through an
-activity, requests immediate acceptance, and records the returned session/task
-references before the Update returns `response_id`. This value is the accepted
-task's native ID; no extra identifier translation is introduced. Briquettes explicitly creates and records the expert conversation before its first
-message can execute sandbox tools; subsequent messages reuse it. A
-workflow mutex protects session creation against overlapping updates. Kagent
-serializes active work within each session; different experts can use separate
-sessions concurrently.
-
-Each matching response-read tool resolves the selected recorded reference and
-reads its current state directly from kagent using the same frozen agent binding
-as dispatch. It rejects handles absent from that expert on the caller's item;
-native task IDs may overlap across different expert agents. It returns status
-and the selected task's available answer as tool output. Answers can be ordinary
-text; they are information for the foreman and never implicit ticket mutations.
-Reading an old response does not retrieve the latest answer from the whole
-session.
-
-Kagent owns task status, answers, and transcripts. Work-item state contains one
-foreman binding and an `experts` map, with each expert's session and task
-references grouped together. It contains no transcript copies or mirrored task
-statuses. Temporal necessarily records dispatch inputs and activity/update
-results in its execution history; these are separate from the public work-item
-record.
+A work-item workflow records expert requests through Temporal Updates. Separate
+activities dispatch requests and deliver notices. Briquettes records each expert
+conversation before sending its first message, so the expert can resolve
+repository tools as soon as it starts. Each expert reuses its conversation.
 
 The MCP read and completion tools resolve the caller's item from its conversation,
 without accepting an item ID. Briquettes verifies the recorded foreman actor and
@@ -88,12 +67,8 @@ All MCP operations require decodable caller/session identity. Signature, issuer,
 audience, expiry verification and caller-role authorization remain deferred.
 Dedicated tool allowlists determine exposure. No raw JWT is retained or logged.
 
-The foreman polls pending responses using the matching read tool. There are no
-completion callbacks, automated foreman continuation messages, or background
-pollers in this first cut. Direct kagent UI transcripts remain in kagent;
-Briquettes records only its tool operations and associated references. See
-[contracts](workflow-contract.md), [events](events.md), and
-[storage/recovery](operations/storage-and-recovery.md).
+See the [tool contract](workflow-contract.md), [webhook delivery](events.md),
+and [storage and recovery](operations/storage-and-recovery.md).
 
 ## Shared sandbox
 
@@ -109,8 +84,7 @@ The existing worker hosts separate preparation activities using the official
 kagent sandbox API. The application root owns both API and gateway connections.
 Creation retries reuse one request identity; uncertain process starts do not
 retry. After recording readiness/failure, a bounded notification activity sends
-into the existing foreman session using A2A. This is direct continuation, not a
-webhook receiver or a general event system.
+into the existing foreman session using A2A.
 
 Expert sandbox routing reuses retained-item discovery, matching the unique
 recorded expert session. It fails closed on absent/ambiguous membership or a

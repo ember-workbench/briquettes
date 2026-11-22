@@ -19,17 +19,17 @@ type Foreman struct {
 	SessionID string `json:"session_id"`
 }
 
-// ExpertTask retains an accepted task reference and the caller who sent it.
-// Its status, answer, and transcript remain in the conversation provider.
-type ExpertTask struct {
-	TaskID string      `json:"task_id"`
-	Caller Attribution `json:"caller"`
+// ExpertRequest records an expert request and the caller who queued it.
+// ResponseID is the Briquettes-owned handle for the request outcome.
+type ExpertRequest struct {
+	ResponseID string      `json:"response_id"`
+	Caller     Attribution `json:"caller"`
 }
 
-// ExpertSession groups one expert conversation and its accepted tasks.
+// ExpertSession groups one expert conversation and its requests.
 type ExpertSession struct {
-	SessionID string       `json:"session_id"`
-	Tasks     []ExpertTask `json:"tasks"`
+	SessionID string          `json:"session_id"`
+	Requests  []ExpertRequest `json:"requests"`
 }
 
 // Completion records the foreman's explicit completion of an item.

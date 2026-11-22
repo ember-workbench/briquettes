@@ -131,6 +131,25 @@ func TestNoticeContinuesExistingConversation(t *testing.T) {
 	_, err = c.NotifyConversation(t.Context(), ConversationNotice{SessionID: "owner", Message: "Ready"})
 	require.Error(t, err)
 }
+func TestActiveConversationRejectionIsRetryableForResponseNotices(t *testing.T) {
+	controller := &controlServer{notify: func(context.Context, *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+		return nil, a2a.NewError(a2a.ErrUnsupportedOperation, "resource conflict")
+	}}
+	client := controlClient(t, controller)
+	_, err := client.NotifyConversation(t.Context(), ConversationNotice{SessionID: "owner", MessageID: "notice-1", Message: "Response ready"})
+	require.Error(t, err)
+	require.True(t, NoticeRetryable(err))
+	require.False(t, NotAccepted(err))
+	require.False(t, NoticeRetryable(a2a.NewError(a2a.ErrUnsupportedOperation, "not supported")))
+
+	controller.notify = func(context.Context, *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+		return nil, status.Error(codes.Unavailable, "lost send response")
+	}
+	_, err = client.NotifyConversation(t.Context(), ConversationNotice{SessionID: "owner", MessageID: "notice-1", Message: "Response ready"})
+	require.Error(t, err)
+	require.True(t, NoticeRetryable(err), "transport failures are replayable for the same opening message")
+}
+
 func TestRetryClassificationRequiresUpstreamProof(t *testing.T) {
 	require.True(t, NotAccepted(a2a.NewError(a2a.ErrUnsupportedOperation, "busy").WithErrorInfoMeta(map[string]string{"reason": "KAGENT_SEND_NOT_ACCEPTED"})))
 	for _, err := range []error{status.Error(codes.Unavailable, "lost"), a2a.NewError(a2a.ErrInternalError, "lost").WithErrorInfoMeta(map[string]string{"reason": "KAGENT_SEND_NOT_ACCEPTED"}), a2a.NewError(a2a.ErrUnsupportedOperation, "busy").WithTypedDetails(errordetails.NewErrorInfo("UNSUPPORTED_OPERATION", "wrong", map[string]string{"reason": "KAGENT_SEND_NOT_ACCEPTED"}))} {

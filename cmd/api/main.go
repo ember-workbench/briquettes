@@ -41,6 +41,7 @@ const (
 	envConfig            = "BRIQUETTES_CONFIG"
 	envListen            = "BRIQUETTES_LISTEN_ADDRESS"
 	envKagent            = "KAGENT_URL"
+	envWebhookBase       = "BRIQUETTES_WEBHOOK_BASE_URL"
 )
 
 func main() {
@@ -73,9 +74,13 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer temporalClient.Close()
+	webhooks, err := kagent.NewResponseWebhooks(os.Getenv(envWebhookBase))
+	if err != nil {
+		return fmt.Errorf("%s: %w", envWebhookBase, err)
+	}
 	w := worker.New(temporalClient, coordination.TaskQueue, worker.Options{WorkerStopTimeout: shutdownTimeout})
 	service := &coordination.Service{Client: temporalClient, Config: cfg, Remote: remote}
-	coordination.Register(w, remote)
+	coordination.Register(w, remote, webhooks)
 	coordination.RegisterSandbox(w, remote, remote)
 	if err := w.Start(); err != nil {
 		return err

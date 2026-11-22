@@ -66,6 +66,7 @@ type toolAgent struct {
 	apiv1.UnimplementedSessionServiceServer
 	mu       sync.Mutex
 	tasks    map[string]map[a2a.TaskID]*a2a.Task
+	accepted map[string]a2a.TaskID
 	reads    int
 	requests []*a2a.SendMessageRequest
 	onSend   func(context.Context, *a2a.SendMessageRequest) error
@@ -94,6 +95,10 @@ func (a *toolAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) 
 	}
 	task := &a2a.Task{ID: a2a.TaskID(fmt.Sprintf("task-%d", len(a.tasks[r.Tenant])+1)), ContextID: sessionID, Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}
 	a.tasks[r.Tenant][task.ID] = task
+	if a.accepted == nil {
+		a.accepted = make(map[string]a2a.TaskID)
+	}
+	a.accepted[r.Message.ID] = task.ID
 	a.requests = append(a.requests, r)
 	return task, nil
 }
@@ -110,11 +115,21 @@ func (a *toolAgent) GetTask(_ context.Context, r *a2a.GetTaskRequest) (*a2a.Task
 	}
 	return task, nil
 }
-func (a *toolAgent) finish(id, answer string) { a.finishFor("triage", id, answer) }
-func (a *toolAgent) finishFor(role, id, answer string) {
+func (a *toolAgent) waitForAcceptance(t *testing.T, responseID string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.accepted[responseID] != ""
+	}, time.Second, time.Millisecond)
+}
+
+func (a *toolAgent) finishFor(t *testing.T, role, responseID, answer string) {
+	t.Helper()
+	a.waitForAcceptance(t, responseID)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	task := *a.tasks["briquettes/"+role][a2a.TaskID(id)]
+	task := *a.tasks["briquettes/"+role][a.accepted[responseID]]
 	task.Status.State = a2a.TaskStateCompleted
 	task.Artifacts = []*a2a.Artifact{{ID: "answer", Parts: []*a2a.Part{a2a.NewTextPart(answer)}}}
 	a.tasks["briquettes/"+role][task.ID] = &task
@@ -185,13 +200,13 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, foremanSession, item.Foreman.SessionID)
 	require.Equal(t, "foreman-actor", item.Foreman.ActorID)
-	require.Equal(t, first, item.Experts["triage"].Tasks[0].TaskID)
+	require.Equal(t, first, item.Experts["triage"].Requests[0].ResponseID)
 	require.Equal(t, "demo", item.Repository.Name)
 	var response experts.Response
 	require.NoError(t, callTool(ctx, foreman, "br_get_triage_response", map[string]any{"response_id": first}, &response))
 	require.Equal(t, "pending", response.Status)
 	require.Empty(t, response.Response)
-	agent.finish(first, "Hello foreman. This answer is not JSON.")
+	agent.finishFor(t, "triage", first, "Hello foreman. This answer is not JSON.")
 	require.NoError(t, callTool(ctx, foreman, "br_get_triage_response", map[string]any{"response_id": first}, &response))
 	require.Equal(t, "completed", response.Status)
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
@@ -209,13 +224,13 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NoError(t, callTool(ctx, resumed, "br_send_triage_message", map[string]any{"message": "Now say goodbye"}, &sent))
 	second := sent.ResponseID
 	require.NotEqual(t, first, second)
-	agent.finish(second, "Goodbye.")
+	agent.finishFor(t, "triage", second, "Goodbye.")
 	require.NoError(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"response_id": first}, &response))
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
 	require.Error(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"response_id": "unknown"}, &response))
 	require.NoError(t, callTool(ctx, resumed, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "open", item.Status)
-	require.Len(t, item.Experts["triage"].Tasks, 2)
+	require.Len(t, item.Experts["triage"].Requests, 2)
 	agent.mu.Lock()
 	require.Len(t, agent.requests, 2)
 	require.Equal(t, item.Experts["triage"].SessionID, agent.requests[0].Message.ContextID)
