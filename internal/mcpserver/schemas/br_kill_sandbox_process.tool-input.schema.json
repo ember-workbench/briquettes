@@ -4,7 +4,8 @@
     "process_id": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 1024
+      "maxLength": 1024,
+      "description": "Opaque handle of the shared sandbox process to stop. Use br_get_sandbox_process afterward to confirm exit."
     }
   },
   "additionalProperties": false,

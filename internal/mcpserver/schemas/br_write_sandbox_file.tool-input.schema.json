@@ -4,16 +4,19 @@
     "path": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 4096
+      "maxLength": 4096,
+      "description": "File path inside the sandbox. Relative paths resolve from the prepared repository checkout; absolute paths resolve inside the sandbox."
     },
     "data_base64": {
       "type": "string",
-      "maxLength": 1398104
+      "maxLength": 1398104,
+      "description": "Standard base64 encoding of the entire replacement file, up to 1 MiB decoded. An empty string writes an empty file."
     },
     "mode": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 511
+      "maximum": 511,
+      "description": "Unix permission bits for a newly created file as a decimal integer; for example, 420 means 0644 and 493 means 0755. Omitted or zero uses 0644, subject to the runtime umask. Existing file permissions are preserved."
     }
   },
   "additionalProperties": false,

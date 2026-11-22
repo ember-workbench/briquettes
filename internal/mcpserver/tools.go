@@ -39,7 +39,7 @@ func registerTools(server *mcp.Server, service Service) {
 	for _, tool := range expertTools {
 		registerExpertTools(server, service, tool)
 	}
-	addTool(server, &mcp.Tool{Name: toolFindWorkItems, Description: "Return all retained Briquettes work items. Each item identifies its owning foreman conversation.", InputSchema: toolSchema(toolFindWorkItems)}, func(ctx context.Context, _ empty, _ workitems.Attribution) (briquettesapi.WorkItemCollection, error) {
+	addTool(server, &mcp.Tool{Name: toolFindWorkItems, Description: "List all retained work items, including completed items and items owned by other conversations. Visibility is eventually consistent; use br_get_work_item to read your conversation's item immediately. Listing does not select an item or transfer ownership.", InputSchema: toolSchema(toolFindWorkItems)}, func(ctx context.Context, _ empty, _ workitems.Attribution) (briquettesapi.WorkItemCollection, error) {
 		items, err := service.FindWorkItems(ctx)
 		if items == nil {
 			items = []workitems.WorkItem{}
@@ -71,7 +71,7 @@ func registerTools(server *mcp.Server, service Service) {
 		id, err := service.CreateWorkItem(ctx, r, a)
 		return createdItem{WorkItemID: id}, err
 	})
-	addTool(server, &mcp.Tool{Name: toolCompleteWorkItem, Description: "Explicitly complete your current conversation's work item with a summary when its goal is satisfied. The item is resolved automatically; no work-item ID is accepted. Returns the full completed work item. Completing an agent task does not complete an item.", InputSchema: toolSchema(toolCompleteWorkItem)}, func(ctx context.Context, r workitems.CompleteRequest, a workitems.Attribution) (briquettesapi.WorkItem, error) {
+	addTool(server, &mcp.Tool{Name: toolCompleteWorkItem, Description: "Explicitly complete your current conversation's work item when its goal is satisfied. Returns the full completed item. Repeating the same summary returns recorded state; a different summary fails. Completion prevents further expert messages and sandbox file/process operations for this item. Completing an expert request does not complete the item. Further tracked work requires a new foreman conversation.", InputSchema: toolSchema(toolCompleteWorkItem)}, func(ctx context.Context, r workitems.CompleteRequest, a workitems.Attribution) (briquettesapi.WorkItem, error) {
 		if err := workitems.ValidateSummary(r.Summary); err != nil {
 			return briquettesapi.WorkItem{}, err
 		}
@@ -100,15 +100,15 @@ type expertTool struct {
 
 var expertTools = []expertTool{
 	{experts.Triage, toolSendTriageMessage, toolGetTriageResponse, "Assess requests and identify uncertainty and useful next steps."},
-	{experts.Researcher, toolSendResearchMessage, toolGetResearchResponse, "Answer bounded questions using supplied evidence and identify missing sources."},
-	{experts.Spec, toolSendSpecMessage, toolGetSpecResponse, "Clarify requirements and propose specifications from supplied context."},
-	{experts.Implement, toolSendImplementMessage, toolGetImplementResponse, "Reason about implementation requests and propose changes from supplied context."},
-	{experts.Review, toolSendReviewMessage, toolGetReviewResponse, "Evaluate supplied changes or proposals and report findings."},
+	{experts.Researcher, toolSendResearchMessage, toolGetResearchResponse, "Investigate bounded questions using supplied evidence and available tools."},
+	{experts.Spec, toolSendSpecMessage, toolGetSpecResponse, "Investigate requirements and develop a specification, including repository inspection or document authoring in a prepared sandbox."},
+	{experts.Implement, toolSendImplementMessage, toolGetImplementResponse, "Make and verify requested repository changes in a prepared sandbox."},
+	{experts.Review, toolSendReviewMessage, toolGetReviewResponse, "Independently inspect changes or proposals and report findings, using a prepared sandbox when needed."},
 }
 
 func registerExpertTools(server *mcp.Server, service Service, tool expertTool) {
-	sendDescription := fmt.Sprintf("%s Send a message to %s for your existing open work item. Create the work item first. Only your message is sent; include the context the expert needs. Returns request_id after Briquettes durably queues the request. Omit request_id to start a new task in this expert's conversation. Supply the returned request_id to continue that request's task, including a reply to needs_input. Continuations return the original request_id. Terminal tasks cannot be continued. Briquettes posts a response-ready notice or dispatch error with the same ID. Use %s when a response is ready. If the tool call is interrupted, check the work item for the recorded request before sending again.", tool.purpose, tool.role, tool.read)
-	readDescription := fmt.Sprintf("Read the status and available answer for request_id returned by %s. Use this after the response-ready notice or for a manual status check. Status pending means the request is queued or the expert is still working. An optional error explains a Briquettes dispatch failure, including a busy destination. Status dispatch_unconfirmed means the expert may already have started. Status completed includes the expert's free-form response. Reads only the selected response from this expert, starts no work, and does not complete the work item. Interpret the answer before explicitly completing your item.", tool.send)
+	sendDescription := fmt.Sprintf("%s Message %s for your existing open work item; create the item first. Each expert retains its own conversation across requests. Returns request_id after Briquettes durably queues the message, without waiting for the expert's answer. Continuing a request returns its original handle. Briquettes posts a response-ready notice or dispatch error with the same ID; use %s to read the outcome. If the tool call is interrupted, check br_get_work_item for the recorded request before sending again.", tool.purpose, tool.role, tool.read)
+	readDescription := fmt.Sprintf("Read the status and available free-form response for request_id returned by %s. Use after a response-ready notice or for a manual status check. Status pending means queued or working; completed means an answer is available; failed means dispatch or execution failed; canceled and rejected mean the request stopped without completion. Status dispatch_unconfirmed means the expert may already have started: do not blindly resend. Status needs_input or needs_authentication means the expert requires input or authentication; inspect response and continue that request with the matching send tool when ready. Optional error describes Briquettes dispatch failure, independently of expert response content. Reads start no work and do not complete the work item.", tool.send)
 	addTool(server, &mcp.Tool{Name: tool.send, Description: sendDescription, InputSchema: toolSchema(tool.send)}, func(ctx context.Context, r experts.MessageRequest, a workitems.Attribution) (experts.MessageResponse, error) {
 		if err := experts.ValidateMessage(r); err != nil {
 			return experts.MessageResponse{}, err

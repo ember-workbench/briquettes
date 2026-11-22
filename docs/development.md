@@ -57,11 +57,11 @@ container build.
 
 Standing role instructions live in [config/agents](../config/agents/). Homelab
 vendors exact copies and records their source revision; edit the Briquettes source
-first. Messages supply only the content chosen by the foreman. Tool descriptions
-carry operation instructions; role prompts carry ownership and responsibility
-rules. The initial researcher, spec, implement, and review identities work only
-from supplied conversation context. No repository, execution, or integration
-tools are provisioned for them.
+first. Tool descriptions and schemas own operation instructions and argument
+documentation; role prompts own responsibilities and coordination policy. Edit
+usage documentation in the MCP definitions rather than copying it into prompts
+or guides. Experts can investigate and work in the prepared shared sandbox using
+their assigned tools; see the [tool contract](workflow-contract.md).
 
 Authored [tool-input schemas](../internal/mcpserver/schemas/) are separate JSON
 files embedded by the MCP package. SDK tool-output schemas and REST contracts

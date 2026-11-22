@@ -4,15 +4,18 @@
     "process_id": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 1024
+      "maxLength": 1024,
+      "description": "Opaque handle returned by br_start_sandbox_process in this work item's shared sandbox."
     },
     "stdout_offset": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "description": "Zero-based byte position in stdout. Defaults to 0. For the next page, pass stdout_offset returned by the previous output read."
     },
     "stderr_offset": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "description": "Zero-based byte position in stderr. Defaults to 0. For the next page, pass stderr_offset returned by the previous output read."
     }
   },
   "additionalProperties": false,

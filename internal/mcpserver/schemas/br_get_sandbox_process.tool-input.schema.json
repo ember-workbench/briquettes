@@ -4,7 +4,8 @@
     "process_id": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 1024
+      "maxLength": 1024,
+      "description": "Opaque handle returned by br_start_sandbox_process in this work item's shared sandbox. It does not survive a sandbox guest restart."
     }
   },
   "additionalProperties": false,

@@ -4,13 +4,14 @@
     "message": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 1048576
+      "maxLength": 1048576,
+      "description": "Nonblank assignment or follow-up, at most 1 MiB in UTF-8 bytes. Include the goal, relevant context, and decisions the expert needs; only this message is sent."
     },
     "request_id": {
       "type": "string",
       "minLength": 1,
       "maxLength": 1024,
-      "description": "Continue the request identified by a previously returned request_id. Omit to start a new task."
+      "description": "Omit to start a new request in this expert's continuing conversation, including follow-up work after a completed request. Supply a previously returned handle only to continue that request's nonterminal task, such as answering needs_input. Terminal tasks cannot be continued."
     }
   },
   "required": [

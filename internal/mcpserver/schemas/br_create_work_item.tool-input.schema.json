@@ -3,15 +3,18 @@
   "properties": {
     "title": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Nonblank title describing the goal, at most 16 KiB in UTF-8 bytes."
     },
     "description": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Nonblank request and relevant context, at most 1 MiB in UTF-8 bytes. Not automatically included in expert messages."
     },
     "repository": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "description": "Configured repository name, not a URL or filesystem path. Its remote, base branch, and expert bindings are frozen when the item is created."
     }
   },
   "additionalProperties": false,
