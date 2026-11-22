@@ -19,7 +19,6 @@ const sandboxOperationFailed = "SandboxOperationFailed"
 
 // SandboxRuntime supplies only external operations required for repository preparation.
 type SandboxRuntime interface {
-	PrepareTools(context.Context, string) error
 	Create(context.Context, sandboxes.CreateRequest) (sandboxes.RuntimeSandbox, error)
 	Get(context.Context, string) (sandboxes.RuntimeSandbox, error)
 	StartProcess(context.Context, string, sandboxes.StartRequest) (sandboxes.Process, error)
@@ -59,9 +58,6 @@ func (a *SandboxActivities) Create(ctx context.Context, r sandboxes.CreateReques
 
 // StartClone launches Git once; errors may leave a running clone and are not retried.
 func (a *SandboxActivities) StartClone(ctx context.Context, id string, r workitems.Repository) (string, error) {
-	if err := a.Runtime.PrepareTools(ctx, id); err != nil {
-		return "", fmt.Errorf("install sandbox tools: %w", err)
-	}
 	p, err := a.Runtime.StartProcess(ctx, id, sandboxes.StartRequest{Command: []string{"git", "clone", "--branch", r.BaseBranch, "--", r.URL, sandboxes.CheckoutPath}, CWD: sandboxes.WorkspacePath, Env: map[string]string{"GIT_TERMINAL_PROMPT": "0"}})
 	if err != nil {
 		return "", fmt.Errorf("clone start not confirmed; it may have started: %w", err)

@@ -78,8 +78,9 @@ work-item workflow/activities in Temporal's in-memory environment, and local
 kagent protocol fixtures. It checks preparation acceptance, frozen bindings,
 shared file access across expert sessions, first-message tool routing, local-style file/search/edit/shell execution, uncertain-start handling, notification outcomes and
 completed-item rejection. It makes no model calls, cluster requests or GitHub
-writes. The local protocol fixture runs the real helper operation library against
-temporary files and child commands; Git cloning remains substituted. It does not
+writes. The local protocol fixture uses the actual upstream guest filesystem and
+process services against temporary confined directories and real child commands;
+Git cloning remains substituted. It does not
 establish remote image compatibility or successful Git publication.
 
 After separately authorized homelab preparation/deployment, use a fresh foreman
@@ -104,8 +105,8 @@ The shared gateway origin intentionally permits more than Git paths initially.
 Dedicated Git-only routing, JWT hardening, and exclusive writer control remain
 separate increments.
 
-Build the helper before running Briquettes from source; see README. The default
-suite verifies file semantics, Unicode and quoting, output bounds, child cleanup,
+The default suite verifies file semantics, Unicode and quoting, output bounds,
+native process timeouts and signal cleanup,
 MCP contracts and gRPC routing without model calls. MCP clients/proxies must allow
 the requested bash timeout plus transport cleanup time; the pinned Go ADK MCP
 client defaults to 30 minutes, exceeding the ten-minute bash maximum.

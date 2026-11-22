@@ -5,5 +5,5 @@ Execute a bash command inside the shared repository sandbox.
 - Default timeout: 60 seconds. Set timeout_seconds up to 600 for longer commands.
 - Returns combined stdout and stderr, capped at 64 KiB with a truncation marker.
 - Redirect large output to a file if you need to inspect it in full.
-- The command process group is stopped when the call finishes or is canceled.
+- Kagent applies the timeout to the process group. Cancellation signals that group; normal return requests TERM cleanup.
 This tool operates on your work item's shared sandbox, not the agent's local filesystem.

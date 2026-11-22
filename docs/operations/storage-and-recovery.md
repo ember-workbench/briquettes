@@ -88,18 +88,24 @@ This is a prototype lookup, not a scalable index or a verified identity boundary
 
 ## Local-style sandbox tools
 
-The packaged helper is installed outside the checkout during preparation; its
-binary must match the guest OS/architecture. A failed installation fails
-preparation before cloning. The replacement `br_sandbox_*` tool contracts require
-matching deployment allowlists and fresh conversations/sandboxes; superseded
-file/process tools are removed without compatibility scaffolding.
+The six `br_sandbox_*` interfaces use existing kagent file/process primitives.
+There is no executable installation or private request-file transfer. Existing
+ready sandboxes can resume tool calls after the corrected Briquettes is deployed;
+the public names/arguments and preparation state are unchanged. Files left by
+the previous implementation are unused and expire with their sandbox.
 
 Interactive tool calls are not durable Temporal activities. A lost response must
-not cause automatic mutation retries. The helper consumes and removes a private
-request file before execution; uncertain starts/transfers can leave a request
-file until sandbox expiration. Bash command process groups stop on completion, timeout or
-cancellation. Briquettes sends a termination signal on a broken output stream;
-the helper cancels its command group, Briquettes confirms exit (or escalates to a
-kill signal), and guest/helper timeouts bound execution
-if Briquettes disappears. Completion notifications apply to sandbox preparation and
-expert requests, not individual bash calls.
+not cause automatic mutation retries. Native file transfers enforce the guest's
+workspace root. Reads are streamed into bounded file pages; exact edits are
+bounded and validated before writing, though concurrent edits remain coordinated
+by the foreman. Interrupted writes may be partial.
+
+Commands use the guest's installed Bash/`ls`/`grep` through the process API.
+The native watchdog enforces the requested timeout. On cancellation or a broken
+output stream Briquettes signals the recorded process group and waits for exit,
+using a separate bounded cleanup context and a kill fallback. On ordinary return
+the per-command Bash template requests TERM cleanup in the same process group;
+it does not create a second execution environment. Detached or signal-ignoring
+children are not guaranteed to be cleaned up on normal return.
+Completion notifications apply to sandbox preparation and expert requests,
+not individual bash calls.

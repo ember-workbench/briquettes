@@ -1,5 +1,9 @@
 # Sandbox local-tool parity implementation plan
 
+> Superseded implementation record: the injected helper was an unapproved
+> architectural addition and is removed. Current behavior is documented in
+> `docs/workflow-contract.md`; tools now use kagent's existing file/process APIs.
+
 > **For agentic workers:** Use superpowers:executing-plans. Track verification and decisions below.
 
 **Goal:** Replace agent-facing sandbox primitives with the six agreed `br_sandbox_*` local-tool equivalents.

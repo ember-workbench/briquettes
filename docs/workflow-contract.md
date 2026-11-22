@@ -126,8 +126,7 @@ reads return 200, invalid detail IDs 400, missing/expired items 404, and
 unavailable coordination 503. REST creation and callbacks are absent.
 
 Message/answer and REST HTTP body limits are 1 MiB. MCP request envelopes are
-bounded to 2 MiB. Private helper requests, including their JSON envelope, are also
-bounded to 2 MiB. Titles and completion summaries
+bounded to 2 MiB. Tool arguments are also bounded to 2 MiB. Titles and completion summaries
 are bounded to 16 KiB; descriptions to 1 MiB; response handles to 1 KiB.
 Application identifiers use the bounded identifier syntax. JWT extraction is
 bounded to 16 KiB. No invocation budget or generic future lifecycle is imposed.
@@ -148,44 +147,52 @@ it can additionally report `expired` from live state. File and process operation
 require a ready unexpired sandbox and an open item. Every recorded expert on the item shares its files and processes.
 No process ownership registry or writer lock restricts their coordination.
 
-The `br_sandbox_*` tools mirror the pinned kagent local file/shell tools. Relative
+The `br_sandbox_*` tools provide the local-style file/shell interface through
+kagent's existing sandbox primitives. Relative
 paths and the bash working directory resolve to `/data/workspace/repository`;
-absolute paths remain sandbox paths. Each bash call starts a fresh shell. The
+absolute paths remain sandbox paths. Native file transfers enforce the configured
+guest root (currently `/data/workspace`); a path outside it is rejected. Each
+bash call starts a fresh shell. The
 agent's built-in local tools access a different filesystem.
 
 File reads use `file_path`, optional one-based `offset` and `limit`, defaulting to
 2,000 lines. Output uses `LINE_NUMBER|CONTENT`, capped at 64 KiB, with long lines
-cut at 2,000 Unicode code points. Directory listings show directories with `/`
-and files with byte sizes. Search uses Go regular expressions, optional recursive
-and case-insensitive matching, and returns `path:line:content`. Recursive searches
-do not traverse symlinked directories or follow file symlinks outside the search
-root; unreadable entries are reported. Results indicate truncation.
+cut at 2,000 Unicode code points. Directory listings use the installed `ls -lAp`
+and show file metadata and directory suffixes. Search delegates to installed
+`grep -E`, using its extended regular-expression, recursive and case-insensitive
+semantics, and returns `path:line:content`. A grep exit status of 1 means no
+matches; other unsuccessful exits include their diagnostics. Neither tool
+requires a custom runtime or search engine inside the sandbox.
 
 Writes accept text and create parent directories. Edits use exact strings,
 rejecting absent or ambiguous matches unless `replace_all=true`; an empty
-`old_string` or equal old/new strings is an error. Existing files and resulting edits are bounded to 64 MiB; special-file reads,
-writes, edits and listings are rejected instead of blocking. Shared files have no writer
+`old_string` or equal old/new strings is an error. Existing files and resulting edits are bounded to 64 MiB. Reads and writes
+inherit the guest file API's supported paths and errors. Shared files have no writer
 lock, so the foreman must coordinate overlapping edits. Interrupted writes may
 be partial.
 
 `br_sandbox_bash` accepts a shell command string, waits for completion and returns
 combined readable stdout/stderr. Its default timeout is 60 seconds; explicit
-`timeout_seconds` may be 0 (default) through 600. Timeout and cancellation stop
-command descendants; background commands do not outlive the call. Capture is
+`timeout_seconds` may be 0 (default) through 600. The native
+guest timeout applies to the process group. Briquettes requests termination and
+confirms exit on cancellation or a broken output stream, escalating to a kill
+signal if needed. A short per-command Bash template merges stderr and attempts
+TERM cleanup of ordinary background children on return. Deliberately detached
+or signal-ignoring jobs are not promised the local tool's stronger cleanup behavior. Capture is
 capped at 64 KiB with a truncation marker while excess output continues draining.
 Redirect large output to a file and read it through `br_sandbox_read_file`.
 Nonzero exits include the exit code and captured output. There are no process
 handles, base64 results, output offsets or status polling in this tool surface.
-Logical tool failures use readable `Error:` results, matching local tools;
+Command/edit validation failures use readable `Error:` results; native file,
 routing, validation and transport failures are MCP tool errors. An uncertain
 start or interrupted mutation must not be blindly repeated.
 
-Briquettes packages a small Go helper matching the guest OS/architecture and installs
-it during sandbox preparation. Each tool call transfers private JSON data,
-invokes the helper, and follows the gRPC output stream to an explicit exit.
-The helper removes its request file before execution. Files left by an uncertain
-transfer/start expire with the sandbox. No target repository or agent runtime
-needs Go, Python, or the helper's source code installed.
+Briquettes directly invokes kagent's file-transfer and process APIs. Reads/writes
+transfer only the requested file; exact edits are validated in Briquettes before
+writing. Listing, search and bash start the installed utilities and follow their
+output to an explicit native process exit. The sandbox must supply Bash, `ls`
+and `grep`; a missing utility fails with its ordinary execution error. Briquettes
+uploads no executable, architecture-specific binary or private request file.
 
 Git operations use the frozen repository remote. The initial demo publishes a
 non-base branch only; no PR or merge is part of this contract. Sandbox

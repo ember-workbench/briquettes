@@ -23,15 +23,9 @@ start fresh conversations when deploying these changed tool contracts.
 
 ## Run
 
-Build the sandbox helper for the guest OS/architecture before running from source:
-
-```sh
-mkdir -p bin
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/mr-sandbox-tools ./cmd/sandbox-tools
-```
-
-Use the guest's architecture for `GOARCH`; the published Briquettes image includes its
-matching Linux helper. Briquettes installs it while preparing a new sandbox.
+The shared sandbox supplies Bash, `ls`, and `grep`. Briquettes delegates through
+kagent's existing file/process APIs; it installs no executable into the sandbox.
+Briquettes and the sandbox do not need matching CPU architectures.
 
 Edit [config/briquettes.yaml](config/briquettes.yaml) for repository and expert
 bindings. Agents and sandbox templates are provisioned separately. A repository may select

@@ -101,11 +101,15 @@ also permits other paths on that origin; it is not Git-only isolation.
 
 ## Shared sandbox tool execution
 
-The six local-style file/shell tools operate on the shared repository checkout.
-Briquettes resolves each caller's work item, then invokes its packaged Go helper in
-the sandbox through kagent gRPC. The helper supplies numbered reads, text writes,
-exact edits, directory listings, regex searches and bounded bash execution.
-MCP returns readable text in one call; process/output mechanics remain internal.
-Bash waits to exit, captures up to 64 KiB, defaults to 60 seconds and accepts up
-to 600 seconds. Cancellation stops the helper's command process group. The helper is
-installed before cloning, so readiness includes its successful transfer.
+The six file/shell tools operate on the shared repository checkout. Briquettes
+resolves each caller's work item, delegates reads/writes to kagent's existing
+file-transfer API, and delegates commands to its process API. Exact text edits
+and file-page formatting happen in Briquettes. Directory listings use the sandbox's
+`ls`; searches use its `grep`; bash uses the installed Bash shell.
+
+Briquettes follows the native output stream to explicit exit, drains output after
+its 64 KiB capture limit, and returns readable text in one MCP response. The
+small Bash command template is passed as command text on each process start;
+it merges stderr and attempts process-group cleanup on return. Native guest
+timeouts and signals own process execution. No executable or instruction file is
+uploaded, and preparation only creates the sandbox and clones the repository.

@@ -1,8 +1,8 @@
 package kagent
 
 import (
-	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,73 +10,136 @@ import (
 	"time"
 
 	guestpb "github.com/agent-substrate/env/proto/ateenv/v1alpha"
-	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/ember-workbench/briquettes/internal/sandboxexec"
 )
 
 const (
-	helperExecutableMode = 0755
-	helperRequestMode    = 0600
-	helperCleanupTimeout = 5 * time.Second
-	helperTransportGrace = 10 * time.Second
-	helperResultOverhead = 8192
-	helperRequestSuffix  = ".json"
+	commandInvocationName = "mr-sandbox-command"
+	commandCleanupTimeout = 5 * time.Second
+	commandTransportGrace = 10 * time.Second
+	commandOutputMarker   = "\n[output truncated; redirect output to a file for the full result]"
 )
 
-// PrepareTools installs the packaged helper before a sandbox accepts assignments.
-// An interrupted write fails preparation; it never exposes a partially written
-// executable to experts. The caller owns any lifecycle retry.
-func (c *Client) PrepareTools(ctx context.Context, id string) error {
-	if len(c.sandboxTools) == 0 {
-		return fmt.Errorf("sandbox helper executable is not configured")
-	}
-	_, err := c.api.Sandbox.WriteFile(ctx, id, sandboxexec.GuestBinaryPath, helperExecutableMode, bytes.NewReader(c.sandboxTools))
-	return err
-}
+//go:embed scripts/command.sh
+var commandScript string
 
-// ExecuteTool executes one helper invocation through the guest's process stream.
-// It returns readable output only after an explicit exit. Cancellation terminates
-// the guest process group using an independent cleanup context. Starts and writes
-// are never automatically retried, including uncertain transport failures.
+// ExecuteTool implements the agent-facing operation through kagent's existing
+// file and process primitives. It uploads no executable or instruction files.
+// Commands are started once and streamed to explicit exit; cancellation stops
+// the command process group through a separate bounded cleanup context.
 func (c *Client) ExecuteTool(ctx context.Context, id, workspace, operation string, input json.RawMessage) (string, error) {
-	data, err := json.Marshal(sandboxexec.Request{Workspace: workspace, Operation: operation, Input: input})
-	if err != nil {
-		return "", err
-	}
-	if len(data) > sandboxexec.MaxRequestBytes {
+	if len(input) > sandboxexec.MaxRequestBytes {
 		return "", fmt.Errorf("tool request exceeds size limit")
 	}
 	timeout := time.Duration(sandboxexec.DefaultTimeoutSeconds) * time.Second
-	if operation == sandboxexec.Bash {
+	switch operation {
+	case sandboxexec.ReadFile:
+		var r sandboxexec.ReadRequest
+		if err := json.Unmarshal(input, &r); err != nil {
+			return "", err
+		}
+		return c.readToolFile(ctx, id, workspace, r)
+	case sandboxexec.WriteFile:
+		var r sandboxexec.WriteRequest
+		if err := json.Unmarshal(input, &r); err != nil {
+			return "", err
+		}
+		return c.writeToolFile(ctx, id, workspace, r)
+	case sandboxexec.EditFile:
+		var r sandboxexec.EditRequest
+		if err := json.Unmarshal(input, &r); err != nil {
+			return "", err
+		}
+		return c.editToolFile(ctx, id, workspace, r)
+	case sandboxexec.ListFiles:
+		var r sandboxexec.ListRequest
+		if err := json.Unmarshal(input, &r); err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(r.Path) == "" {
+			r.Path = "."
+		}
+		p, err := toolPath(workspace, r.Path)
+		if err != nil {
+			return "", err
+		}
+		out, code, err := c.runToolCommand(ctx, id, workspace, []string{"ls", "-lAp", "--", p}, timeout)
+		return commandResult(out, code, err)
+	case sandboxexec.GrepFile:
+		var r sandboxexec.GrepRequest
+		if err := json.Unmarshal(input, &r); err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(r.Pattern) == "" {
+			return "Error: No pattern provided", nil
+		}
+		p, err := toolPath(workspace, r.Path)
+		if err != nil {
+			return "", err
+		}
+		argv := []string{"grep", "-nHE"}
+		if r.Recursive {
+			argv = append(argv, "-r")
+		}
+		if r.IgnoreCase {
+			argv = append(argv, "-i")
+		}
+		argv = append(argv, "--", r.Pattern, p)
+		out, code, err := c.runToolCommand(ctx, id, workspace, argv, timeout)
+		if err == nil && code == 1 {
+			return "no matches found", nil
+		}
+		return commandResult(out, code, err)
+	case sandboxexec.Bash:
 		var r sandboxexec.BashRequest
 		if err := json.Unmarshal(input, &r); err != nil {
 			return "", err
 		}
+		if strings.TrimSpace(r.Command) == "" {
+			return "Error: No command provided", nil
+		}
 		if r.TimeoutSeconds < 0 || r.TimeoutSeconds > sandboxexec.MaxTimeoutSeconds {
-			return "", fmt.Errorf("invalid command timeout")
+			return fmt.Sprintf("Error: timeout_seconds must be between 0 and %d (0 uses the %d-second default)", sandboxexec.MaxTimeoutSeconds, sandboxexec.DefaultTimeoutSeconds), nil
 		}
 		if r.TimeoutSeconds > 0 {
 			timeout = time.Duration(r.TimeoutSeconds) * time.Second
 		}
+		out, code, err := c.runToolCommand(ctx, id, workspace, []string{"bash", "-c", r.Command}, timeout)
+		return commandResult(out, code, err)
+	default:
+		return "", fmt.Errorf("unknown sandbox operation %q", operation)
 	}
-	// Supply an explicit deadline so the client's two-minute default does not
-	// shorten a valid ten-minute tool invocation.
-	ctx, cancel := context.WithTimeout(ctx, timeout+helperTransportGrace)
-	defer cancel()
-	requestPath := sandboxexec.RequestPathPrefix + uuid.NewString() + helperRequestSuffix
-	if _, err := c.api.Sandbox.WriteFile(ctx, id, requestPath, helperRequestMode, bytes.NewReader(data)); err != nil {
-		return "", fmt.Errorf("transfer tool request: %w", err)
-	}
-	p, err := c.api.Sandbox.StartProcess(ctx, id, &guestpb.StartProcessRequest{Command: []string{sandboxexec.GuestBinaryPath, requestPath}, Cwd: workspace, Timeout: durationpb.New(timeout + helperTransportGrace)})
+}
+
+func commandResult(out string, code int32, err error) (string, error) {
 	if err != nil {
-		return "", fmt.Errorf("tool start not confirmed; it may have started: %w", err)
+		return out, fmt.Errorf("%w\n%s", err, out)
+	}
+	if code != 0 {
+		return fmt.Sprintf("Error: command failed with exit code %d\n%s", code, out), nil
+	}
+	if out == "" {
+		return "Command completed successfully.", nil
+	}
+	return out, nil
+}
+
+func (c *Client) runToolCommand(ctx context.Context, id, workspace string, argv []string, timeout time.Duration) (string, int32, error) {
+	// Explicit deadlines preserve requests longer than the API client's default.
+	ctx, cancel := context.WithTimeout(ctx, timeout+commandTransportGrace)
+	defer cancel()
+	command := append([]string{"bash", "-c", commandScript, commandInvocationName}, argv...)
+	p, err := c.api.Sandbox.StartProcess(ctx, id, &guestpb.StartProcessRequest{Command: command, Cwd: workspace, Timeout: durationpb.New(timeout)})
+	if err != nil {
+		return "", 0, fmt.Errorf("command start not confirmed; it may have started: %w", err)
 	}
 	if p == nil || p.ProcessId == "" {
-		return "", fmt.Errorf("tool start returned no process reference; it may have started")
+		return "", 0, fmt.Errorf("command start returned no process reference; it may have started")
 	}
-	var out strings.Builder
+	var captured strings.Builder
+	truncated := false
 	exited := false
 	code := int32(0)
 	err = c.api.Sandbox.ReadProcessOutput(ctx, id, &guestpb.StreamProcessOutputRequest{ProcessId: p.ProcessId, Follow: true}, func(record *guestpb.ProcessOutput) error {
@@ -92,37 +155,34 @@ func (c *Client) ExecuteTool(ctx context.Context, id, workspace, operation strin
 				code = v.Exit.ExitCode
 			}
 		default:
-			return fmt.Errorf("unknown helper output record")
+			return fmt.Errorf("unknown process output record")
 		}
-		remaining := sandboxexec.MaxOutputBytes + helperResultOverhead - out.Len()
-		if remaining > 0 {
-			out.Write(data[:min(remaining, len(data))])
-		}
+		keep := min(len(data), sandboxexec.MaxOutputBytes-captured.Len())
+		captured.Write(data[:keep])
+		truncated = truncated || keep < len(data)
 		return nil
 	})
-	result := strings.ToValidUTF8(out.String(), "�")
+	out := strings.TrimSpace(strings.ToValidUTF8(captured.String(), "�"))
+	if truncated {
+		out += commandOutputMarker
+	}
 	if err != nil || !exited {
-		cleanupErr := c.stopTool(ctx, id, p.ProcessId)
+		cleanupErr := c.stopToolCommand(ctx, id, p.ProcessId)
 		if ctx.Err() != nil {
 			err = ctx.Err()
 		}
 		if err == nil {
-			err = fmt.Errorf("helper stream ended without exit")
+			err = fmt.Errorf("process stream ended without exit")
 		}
-		return result, errors.Join(fmt.Errorf("execute sandbox tool: %w", err), cleanupErr)
+		return out, code, errors.Join(fmt.Errorf("command interrupted: %w", err), cleanupErr)
 	}
-	if code != 0 {
-		return result, fmt.Errorf("sandbox helper exited with code %d: %s", code, result)
-	}
-	return result, nil
+	return out, code, nil
 }
 
-func (c *Client) stopTool(ctx context.Context, id, process string) error {
-	// SIGTERM lets the helper cancel its child command's own process group.
-	// Confirm exit before returning; an unresponsive helper gets SIGKILL.
+func (c *Client) stopToolCommand(ctx context.Context, id, process string) error {
 	var lastErr error
 	for _, signal := range []guestpb.Signal{guestpb.Signal_SIGNAL_TERM, guestpb.Signal_SIGNAL_KILL} {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), helperCleanupTimeout)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandCleanupTimeout)
 		_, err := c.api.Sandbox.SignalProcess(cleanup, id, &guestpb.SignalProcessRequest{ProcessId: process, Signal: signal})
 		exited := false
 		if err == nil {
@@ -142,5 +202,5 @@ func (c *Client) stopTool(ctx context.Context, id, process string) error {
 		}
 		lastErr = err
 	}
-	return fmt.Errorf("sandbox tool termination could not be confirmed: %w", lastErr)
+	return fmt.Errorf("command termination could not be confirmed: %w", lastErr)
 }

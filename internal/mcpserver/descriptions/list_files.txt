@@ -3,6 +3,6 @@ Lists files and directories at a given path.
 Usage:
 - Provide a path (absolute or relative to your working directory); defaults to the working directory
 - Results are capped at 64 KiB; narrow the path for large directories
-- Directories are listed with a trailing "/"; files are followed by their size in bytes
+- Uses the sandbox's installed ls -lAp to show metadata and trailing "/" for directories
 - Paths are relative to /data/workspace/repository unless absolute
 This tool operates on your work item's shared sandbox, not the agent's local filesystem.

@@ -1,5 +1,9 @@
 # Shared sandbox tools with local-tool parity
 
+> Superseded implementation record: the injected helper was an unapproved
+> architectural addition and is removed. Current behavior is documented in
+> `docs/workflow-contract.md`; tools now use kagent's existing file/process APIs.
+
 The user selected parity with the pinned kagent local tools and the names
 `br_sandbox_*`, including local bash timeout behavior. Replace the previous
 file/process MCP surface directly; retain sandbox request/status lifecycle tools.

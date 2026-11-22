@@ -2,9 +2,7 @@ package integration
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -14,6 +12,8 @@ import (
 	"time"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
+	guestfs "github.com/agent-substrate/env/guest/filesystem"
+	guestprocess "github.com/agent-substrate/env/guest/process"
 	guestpb "github.com/agent-substrate/env/proto/ateenv/v1alpha"
 	"github.com/google/uuid"
 	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/ember-workbench/briquettes/internal/config"
@@ -29,28 +30,27 @@ import (
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
-	"github.com/ember-workbench/briquettes/internal/sandboxexec"
 	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
-type sandboxJob struct {
-	done   chan struct{}
-	cancel context.CancelFunc
-	output string
-}
+// sandboxGuest routes each sandbox to the actual upstream guest services.
+// Paths are translated from the guest namespace to temporary test directories;
+// the upstream filesystem service still enforces confinement. Only Git cloning
+// is substituted, so no external repository or cluster is required.
 type sandboxGuest struct {
 	apiv1.UnimplementedSandboxServiceServer
 	guestpb.UnimplementedProcessServiceServer
 	guestpb.UnimplementedFileSystemServiceServer
-	mu       sync.Mutex
-	root     string
-	boxes    map[string]*apiv1.Sandbox
-	roots    map[string]string
-	files    map[string]map[string][]byte
-	creates  []*apiv1.CreateSandboxRequest
-	commands map[string][]*guestpb.StartProcessRequest
-	jobs     map[string]*sandboxJob
+	mu              sync.Mutex
+	root            string
+	boxes           map[string]*apiv1.Sandbox
+	roots           map[string]string
+	creates         []*apiv1.CreateSandboxRequest
+	commands        map[string][]*guestpb.StartProcessRequest
+	fileServices    map[string]*guestfs.Service
+	processServices map[string]*guestprocess.Service
+	trackers        []*guestprocess.Tracker
 }
 
 func (g *sandboxGuest) register(s *grpc.Server) {
@@ -64,19 +64,28 @@ func (g *sandboxGuest) CreateSandbox(_ context.Context, r *apiv1.CreateSandboxRe
 	if g.boxes == nil {
 		g.boxes = map[string]*apiv1.Sandbox{}
 		g.roots = map[string]string{}
-		g.files = map[string]map[string][]byte{}
 		g.commands = map[string][]*guestpb.StartProcessRequest{}
-		g.jobs = map[string]*sandboxJob{}
+		g.fileServices = map[string]*guestfs.Service{}
+		g.processServices = map[string]*guestprocess.Service{}
 	}
 	id := uuid.NewSHA1(uuid.NameSpaceURL, []byte(r.RequestId)).String()
 	if g.boxes[id] == nil {
-		g.creates = append(g.creates, r)
-		g.boxes[id] = &apiv1.Sandbox{Id: id, State: apiv1.RuntimeState_RUNTIME_STATE_READY, Operation: apiv1.RuntimeOperation_RUNTIME_OPERATION_NONE, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}
-		g.roots[id] = filepath.Join(g.root, id)
-		if err := os.MkdirAll(g.roots[id], 0755); err != nil {
+		root := filepath.Join(g.root, id)
+		if err := os.MkdirAll(filepath.Join(root, "repository"), 0755); err != nil {
 			return nil, err
 		}
-		g.files[id] = map[string][]byte{}
+		cfg := guestprocess.DefaultConfig(filepath.Join(root, ".process-logs"))
+		cfg.Workspace = root
+		tracker, err := guestprocess.NewTracker(cfg)
+		if err != nil {
+			return nil, err
+		}
+		g.trackers = append(g.trackers, tracker)
+		g.fileServices[id] = guestfs.NewService(guestfs.Config{RootDirectory: root})
+		g.processServices[id] = guestprocess.NewService(tracker)
+		g.creates = append(g.creates, r)
+		g.boxes[id] = &apiv1.Sandbox{Id: id, State: apiv1.RuntimeState_RUNTIME_STATE_READY, Operation: apiv1.RuntimeOperation_RUNTIME_OPERATION_NONE, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}
+		g.roots[id] = root
 	}
 	return &apiv1.CreateSandboxResponse{Sandbox: g.boxes[id]}, nil
 }
@@ -89,76 +98,94 @@ func guestID(ctx context.Context) string {
 	md, _ := metadata.FromIncomingContext(ctx)
 	return md.Get("kagent-sandbox-id")[0]
 }
+func guestPath(root, name string) string {
+	clean := filepath.Clean(name)
+	if clean == "/data/workspace" {
+		return root
+	}
+	if strings.HasPrefix(clean, "/data/workspace/") {
+		return filepath.Join(root, strings.TrimPrefix(clean, "/data/workspace/"))
+	}
+	return name
+}
 func (g *sandboxGuest) StartProcess(ctx context.Context, r *guestpb.StartProcessRequest) (*guestpb.Process, error) {
 	g.mu.Lock()
-	defer g.mu.Unlock()
 	id := guestID(ctx)
 	g.commands[id] = append(g.commands[id], r)
-	if r.Command[0] != "/data/workspace/.briquettes/mr-sandbox-tools" {
+	service := g.processServices[id]
+	root := g.roots[id]
+	g.mu.Unlock()
+	if r.Command[0] == "git" && len(r.Command) > 1 && r.Command[1] == "clone" {
 		return &guestpb.Process{ProcessId: "clone", State: guestpb.ProcessState_PROCESS_STATE_RUNNING}, nil
 	}
-	var request sandboxexec.Request
-	if err := json.Unmarshal(g.files[id][r.Command[1]], &request); err != nil {
-		return nil, err
+	mapped := proto.Clone(r).(*guestpb.StartProcessRequest)
+	mapped.Cwd = guestPath(root, r.Cwd)
+	for i, arg := range mapped.Command {
+		mapped.Command[i] = guestPath(root, arg)
 	}
-	delete(g.files[id], r.Command[1])
-	p := uuid.NewString()
-	jobctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.Timeout.AsDuration())
-	job := &sandboxJob{done: make(chan struct{}), cancel: cancel}
-	g.jobs[p] = job
-	root := g.roots[id]
-	go func() {
-		defer cancel()
-		job.output = sandboxexec.Execute(jobctx, root, request.Operation, request.Input)
-		close(job.done)
-	}()
-	return &guestpb.Process{ProcessId: p, State: guestpb.ProcessState_PROCESS_STATE_RUNNING}, nil
+	return service.StartProcess(ctx, mapped)
 }
-func (g *sandboxGuest) SignalProcess(_ context.Context, r *guestpb.SignalProcessRequest) (*guestpb.Process, error) {
+func (g *sandboxGuest) SignalProcess(ctx context.Context, r *guestpb.SignalProcessRequest) (*guestpb.Process, error) {
 	g.mu.Lock()
-	job := g.jobs[r.ProcessId]
+	service := g.processServices[guestID(ctx)]
 	g.mu.Unlock()
-	if job != nil {
-		job.cancel()
-	}
-	return &guestpb.Process{ProcessId: r.ProcessId, State: guestpb.ProcessState_PROCESS_STATE_EXITED}, nil
+	return service.SignalProcess(ctx, r)
+}
+func (g *sandboxGuest) GetProcess(ctx context.Context, r *guestpb.GetProcessRequest) (*guestpb.Process, error) {
+	g.mu.Lock()
+	service := g.processServices[guestID(ctx)]
+	g.mu.Unlock()
+	return service.GetProcess(ctx, r)
 }
 func (g *sandboxGuest) StreamProcessOutput(r *guestpb.StreamProcessOutputRequest, s grpc.ServerStreamingServer[guestpb.ProcessOutput]) error {
-	g.mu.Lock()
-	job := g.jobs[r.ProcessId]
-	g.mu.Unlock()
-	if job != nil {
-		select {
-		case <-job.done:
-		case <-s.Context().Done():
-			return s.Context().Err()
-		}
-		if err := s.Send(&guestpb.ProcessOutput{Output: &guestpb.ProcessOutput_Stdout{Stdout: []byte(job.output)}}); err != nil {
-			return err
-		}
+	if r.ProcessId == "clone" {
+		return s.Send(&guestpb.ProcessOutput{Output: &guestpb.ProcessOutput_Exit{Exit: &guestpb.Process{State: guestpb.ProcessState_PROCESS_STATE_EXITED, ExitCode: 0}}})
 	}
-	return s.Send(&guestpb.ProcessOutput{Output: &guestpb.ProcessOutput_Exit{Exit: &guestpb.Process{ProcessId: r.ProcessId, State: guestpb.ProcessState_PROCESS_STATE_EXITED, ExitCode: 0}}})
+	g.mu.Lock()
+	service := g.processServices[guestID(s.Context())]
+	g.mu.Unlock()
+	return service.StreamProcessOutput(r, s)
+}
+func (g *sandboxGuest) ReadFile(r *guestpb.ReadFileRequest, s grpc.ServerStreamingServer[guestpb.ReadFileResponse]) error {
+	g.mu.Lock()
+	id := guestID(s.Context())
+	root := g.roots[id]
+	service := g.fileServices[id]
+	g.mu.Unlock()
+	mapped := proto.Clone(r).(*guestpb.ReadFileRequest)
+	mapped.Path = guestPath(root, r.Path)
+	return service.ReadFile(mapped, s)
+}
+
+type guestWriteStream struct {
+	grpc.ClientStreamingServer[guestpb.WriteFileRequest, guestpb.WriteFileResponse]
+	root string
+}
+
+func (s *guestWriteStream) Recv() (*guestpb.WriteFileRequest, error) {
+	r, err := s.ClientStreamingServer.Recv()
+	if err != nil {
+		return nil, err
+	}
+	if r.Path != "" {
+		r.Path = guestPath(s.root, r.Path)
+	}
+	return r, nil
 }
 func (g *sandboxGuest) WriteFile(s grpc.ClientStreamingServer[guestpb.WriteFileRequest, guestpb.WriteFileResponse]) error {
-	var path string
-	var data []byte
-	for {
-		r, err := s.Recv()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		if r.Path != "" {
-			path = r.Path
-		}
-		data = append(data, r.Chunk...)
-	}
 	g.mu.Lock()
-	g.files[guestID(s.Context())][path] = data
+	id := guestID(s.Context())
+	root := g.roots[id]
+	service := g.fileServices[id]
 	g.mu.Unlock()
-	return s.SendAndClose(&guestpb.WriteFileResponse{BytesWritten: int64(len(data))})
+	return service.WriteFile(&guestWriteStream{ClientStreamingServer: s, root: root})
+}
+func (g *sandboxGuest) close() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, tracker := range g.trackers {
+		tracker.Close()
+	}
 }
 func callTextTool(ctx context.Context, c *mcp.ClientSession, name string, args any) (string, error) {
 	r, err := c.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
@@ -166,7 +193,13 @@ func callTextTool(ctx context.Context, c *mcp.ClientSession, name string, args a
 		return "", err
 	}
 	if r.IsError {
-		return "", fmt.Errorf("tool error: %v", r.Content)
+		var details []string
+		for _, content := range r.Content {
+			if text, ok := content.(*mcp.TextContent); ok {
+				details = append(details, text.Text)
+			}
+		}
+		return "", fmt.Errorf("tool error: %s", strings.Join(details, "\n"))
 	}
 	if r.StructuredContent != nil || len(r.Content) != 1 {
 		return "", fmt.Errorf("expected one readable content block")
@@ -182,7 +215,8 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	defer cancel()
 	agent := &toolAgent{}
 	guest := &sandboxGuest{root: t.TempDir()}
-	remote, err := kagent.New(agentGateway(t, agent, guest.register), kagent.WithSandboxTools([]byte("fixture executable")))
+	t.Cleanup(guest.close)
+	remote, err := kagent.New(agentGateway(t, agent, guest.register))
 	require.NoError(t, err)
 	defer remote.Close()
 	memory := newMemoryTemporal(t)
@@ -240,7 +274,7 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	require.Equal(t, "     1|# Proposal", text)
 	text, err = callTextTool(ctx, foreman, "br_sandbox_list_files", map[string]any{})
 	require.NoError(t, err)
-	require.Contains(t, text, "SPEC.md\t11")
+	require.Contains(t, text, "SPEC.md")
 	text, err = callTextTool(ctx, reviewer, "br_sandbox_edit_file", map[string]any{"file_path": "SPEC.md", "old_string": "Proposal", "new_string": "Reviewed"})
 	require.NoError(t, err)
 	require.Contains(t, text, "Successfully edited")
@@ -252,12 +286,41 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	require.Equal(t, "hello stderr", text)
 	_, err = callTextTool(ctx, reviewer, "br_sandbox_write_file", map[string]any{"file_path": "large.md", "content": strings.Repeat("x", 1<<20)})
 	require.NoError(t, err)
+
+	text, err = callTextTool(ctx, reviewer, "br_sandbox_bash", map[string]any{"command": "head -c 100000 /dev/zero | tr '\\0' x; printf done > finished"})
+	require.NoError(t, err)
+	require.Contains(t, text, "output truncated")
+	require.Less(t, len(text), 66000)
+	text, err = callTextTool(ctx, reviewer, "br_sandbox_read_file", map[string]any{"file_path": "finished"})
+	require.NoError(t, err)
+	require.Contains(t, text, "done")
+	text, err = callTextTool(ctx, reviewer, "br_sandbox_bash", map[string]any{"command": "printf diagnostic >&2; exit 7"})
+	require.NoError(t, err)
+	require.Contains(t, text, "exit code 7")
+	require.Contains(t, text, "diagnostic")
+	text, err = callTextTool(ctx, reviewer, "br_sandbox_grep_file", map[string]any{"path": "SPEC.md", "pattern": "missing match"})
+	require.NoError(t, err)
+	require.Equal(t, "no matches found", text)
+	text, err = callTextTool(ctx, reviewer, "br_sandbox_write_file", map[string]any{"file_path": "$(touch injected)'file", "content": "literal"})
+	require.NoError(t, err)
+	require.Contains(t, text, "Successfully wrote")
+	text, err = callTextTool(ctx, reviewer, "br_sandbox_read_file", map[string]any{"file_path": "$(touch injected)'file"})
+	require.NoError(t, err)
+	require.Contains(t, text, "literal")
+	_, err = callTextTool(ctx, reviewer, "br_sandbox_write_file", map[string]any{"file_path": "/tmp/rejected-sandbox-write", "content": "outside"})
+	require.ErrorContains(t, err, "outside sandbox root directory", "the actual guest must reject writes outside its file root")
+
 	guest.mu.Lock()
 	require.Len(t, guest.creates, 1)
-	for id, commands := range guest.commands {
+	for _, commands := range guest.commands {
 		require.Equal(t, []string{"git", "clone", "--branch", "main", "--", "https://gateway.example/git/org/demo.git", "/data/workspace/repository"}, commands[0].Command)
-		require.Equal(t, []byte("fixture executable"), guest.files[id][sandboxexec.GuestBinaryPath])
 	}
+	for _, root := range guest.roots {
+		require.NoFileExists(t, filepath.Join(root, "repository", "injected"))
+		_, statErr := os.Stat(filepath.Join(root, ".briquettes"))
+		require.True(t, os.IsNotExist(statErr), "no helper/request directory may be created")
+	}
+
 	guest.mu.Unlock()
 	for _, name := range []string{"br_read_sandbox_file", "br_start_sandbox_process", "br_read_sandbox_outputs", "br_get_sandbox_process"} {
 		_, err := callTextTool(ctx, reviewer, name, map[string]any{})
@@ -276,10 +339,48 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 		t.Fatal("no second notice")
 	}
 	text, err = callTextTool(ctx, other, "br_sandbox_read_file", map[string]any{"file_path": "SPEC.md"})
-	require.NoError(t, err)
-	require.True(t, strings.HasPrefix(text, "Error:"))
-	require.Contains(t, text, "no such file")
+	require.Error(t, err)
 	require.NoError(t, callTool(ctx, foreman, "br_complete_work_item", map[string]any{"summary": "Reviewed"}, &item))
 	_, err = callTextTool(ctx, reviewer, "br_sandbox_read_file", map[string]any{"file_path": "SPEC.md"})
 	require.Error(t, err)
+}
+
+func TestNativeGuestCommandTimeoutCancellationAndReturnCleanup(t *testing.T) {
+	guest := &sandboxGuest{root: t.TempDir()}
+	t.Cleanup(guest.close)
+	remote, err := kagent.New(agentGateway(t, &toolAgent{}, guest.register))
+	require.NoError(t, err)
+	defer remote.Close()
+	box, err := remote.Create(t.Context(), sandboxes.CreateRequest{RequestID: "native-lifecycle", Namespace: "briquettes", Template: "test"})
+	require.NoError(t, err)
+	workspace := "/data/workspace/repository"
+	guest.mu.Lock()
+	root := filepath.Join(guest.roots[box.ID], "repository")
+	guest.mu.Unlock()
+
+	t.Run("native timeout", func(t *testing.T) {
+		started := time.Now()
+		out, err := remote.ExecuteTool(t.Context(), box.ID, workspace, "bash", []byte(`{"command":"printf started; (sleep 2; printf leaked > timeout-leak) & wait","timeout_seconds":1}`))
+		require.NoError(t, err)
+		require.Contains(t, out, "Error:")
+		require.Contains(t, out, "started")
+		require.Less(t, time.Since(started), 3*time.Second)
+	})
+	t.Run("cancellation", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		_, err := remote.ExecuteTool(ctx, box.ID, workspace, "bash", []byte(`{"command":"printf started; (sleep 0.4; printf leaked > cancel-leak) & wait"}`))
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
+	t.Run("normal return", func(t *testing.T) {
+		out, err := remote.ExecuteTool(t.Context(), box.ID, workspace, "bash", []byte(`{"command":"(sleep 0.4; printf leaked > return-leak) & printf done"}`))
+		require.NoError(t, err)
+		require.Equal(t, "done", out)
+	})
+	// Observe past each child's scheduled write, so an early return alone cannot
+	// falsely establish that the native signals actually stopped its children.
+	time.Sleep(1100 * time.Millisecond)
+	for _, name := range []string{"timeout-leak", "cancel-leak", "return-leak"} {
+		require.NoFileExists(t, filepath.Join(root, name))
+	}
 }

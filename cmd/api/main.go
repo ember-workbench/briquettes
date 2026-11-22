@@ -23,7 +23,6 @@ import (
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
-	"github.com/ember-workbench/briquettes/internal/sandboxexec"
 	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 )
@@ -65,11 +64,7 @@ func run(ctx context.Context) error {
 	if err := errors.Join(loadErr, closeErr); err != nil {
 		return err
 	}
-	helper, err := os.ReadFile(sandboxexec.BinaryPath)
-	if err != nil {
-		return fmt.Errorf("read sandbox tools executable: %w", err)
-	}
-	remote, err := kagent.New(os.Getenv(envKagent), kagent.WithSandboxTools(helper))
+	remote, err := kagent.New(os.Getenv(envKagent))
 	if err != nil {
 		return fmt.Errorf("%s: %w", envKagent, err)
 	}

@@ -10,4 +10,4 @@ Usage:
 - old_string and new_string must be different
 - Paths are relative to /data/workspace/repository unless absolute
 This tool operates on your work item's shared sandbox, not the agent's local filesystem.
-Existing files and resulting edits are limited to 64 MiB; non-regular files are rejected.
+Existing files and resulting edits are limited to 64 MiB; native file API limits apply.

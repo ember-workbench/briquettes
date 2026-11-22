@@ -2,9 +2,7 @@ package kagent
 
 import (
 	"context"
-	"io"
 	"net"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -25,41 +23,44 @@ type toolControl struct {
 	starts      int
 	signals     int
 	request     *guestpb.StartProcessRequest
-	files       map[string][]byte
-	writeModes  map[string]uint32
 	wait        bool
 	streamCalls int
 	stopped     chan struct{}
+	fileWrites  int
 }
 
-func (s *toolControl) WriteFile(stream grpc.ClientStreamingServer[guestpb.WriteFileRequest, guestpb.WriteFileResponse]) error {
-	var path string
-	var mode uint32
-	var data []byte
-	for {
-		r, err := stream.Recv()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return err
-		}
-		if r.Path != "" {
-			path = r.Path
-			mode = r.Mode
-		}
-		data = append(data, r.Chunk...)
-	}
+func (s *toolControl) WriteFile(grpc.ClientStreamingServer[guestpb.WriteFileRequest, guestpb.WriteFileResponse]) error {
+	s.mu.Lock()
+	s.fileWrites++
+	s.mu.Unlock()
+	return status.Error(codes.PermissionDenied, "no helper or request-file transfer permitted")
+}
+
+func TestListFilesUsesProcessPrimitivesWithoutInjectedFiles(t *testing.T) {
+	s := &toolControl{}
+	c := toolClient(t, s)
+	result, err := c.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.ListFiles, []byte(`{}`))
+	require.NoError(t, err)
+	require.Equal(t, "hello 世界", result)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.files == nil {
-		s.files = map[string][]byte{}
-		s.writeModes = map[string]uint32{}
-	}
-	s.files[path] = data
-	s.writeModes[path] = mode
-	return stream.SendAndClose(&guestpb.WriteFileResponse{BytesWritten: int64(len(data))})
+	require.Equal(t, 1, s.starts)
+	require.Zero(t, s.fileWrites)
 }
+
+func TestCommandForwardsNativeTimeoutAndLiteralArguments(t *testing.T) {
+	s := &toolControl{}
+	c := toolClient(t, s)
+	_, err := c.ExecuteTool(t.Context(), "box", "/data/workspace/repository", sandboxexec.Bash, []byte(`{"command":"printf 'literal value'","timeout_seconds":600}`))
+	require.NoError(t, err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.Equal(t, 600*time.Second, s.request.Timeout.AsDuration())
+	require.Equal(t, "/data/workspace/repository", s.request.Cwd)
+	require.Equal(t, []string{"bash", "-c", "printf 'literal value'"}, s.request.Command[len(s.request.Command)-3:])
+	require.Zero(t, s.fileWrites)
+}
+
 func (s *toolControl) StartProcess(_ context.Context, r *guestpb.StartProcessRequest) (*guestpb.Process, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -107,31 +108,10 @@ func toolClient(t *testing.T, s *toolControl) *Client {
 	guestpb.RegisterProcessServiceServer(srv, s)
 	guestpb.RegisterFileSystemServiceServer(srv, s)
 	go func() { _ = srv.Serve(l) }()
-	c, err := New("http://"+l.Addr().String(), WithSandboxTools([]byte("test-helper")))
+	c, err := New("http://" + l.Addr().String())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close(); srv.Stop() })
 	return c
-}
-func TestToolExecutionWaitsAndReturnsReadableResult(t *testing.T) {
-	s := &toolControl{}
-	c := toolClient(t, s)
-	require.NoError(t, c.PrepareTools(t.Context(), "box"))
-	out, err := c.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.Bash, []byte(`{"command":"printf hello","timeout_seconds":600}`))
-	require.NoError(t, err)
-	require.Equal(t, "hello 世界", out)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	require.Equal(t, 1, s.starts)
-	require.Equal(t, "/repo", s.request.Cwd)
-	require.Greater(t, s.request.Timeout.AsDuration(), 600*time.Second)
-	require.Equal(t, []byte("test-helper"), s.files[sandboxexec.GuestBinaryPath])
-	require.Equal(t, uint32(0755), s.writeModes[sandboxexec.GuestBinaryPath])
-	require.Len(t, s.files, 2)
-	for path, data := range s.files {
-		if strings.HasPrefix(path, sandboxexec.RequestPathPrefix) {
-			require.Contains(t, string(data), `"command":"printf hello"`)
-		}
-	}
 }
 func TestToolCancellationSignalsGuestWithoutRestart(t *testing.T) {
 	s := &toolControl{wait: true}
@@ -145,5 +125,5 @@ func TestToolCancellationSignalsGuestWithoutRestart(t *testing.T) {
 	defer s.mu.Unlock()
 	require.Equal(t, 1, s.starts)
 	require.Positive(t, s.signals)
-	require.Equal(t, 2, s.streamCalls, "cancellation must observe helper exit before returning")
+	require.Equal(t, 2, s.streamCalls, "cancellation must observe command exit before returning")
 }

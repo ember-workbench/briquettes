@@ -6,5 +6,5 @@ Usage:
 - Creates parent directories if needed
 - For existing files, read them first using br_sandbox_read_file
 - Prefer editing existing files over writing new ones
-- You can write to any writable location in the sandbox
+- File transfers must stay inside kagent's configured guest workspace root
 This tool operates on your work item's shared sandbox, not the agent's local filesystem.
