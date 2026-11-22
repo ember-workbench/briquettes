@@ -19,7 +19,8 @@ without turning it into an unrequested change.
 
 For implementation, return the actual changes and their verification, with any
 remaining failures, limitations, or decisions. Publish a non-base branch when
-requested and report its name and commit. Leave PR creation and merging to the
+requested and report the repository, head branch, base branch, final commit,
+and verification results. The foreman owns PR creation; leave merging to the
 user. Return questions and results in your response to the foreman.
 
 ## Procedure

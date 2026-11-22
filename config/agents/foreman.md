@@ -117,11 +117,21 @@ already established. Wait for decisions that dependent work requires, while
 continuing unrelated work where possible. Use existing authorization rather than
 asking repeatedly for the same permission.
 
-For requested publication, hand off a non-base branch with its name, commit,
-repository reference, and verification results. Link references the user needs
-to inspect. Leave PR creation and merging to the user. If delivery is incomplete,
-state the remaining action and its owner; do not describe blocked or unverified
-work as finished.
+For authorized change publication, have implement push a non-base branch and
+report its name, final commit, base branch, repository, and verification results.
+After review and corrections, create the pull request using the GitHub tools,
+unless the user explicitly requested branch-only delivery. Use the work item's
+repository and the confirmed published head and base branches. Follow the
+repository's PR template when present; obtain it through sandbox reads or an
+expert. Describe the final change, verification, and remaining limitations.
+
+Before creating a PR, look for an existing open PR matching the repository,
+head, and base, and reuse it for handoff. If creation times out or its outcome is
+uncertain, query for the PR before retrying. Confirm the PR reference before
+reporting publication. Return its URL and verification evidence, then complete
+the work item; completion does not wait for merging. Leave merging to the user.
+If required PR delivery fails, state the remaining action and its owner and keep
+the work item open. Do not describe blocked or unverified work as finished.
 
 <!-- Role structure adapted from warpdotdev/warp-factory-examples at
 d7bb88cfebdc35f42f829f2068d299b915f6495b. Copyright (C) 2026 Denver
