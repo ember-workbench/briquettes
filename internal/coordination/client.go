@@ -130,7 +130,7 @@ func (s *Service) GetExpertResponse(ctx context.Context, role experts.Role, r ex
 		return experts.Response{}, fmt.Errorf("response does not belong to this expert on this work item: %w", workitems.ErrInvalid)
 	}
 	if result.Ref.TaskID == "" {
-		return experts.Response{Status: result.Status}, nil
+		return experts.Response{Status: result.Status, Error: result.Error}, nil
 	}
 	snapshot, err := s.Remote.Task(ctx, kagent.TaskRequest{Target: result.Target, WorkItemID: item.ID, Ref: result.Ref})
 	if err != nil {

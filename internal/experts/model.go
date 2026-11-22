@@ -44,6 +44,8 @@ type ResponseRequest struct {
 type Response struct {
 	Status   string `json:"status"`
 	Response string `json:"response,omitempty"`
+	// Error explains a Briquettes dispatch failure, independently of expert content.
+	Error string `json:"error,omitempty"`
 }
 
 // Role identifies an expert's responsibility independently of its deployed agent.

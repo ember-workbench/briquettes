@@ -103,7 +103,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 				continuation := &expertRequest{role: role, outcome: original.outcome}
 				dispatchExpertRequest(ctx, &item, dispatchLock, continuation, r.RequestID, r.Message, responseID)
 				if continuation.outcome.Status != experts.StatusPending {
-					deliverResponseNotice(ctx, item, noticeLock, role, r.RequestID, continuation.outcome.Status, responseID)
+					deliverResponseNotice(ctx, item, noticeLock, role, r.RequestID, continuation.outcome, responseID)
 				}
 			})
 			return experts.MessageResponse{RequestID: r.RequestID}, nil
@@ -118,7 +118,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 			defer func() { activeRequests-- }()
 			dispatchExpertRequest(ctx, &item, dispatchLock, request, responseID, r.Message)
 			if ctx.Err() == nil && request.outcome.Status != experts.StatusPending {
-				deliverResponseNotice(ctx, item, noticeLock, request.role, responseID, request.outcome.Status)
+				deliverResponseNotice(ctx, item, noticeLock, request.role, responseID, request.outcome)
 			}
 		})
 		return experts.MessageResponse{RequestID: responseID}, nil

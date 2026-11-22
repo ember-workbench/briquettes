@@ -80,11 +80,11 @@ func runResponseNotices(ctx workflow.Context, item *workitems.WorkItem, noticeLo
 			request.events = map[string]bool{}
 		}
 		request.events[event.EventID] = true
-		deliverResponseNotice(ctx, *item, noticeLock, request.role, event.RequestID, "", event.EventID)
+		deliverResponseNotice(ctx, *item, noticeLock, request.role, event.RequestID, expertResponse{}, event.EventID)
 	}
 }
 
-func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, noticeLock workflow.Mutex, role experts.Role, responseID, status string, eventID ...string) {
+func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, noticeLock workflow.Mutex, role experts.Role, responseID string, outcome expertResponse, eventID ...string) {
 	if err := noticeLock.Lock(ctx); err != nil {
 		return
 	}
@@ -98,7 +98,8 @@ func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, notice
 		Role                experts.Role
 		RequestID           string
 		Failed, Unconfirmed bool
-	}{role, responseID, status == experts.StatusFailed, status == experts.StatusDispatchUnconfirmed})
+		Error               string
+	}{role, responseID, outcome.Status == experts.StatusFailed, outcome.Status == experts.StatusDispatchUnconfirmed, outcome.Error})
 	if err == nil {
 		noticeID := responseID + "/" + responseNoticeKey
 		if len(eventID) > 0 && eventID[0] != "" {

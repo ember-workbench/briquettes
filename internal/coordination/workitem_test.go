@@ -345,12 +345,13 @@ func TestBusyDispatchRetriesUnderOriginalRequestIDAndReportsFailure(t *testing.T
 	}
 	require.Len(t, notices, 1)
 	require.Contains(t, notices[0].Message, `request_id "original-id" could not be sent`)
-	require.NotContains(t, notices[0].Message, "busy")
+	require.Contains(t, notices[0].Message, "The destination conversation is busy. This message was not accepted; try again when the conversation is available.")
 	value, err := env.QueryWorkflow("expert_response", experts.Triage, "original-id")
 	require.NoError(t, err)
 	var response expertResponse
 	require.NoError(t, value.Get(&response))
 	require.Equal(t, "failed", response.Status)
+	require.Equal(t, "The destination conversation is busy. This message was not accepted; try again when the conversation is available.", response.Error)
 }
 
 func TestContinuationRetainsRequestAndDeliversSuccessiveNotices(t *testing.T) {
@@ -466,4 +467,48 @@ func TestFailedContinuationsHaveDistinctNotices(t *testing.T) {
 	}
 	require.Len(t, notices, 2)
 	require.NotEqual(t, notices[0].MessageID, notices[1].MessageID)
+}
+
+func TestBusyThenUncertainDispatchDoesNotClaimNonacceptance(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	registerExpertCreation(env)
+	var attempts []kagent.SendRequest
+	env.RegisterActivityWithOptions(func(_ context.Context, r kagent.SendRequest) (kagent.TaskRef, error) {
+		attempts = append(attempts, r)
+		if len(attempts) == 1 {
+			return kagent.TaskRef{}, temporal.NewNonRetryableApplicationError("busy", conversationNotAccepted, nil)
+		}
+		return kagent.TaskRef{}, fmt.Errorf("connection lost")
+	}, activity.RegisterOptions{Name: "Send"})
+	var notices []kagent.ConversationNotice
+	env.RegisterActivityWithOptions(func(_ context.Context, r kagent.ConversationNotice) (kagent.TaskRef, error) {
+		notices = append(notices, r)
+		return kagent.TaskRef{TaskID: "notice-task", SessionID: r.SessionID}, nil
+	}, activity.RegisterOptions{Name: "DeliverResponseNotice"})
+	var sent, done updateResult
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow("send_expert_message", "send", &sent, experts.Triage, experts.MessageRequest{Message: "Question"}, caller(), "original-id")
+	}, time.Second)
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
+	}, 10*time.Second)
+	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Triage: {Namespace: "team", Name: "triage"}}})
+	require.NoError(t, env.GetWorkflowError())
+	require.NoError(t, sent.err)
+	require.NoError(t, done.err)
+	require.Equal(t, experts.MessageResponse{RequestID: "original-id"}, sent.value)
+	require.Len(t, attempts, 2)
+	for _, attempt := range attempts {
+		require.Equal(t, "original-id", attempt.MessageID)
+	}
+	require.Len(t, notices, 1)
+	require.Contains(t, notices[0].Message, "could not be confirmed")
+	require.NotContains(t, notices[0].Message, "was not accepted")
+	value, err := env.QueryWorkflow("expert_response", experts.Triage, "original-id")
+	require.NoError(t, err)
+	var response expertResponse
+	require.NoError(t, value.Get(&response))
+	require.Equal(t, "dispatch_unconfirmed", response.Status)
+	require.Empty(t, response.Error)
 }

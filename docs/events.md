@@ -14,7 +14,7 @@ and session IDs to the accepted request. HTTP 204 acknowledges the event.
 Duplicate deliveries of the same event are deduplicated. Distinct events, including repeated INPUT_REQUIRED questions followed by completion, each produce a notice with a distinct message ID.
 
 The notice starts a turn in the owning foreman conversation and carries the
-expert role and request ID. The same activity delivers dispatch error notices.
+expert role and request ID. The same activity delivers dispatch error notices. Busy-destination failures include an explicit explanation that the message was not accepted and can be retried when the conversation is available.
 If the foreman is busy, Temporal retries with backoff using the same message
 ID and body. Briquettes logs permanent delivery failures.
 

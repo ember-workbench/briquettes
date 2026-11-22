@@ -16,6 +16,7 @@ import (
 
 const (
 	expertDispatchRejected = "ExpertDispatchRejected"
+	busyDispatchMessage    = "The destination conversation is busy. This message was not accepted; try again when the conversation is available."
 	expertDispatchAttempts = 3
 	expertDispatchWindow   = time.Minute
 )
@@ -28,6 +29,7 @@ type expertRequest struct {
 
 type expertResponse struct {
 	Status string
+	Error  string
 	Target config.AgentRef
 	Ref    kagent.TaskRef
 }
@@ -79,6 +81,7 @@ func dispatchExpertRequest(ctx workflow.Context, item *workitems.WorkItem, lock 
 		var ref kagent.TaskRef
 		err := workflow.ExecuteActivity(sendCtx, sendActivity, send).Get(ctx, &ref)
 		if err == nil && strings.TrimSpace(ref.TaskID) != "" && ref.SessionID == session.SessionID {
+			request.outcome.Error = ""
 			request.outcome.Ref = ref
 			workflow.GetLogger(ctx).Info("expert request accepted", "work_item_id", item.ID, "request_id", responseID, "expert", request.role)
 			return
@@ -96,6 +99,7 @@ func dispatchExpertRequest(ctx workflow.Context, item *workitems.WorkItem, lock 
 					}
 					continue
 				}
+				request.outcome.Error = busyDispatchMessage
 			case expertDispatchRejected:
 				outcome = experts.StatusFailed
 			}

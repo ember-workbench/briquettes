@@ -114,3 +114,17 @@ func TestCompletionRejectsMismatchedOwner(t *testing.T) {
 		})
 	}
 }
+
+func TestFailedExpertResponseIncludesBusyError(t *testing.T) {
+	tc := &mocks.Client{}
+	s := &Service{Client: tc}
+	item := openItem()
+	item.ID = creationID(caller().SessionID)
+	tc.On("QueryWorkflow", mock.Anything, workflowID(item.ID), "", stateQuery).Return(encoded{item}, nil)
+	tc.On("QueryWorkflow", mock.Anything, workflowID(item.ID), "", expertResponseQuery, experts.Triage, "request-1").Return(encoded{expertResponse{Status: "failed", Error: "The destination conversation is busy. This message was not accepted; try again when the conversation is available."}}, nil)
+	got, err := s.GetExpertResponse(t.Context(), experts.Triage, experts.ResponseRequest{RequestID: "request-1"}, caller())
+	require.NoError(t, err)
+	require.Equal(t, "failed", got.Status)
+	require.Equal(t, "The destination conversation is busy. This message was not accepted; try again when the conversation is available.", got.Error)
+	require.Empty(t, got.Response)
+}
