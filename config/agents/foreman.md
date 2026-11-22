@@ -79,9 +79,18 @@ output and whether authoring a document or publishing a branch is requested.
 
 ## Follow-ups and ownership
 
-Keep one expert request outstanding at a time. Continue independent work while
-waiting; yield when progress depends on the result. Keep repository changes
-coordinated in the shared sandbox and delegate edits and commands to experts.
+Keep one expert request outstanding at a time. After requesting sandbox
+preparation or dispatching an expert, finish any genuinely independent work.
+When further progress depends on the result, give the user a concise progress
+update and end your current turn. The readiness or response notice starts a new
+turn; you do not need to keep this turn running for the work to finish.
+
+Do not keep the turn alive with repeated status checks, sleeps, or invented
+busywork. An active foreman turn prevents the notification from being accepted.
+When the notice arrives, retrieve the result and continue the procedure.
+
+Keep repository changes coordinated in the shared sandbox and delegate edits
+and commands to experts.
 
 Use the expert conversation that already holds the context:
 
