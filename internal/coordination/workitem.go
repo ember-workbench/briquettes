@@ -92,10 +92,26 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		if !workitems.ValidID(responseID) || requests[responseID] != nil {
 			return experts.MessageResponse{}, invalid("invalid or duplicate response ID")
 		}
+		if r.RequestID != "" {
+			original := requests[r.RequestID]
+			if original == nil || original.role != role || original.outcome.Ref.TaskID == "" {
+				return experts.MessageResponse{}, invalid("unknown or unaccepted expert request")
+			}
+			activeRequests++
+			workflow.Go(operationsCtx, func(ctx workflow.Context) {
+				defer func() { activeRequests-- }()
+				continuation := &expertRequest{role: role, outcome: original.outcome}
+				dispatchExpertRequest(ctx, &item, dispatchLock, continuation, r.RequestID, r.Message, responseID)
+				if continuation.outcome.Status != experts.StatusPending {
+					deliverResponseNotice(ctx, item, noticeLock, role, r.RequestID, continuation.outcome.Status, responseID)
+				}
+			})
+			return experts.MessageResponse{RequestID: r.RequestID}, nil
+		}
 		request := &expertRequest{role: role, outcome: expertResponse{Status: experts.StatusPending, Target: target}}
 		requests[responseID] = request
 		session := item.Experts[string(role)]
-		session.Requests = append(session.Requests, workitems.ExpertRequest{ResponseID: responseID, Caller: caller})
+		session.Requests = append(session.Requests, workitems.ExpertRequest{RequestID: responseID, Caller: caller})
 		item.Experts[string(role)] = session
 		activeRequests++
 		workflow.Go(operationsCtx, func(ctx workflow.Context) {
@@ -105,7 +121,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 				deliverResponseNotice(ctx, item, noticeLock, request.role, responseID, request.outcome.Status)
 			}
 		})
-		return experts.MessageResponse{ResponseID: responseID}, nil
+		return experts.MessageResponse{RequestID: responseID}, nil
 	}); err != nil {
 		return item, err
 	}

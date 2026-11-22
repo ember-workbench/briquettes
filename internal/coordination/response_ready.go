@@ -31,7 +31,7 @@ var responseNoticeText string
 var responseNoticeTemplate = template.Must(template.New(responseNoticeKey).Parse(responseNoticeText))
 
 // ResponseReady carries the Briquettes request ID and provider references from a webhook.
-type ResponseReady struct{ RequestID, ProviderTaskID, SessionID string }
+type ResponseReady struct{ RequestID, ProviderTaskID, SessionID, EventID string }
 
 // RecordResponseReady submits a status notification to the owning workflow.
 func (s *Service) RecordResponseReady(ctx context.Context, id string, event ResponseReady) error {
@@ -63,7 +63,7 @@ func runResponseNotices(ctx workflow.Context, item *workitems.WorkItem, noticeLo
 			return
 		}
 		request := requests[event.RequestID]
-		if request == nil || request.notified {
+		if request == nil || request.events[event.EventID] {
 			continue
 		}
 		// A fast expert can finish before the dispatch result is recorded.
@@ -76,12 +76,15 @@ func runResponseNotices(ctx workflow.Context, item *workitems.WorkItem, noticeLo
 		if ref.TaskID != event.ProviderTaskID || ref.SessionID != event.SessionID {
 			continue
 		}
-		request.notified = true
-		deliverResponseNotice(ctx, *item, noticeLock, request.role, event.RequestID, "")
+		if request.events == nil {
+			request.events = map[string]bool{}
+		}
+		request.events[event.EventID] = true
+		deliverResponseNotice(ctx, *item, noticeLock, request.role, event.RequestID, "", event.EventID)
 	}
 }
 
-func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, noticeLock workflow.Mutex, role experts.Role, responseID, status string) {
+func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, noticeLock workflow.Mutex, role experts.Role, responseID, status string, eventID ...string) {
 	if err := noticeLock.Lock(ctx); err != nil {
 		return
 	}
@@ -93,11 +96,15 @@ func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, notice
 	var body bytes.Buffer
 	err := responseNoticeTemplate.Execute(&body, struct {
 		Role                experts.Role
-		ResponseID          string
+		RequestID           string
 		Failed, Unconfirmed bool
 	}{role, responseID, status == experts.StatusFailed, status == experts.StatusDispatchUnconfirmed})
 	if err == nil {
-		notice := kagent.ConversationNotice{WorkItemID: item.ID, SessionID: item.Foreman.SessionID, MessageID: responseID + "/" + responseNoticeKey, Message: body.String()}
+		noticeID := responseID + "/" + responseNoticeKey
+		if len(eventID) > 0 && eventID[0] != "" {
+			noticeID += "/" + eventID[0]
+		}
+		notice := kagent.ConversationNotice{WorkItemID: item.ID, SessionID: item.Foreman.SessionID, MessageID: noticeID, Message: body.String()}
 		activityCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 			StartToCloseTimeout: activityTimeout,
 			WaitForCancellation: true,
@@ -106,6 +113,6 @@ func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, notice
 		err = workflow.ExecuteActivity(activityCtx, deliverResponseNoticeActivity, notice).Get(ctx, nil)
 	}
 	if err != nil && ctx.Err() == nil {
-		workflow.GetLogger(ctx).Warn("response notice delivery failed", "work_item_id", item.ID, "response_id", responseID, "error", err)
+		workflow.GetLogger(ctx).Warn("response notice delivery failed", "work_item_id", item.ID, "request_id", responseID, "error", err)
 	}
 }

@@ -3,8 +3,8 @@ package experts
 
 const (
 	// MessageLimit bounds one message in bytes.
-	MessageLimit    = 1024 * 1024
-	responseIDLimit = 1024
+	MessageLimit   = 1024 * 1024
+	requestIDLimit = 1024
 	// StatusPending means the request is queued or the expert is still working.
 	StatusPending = "pending"
 	// StatusCompleted means an answer is available.
@@ -23,19 +23,20 @@ const (
 	StatusNeedsAuthentication = "needs_authentication"
 )
 
-// MessageRequest supplies only the context the foreman chooses to send.
+// MessageRequest supplies foreman-selected content and optionally targets an existing request.
 type MessageRequest struct {
-	Message string `json:"message"`
+	Message   string `json:"message"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // MessageResponse identifies a durably queued request by its response handle.
 type MessageResponse struct {
-	ResponseID string `json:"response_id"`
+	RequestID string `json:"request_id"`
 }
 
 // ResponseRequest selects a previously queued request on the caller's item.
 type ResponseRequest struct {
-	ResponseID string `json:"response_id"`
+	RequestID string `json:"request_id"`
 }
 
 // Response reports the request outcome and its free-form answer when available.

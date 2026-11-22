@@ -14,6 +14,12 @@ import (
 // resultFromTask preserves the final answer for application-level validation.
 // It never searches earlier answers for JSON that happens to validate.
 func resultFromTask(task *a2a.Task) ([]byte, error) {
+	if task.Status.State != a2a.TaskStateCompleted {
+		if task.Status.Message != nil {
+			return answerFromParts(task.Status.Message.Parts)
+		}
+		return nil, nil
+	}
 	var found []byte
 	var position time.Time
 	var positioned bool

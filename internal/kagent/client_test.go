@@ -190,3 +190,28 @@ func TestResponseReadLimitsTaskHistory(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "pending", result.Status)
 }
+
+func TestTargetedContinuationUsesBothNativeIDsAndRejectsTerminalTasks(t *testing.T) {
+	for _, state := range []a2a.TaskState{a2a.TaskStateUnspecified, a2a.TaskStateInputRequired, a2a.TaskStateCompleted, a2a.TaskStateFailed, a2a.TaskStateCanceled, a2a.TaskStateRejected} {
+		t.Run(string(state), func(t *testing.T) {
+			var sends int
+			stub := &wireAgent{task: &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: state}}, send: func(_ context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+				sends++
+				require.Equal(t, a2a.TaskID("task-1"), r.Message.TaskID)
+				require.Equal(t, "session-1", r.Message.ContextID)
+				return &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, nil
+			}}
+			c, err := New(wireServer(t, stub))
+			require.NoError(t, err)
+			defer c.Close()
+			_, err = c.Send(t.Context(), SendRequest{Target: config.AgentRef{Namespace: "team", Name: "triage"}, TaskID: "task-1", SessionID: "session-1", MessageID: "reply-1", Message: "Use main"})
+			if state.Terminal() || state == a2a.TaskStateUnspecified {
+				require.Error(t, err)
+				require.Zero(t, sends)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, 1, sends)
+			}
+		})
+	}
+}

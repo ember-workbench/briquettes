@@ -39,11 +39,23 @@ func DecodeResponseWebhook(body []byte) (ref TaskRef, ready bool, err error) {
 	if err := json.Unmarshal(body, &event); err != nil {
 		return TaskRef{}, false, fmt.Errorf("decode expert status: %w", err)
 	}
-	status, ok := event.Event.(*a2a.TaskStatusUpdateEvent)
-	if !ok || status.TaskID == "" || status.ContextID == "" {
+
+	var state a2a.TaskState
+	switch value := event.Event.(type) {
+	case *a2a.TaskStatusUpdateEvent:
+		ref = TaskRef{TaskID: string(value.TaskID), SessionID: value.ContextID}
+		state = value.Status.State
+	case *a2a.Task:
+		ref = TaskRef{TaskID: string(value.ID), SessionID: value.ContextID}
+		state = value.Status.State
+	case *a2a.TaskArtifactUpdateEvent:
+		return TaskRef{}, false, nil
+	default:
 		return TaskRef{}, false, fmt.Errorf("missing expert task status")
 	}
-	state := status.Status.State
+	if ref.TaskID == "" || ref.SessionID == "" {
+		return TaskRef{}, false, fmt.Errorf("missing expert task status")
+	}
 	ready = state.Terminal() || state == a2a.TaskStateInputRequired || state == a2a.TaskStateAuthRequired
-	return TaskRef{TaskID: string(status.TaskID), SessionID: status.ContextID}, ready, nil
+	return ref, ready, nil
 }

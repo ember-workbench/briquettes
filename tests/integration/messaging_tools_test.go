@@ -194,20 +194,20 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NoError(t, callTool(ctx, foreman, "br_create_work_item", args, &created))
 	require.NotEmpty(t, created.ID)
 	require.NoError(t, callTool(ctx, foreman, "br_send_triage_message", map[string]any{"message": "Say hello in ordinary prose"}, &sent))
-	first := sent.ResponseID
+	first := sent.RequestID
 	require.NotEmpty(t, first)
 	var item workitems.WorkItem
 	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, foremanSession, item.Foreman.SessionID)
 	require.Equal(t, "foreman-actor", item.Foreman.ActorID)
-	require.Equal(t, first, item.Experts["triage"].Requests[0].ResponseID)
+	require.Equal(t, first, item.Experts["triage"].Requests[0].RequestID)
 	require.Equal(t, "demo", item.Repository.Name)
 	var response experts.Response
-	require.NoError(t, callTool(ctx, foreman, "br_get_triage_response", map[string]any{"response_id": first}, &response))
+	require.NoError(t, callTool(ctx, foreman, "br_get_triage_response", map[string]any{"request_id": first}, &response))
 	require.Equal(t, "pending", response.Status)
 	require.Empty(t, response.Response)
 	agent.finishFor(t, "triage", first, "Hello foreman. This answer is not JSON.")
-	require.NoError(t, callTool(ctx, foreman, "br_get_triage_response", map[string]any{"response_id": first}, &response))
+	require.NoError(t, callTool(ctx, foreman, "br_get_triage_response", map[string]any{"request_id": first}, &response))
 	require.Equal(t, "completed", response.Status)
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
 	// A fresh application/MCP transport uses the same durable references.
@@ -222,12 +222,12 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NoError(t, err)
 	defer resumed.Close()
 	require.NoError(t, callTool(ctx, resumed, "br_send_triage_message", map[string]any{"message": "Now say goodbye"}, &sent))
-	second := sent.ResponseID
+	second := sent.RequestID
 	require.NotEqual(t, first, second)
 	agent.finishFor(t, "triage", second, "Goodbye.")
-	require.NoError(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"response_id": first}, &response))
+	require.NoError(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"request_id": first}, &response))
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
-	require.Error(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"response_id": "unknown"}, &response))
+	require.Error(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"request_id": "unknown"}, &response))
 	require.NoError(t, callTool(ctx, resumed, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "open", item.Status)
 	require.Len(t, item.Experts["triage"].Requests, 2)
@@ -243,7 +243,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.Equal(t, "completed", item.Status)
 	require.NoError(t, callTool(ctx, resumed, "br_complete_work_item", complete, &item))
 	require.Error(t, callTool(ctx, resumed, "br_send_triage_message", map[string]any{"message": "After completion"}, &sent))
-	require.NoError(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"response_id": second}, &response))
+	require.NoError(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"request_id": second}, &response))
 	require.Equal(t, "Goodbye.", response.Response)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, app.URL+"/api/work-items/"+created.ID, nil)
 	require.NoError(t, err)

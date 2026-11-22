@@ -32,10 +32,12 @@ const (
 
 // SendRequest sends a foreman-supplied message. MessageID correlates the dispatch
 // and identifies the A2A input; SessionID continues an existing conversation.
-// ResponseWebhookURL optionally registers response notifications.
+// TaskID targets an existing nonterminal task. RequestID retains webhook routing
+// independently of the per-send MessageID. ResponseWebhookURL registers notifications.
 type SendRequest struct {
 	Target                                    config.AgentRef
 	WorkItemID, MessageID, Message, SessionID string
+	TaskID, RequestID                         string
 	ResponseWebhookURL                        string
 }
 
@@ -97,6 +99,21 @@ func (c *Client) Send(ctx context.Context, r SendRequest) (TaskRef, error) {
 	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(r.Message))
 	message.ID = r.MessageID
 	message.ContextID = r.SessionID
+	message.TaskID = a2a.TaskID(r.TaskID)
+	if r.TaskID != "" {
+		task, err := agentClient.GetTask(ctx, &a2a.GetTaskRequest{ID: a2a.TaskID(r.TaskID)})
+		if err != nil {
+			return TaskRef{}, fmt.Errorf("check continuation task: %w", err)
+		}
+		switch task.Status.State {
+		case a2a.TaskStateSubmitted, a2a.TaskStateWorking, a2a.TaskStateInputRequired, a2a.TaskStateAuthRequired:
+		default:
+			return TaskRef{}, fmt.Errorf("task state does not permit continuation: %w", a2a.ErrInvalidRequest)
+		}
+		if task.ContextID != r.SessionID || string(task.ID) != r.TaskID {
+			return TaskRef{}, fmt.Errorf("task cannot be continued: %w", a2a.ErrInvalidRequest)
+		}
+	}
 	send := &a2a.SendMessageConfig{ReturnImmediately: true}
 	if r.ResponseWebhookURL != "" {
 		send.PushConfig = &a2a.PushConfig{URL: r.ResponseWebhookURL}
@@ -108,6 +125,9 @@ func (c *Client) Send(ctx context.Context, r SendRequest) (TaskRef, error) {
 	task, ok := response.(*a2a.Task)
 	if !ok || task.ID == "" || task.ContextID == "" {
 		return TaskRef{}, fmt.Errorf("agent did not return a durable task")
+	}
+	if r.TaskID != "" && string(task.ID) != r.TaskID {
+		return TaskRef{}, fmt.Errorf("agent changed task identity")
 	}
 	if r.SessionID != "" && task.ContextID != r.SessionID {
 		return TaskRef{}, fmt.Errorf("agent changed conversation identity")

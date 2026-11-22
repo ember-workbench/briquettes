@@ -21,9 +21,9 @@ const (
 )
 
 type expertRequest struct {
-	role     experts.Role
-	outcome  expertResponse
-	notified bool
+	role    experts.Role
+	outcome expertResponse
+	events  map[string]bool
 }
 
 type expertResponse struct {
@@ -32,7 +32,7 @@ type expertResponse struct {
 	Ref    kagent.TaskRef
 }
 
-func dispatchExpertRequest(ctx workflow.Context, item *workitems.WorkItem, lock workflow.Mutex, request *expertRequest, responseID, message string) {
+func dispatchExpertRequest(ctx workflow.Context, item *workitems.WorkItem, lock workflow.Mutex, request *expertRequest, responseID, message string, continuationID ...string) {
 	if err := lock.Lock(ctx); err != nil {
 		request.outcome.Status = experts.StatusCanceled
 		return
@@ -56,7 +56,7 @@ func dispatchExpertRequest(ctx workflow.Context, item *workitems.WorkItem, lock 
 		}
 		if err != nil || strings.TrimSpace(sessionID) == "" {
 			request.outcome.Status = experts.StatusFailed
-			workflow.GetLogger(ctx).Warn("expert request could not start a conversation", "work_item_id", item.ID, "response_id", responseID, "error", err)
+			workflow.GetLogger(ctx).Warn("expert request could not start a conversation", "work_item_id", item.ID, "request_id", responseID, "error", err)
 			return
 		}
 		session = item.Experts[string(request.role)]
@@ -65,6 +65,11 @@ func dispatchExpertRequest(ctx workflow.Context, item *workitems.WorkItem, lock 
 	}
 	send := kagent.SendRequest{
 		Target: request.outcome.Target, WorkItemID: item.ID, MessageID: responseID, Message: message, SessionID: session.SessionID,
+	}
+	send.RequestID = responseID
+	if len(continuationID) > 0 {
+		send.TaskID = request.outcome.Ref.TaskID
+		send.MessageID = continuationID[0]
 	}
 	sendCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		StartToCloseTimeout: activityTimeout, ScheduleToCloseTimeout: expertDispatchWindow,
@@ -75,7 +80,7 @@ func dispatchExpertRequest(ctx workflow.Context, item *workitems.WorkItem, lock 
 		err := workflow.ExecuteActivity(sendCtx, sendActivity, send).Get(ctx, &ref)
 		if err == nil && strings.TrimSpace(ref.TaskID) != "" && ref.SessionID == session.SessionID {
 			request.outcome.Ref = ref
-			workflow.GetLogger(ctx).Info("expert request accepted", "work_item_id", item.ID, "response_id", responseID, "expert", request.role)
+			workflow.GetLogger(ctx).Info("expert request accepted", "work_item_id", item.ID, "request_id", responseID, "expert", request.role)
 			return
 		}
 		outcome := experts.StatusDispatchUnconfirmed
@@ -96,7 +101,7 @@ func dispatchExpertRequest(ctx workflow.Context, item *workitems.WorkItem, lock 
 			}
 		}
 		request.outcome.Status = outcome
-		workflow.GetLogger(ctx).Warn("expert request dispatch ended", "work_item_id", item.ID, "response_id", responseID, "status", request.outcome.Status, "error", err)
+		workflow.GetLogger(ctx).Warn("expert request dispatch ended", "work_item_id", item.ID, "request_id", responseID, "status", request.outcome.Status, "error", err)
 		return
 	}
 }

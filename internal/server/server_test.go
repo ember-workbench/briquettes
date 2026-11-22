@@ -39,7 +39,7 @@ func (s *fakeService) GetWorkItem(_ context.Context, id string) (workitems.WorkI
 	return workitems.WorkItem{}, workitems.ErrNotFound
 }
 func TestWorkItemCollectionAndDetail(t *testing.T) {
-	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"triage": {SessionID: "session-1", Requests: []workitems.ExpertRequest{{ResponseID: "response-1"}}}}}}}
+	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"triage": {SessionID: "session-1", Requests: []workitems.ExpertRequest{{RequestID: "response-1"}}}}}}}
 	h, err := New(s, http.NotFoundHandler())
 	require.NoError(t, err)
 	for _, path := range []string{"/api/work-items", "/api/work-items/work-1"} {
@@ -49,7 +49,7 @@ func TestWorkItemCollectionAndDetail(t *testing.T) {
 		require.Contains(t, w.Body.String(), `"foreman":{"actor_id":"owner","session_id":"foreman-session"}`)
 		require.Contains(t, w.Body.String(), `"session_id":"session-1"`)
 		require.Contains(t, w.Body.String(), `"requests":[{"caller":`)
-		require.Contains(t, w.Body.String(), `"response_id":"response-1"`)
+		require.Contains(t, w.Body.String(), `"request_id":"response-1"`)
 		require.NotContains(t, w.Body.String(), "workflow_id")
 	}
 	w := httptest.NewRecorder()
@@ -115,5 +115,36 @@ func TestResponseWebhookRecordsOnlyReadyStatus(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	}
 	event := coordination.ResponseReady{RequestID: "request-1", ProviderTaskID: "task-1", SessionID: "session-1"}
-	require.Equal(t, []coordination.ResponseReady{event, event}, seen)
+	require.Len(t, seen, 2)
+	require.NotEmpty(t, seen[0].EventID)
+	require.NotEqual(t, seen[0].EventID, seen[1].EventID)
+	for _, got := range seen {
+		got.EventID = ""
+		require.Equal(t, event, got)
+	}
+}
+
+func TestNativeQuestionsAndCompletionKeepDistinctEventIdentities(t *testing.T) {
+	var seen []coordination.ResponseReady
+	service := &fakeService{recorded: func(_ context.Context, _ string, event coordination.ResponseReady) error {
+		seen = append(seen, event)
+		return nil
+	}}
+	handler, err := New(service, http.NotFoundHandler())
+	require.NoError(t, err)
+	for _, status := range []string{
+		`{"state":"TASK_STATE_INPUT_REQUIRED","timestamp":"2026-11-22T01:00:00Z","message":{"messageId":"question-1","role":"ROLE_AGENT","parts":[{"text":"Which branch?"}]}}`,
+		`{"state":"TASK_STATE_INPUT_REQUIRED","timestamp":"2026-11-22T01:00:00Z","message":{"messageId":"question-1","role":"ROLE_AGENT","parts":[{"text":"Which branch?"}]}}`,
+		`{"state":"TASK_STATE_INPUT_REQUIRED","timestamp":"2026-11-22T01:01:00Z","message":{"messageId":"question-2","role":"ROLE_AGENT","parts":[{"text":"Which test?"}]}}`,
+		`{"state":"TASK_STATE_COMPLETED","timestamp":"2026-11-22T01:02:00Z"}`,
+	} {
+		body := `{"statusUpdate":{"taskId":"task-1","contextId":"session-1","status":` + status + `}}`
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items/item-1/requests/request-1/responses", strings.NewReader(body)))
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	}
+	require.Len(t, seen, 4)
+	require.Equal(t, seen[0].EventID, seen[1].EventID)
+	require.NotEqual(t, seen[1].EventID, seen[2].EventID)
+	require.NotEqual(t, seen[2].EventID, seen[3].EventID)
 }

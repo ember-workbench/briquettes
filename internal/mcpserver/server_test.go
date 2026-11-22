@@ -30,7 +30,7 @@ func (s *fakeService) SendExpertMessage(_ context.Context, role experts.Role, _ 
 	s.calls++
 	s.caller = a
 	s.role = role
-	return experts.MessageResponse{ResponseID: "response-1"}, s.err
+	return experts.MessageResponse{RequestID: "response-1"}, s.err
 }
 func (s *fakeService) GetExpertResponse(_ context.Context, role experts.Role, _ experts.ResponseRequest, a workitems.Attribution) (experts.Response, error) {
 	s.calls++
@@ -101,13 +101,13 @@ func TestMCPMessageToolsAndStrictSchemas(t *testing.T) {
 	require.Equal(t, 1, s.calls)
 	require.Equal(t, "uid", s.caller.ActorID)
 	require.Equal(t, "session-8ea51fb9-ef91-44f3-b27e-617266c69a5d", s.caller.ActorName)
-	response, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_get_triage_response", Arguments: map[string]any{"response_id": "response-1"}})
+	response, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_get_triage_response", Arguments: map[string]any{"request_id": "response-1"}})
 	require.NoError(t, err)
 	require.False(t, response.IsError)
 	body, err := json.Marshal(response.StructuredContent)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"status":"completed","response":"An ordinary answer"}`, string(body))
-	for _, args := range []map[string]any{{}, {"message": " "}, {"message": "hello", "request_id": "old"}} {
+	for _, args := range []map[string]any{{}, {"message": " "}, {"message": "hello", "response_id": "old"}} {
 		result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_triage_message", Arguments: args})
 		require.True(t, err != nil || result.IsError)
 	}
@@ -120,7 +120,7 @@ func TestMCPRequiredIdentityBeforeService(t *testing.T) {
 	for _, header := range []string{"", "Bearer broken", token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d"}}`)} {
 		s := &fakeService{}
 		ctx, c := session(t, s, header)
-		for _, call := range []*mcp.CallToolParams{{Name: "br_send_triage_message", Arguments: map[string]any{"message": "hello"}}, {Name: "br_get_triage_response", Arguments: map[string]any{"response_id": "response-1"}}, {Name: "br_create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "br_complete_work_item", Arguments: map[string]any{"summary": "Done"}}, {Name: "br_find_work_items", Arguments: map[string]any{}}, {Name: "br_get_work_item", Arguments: map[string]any{}}} {
+		for _, call := range []*mcp.CallToolParams{{Name: "br_send_triage_message", Arguments: map[string]any{"message": "hello"}}, {Name: "br_get_triage_response", Arguments: map[string]any{"request_id": "response-1"}}, {Name: "br_create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "br_complete_work_item", Arguments: map[string]any{"summary": "Done"}}, {Name: "br_find_work_items", Arguments: map[string]any{}}, {Name: "br_get_work_item", Arguments: map[string]any{}}} {
 			result, err := c.CallTool(ctx, call)
 			require.NoError(t, err)
 			require.True(t, result.IsError)
@@ -153,7 +153,7 @@ func TestDedicatedExpertToolRouting(t *testing.T) {
 			ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
 			for _, call := range []*mcp.CallToolParams{
 				{Name: row.send, Arguments: map[string]any{"message": "Question"}},
-				{Name: row.read, Arguments: map[string]any{"response_id": "response-1"}},
+				{Name: row.read, Arguments: map[string]any{"request_id": "response-1"}},
 			} {
 				result, err := c.CallTool(ctx, call)
 				require.NoError(t, err)
@@ -165,13 +165,13 @@ func TestDedicatedExpertToolRouting(t *testing.T) {
 				result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: row.send, Arguments: args})
 				require.True(t, err != nil || result.IsError)
 			}
-			for _, args := range []map[string]any{{}, {"response_id": " "}, {"response_id": "handle", "expert": "other"}} {
+			for _, args := range []map[string]any{{}, {"request_id": " "}, {"request_id": "handle", "expert": "other"}} {
 				result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: row.read, Arguments: args})
 				require.True(t, err != nil || result.IsError)
 			}
 			require.Equal(t, 2, s.calls)
 			ctx, anonymous := session(t, s, "")
-			for _, call := range []*mcp.CallToolParams{{Name: row.send, Arguments: map[string]any{"message": "Hello"}}, {Name: row.read, Arguments: map[string]any{"response_id": "response-1"}}} {
+			for _, call := range []*mcp.CallToolParams{{Name: row.send, Arguments: map[string]any{"message": "Hello"}}, {Name: row.read, Arguments: map[string]any{"request_id": "response-1"}}} {
 				result, err := anonymous.CallTool(ctx, call)
 				require.NoError(t, err)
 				require.True(t, result.IsError)

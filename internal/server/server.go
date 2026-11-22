@@ -3,8 +3,10 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -117,7 +119,7 @@ func (h *handlers) ReceiveResponse(ctx context.Context, r briquettesapi.ReceiveR
 	if !ready {
 		return briquettesapi.ReceiveResponse204Response{}, nil
 	}
-	err = h.service.RecordResponseReady(ctx, r.ID, coordination.ResponseReady{RequestID: r.RequestID, ProviderTaskID: ref.TaskID, SessionID: ref.SessionID})
+	err = h.service.RecordResponseReady(ctx, r.ID, coordination.ResponseReady{EventID: fmt.Sprintf("%x", sha256.Sum256(body)), RequestID: r.RequestID, ProviderTaskID: ref.TaskID, SessionID: ref.SessionID})
 	switch {
 	case errors.Is(err, workitems.ErrNotFound):
 		return briquettesapi.ReceiveResponse404JSONResponse{NotFoundJSONResponse: briquettesapi.NotFoundJSONResponse(applicationError(err))}, nil

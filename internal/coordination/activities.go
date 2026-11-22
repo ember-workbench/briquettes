@@ -32,7 +32,11 @@ type Activities struct {
 func (a *Activities) Send(ctx context.Context, r kagent.SendRequest) (kagent.TaskRef, error) {
 	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, r.WorkItemID), slog.String("message_id", r.MessageID))
 	if a.Webhooks != nil {
-		r.ResponseWebhookURL = a.Webhooks.URL(r.WorkItemID, r.MessageID)
+		requestID := r.RequestID
+		if requestID == "" {
+			requestID = r.MessageID
+		}
+		r.ResponseWebhookURL = a.Webhooks.URL(r.WorkItemID, requestID)
 	}
 	ref, err := a.Remote.Send(ctx, r)
 	switch {

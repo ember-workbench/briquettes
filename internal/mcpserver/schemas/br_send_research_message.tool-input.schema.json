@@ -5,6 +5,12 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 1048576
+    },
+    "request_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "description": "Continue the request identified by a previously returned request_id. Omit to start a new task."
     }
   },
   "required": [

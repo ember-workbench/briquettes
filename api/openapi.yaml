@@ -71,9 +71,9 @@ components:
         session_id: {type: string}
     ExpertRequest:
       type: object
-      required: [response_id, caller]
+      required: [request_id, caller]
       properties:
-        response_id: {type: string, description: Briquettes-owned response handle for this expert request.}
+        request_id: {type: string, description: Briquettes-owned response handle for this expert request.}
         caller: {$ref: '#/components/schemas/Attribution'}
     ExpertSession:
       type: object

@@ -6,15 +6,15 @@ Briquettes registers a response webhook on each expert request.
 POST /api/work-items/{id}/requests/{requestId}/responses
 ```
 
-The request ID in the URL is the Briquettes-owned `response_id`. Keep the webhook
+The request ID in the URL is the Briquettes-owned `request_id`. Keep the webhook
 route on the network shared by kagent and Briquettes.
 
 Briquettes records the webhook as a Temporal Signal and matches its provider task
 and session IDs to the accepted request. HTTP 204 acknowledges the event.
-Repeated webhooks for the same request result in a single notice.
+Duplicate deliveries of the same event are deduplicated. Distinct events, including repeated INPUT_REQUIRED questions followed by completion, each produce a notice with a distinct message ID.
 
 The notice starts a turn in the owning foreman conversation and carries the
-expert role and response ID. The same activity delivers dispatch error notices.
+expert role and request ID. The same activity delivers dispatch error notices.
 If the foreman is busy, Temporal retries with backoff using the same message
 ID and body. Briquettes logs permanent delivery failures.
 

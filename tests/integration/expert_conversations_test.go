@@ -57,9 +57,9 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	var response experts.Response
 	// A triage-only handle cannot be read through any other expert tool.
 	require.NoError(t, callTool(ctx, foreman, pairs[0].send, map[string]any{"message": "First triage"}, &sent))
-	first["triage"] = sent.ResponseID
+	first["triage"] = sent.RequestID
 	for _, p := range pairs[1:] {
-		require.Error(t, callTool(ctx, foreman, p.read, map[string]any{"response_id": sent.ResponseID}, &response))
+		require.Error(t, callTool(ctx, foreman, p.read, map[string]any{"request_id": sent.RequestID}, &response))
 	}
 	agent.mu.Lock()
 	require.Zero(t, agent.reads)
@@ -67,15 +67,15 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	for _, p := range pairs {
 		if p.role != "triage" {
 			require.NoError(t, callTool(ctx, foreman, p.send, map[string]any{"message": "First " + p.role}, &sent))
-			first[p.role] = sent.ResponseID
+			first[p.role] = sent.RequestID
 		}
 		var item workitems.WorkItem
 		require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
-		require.Equal(t, first[p.role], item.Experts[p.role].Requests[0].ResponseID)
-		require.NoError(t, callTool(ctx, foreman, p.read, map[string]any{"response_id": first[p.role]}, &response))
+		require.Equal(t, first[p.role], item.Experts[p.role].Requests[0].RequestID)
+		require.NoError(t, callTool(ctx, foreman, p.read, map[string]any{"request_id": first[p.role]}, &response))
 		require.Equal(t, "pending", response.Status)
 		agent.finishFor(t, p.role, first[p.role], "First answer from "+p.role)
-		require.NoError(t, callTool(ctx, foreman, p.read, map[string]any{"response_id": first[p.role]}, &response))
+		require.NoError(t, callTool(ctx, foreman, p.read, map[string]any{"request_id": first[p.role]}, &response))
 		require.Equal(t, "completed", response.Status)
 		require.Equal(t, "First answer from "+p.role, response.Response)
 	}
@@ -95,7 +95,7 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	reads := agent.reads
 	agent.mu.Unlock()
 	for _, p := range pairs {
-		require.Error(t, callTool(ctx, other, p.read, map[string]any{"response_id": first[p.role]}, &response))
+		require.Error(t, callTool(ctx, other, p.read, map[string]any{"request_id": first[p.role]}, &response))
 	}
 	agent.mu.Lock()
 	require.Equal(t, reads, agent.reads)
@@ -115,9 +115,9 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	ids := map[string]string{}
 	for _, p := range pairs {
 		require.NoError(t, callTool(ctx, resumed, p.send, map[string]any{"message": "Follow-up " + p.role}, &sent))
-		ids[p.role] = sent.ResponseID
-		agent.finishFor(t, p.role, sent.ResponseID, "Second answer from "+p.role)
-		require.NoError(t, callTool(ctx, resumed, p.read, map[string]any{"response_id": first[p.role]}, &response))
+		ids[p.role] = sent.RequestID
+		agent.finishFor(t, p.role, sent.RequestID, "Second answer from "+p.role)
+		require.NoError(t, callTool(ctx, resumed, p.read, map[string]any{"request_id": first[p.role]}, &response))
 		require.Equal(t, "First answer from "+p.role, response.Response)
 	}
 	item, err := recovered.GetWorkItem(ctx, created.ID)
@@ -142,7 +142,7 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	require.NoError(t, callTool(ctx, resumed, "br_complete_work_item", map[string]any{"summary": "Communication verified"}, &item))
 	for _, p := range pairs {
 		require.Error(t, callTool(ctx, resumed, p.send, map[string]any{"message": "Too late"}, &sent))
-		require.NoError(t, callTool(ctx, resumed, p.read, map[string]any{"response_id": ids[p.role]}, &response))
+		require.NoError(t, callTool(ctx, resumed, p.read, map[string]any{"request_id": ids[p.role]}, &response))
 		require.Equal(t, "Second answer from "+p.role, response.Response)
 	}
 	agent.mu.Lock()

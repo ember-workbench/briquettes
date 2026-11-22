@@ -11,16 +11,16 @@ domain models remain independent of generated transports.
 | `br_create_work_item` | `title`, `description`, `repository` | `work_item_id` | Foreman |
 | `br_find_work_items` | None | All retained `items` | Foreman |
 | `br_get_work_item` | None | Current conversation's current/retained item | Foreman |
-| `br_send_triage_message` | `message` | `response_id` | Foreman |
-| `br_get_triage_response` | `response_id` | `status`, available `response` | Foreman |
-| `br_send_research_message` | `message` | `response_id` | Foreman |
-| `br_get_research_response` | `response_id` | `status`, available `response` | Foreman |
-| `br_send_spec_message` | `message` | `response_id` | Foreman |
-| `br_get_spec_response` | `response_id` | `status`, available `response` | Foreman |
-| `br_send_implement_message` | `message` | `response_id` | Foreman |
-| `br_get_implement_response` | `response_id` | `status`, available `response` | Foreman |
-| `br_send_review_message` | `message` | `response_id` | Foreman |
-| `br_get_review_response` | `response_id` | `status`, available `response` | Foreman |
+| `br_send_triage_message` | `message`, optional `request_id` | `request_id` | Foreman |
+| `br_get_triage_response` | `request_id` | `status`, available `response` | Foreman |
+| `br_send_research_message` | `message`, optional `request_id` | `request_id` | Foreman |
+| `br_get_research_response` | `request_id` | `status`, available `response` | Foreman |
+| `br_send_spec_message` | `message`, optional `request_id` | `request_id` | Foreman |
+| `br_get_spec_response` | `request_id` | `status`, available `response` | Foreman |
+| `br_send_implement_message` | `message`, optional `request_id` | `request_id` | Foreman |
+| `br_get_implement_response` | `request_id` | `status`, available `response` | Foreman |
+| `br_send_review_message` | `message`, optional `request_id` | `request_id` | Foreman |
+| `br_get_review_response` | `request_id` | `status`, available `response` | Foreman |
 | `br_complete_work_item` | `summary` | Full completed item | Foreman |
 | `br_request_sandbox` | None | `status`, optional `error` | Foreman |
 | `br_get_sandbox` | None | `status`, optional `expires_at`, `error` | Experts |
@@ -60,13 +60,13 @@ in message text.
 
 ## Messaging and responses
 
-Sending returns Briquettes's `response_id` when Temporal records the queued request.
+Sending returns Briquettes's `request_id` when Temporal records the queued request.
 Dispatch runs in the background and records the accepted provider references
 privately. Each expert keeps a continuing session on the work item. Its binding
 is frozen at creation. Researcher uses the `research` tool stem and the
 `researcher` configuration key.
 
-Use the matching read tool with the response ID from the send result or the
+Use the matching read tool with the request ID from the send result or the
 [notice](events.md). The ID must belong to the selected expert on the caller's
 work item. The read tool returns one of these statuses:
 
@@ -91,7 +91,7 @@ response does not automatically change or complete a ticket.
 
 Each item retains ticket fields, repository, creation `caller`, one `foreman`
 actor/session binding, and `experts`. Each expert entry contains `session_id`
-and ordered `requests`. Each entry contains the Briquettes-owned `response_id` and its
+and ordered `requests`. Each entry contains the Briquettes-owned `request_id` and its
 `caller`. Before the expert session is created, `session_id` is empty. Provider
 references and dispatch outcomes are private workflow state. Kagent keeps its
 answers and conversation histories.
@@ -169,3 +169,5 @@ session tools and native sandbox MCP tools in ADK's flat tool registry. Briquett
 resolves the work item's shared sandbox from the expert session; native kagent
 sandbox tools take an explicit sandbox ID. Deploy matching Briquettes tool names and
 kagent allowlists, then use fresh conversations after rollout.
+
+Expert send tools accept optional `request_id`. Omit it to create a new task; supply a previously returned handle to continue that request on its original A2A task and conversation. Continuations return the original handle. Unknown or wrong-expert handles are rejected. Briquettes checks native state before sending and never reopens terminal tasks. An INPUT_REQUIRED question comes from the current status message; it is not replaced by an earlier artifact. Results remain free-form.

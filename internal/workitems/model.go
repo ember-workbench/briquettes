@@ -20,10 +20,10 @@ type Foreman struct {
 }
 
 // ExpertRequest records an expert request and the caller who queued it.
-// ResponseID is the Briquettes-owned handle for the request outcome.
+// RequestID is the Briquettes-owned handle for the request outcome.
 type ExpertRequest struct {
-	ResponseID string      `json:"response_id"`
-	Caller     Attribution `json:"caller"`
+	RequestID string      `json:"request_id"`
+	Caller    Attribution `json:"caller"`
 }
 
 // ExpertSession groups one expert conversation and its requests.
