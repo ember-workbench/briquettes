@@ -18,7 +18,7 @@ type testResolver struct {
 	err     error
 }
 
-func (r testResolver) ResolveExpertSandbox(context.Context, workitems.Attribution) (Binding, error) {
+func (r testResolver) ResolveSandbox(context.Context, workitems.Attribution) (Binding, error) {
 	return r.binding, r.err
 }
 

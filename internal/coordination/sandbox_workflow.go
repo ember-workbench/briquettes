@@ -57,15 +57,8 @@ func registerSandbox(ctx workflow.Context, item *workitems.WorkItem, binding *co
 		if item.Status != workitems.StatusOpen || item.Sandbox == nil {
 			return sandboxes.Binding{}, invalid("sandbox is not available on this item")
 		}
-		member := false
-		for _, expert := range item.Experts {
-			if expert.SessionID == sessionID {
-				member = true
-				break
-			}
-		}
-		if !member {
-			return sandboxes.Binding{}, invalid("expert conversation is not recorded on this item")
+		if !sandboxConversation(*item, sessionID) {
+			return sandboxes.Binding{}, invalid("conversation is not recorded on this item")
 		}
 		return sandboxes.Binding{SandboxID: state.ID, CheckoutPath: sandboxes.CheckoutPath, Status: item.Sandbox.Status, ExpiresAt: item.Sandbox.ExpiresAt, Error: item.Sandbox.Error}, nil
 	}); err != nil {

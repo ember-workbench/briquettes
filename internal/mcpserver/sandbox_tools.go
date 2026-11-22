@@ -24,7 +24,7 @@ func registerSandboxTools(server *mcp.Server, service Service, boxes *sandboxes.
 	addTool(server, &mcp.Tool{Name: toolRequestSandbox, Description: "Request a sandbox for your current work item when repository work is needed. Uses its configured template and repository. Returns promptly; preparation runs in the background and sends this conversation a ready or failed message. Repeated requests observe the same preparation, including failure; they do not create replacements.", InputSchema: toolSchema(toolRequestSandbox)}, func(ctx context.Context, _ empty, a workitems.Attribution) (sandboxes.RequestResponse, error) {
 		return service.RequestSandbox(ctx, a)
 	})
-	addTool(server, &mcp.Tool{Name: toolGetSandbox, Description: "Inspect your work item's shared sandbox preparation status and expiration. Your expert conversation resolves it automatically.", InputSchema: toolSchema(toolGetSandbox)}, func(ctx context.Context, _ empty, a workitems.Attribution) (sandboxes.Snapshot, error) {
+	addTool(server, &mcp.Tool{Name: toolGetSandbox, Description: "Inspect your work item's shared sandbox preparation status and expiration. Your owning foreman or recorded expert conversation resolves it automatically.", InputSchema: toolSchema(toolGetSandbox)}, func(ctx context.Context, _ empty, a workitems.Attribution) (sandboxes.Snapshot, error) {
 		return boxes.GetSandbox(ctx, a)
 	})
 	addTool(server, &mcp.Tool{Name: toolReadFile, Description: "Read a text file in the shared sandbox as numbered lines. Relative paths start at the repository checkout. Use next_offset to continue. Binary and image reads are unsupported.", InputSchema: toolSchema(toolReadFile)}, boxes.ReadFile)

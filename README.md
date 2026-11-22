@@ -71,8 +71,9 @@ All Briquettes MCP tools use the `br_` prefix.
 | `br_send_review_message` / `br_get_review_response` | Yes | |
 | `br_complete_work_item` | Yes | |
 | `br_request_sandbox` | Yes | |
-| `br_get_sandbox` | | Yes |
-| `br_read_sandbox_file` / `br_write_sandbox_file` | | Yes |
+| `br_get_sandbox` | Yes | Yes |
+| `br_read_sandbox_file` | Yes | Yes |
+| `br_write_sandbox_file` | | Yes |
 | `br_start_sandbox_process` / `br_get_sandbox_process` | | Yes |
 | `br_read_sandbox_outputs` / `br_kill_sandbox_process` | | Yes |
 
@@ -98,7 +99,8 @@ and [sandbox preparation](docs/workflow-contract.md#sandbox-preparation-and-tool
 
 MCP descriptions and schemas explain tool usage. Experts can use the shared
 sandbox's file and process tools after preparation. Briquettes resolves it from
-their recorded conversations; no sandbox IDs are passed in tool calls. The
+the owning foreman and recorded expert conversations; no sandbox IDs are passed
+in tool calls. The foreman can inspect sandbox status and read files. The
 foreman directs the work, including Markdown/specification authoring, review,
 and pushing a branch. There is no mandatory stage order or writer lock, and
 this increment does not create PRs or merge changes. Session-specific

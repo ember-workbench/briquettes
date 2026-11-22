@@ -12,9 +12,9 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
-// Resolver finds the sandbox associated with an expert's recorded conversation.
+// Resolver finds the sandbox associated with the owning foreman or a recorded expert conversation.
 type Resolver interface {
-	ResolveExpertSandbox(context.Context, workitems.Attribution) (Binding, error)
+	ResolveSandbox(context.Context, workitems.Attribution) (Binding, error)
 }
 
 // Runtime supplies file and process I/O independently of the execution provider.
@@ -40,7 +40,7 @@ func (s *Service) binding(ctx context.Context, caller workitems.Attribution, rea
 	if s == nil || s.Runtime == nil || s.Resolver == nil {
 		return Binding{}, workitems.ErrUnavailable
 	}
-	b, err := s.Resolver.ResolveExpertSandbox(ctx, caller)
+	b, err := s.Resolver.ResolveSandbox(ctx, caller)
 	if err != nil {
 		return b, err
 	}

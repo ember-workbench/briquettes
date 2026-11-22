@@ -140,9 +140,9 @@ the same preparation, including failures, rather than replacing the sandbox.
 
 The optional public `sandbox` summary has `status`, optional `expires_at`, and
 optional bounded `error`. Raw sandbox/request/clone identifiers remain private.
-`br_get_sandbox` is an expert-scoped read; it can additionally report `expired` from
-live state. Other expert operations require a ready unexpired sandbox and an
-open item. Every recorded expert on the item shares its files and processes.
+`br_get_sandbox` reports status for an associated foreman or expert conversation;
+it can additionally report `expired` from live state. File and process operations
+require a ready unexpired sandbox and an open item. Every recorded expert on the item shares its files and processes.
 No process ownership registry or writer lock restricts their coordination.
 
 Relative file paths and omitted process `cwd` resolve to the prepared checkout.
@@ -166,8 +166,11 @@ suspend/resume/delete/renewal and automatic replacement are not exposed.
 
 All Briquettes MCP tools use the `br_` prefix to coexist with kagent's built-in
 session tools and native sandbox MCP tools in ADK's flat tool registry. Briquettes
-resolves the work item's shared sandbox from the expert session; native kagent
+resolves the work item's shared sandbox from the owning foreman or recorded
+expert conversation; native kagent
 sandbox tools take an explicit sandbox ID. Deploy matching Briquettes tool names and
 kagent allowlists, then use fresh conversations after rollout.
 
 Expert send tools accept optional `request_id`. Omit it to create a new task; supply a previously returned handle to continue that request on its original A2A task and conversation. Continuations return the original handle. Unknown or wrong-expert handles are rejected. Briquettes checks native state before sending and never reopens terminal tasks. An INPUT_REQUIRED question comes from the current status message; it is not replaced by an earlier artifact. Results remain free-form.
+
+Sandbox tools resolve the caller through the owning foreman conversation or a recorded expert conversation on a unique open work item. Owner calls also require the recorded foreman actor identity. Unrelated, ambiguous, and completed-item associations are rejected. Foreman tool bindings include sandbox status and file reading; writes and process execution remain delegated to experts.

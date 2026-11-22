@@ -27,10 +27,11 @@ func (s *Service) RequestSandbox(ctx context.Context, caller workitems.Attributi
 	return result, nil
 }
 
-// ResolveExpertSandbox finds the unique open item retaining the caller's expert session.
+// ResolveSandbox finds the unique open item associated with the caller's conversation.
+// Owning foremen must also match their recorded actor identity.
 // Discovery is eventually consistent; missing visibility fails without any global sandbox fallback.
 // The retained reference is an association check, not verification of caller credentials.
-func (s *Service) ResolveExpertSandbox(ctx context.Context, caller workitems.Attribution) (sandboxes.Binding, error) {
+func (s *Service) ResolveSandbox(ctx context.Context, caller workitems.Attribution) (sandboxes.Binding, error) {
 	if err := workitems.ValidateSession(caller); err != nil {
 		return sandboxes.Binding{}, err
 	}
@@ -40,14 +41,19 @@ func (s *Service) ResolveExpertSandbox(ctx context.Context, caller workitems.Att
 	}
 	var found *workitems.WorkItem
 	for i := range items {
-		for _, expert := range items[i].Experts {
-			if expert.SessionID == caller.SessionID {
-				if found != nil {
-					return sandboxes.Binding{}, workitems.ErrInvalid
-				}
-				found = &items[i]
+		item := &items[i]
+		if !sandboxConversation(*item, caller.SessionID) {
+			continue
+		}
+		if item.Foreman.SessionID == caller.SessionID {
+			if err := workitems.ValidateOwner(item.Foreman, caller); err != nil {
+				return sandboxes.Binding{}, err
 			}
 		}
+		if found != nil {
+			return sandboxes.Binding{}, workitems.ErrInvalid
+		}
+		found = item
 	}
 	if found == nil {
 		return sandboxes.Binding{}, workitems.ErrUnavailable
@@ -64,4 +70,20 @@ func (s *Service) ResolveExpertSandbox(ctx context.Context, caller workitems.Att
 		return binding, publicError(ctx, err)
 	}
 	return binding, nil
+}
+
+// sandboxConversation checks the recorded owner and expert associations once per item.
+func sandboxConversation(item workitems.WorkItem, sessionID string) bool {
+	if sessionID == "" {
+		return false
+	}
+	if item.Foreman.SessionID == sessionID {
+		return true
+	}
+	for _, expert := range item.Experts {
+		if expert.SessionID == sessionID {
+			return true
+		}
+	}
+	return false
 }

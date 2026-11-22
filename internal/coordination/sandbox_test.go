@@ -162,7 +162,7 @@ func TestSandboxWithoutBindingOrRequestDoesNotCreate(t *testing.T) {
 }
 
 func TestExpertSandboxRoutingRequiresUniqueRecordedSession(t *testing.T) {
-	for _, scenario := range []string{"shared", "unrelated", "ambiguous", "closed", "preparing"} {
+	for _, scenario := range []string{"shared", "unrelated", "ambiguous", "closed", "preparing", "foreman", "wrong-actor"} {
 		t.Run(scenario, func(t *testing.T) {
 			tc := &mocks.Client{}
 			s := &Service{Client: tc}
@@ -184,14 +184,20 @@ func TestExpertSandboxRoutingRequiresUniqueRecordedSession(t *testing.T) {
 			tc.On("ListWorkflow", mock.Anything, mock.Anything).Return(&workflowservice.ListWorkflowExecutionsResponse{Executions: rows}, nil)
 			who := caller()
 			who.SessionID = "expert-one"
+			if scenario == "foreman" || scenario == "wrong-actor" {
+				who = caller()
+			}
+			if scenario == "wrong-actor" {
+				who.ActorID = "other-actor"
+			}
 			if scenario == "unrelated" {
 				who.SessionID = "other"
 			}
-			if scenario == "shared" || scenario == "preparing" {
+			if scenario == "shared" || scenario == "preparing" || scenario == "foreman" {
 				tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "sandbox_binding", mock.Anything).Return(encoded{sandboxes.Binding{SandboxID: "box", CheckoutPath: "/data/workspace/repository", Status: item.Sandbox.Status}}, nil)
 			}
-			binding, err := s.ResolveExpertSandbox(t.Context(), who)
-			if scenario == "shared" || scenario == "preparing" {
+			binding, err := s.ResolveSandbox(t.Context(), who)
+			if scenario == "shared" || scenario == "preparing" || scenario == "foreman" {
 				require.NoError(t, err)
 				require.Equal(t, "box", binding.SandboxID)
 				require.Equal(t, item.Sandbox.Status, binding.Status)
@@ -200,7 +206,7 @@ func TestExpertSandboxRoutingRequiresUniqueRecordedSession(t *testing.T) {
 			}
 			if scenario == "shared" {
 				who.SessionID = "expert-two"
-				second, err := s.ResolveExpertSandbox(t.Context(), who)
+				second, err := s.ResolveSandbox(t.Context(), who)
 				require.NoError(t, err)
 				require.Equal(t, binding.SandboxID, second.SandboxID)
 			}
@@ -281,6 +287,8 @@ func TestSandboxBindingQueryChecksCurrentMembership(t *testing.T) {
 		var b sandboxes.Binding
 		require.NoError(t, v.Get(&b))
 		require.Equal(t, "ready", b.Status)
+		_, err = env.QueryWorkflow("sandbox_binding", caller().SessionID)
+		require.NoError(t, err)
 		_, err = env.QueryWorkflow("sandbox_binding", "other")
 		require.Error(t, err)
 		var done updateResult

@@ -170,6 +170,9 @@ func TestSharedSandboxMarkdownCoordinationAndFirstDispatchTools(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("sandbox notice not received")
 	}
+	var snapshot sandboxes.Snapshot
+	require.NoError(t, callTool(ctx, foreman, "br_get_sandbox", map[string]any{}, &snapshot))
+	require.Equal(t, "ready", snapshot.Status)
 	var sent experts.MessageResponse
 	require.NoError(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Write a proposal"}, &sent))
 	require.NoError(t, callTool(ctx, foreman, "br_send_review_message", map[string]any{"message": "Review the proposal in the sandbox"}, &sent))
@@ -182,6 +185,8 @@ func TestSharedSandboxMarkdownCoordinationAndFirstDispatchTools(t *testing.T) {
 	defer reviewer.Close()
 	var page sandboxes.FilePage
 	require.NoError(t, callTool(ctx, reviewer, "br_read_sandbox_file", map[string]any{"path": "SPEC.md"}, &page))
+	require.Equal(t, "1\t# Proposal\n", page.Text)
+	require.NoError(t, callTool(ctx, foreman, "br_read_sandbox_file", map[string]any{"path": "SPEC.md"}, &page))
 	require.Equal(t, "1\t# Proposal\n", page.Text)
 	var largeWrite sandboxes.Written
 	require.NoError(t, callTool(ctx, reviewer, "br_write_sandbox_file", map[string]any{"path": "large.md", "data_base64": base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 1<<20)))}, &largeWrite))
@@ -221,6 +226,8 @@ func TestSharedSandboxMarkdownCoordinationAndFirstDispatchTools(t *testing.T) {
 	require.NoError(t, callTool(ctx, otherSpec, "br_write_sandbox_file", map[string]any{"path": "SPEC.md", "data_base64": base64.StdEncoding.EncodeToString([]byte("# Other\n"))}, &written))
 	require.NoError(t, callTool(ctx, reviewer, "br_read_sandbox_file", map[string]any{"path": "SPEC.md"}, &page))
 	require.Equal(t, "1\t# Proposal\n", page.Text)
+	require.NoError(t, callTool(ctx, other, "br_read_sandbox_file", map[string]any{"path": "SPEC.md"}, &page))
+	require.Equal(t, "1\t# Other\n", page.Text)
 	for _, expert := range []*mcp.ClientSession{reviewer, otherSpec} {
 		require.NoError(t, callTool(ctx, expert, "br_get_sandbox_process", map[string]any{"process_id": "same-process"}, &process))
 	}
@@ -231,4 +238,5 @@ func TestSharedSandboxMarkdownCoordinationAndFirstDispatchTools(t *testing.T) {
 	require.NoError(t, callTool(ctx, other, "br_complete_work_item", map[string]any{"summary": "Other done"}, &otherItem))
 	require.NoError(t, callTool(ctx, foreman, "br_complete_work_item", map[string]any{"summary": "Branch prepared"}, &item))
 	require.Error(t, callTool(ctx, reviewer, "br_read_sandbox_file", map[string]any{"path": "SPEC.md"}, &page))
+	require.Error(t, callTool(ctx, foreman, "br_read_sandbox_file", map[string]any{"path": "SPEC.md"}, &page))
 }
