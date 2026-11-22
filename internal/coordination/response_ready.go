@@ -21,7 +21,7 @@ const (
 	responseReadySignal           = "expert_response_ready"
 	deliverResponseNoticeActivity = "DeliverResponseNotice"
 	responseNoticeKey             = "response-notice"
-	responseNoticeRetryMax        = 30 * time.Second
+	noticeRetryMax                = 30 * time.Second
 	responseNoticeRejected        = "ResponseNoticeRejected"
 )
 
@@ -108,7 +108,7 @@ func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, notice
 		activityCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 			StartToCloseTimeout: activityTimeout,
 			WaitForCancellation: true,
-			RetryPolicy:         &temporal.RetryPolicy{InitialInterval: retryInitialInterval, MaximumInterval: responseNoticeRetryMax},
+			RetryPolicy:         &temporal.RetryPolicy{InitialInterval: retryInitialInterval, MaximumInterval: noticeRetryMax},
 		})
 		err = workflow.ExecuteActivity(activityCtx, deliverResponseNoticeActivity, notice).Get(ctx, nil)
 	}

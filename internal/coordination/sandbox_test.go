@@ -236,8 +236,13 @@ func TestSandboxExpiryAndUncertainStartProduceUsefulPublicOutcomes(t *testing.T)
 					env.OnActivity("ObserveSandboxClone", mock.Anything, "box", "clone").After(3 * time.Second).Return(nil)
 				} else {
 					attempts := 0
+					var previous kagent.ConversationNotice
 					env.OnActivity("NotifySandboxOutcome", mock.Anything, mock.Anything).Return(func(_ context.Context, r kagent.ConversationNotice) (kagent.TaskRef, error) {
 						attempts++
+						if previous.Message != "" && previous.Message != r.Message {
+							require.NotEqual(t, previous.MessageID, r.MessageID)
+						}
+						previous = r
 						if attempts < 3 {
 							return kagent.TaskRef{}, temporal.NewApplicationError("busy", "ConversationNotAccepted")
 						}

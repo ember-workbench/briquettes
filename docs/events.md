@@ -24,8 +24,10 @@ Sandbox preparation records `ready` or `failed` before Briquettes posts the outc
 into the foreman conversation.
 
 Sandbox notification intent and accepted task/session references are private
-workflow state. The sandbox path has a two-minute retry window, using the
-explicit kagent not-accepted signal. A notification failure leaves sandbox
+workflow state. Busy and transient delivery failures retry while the work item
+remains open, starting at one second and doubling up to thirty seconds.
+The same message ID permits deduplication of uncertain sends. Permanent
+rejections stop delivery; completing the work item cancels pending retries. A notification failure leaves sandbox
 readiness intact and is logged separately. `br_get_work_item()` remains the
 recovery read.
 

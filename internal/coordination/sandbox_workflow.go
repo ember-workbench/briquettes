@@ -28,7 +28,6 @@ const (
 	preparationTimeout      = 10 * time.Minute
 	lifecycleAttemptTimeout = 2 * time.Minute
 	cloneStartTimeout       = 30 * time.Second
-	noticeTimeout           = 2 * time.Minute
 	retryInitialInterval    = time.Second
 	retryMaximumInterval    = 10 * time.Second
 	conversationNotAccepted = "ConversationNotAccepted"
@@ -88,9 +87,9 @@ func registerSandbox(ctx workflow.Context, item *workitems.WorkItem, binding *co
 			state.Running = true
 			preparationCtx, cancel := workflow.WithCancel(ctx)
 			state.Cancel = cancel
-			workflow.Go(ctx, func(runCtx workflow.Context) {
+			workflow.Go(preparationCtx, func(runCtx workflow.Context) {
 				defer func() { state.Running = false }()
-				prepareSandbox(runCtx, preparationCtx, item, binding, state)
+				prepareSandbox(runCtx, runCtx, item, binding, state)
 			})
 		}
 		return sandboxes.RequestResponse{Status: item.Sandbox.Status, Error: item.Sandbox.Error}, nil
@@ -150,8 +149,8 @@ func prepareSandbox(ctx, preparationCtx workflow.Context, item *workitems.WorkIt
 		workflow.GetLogger(ctx).Warn("sandbox preparation failed", "work_item_id", item.ID, "error", err)
 	}
 	workflow.GetLogger(ctx).Info("sandbox preparation finished", "work_item_id", item.ID, "status", item.Sandbox.Status)
-	until := workflow.Now(ctx).Add(noticeTimeout)
-	for item.Status == workitems.StatusOpen && workflow.Now(ctx).Before(until) {
+	retryDelay := retryInitialInterval
+	for item.Status == workitems.StatusOpen && preparationCtx.Err() == nil {
 		if item.Sandbox.Status == sandboxes.StatusReady && !box.ExpiresAt.After(workflow.Now(ctx)) {
 			item.Sandbox.Status = sandboxes.StatusFailed
 			item.Sandbox.Error = "Sandbox expired before its readiness message could be delivered."
@@ -161,21 +160,22 @@ func prepareSandbox(ctx, preparationCtx workflow.Context, item *workitems.WorkIt
 			state.NotificationError = boundedError(renderErr)
 			return
 		}
-		notice := kagent.ConversationNotice{WorkItemID: item.ID, SessionID: item.Foreman.SessionID, MessageID: item.ID + "/sandbox-outcome", Message: message}
-		noticeCtx := workflow.WithActivityOptions(ctx, activityOptions(cloneStartTimeout, until.Sub(workflow.Now(ctx)), false))
-		err = workflow.ExecuteActivity(noticeCtx, notifySandboxActivity, notice).Get(ctx, &state.Notification)
+		notice := kagent.ConversationNotice{WorkItemID: item.ID, SessionID: item.Foreman.SessionID, MessageID: item.ID + "/sandbox-outcome/" + item.Sandbox.Status, Message: message}
+		noticeCtx := workflow.WithActivityOptions(preparationCtx, activityOptions(cloneStartTimeout, cloneStartTimeout, false))
+		err = workflow.ExecuteActivity(noticeCtx, notifySandboxActivity, notice).Get(preparationCtx, &state.Notification)
 		if err == nil {
 			state.NotificationError = ""
 			return
 		}
 		state.NotificationError = boundedError(err)
 		var app *temporal.ApplicationError
-		if !errors.As(err, &app) || app.Type() != conversationNotAccepted {
+		if !temporal.IsTimeoutError(err) && (!errors.As(err, &app) || app.Type() != conversationNotAccepted) {
 			break
 		}
-		if err = workflow.Sleep(ctx, min(retryInitialInterval, until.Sub(workflow.Now(ctx)))); err != nil {
+		if err = workflow.Sleep(preparationCtx, retryDelay); err != nil {
 			break
 		}
+		retryDelay = min(retryDelay*2, noticeRetryMax)
 	}
 	if state.NotificationError != "" {
 		workflow.GetLogger(ctx).Warn("sandbox outcome notification not confirmed", "work_item_id", item.ID, "error", state.NotificationError)

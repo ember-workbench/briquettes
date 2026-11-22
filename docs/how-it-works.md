@@ -83,7 +83,7 @@ remain private Temporal state.
 The existing worker hosts separate preparation activities using the official
 kagent sandbox API. The application root owns both API and gateway connections.
 Creation retries reuse one request identity; uncertain process starts do not
-retry. After recording readiness/failure, a bounded notification activity sends
+retry. After recording readiness/failure, a notification activity sends
 into the existing foreman session using A2A.
 
 Expert sandbox routing reuses retained-item discovery, matching the unique

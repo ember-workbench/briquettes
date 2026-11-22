@@ -93,11 +93,11 @@ func observationError(err error) error {
 	return temporal.NewNonRetryableApplicationError("clone observation failed", sandboxOperationFailed, err)
 }
 
-// Notify sends a sandbox outcome. Only proven rejection is safe to retry.
+// Notify sends a sandbox outcome using a stable message ID for retryable delivery.
 func (a *SandboxActivities) Notify(ctx context.Context, r kagent.ConversationNotice) (kagent.TaskRef, error) {
 	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, r.WorkItemID), slog.String("session_id", r.SessionID))
 	ref, err := a.Remote.NotifyConversation(ctx, r)
-	if err != nil && kagent.NotAccepted(err) {
+	if err != nil && kagent.NoticeRetryable(err) {
 		return ref, temporal.NewApplicationError("foreman is not ready to accept a message", conversationNotAccepted)
 	}
 	return ref, err

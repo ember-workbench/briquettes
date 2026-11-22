@@ -67,10 +67,11 @@ invalidating the entire sandbox. Temporal replay preserves
 recorded progress; it does not make arbitrary external commands exactly-once.
 
 After preparation, Briquettes sends a ready/failed message to the existing foreman
-session. Only explicit proof of nonacceptance permits a retry. Ambiguous delivery
-is retained/logged without automatically starting another foreman turn. The
-sandbox can remain ready even if notification failed; read the work item to
-recover the preparation outcome.
+session. Busy and transient delivery errors retry with exponential backoff
+from one second up to thirty seconds while the item remains open. Retries use
+the same message ID so kagent can deduplicate an uncertain delivery. Permanent
+rejections are retained/logged separately; sandbox readiness remains available
+on the work item.
 
 Completion stops new preparation steps and notification attempts and drains active
 bounded activities before workflow closure. It does not delete the sandbox.
