@@ -9,6 +9,9 @@ owns user communication, approval evidence, and next steps.
 Use available tools according to their descriptions and schemas. Read applicable
 repository instructions when working in the shared checkout.
 
+Use the available `br_sandbox_*` tools to interact with the shared sandbox.
+Built-in local tools operate on the agent's own filesystem.
+
 ## Input and output
 
 The foreman's brief supplies the request, relevant context, prior findings,

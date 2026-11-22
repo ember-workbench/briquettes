@@ -2,8 +2,6 @@ package kagent
 
 import (
 	"context"
-	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 
@@ -80,67 +78,6 @@ func (c *Client) StartProcess(ctx context.Context, id string, r sandboxes.StartR
 		return sandboxes.Process{}, err
 	}
 	return processValue(v)
-}
-
-// GetProcess reads a process in the selected sandbox's current guest registry.
-func (c *Client) GetProcess(ctx context.Context, id, process string) (sandboxes.Process, error) {
-	v, err := c.api.Sandbox.GetProcess(ctx, id, &guestpb.GetProcessRequest{ProcessId: process})
-	if err != nil {
-		return sandboxes.Process{}, err
-	}
-	return processValue(v)
-}
-
-// KillProcess sends SIGKILL without waiting for process termination.
-func (c *Client) KillProcess(ctx context.Context, id, process string) (sandboxes.Process, error) {
-	v, err := c.api.Sandbox.SignalProcess(ctx, id, &guestpb.SignalProcessRequest{ProcessId: process, Signal: guestpb.Signal_SIGNAL_KILL})
-	if err != nil {
-		return sandboxes.Process{}, err
-	}
-	return processValue(v)
-}
-
-// ReadOutputs reads currently available output, never following a running command.
-func (c *Client) ReadOutputs(ctx context.Context, id string, r sandboxes.OutputRequest) (sandboxes.Outputs, error) {
-	result := sandboxes.Outputs{StdoutOffset: r.StdoutOffset, StderrOffset: r.StderrOffset}
-	var stdout, stderr []byte
-	limit := errors.New("output page complete")
-	err := c.api.Sandbox.ReadProcessOutput(ctx, id, &guestpb.StreamProcessOutputRequest{ProcessId: r.ProcessID, StdoutOffset: r.StdoutOffset, StderrOffset: r.StderrOffset}, func(p *guestpb.ProcessOutput) error {
-		var data []byte
-		var target *[]byte
-		var offset *int64
-		switch v := p.Output.(type) {
-		case *guestpb.ProcessOutput_Stdout:
-			data = v.Stdout
-			target = &stdout
-			offset = &result.StdoutOffset
-		case *guestpb.ProcessOutput_Stderr:
-			data = v.Stderr
-			target = &stderr
-			offset = &result.StderrOffset
-		case *guestpb.ProcessOutput_Exit:
-			return nil
-		default:
-			return fmt.Errorf("unknown output record")
-		}
-		remaining := sandboxes.MaxToolBytes - len(stdout) - len(stderr)
-		if len(data) > remaining {
-			data = data[:remaining]
-			result.Truncated = true
-		}
-		*target = append(*target, data...)
-		*offset += int64(len(data))
-		if result.Truncated {
-			return limit
-		}
-		return nil
-	})
-	if errors.Is(err, limit) {
-		err = nil
-	}
-	result.StdoutBase64 = base64.StdEncoding.EncodeToString(stdout)
-	result.StderrBase64 = base64.StdEncoding.EncodeToString(stderr)
-	return result, err
 }
 
 // ObserveProcess follows output to exit without retaining command output in memory.

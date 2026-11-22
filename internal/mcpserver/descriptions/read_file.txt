@@ -1,0 +1,11 @@
+Reads a file from the filesystem with line numbers.
+
+Usage:
+- Provide a path to the file (absolute or relative to your working directory)
+- Returns content with line numbers (format: LINE_NUMBER|CONTENT)
+- Optional offset and limit parameters; reads default to 2000 lines
+- Results are capped at 64 KiB; use offset to continue a truncated read
+- Lines longer than 2000 characters are truncated
+- Always read a file before editing it
+- Paths are relative to /data/workspace/repository unless absolute
+This tool operates on your work item's shared sandbox, not the agent's local filesystem.

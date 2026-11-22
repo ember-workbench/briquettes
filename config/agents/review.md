@@ -11,6 +11,9 @@ repository instructions and review guidance when assessing the shared checkout.
 Preserve the implementation under review and report corrections for implement
 to make.
 
+Use the available `br_sandbox_*` tools to interact with the shared sandbox.
+Built-in local tools operate on the agent's own filesystem.
+
 ## Input and output
 
 The foreman's brief supplies the change reference, requested behavior, specification

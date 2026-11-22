@@ -85,3 +85,21 @@ so immediate tool calls can resolve their item. Routing scans retained items usi
 existing discovery; visibility lag can produce transient unavailability. Missing,
 ambiguous or completed-item membership never falls back to a shared global sandbox.
 This is a prototype lookup, not a scalable index or a verified identity boundary.
+
+## Local-style sandbox tools
+
+The packaged helper is installed outside the checkout during preparation; its
+binary must match the guest OS/architecture. A failed installation fails
+preparation before cloning. The replacement `br_sandbox_*` tool contracts require
+matching deployment allowlists and fresh conversations/sandboxes; superseded
+file/process tools are removed without compatibility scaffolding.
+
+Interactive tool calls are not durable Temporal activities. A lost response must
+not cause automatic mutation retries. The helper consumes and removes a private
+request file before execution; uncertain starts/transfers can leave a request
+file until sandbox expiration. Bash command process groups stop on completion, timeout or
+cancellation. Briquettes sends a termination signal on a broken output stream;
+the helper cancels its command group, Briquettes confirms exit (or escalates to a
+kill signal), and guest/helper timeouts bound execution
+if Briquettes disappears. Completion notifications apply to sandbox preparation and
+expert requests, not individual bash calls.

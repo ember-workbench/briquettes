@@ -1,0 +1,10 @@
+Writes content to a file on the filesystem.
+
+Usage:
+- Provide a path (absolute or relative to working directory) and content to write
+- Overwrites existing files
+- Creates parent directories if needed
+- For existing files, read them first using br_sandbox_read_file
+- Prefer editing existing files over writing new ones
+- You can write to any writable location in the sandbox
+This tool operates on your work item's shared sandbox, not the agent's local filesystem.

@@ -19,7 +19,7 @@ contracts.
 
 The foreman has creation, discovery, read, messaging, response retrieval,
 sandbox request, and completion tools. Experts receive the foreman's message
-and can inspect or change a prepared sandbox using file/process tools. Briquettes
+and can inspect or change a prepared sandbox using local-style `br_sandbox_*` tools. Briquettes
 resolves the sandbox from their recorded expert sessions. The foreman directs
 work and coordination; concurrent access is permitted without writer locks.
 Repository context remains attached to the item; preparation clones it when
@@ -98,3 +98,14 @@ existing reported-identity model; JWT verification remains deferred.
 The sandbox's own egress and Git proxy credentials bound its external authority;
 expert integrations stay in their sessions. Initial shared-gateway-origin egress
 also permits other paths on that origin; it is not Git-only isolation.
+
+## Shared sandbox tool execution
+
+The six local-style file/shell tools operate on the shared repository checkout.
+Briquettes resolves each caller's work item, then invokes its packaged Go helper in
+the sandbox through kagent gRPC. The helper supplies numbered reads, text writes,
+exact edits, directory listings, regex searches and bounded bash execution.
+MCP returns readable text in one call; process/output mechanics remain internal.
+Bash waits to exit, captures up to 64 KiB, defaults to 60 seconds and accepts up
+to 600 seconds. Cancellation stops the helper's command process group. The helper is
+installed before cloning, so readiness includes its successful transfer.

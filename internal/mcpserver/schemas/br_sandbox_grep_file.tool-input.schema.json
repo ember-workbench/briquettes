@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "pattern": {
+      "type": "string"
+    },
+    "path": {
+      "type": "string"
+    },
+    "recursive": {
+      "type": "boolean"
+    },
+    "ignore_case": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "pattern",
+    "path"
+  ],
+  "additionalProperties": false
+}

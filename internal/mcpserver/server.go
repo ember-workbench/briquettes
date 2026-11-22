@@ -42,17 +42,24 @@ func New(service Service, boxes *sandboxes.Service) http.Handler {
 func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(context.Context, In, workitems.Attribution) (Out, error)) {
 	mcp.AddTool(server, tool, func(ctx context.Context, r *mcp.CallToolRequest, input In) (*mcp.CallToolResult, Out, error) {
 		var output Out
-		ctx = logging.NewContext(ctx, slog.String("tool", tool.Name))
-		var header string
-		if r.Extra != nil {
-			header = r.Extra.Header.Get("Authorization")
-		}
-		caller, err := ExtractAttribution(header)
+		ctx, caller, err := attributedContext(ctx, tool.Name, r)
 		if err != nil {
 			return nil, output, err
 		}
-		ctx = logging.Enrich(ctx, slog.String("actor_id", caller.ActorID), slog.String("session_id", caller.SessionID))
 		output, err = handler(ctx, input, caller)
 		return nil, output, err
 	})
+}
+
+func attributedContext(ctx context.Context, name string, r *mcp.CallToolRequest) (context.Context, workitems.Attribution, error) {
+	ctx = logging.NewContext(ctx, slog.String("tool", name))
+	var header string
+	if r.Extra != nil {
+		header = r.Extra.Header.Get("Authorization")
+	}
+	caller, err := ExtractAttribution(header)
+	if err != nil {
+		return ctx, caller, err
+	}
+	return logging.Enrich(ctx, slog.String("actor_id", caller.ActorID), slog.String("session_id", caller.SessionID)), caller, nil
 }

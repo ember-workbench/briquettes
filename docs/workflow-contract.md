@@ -24,11 +24,12 @@ domain models remain independent of generated transports.
 | `br_complete_work_item` | `summary` | Full completed item | Foreman |
 | `br_request_sandbox` | None | `status`, optional `error` | Foreman |
 | `br_get_sandbox` | None | `status`, optional `expires_at`, `error` | Experts |
-| `br_read_sandbox_file` | `path`, optional `offset`, `limit` | Numbered `text`, optional `next_offset` | Experts |
-| `br_write_sandbox_file` | `path`, `data_base64`, optional decimal `mode` | `bytes_written` | Experts |
-| `br_start_sandbox_process` | `command` argv, optional `cwd`, `env` | `process_id`, `state`, optional `exit_code` | Experts |
-| `br_get_sandbox_process` / `br_kill_sandbox_process` | `process_id` | Process state, optional exit code | Experts |
-| `br_read_sandbox_outputs` | `process_id`, optional stdout/stderr offsets | Base64 outputs, next offsets, `truncated` | Experts |
+| `br_sandbox_read_file` | `file_path`, optional `offset`, `limit` | Readable numbered source | Foreman, experts |
+| `br_sandbox_write_file` | `file_path`, `content` | Readable completion/error | Experts |
+| `br_sandbox_edit_file` | `file_path`, `old_string`, `new_string`, optional `replace_all` | Readable completion/error | Experts |
+| `br_sandbox_list_files` | Optional `path` | Directory entries and sizes | Foreman, experts |
+| `br_sandbox_grep_file` | `pattern`, `path`, optional `recursive`, `ignore_case` | Matching paths, line numbers and text | Foreman, experts |
+| `br_sandbox_bash` | `command` string, optional `description`, `timeout_seconds` | Readable combined output or command error | Experts |
 
 No expert has work-item or peer-messaging tools. Experts receive the context the
 foreman chooses to send, without automatic ticket, repository, or result-schema
@@ -36,7 +37,8 @@ injection.
 
 Tools use stateless Streamable HTTP at `/mcp`. Authored input schemas live in
 [`internal/mcpserver/schemas`](../internal/mcpserver/schemas/) as separate JSON
-files. The MCP SDK generates output schemas from the tool response types. Expert
+files. The six local-style sandbox tools return MCP text content without a
+structured JSON output schema; other tool output schemas are SDK-generated. Expert
 answers have no business-result JSON Schema: only explicit work-item commands
 validate changes to application state.
 
@@ -124,7 +126,8 @@ reads return 200, invalid detail IDs 400, missing/expired items 404, and
 unavailable coordination 503. REST creation and callbacks are absent.
 
 Message/answer and REST HTTP body limits are 1 MiB. MCP request envelopes are
-bounded to 2 MiB so a 1 MiB file fits after base64 encoding. Titles and completion summaries
+bounded to 2 MiB. Private helper requests, including their JSON envelope, are also
+bounded to 2 MiB. Titles and completion summaries
 are bounded to 16 KiB; descriptions to 1 MiB; response handles to 1 KiB.
 Application identifiers use the bounded identifier syntax. JWT extraction is
 bounded to 16 KiB. No invocation budget or generic future lifecycle is imposed.
@@ -145,20 +148,44 @@ it can additionally report `expired` from live state. File and process operation
 require a ready unexpired sandbox and an open item. Every recorded expert on the item shares its files and processes.
 No process ownership registry or writer lock restricts their coordination.
 
-Relative file paths and omitted process `cwd` resolve to the prepared checkout.
-Absolute paths are within the sandbox; paths do not create an OS isolation
-boundary. Commands use an argv array; shell expressions require an explicit
-shell invocation. Process handles are opaque and scoped by the resolved sandbox.
-They do not survive guest restart. A failed start is uncertain and must not be
-blindly repeated. Killing requests a signal; inspect process state to confirm exit.
+The `br_sandbox_*` tools mirror the pinned kagent local file/shell tools. Relative
+paths and the bash working directory resolve to `/data/workspace/repository`;
+absolute paths remain sandbox paths. Each bash call starts a fresh shell. The
+agent's built-in local tools access a different filesystem.
 
-File writes replace the whole file with up to 1 MiB decoded base64, using optional
-Unix permission bits. Interrupted writes may be partial. Text reads return up to
-2,000 numbered lines or 32 KiB, cutting lines above 2,000 bytes; `next_offset`
-continues the page. Image/binary reads are unsupported. Output reads return up
-to 1 MiB combined base64 stdout/stderr and continuation byte offsets; they do not
-wait for completion. Runtime/process enums are normalized into application
-states. No native provider fields are needed in agent calls.
+File reads use `file_path`, optional one-based `offset` and `limit`, defaulting to
+2,000 lines. Output uses `LINE_NUMBER|CONTENT`, capped at 64 KiB, with long lines
+cut at 2,000 Unicode code points. Directory listings show directories with `/`
+and files with byte sizes. Search uses Go regular expressions, optional recursive
+and case-insensitive matching, and returns `path:line:content`. Recursive searches
+do not traverse symlinked directories or follow file symlinks outside the search
+root; unreadable entries are reported. Results indicate truncation.
+
+Writes accept text and create parent directories. Edits use exact strings,
+rejecting absent or ambiguous matches unless `replace_all=true`; an empty
+`old_string` or equal old/new strings is an error. Existing files and resulting edits are bounded to 64 MiB; special-file reads,
+writes, edits and listings are rejected instead of blocking. Shared files have no writer
+lock, so the foreman must coordinate overlapping edits. Interrupted writes may
+be partial.
+
+`br_sandbox_bash` accepts a shell command string, waits for completion and returns
+combined readable stdout/stderr. Its default timeout is 60 seconds; explicit
+`timeout_seconds` may be 0 (default) through 600. Timeout and cancellation stop
+command descendants; background commands do not outlive the call. Capture is
+capped at 64 KiB with a truncation marker while excess output continues draining.
+Redirect large output to a file and read it through `br_sandbox_read_file`.
+Nonzero exits include the exit code and captured output. There are no process
+handles, base64 results, output offsets or status polling in this tool surface.
+Logical tool failures use readable `Error:` results, matching local tools;
+routing, validation and transport failures are MCP tool errors. An uncertain
+start or interrupted mutation must not be blindly repeated.
+
+Briquettes packages a small Go helper matching the guest OS/architecture and installs
+it during sandbox preparation. Each tool call transfers private JSON data,
+invokes the helper, and follows the gRPC output stream to an explicit exit.
+The helper removes its request file before execution. Files left by an uncertain
+transfer/start expire with the sandbox. No target repository or agent runtime
+needs Go, Python, or the helper's source code installed.
 
 Git operations use the frozen repository remote. The initial demo publishes a
 non-base branch only; no PR or merge is part of this contract. Sandbox
@@ -173,6 +200,12 @@ kagent allowlists, then use fresh conversations after rollout.
 
 Expert send tools accept optional `request_id`. Omit it to create a new task; supply a previously returned handle to continue that request on its original A2A task and conversation. Continuations return the original handle. Unknown or wrong-expert handles are rejected. Briquettes checks native state before sending and never reopens terminal tasks. An INPUT_REQUIRED question comes from the current status message; it is not replaced by an earlier artifact. Results remain free-form.
 
-Sandbox tools resolve the caller through the owning foreman conversation or a recorded expert conversation on a unique open work item. Owner calls also require the recorded foreman actor identity. Unrelated, ambiguous, and completed-item associations are rejected. Foreman tool bindings include sandbox status and file reading; writes and process execution remain delegated to experts.
+Sandbox tools resolve the caller through the owning foreman conversation or a recorded expert conversation on a unique open work item. Owner calls also require the recorded foreman actor identity. Unrelated, ambiguous, and completed-item associations are rejected. Foreman tool bindings include sandbox status, file reading, listing and search; writes, edits and bash execution remain delegated to experts.
 
 If busy rejections exhaust expert-send retries, the read tool returns `status: "failed"` with an `error` explaining that the destination conversation is busy and this message was not accepted. The dispatch-failure notice includes the same explanation. `error` describes Briquettes dispatch, while `response` remains the expert's free-form content. This does not change retry counts or timing.
+
+The client/harness may impose a shorter deadline than Briquettes's bash limit. In
+particular, the pinned kagent Codex harness omits Codex's MCP timeout override;
+see [the Codex boundary](development.md#codex-harness-timeout-boundary) before
+using commands longer than the documented 60-second Codex MCP default. This
+change does not modify or validate that upstream harness.

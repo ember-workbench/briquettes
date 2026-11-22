@@ -22,3 +22,16 @@ func toolSchema(name string) map[string]any {
 	}
 	return schema
 }
+
+//go:embed descriptions/*.txt
+var toolDescriptions embed.FS
+
+const toolDescriptionPath = "descriptions/%s.txt"
+
+func toolDescription(operation string) string {
+	body, err := toolDescriptions.ReadFile(fmt.Sprintf(toolDescriptionPath, operation))
+	if err != nil {
+		panic(err)
+	}
+	return string(body)
+}

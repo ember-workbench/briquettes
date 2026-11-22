@@ -64,8 +64,8 @@ or guides. Experts can investigate and work in the prepared shared sandbox using
 their assigned tools; see the [tool contract](workflow-contract.md).
 
 Authored [tool-input schemas](../internal/mcpserver/schemas/) are separate JSON
-files embedded by the MCP package. SDK tool-output schemas and REST contracts
-remain generated. Expert answers are free-form and do not require a task-result
+files embedded by the MCP package. Structured tool-output schemas and REST contracts
+remain generated; the six local-style sandbox tools return text content. Expert answers are free-form and do not require a task-result
 schema.
 
 See [architecture](how-it-works.md) for responsibility boundaries and [workflow
@@ -76,10 +76,11 @@ contracts](workflow-contract.md) for the expected agent results.
 The default suite composes native MCP, application services, the production
 work-item workflow/activities in Temporal's in-memory environment, and local
 kagent protocol fixtures. It checks preparation acceptance, frozen bindings,
-shared file access across expert sessions, first-message tool routing, generic
-Git-command forwarding, uncertain-start handling, notification outcomes and
+shared file access across expert sessions, first-message tool routing, local-style file/search/edit/shell execution, uncertain-start handling, notification outcomes and
 completed-item rejection. It makes no model calls, cluster requests or GitHub
-writes. Fake guest commands establish routing, not successful Git execution.
+writes. The local protocol fixture runs the real helper operation library against
+temporary files and child commands; Git cloning remains substituted. It does not
+establish remote image compatibility or successful Git publication.
 
 After separately authorized homelab preparation/deployment, use a fresh foreman
 conversation and the configured demo repository for a manual acceptance run:
@@ -102,3 +103,27 @@ conversation and the configured demo repository for a manual acceptance run:
 The shared gateway origin intentionally permits more than Git paths initially.
 Dedicated Git-only routing, JWT hardening, and exclusive writer control remain
 separate increments.
+
+Build the helper before running Briquettes from source; see README. The default
+suite verifies file semantics, Unicode and quoting, output bounds, child cleanup,
+MCP contracts and gRPC routing without model calls. MCP clients/proxies must allow
+the requested bash timeout plus transport cleanup time; the pinned Go ADK MCP
+client defaults to 30 minutes, exceeding the ten-minute bash maximum.
+
+### Codex harness timeout boundary
+
+Codex can consume these tools through kagent's existing MCP binding. It does not
+replace its built-in local tools: role instructions and tool descriptions must
+continue to direct repository work to the shared sandbox.
+
+Briquettes's bash contract accepts up to 600 seconds. Codex documents a default
+60-second MCP tool timeout (`tool_timeout_sec`), but the pinned kagent Codex
+adapter does not render that field, and its MCP translator explicitly ignores
+RemoteMCPServer timeout overrides. Consequently, the ten-minute server contract
+is not established through the current Codex harness; supporting long calls there
+requires a harness change. The Go ADK's default MCP timeout is 30 minutes.
+No live model/harness acceptance run was performed for this change.
+
+References: [Codex MCP configuration](https://developers.openai.com/codex/mcp/);
+pinned kagent `harness/codex/internal/adapter/adapter.go` and
+`core/internal/translator/codex/mcp.go` at a08cde76ad64.

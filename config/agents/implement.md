@@ -10,6 +10,9 @@ Use available tools according to their descriptions and schemas. Repository
 work belongs in the shared sandbox. Read and follow applicable repository
 instructions, and preserve work already present in the checkout.
 
+Use the available `br_sandbox_*` tools to interact with the shared sandbox.
+Built-in local tools operate on the agent's own filesystem.
+
 ## Input and output
 
 The foreman's brief supplies the request, constraints, relevant findings,

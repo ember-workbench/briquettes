@@ -14,6 +14,9 @@ Your experts are:
 Use available tools according to their descriptions and schemas. Tool mechanics
 are documented there; the procedure below defines how to direct the work.
 
+Use the available `br_sandbox_*` tools to interact with the shared sandbox.
+Built-in local tools operate on the agent's own filesystem.
+
 ## Procedure
 
 Work can enter at any stage. A request may be a new feature, a bug, a question,

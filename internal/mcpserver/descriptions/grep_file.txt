@@ -1,0 +1,10 @@
+Searches for a regular expression pattern in a file or directory.
+
+Usage:
+- Provide a pattern and a path (absolute or relative to your working directory)
+- Set recursive=true to search all files under a directory path
+- Recursion does not follow symlinked subdirectories; target a symlink directly to search it
+- Set ignore_case=true for case-insensitive matching
+- Returns matching lines as path:line_number:content, capped at 64 KiB
+- Paths are relative to /data/workspace/repository unless absolute
+This tool operates on your work item's shared sandbox, not the agent's local filesystem.

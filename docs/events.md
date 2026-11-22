@@ -33,3 +33,8 @@ recovery read.
 
 See [contracts](workflow-contract.md) and
 [storage/recovery](operations/storage-and-recovery.md).
+
+The local-style `br_sandbox_*` file/shell calls return their own results in the
+calling turn. They do not emit process-ready/completion messages or require
+agent status polling. Sandbox preparation and expert response notices keep the
+notification behavior described above.

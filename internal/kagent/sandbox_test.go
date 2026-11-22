@@ -2,9 +2,7 @@ package kagent
 
 import (
 	"context"
-	"encoding/base64"
 	"net"
-	"strings"
 	"testing"
 	"time"
 
@@ -94,10 +92,6 @@ func TestSandboxLifecycleAndUncertainProcessStart(t *testing.T) {
 	_, err = c.StartProcess(context.Background(), box.ID, sandboxes.StartRequest{Command: []string{"git", "status"}, CWD: "/data/workspace/repository"})
 	require.Error(t, err)
 	require.Equal(t, 1, s.startCalls)
-	out, err := c.ReadOutputs(context.Background(), box.ID, sandboxes.OutputRequest{ProcessID: "process"})
-	require.NoError(t, err)
-	require.Equal(t, "aGVsbG8=", out.StdoutBase64)
-	require.Equal(t, int64(5), out.StdoutOffset)
 	process, err := c.ObserveProcess(context.Background(), box.ID, "process")
 	require.NoError(t, err)
 	require.Equal(t, int32(0), *process.ExitCode)
@@ -159,21 +153,12 @@ func TestRetryClassificationRequiresUpstreamProof(t *testing.T) {
 	require.False(t, RetryableLifecycle(status.Error(codes.PermissionDenied, "denied")))
 }
 
-func TestSandboxWireBudgetsAllowLifecycleAndOutputPaging(t *testing.T) {
-	s := &controlServer{output: []byte(strings.Repeat("x", 1048699))}
+func TestSandboxLifecycleRetainsCallerDeadline(t *testing.T) {
+	s := &controlServer{}
 	c := controlClient(t, s)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	_, err := c.Create(ctx, sandboxes.CreateRequest{RequestID: "stable", Namespace: "team", Template: "docs"})
 	require.NoError(t, err)
-	require.Greater(t, s.createRemaining, 55*time.Second, "inline creation must retain the caller's lifecycle allowance")
-	first, err := c.ReadOutputs(t.Context(), "sandbox-one", sandboxes.OutputRequest{ProcessID: "p"})
-	require.NoError(t, err)
-	require.True(t, first.Truncated)
-	require.Equal(t, int64(1048576), first.StdoutOffset)
-	second, err := c.ReadOutputs(t.Context(), "sandbox-one", sandboxes.OutputRequest{ProcessID: "p", StdoutOffset: first.StdoutOffset})
-	require.NoError(t, err)
-	require.False(t, second.Truncated)
-	require.Equal(t, int64(1048699), second.StdoutOffset)
-	require.Equal(t, base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 123))), second.StdoutBase64)
+	require.Greater(t, s.createRemaining, 55*time.Second)
 }

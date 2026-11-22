@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "file_path": {
+      "type": "string"
+    },
+    "old_string": {
+      "type": "string"
+    },
+    "new_string": {
+      "type": "string"
+    },
+    "replace_all": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "file_path",
+    "old_string",
+    "new_string"
+  ],
+  "additionalProperties": false
+}

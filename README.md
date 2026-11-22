@@ -23,6 +23,16 @@ start fresh conversations when deploying these changed tool contracts.
 
 ## Run
 
+Build the sandbox helper for the guest OS/architecture before running from source:
+
+```sh
+mkdir -p bin
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bin/mr-sandbox-tools ./cmd/sandbox-tools
+```
+
+Use the guest's architecture for `GOARCH`; the published Briquettes image includes its
+matching Linux helper. Briquettes installs it while preparing a new sandbox.
+
 Edit [config/briquettes.yaml](config/briquettes.yaml) for repository and expert
 bindings. Agents and sandbox templates are provisioned separately. A repository may select
 a sandbox template with `sandbox.namespace` and `sandbox.template`; Briquettes
@@ -72,10 +82,10 @@ All Briquettes MCP tools use the `br_` prefix.
 | `br_complete_work_item` | Yes | |
 | `br_request_sandbox` | Yes | |
 | `br_get_sandbox` | Yes | Yes |
-| `br_read_sandbox_file` | Yes | Yes |
-| `br_write_sandbox_file` | | Yes |
-| `br_start_sandbox_process` / `br_get_sandbox_process` | | Yes |
-| `br_read_sandbox_outputs` / `br_kill_sandbox_process` | | Yes |
+| `br_sandbox_read_file` | Yes | Yes |
+| `br_sandbox_list_files` / `br_sandbox_grep_file` | Yes | Yes |
+| `br_sandbox_write_file` / `br_sandbox_edit_file` | | Yes |
+| `br_sandbox_bash` | | Yes |
 
 Configure all five bindings under `experts` in
 [briquettes.yaml](config/briquettes.yaml): `triage`, `researcher`, `spec`, `implement`,
@@ -98,9 +108,13 @@ See the tool contracts for [expert messaging](docs/workflow-contract.md#messagin
 and [sandbox preparation](docs/workflow-contract.md#sandbox-preparation-and-tools).
 
 MCP descriptions and schemas explain tool usage. Experts can use the shared
-sandbox's file and process tools after preparation. Briquettes resolves it from
+sandbox's local-style `br_sandbox_*` tools after preparation. Briquettes resolves it from
 the owning foreman and recorded expert conversations; no sandbox IDs are passed
-in tool calls. The foreman can inspect sandbox status and read files. The
+in tool calls. The foreman can inspect sandbox status, list/search files and read them. The six
+`br_sandbox_*` tools return readable text; bash waits for completion (60 seconds
+by default, up to 600), captures up to 64 KiB and stops the command process group on timeout
+or cancellation. No process handles or base64 are exposed. Deploy matching agent
+tool allowlists and use fresh conversations/sandboxes for this replacement. The
 foreman directs the work, including Markdown/specification authoring, review,
 and pushing a branch. There is no mandatory stage order or writer lock, and
 this increment does not create PRs or merge changes. Session-specific

@@ -61,13 +61,23 @@ type TaskSnapshot struct {
 // Client adapts the official kagent gateway client to Briquettes's agent boundary.
 // It owns the gateway connection and must be closed by its creator.
 type Client struct {
-	gateway *client.GatewayClientSet
-	api     *client.APIClientSet
+	gateway      *client.GatewayClientSet
+	api          *client.APIClientSet
+	sandboxTools []byte
+}
+
+// Option configures dependencies owned by a Client.
+type Option func(*Client)
+
+// WithSandboxTools supplies the helper executable installed into newly prepared
+// sandboxes. The client retains its own copy; the binary must match the guest platform.
+func WithSandboxTools(binary []byte) Option {
+	return func(c *Client) { c.sandboxTools = append([]byte(nil), binary...) }
 }
 
 // New constructs a client for a kagent gateway base URL.
 // The returned client is owned by the caller, which must call Close.
-func New(base string) (*Client, error) {
+func New(base string, options ...Option) (*Client, error) {
 	gateway, err := client.NewGateway(base, client.WithGRPCTimeout(requestTimeout), client.WithGRPCMaxMessageSize(responseLimit))
 	if err != nil {
 		return nil, err
@@ -77,7 +87,11 @@ func New(base string) (*Client, error) {
 		_ = gateway.Close()
 		return nil, err
 	}
-	return &Client{gateway: gateway, api: api}, nil
+	c := &Client{gateway: gateway, api: api}
+	for _, option := range options {
+		option(c)
+	}
+	return c, nil
 }
 
 // Close releases the gateway connection owned by c.

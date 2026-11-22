@@ -1,0 +1,13 @@
+Performs exact string replacements in files.
+
+Usage:
+- You must read the file first using br_sandbox_read_file
+- Provide path (absolute or relative to working directory)
+- When editing, preserve exact indentation from the file content
+- Do NOT include line number prefixes in old_string or new_string
+- old_string must be unique unless replace_all=true
+- Use replace_all to rename variables/strings throughout the file
+- old_string and new_string must be different
+- Paths are relative to /data/workspace/repository unless absolute
+This tool operates on your work item's shared sandbox, not the agent's local filesystem.
+Existing files and resulting edits are limited to 64 MiB; non-regular files are rejected.
