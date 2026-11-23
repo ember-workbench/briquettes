@@ -41,6 +41,8 @@ func invalid(message string) error {
 // WorkItemWorkflow retains the ticket, its owner, and expert requests.
 // Message updates record requests before returning. Background activities dispatch
 // requests and deliver notices. Explicit completion stops both operations.
+// Cancellation retains canceled item state and attempts to stop active requests in all
+// retained conversations before returning the cancellation error.
 func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.WorkItem, error) {
 	item := input.Item
 	if !workitems.ValidID(item.ID) || !workitems.ValidID(item.Foreman.SessionID) || strings.TrimSpace(item.Foreman.ActorID) == "" {
@@ -87,7 +89,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 			return experts.MessageResponse{}, invalid(err.Error())
 		}
 		if item.Status != workitems.StatusOpen {
-			return experts.MessageResponse{}, invalid("work item is completed")
+			return experts.MessageResponse{}, invalid("work item is not open")
 		}
 		if !workitems.ValidID(responseID) || requests[responseID] != nil {
 			return experts.MessageResponse{}, invalid("invalid or duplicate response ID")
@@ -138,6 +140,9 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 			}
 			return item, nil
 		}
+		if item.Status != workitems.StatusOpen {
+			return item, invalid("work item is not open")
+		}
 		item.Completion = &workitems.Completion{Summary: r.Summary, Caller: caller}
 		item.Status = workitems.StatusCompleted
 		cancelOperations()
@@ -153,6 +158,15 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	if err := workflow.Await(ctx, func() bool {
 		return item.Status == workitems.StatusCompleted && workflow.AllHandlersFinished(ctx) && !sandboxState.Running && noticesStopped && activeRequests == 0
 	}); err != nil {
+		if temporal.IsCanceledError(err) {
+			item.Status = workitems.StatusCanceled
+			cancelOperations()
+			if sandboxState.Cancel != nil {
+				sandboxState.Cancel()
+			}
+			cancelWorkItemRequests(ctx, &item, func() bool { return activeRequests == 0 && noticesStopped && !sandboxState.Running })
+			workflow.GetLogger(ctx).Info("work item canceled", "work_item_id", item.ID)
+		}
 		return item, err
 	}
 	return item, nil

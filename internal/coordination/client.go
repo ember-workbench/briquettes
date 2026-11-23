@@ -31,7 +31,7 @@ type Service struct {
 
 func workflowID(id string) string { return workflowIDPrefix + id }
 
-// GetWorkItem queries current or retained completed ticket state.
+// GetWorkItem queries current or retained closed ticket state.
 func (s *Service) GetWorkItem(ctx context.Context, id string) (workitems.WorkItem, error) {
 	if !workitems.ValidID(id) {
 		return workitems.WorkItem{}, workitems.ErrInvalid
@@ -167,5 +167,6 @@ func Register(reg Registry, remote Remote, webhooks *kagent.ResponseWebhooks) {
 	reg.RegisterWorkflowWithOptions(WorkItemWorkflow, workflow.RegisterOptions{Name: workflowName})
 	reg.RegisterActivityWithOptions(activities.CreateExpertSession, activity.RegisterOptions{Name: createExpertSessionActivity})
 	reg.RegisterActivityWithOptions(activities.Send, activity.RegisterOptions{Name: sendActivity})
+	reg.RegisterActivityWithOptions(activities.CancelRequests, activity.RegisterOptions{Name: cancelRequestsActivity})
 	reg.RegisterActivityWithOptions(activities.DeliverResponseNotice, activity.RegisterOptions{Name: deliverResponseNoticeActivity})
 }

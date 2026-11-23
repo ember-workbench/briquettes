@@ -55,6 +55,8 @@ const (
 	StatusOpen = "open"
 	// StatusCompleted identifies an item explicitly completed by its foreman.
 	StatusCompleted = "completed"
+	// StatusCanceled identifies an item whose coordination was canceled.
+	StatusCanceled = "canceled"
 )
 
 // Creation supplies ticket fields before resolving the configured repository.

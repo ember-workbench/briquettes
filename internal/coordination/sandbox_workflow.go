@@ -70,7 +70,7 @@ func registerSandbox(ctx workflow.Context, item *workitems.WorkItem, binding *co
 			return sandboxes.RequestResponse{}, invalid(err.Error())
 		}
 		if item.Status != workitems.StatusOpen {
-			return sandboxes.RequestResponse{}, invalid("work item is completed")
+			return sandboxes.RequestResponse{}, invalid("work item is not open")
 		}
 		if binding == nil {
 			return sandboxes.RequestResponse{}, invalid("repository has no sandbox template")
@@ -154,8 +154,7 @@ func prepareSandbox(ctx, preparationCtx workflow.Context, item *workitems.WorkIt
 			return
 		}
 		notice := kagent.ConversationNotice{WorkItemID: item.ID, SessionID: item.Foreman.SessionID, MessageID: item.ID + "/sandbox-outcome/" + item.Sandbox.Status, Message: message}
-		noticeCtx := workflow.WithActivityOptions(preparationCtx, activityOptions(cloneStartTimeout, cloneStartTimeout, false))
-		err = workflow.ExecuteActivity(noticeCtx, notifySandboxActivity, notice).Get(preparationCtx, &state.Notification)
+		state.Notification, err = sendConversationNotice(preparationCtx, notifySandboxActivity, notice)
 		if err == nil {
 			state.NotificationError = ""
 			return

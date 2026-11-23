@@ -89,7 +89,7 @@ session. Native input/authentication continuation is not implemented by these
 tool pairs. Transport failures and missing/mismatched references are errors. A
 response does not automatically change or complete a ticket.
 
-## Stored record and completion
+## Stored record, completion and cancellation
 
 Each item retains ticket fields, repository, creation `caller`, one `foreman`
 actor/session binding, and `experts`. Each expert entry contains `session_id`
@@ -108,6 +108,25 @@ completion summary/caller and returns the full item. It closes the item workflow
 after request and notice delivery operations settle. Equal summaries return recorded state; conflicting summaries fail,
 including after workflow closure while retained. The foreman conversation can
 continue.
+
+Canceling the item workflow in Temporal sets its retained work-item status to
+`canceled`. It stops queued messages, pending notice delivery and sandbox
+preparation. In-flight expert and notice sends are allowed to settle before
+cleanup cancels active requests in every recorded conversation, including the
+foreman conversation. Requests awaiting input or authentication are included.
+Completed requests and conversation history remain. The kagent adapter maps these
+requests to A2A tasks and uses the provider listing and cancellation operations.
+Canceled items reject new messages, completion and sandbox access; retained reads
+remain available. Normal completion keeps its existing behavior.
+
+Conversation cleanup runs concurrently, with up to three attempts per session within
+one minute; each attempt is limited to 30 seconds. The provider adapter cancels each bounded
+page concurrently so a slow task does not block its peers. Dispatch draining has a
+two-minute bound. Cleanup failures appear in logs and activity history and do not
+change the Canceled workflow result. The item status does not guarantee an
+unavailable provider has stopped. Tasks started externally after cleanup are
+outside the cancellation sweep. Temporal **Terminate** bypasses cleanup. A direct
+work-item cancellation tool or API is not currently exposed.
 
 ## Attribution and reads
 

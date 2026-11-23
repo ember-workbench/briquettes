@@ -73,13 +73,21 @@ func dispatchExpertRequest(ctx workflow.Context, item *workitems.WorkItem, lock 
 		send.TaskID = request.outcome.Ref.TaskID
 		send.MessageID = continuationID[0]
 	}
-	sendCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
+	// Once a send starts, retain its acceptance even if coordination is canceled.
+	// The bounded disconnected scope lets cleanup stop the accepted request.
+	sendCtx, cancelSend := workflow.NewDisconnectedContext(ctx)
+	defer cancelSend()
+	sendCtx = workflow.WithActivityOptions(sendCtx, workflow.ActivityOptions{
 		StartToCloseTimeout: activityTimeout, ScheduleToCloseTimeout: expertDispatchWindow,
 		WaitForCancellation: true, RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 1},
 	})
 	for attempt := 0; attempt < expertDispatchAttempts; attempt++ {
+		if ctx.Err() != nil {
+			request.outcome.Status = experts.StatusCanceled
+			return
+		}
 		var ref kagent.TaskRef
-		err := workflow.ExecuteActivity(sendCtx, sendActivity, send).Get(ctx, &ref)
+		err := workflow.ExecuteActivity(sendCtx, sendActivity, send).Get(sendCtx, &ref)
 		if err == nil && strings.TrimSpace(ref.TaskID) != "" && ref.SessionID == session.SessionID {
 			request.outcome.Error = ""
 			request.outcome.Ref = ref

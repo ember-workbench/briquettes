@@ -6,10 +6,12 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2agrpc/v1"
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
+	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -19,9 +21,12 @@ import (
 
 type wireAgent struct {
 	a2asrv.RequestHandler
-	send func(context.Context, *a2a.SendMessageRequest) (a2a.SendMessageResult, error)
-	task *a2a.Task
-	get  func(*a2a.GetTaskRequest)
+	apiv1.UnimplementedSessionServiceServer
+	list   func(*a2a.ListTasksRequest) (*a2a.ListTasksResponse, error)
+	send   func(context.Context, *a2a.SendMessageRequest) (a2a.SendMessageResult, error)
+	task   *a2a.Task
+	get    func(*a2a.GetTaskRequest)
+	cancel func(context.Context, *a2a.CancelTaskRequest) (*a2a.Task, error)
 }
 
 func (s *wireAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
@@ -40,6 +45,7 @@ func wireServer(t *testing.T, stub *wireAgent) string {
 	t.Helper()
 	grpcServer := grpc.NewServer()
 	a2agrpc.NewHandler(stub).RegisterWith(grpcServer)
+	apiv1.RegisterSessionServiceServer(grpcServer, stub)
 	card := &a2a.AgentCard{Name: "researcher", Version: "1", Description: "Summarizes supplied context.", Capabilities: a2a.AgentCapabilities{PushNotifications: true}, Skills: []a2a.AgentSkill{}}
 	httpServer := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 {
@@ -213,5 +219,159 @@ func TestTargetedContinuationUsesBothNativeIDsAndRejectsTerminalTasks(t *testing
 				require.Equal(t, 1, sends)
 			}
 		})
+	}
+}
+
+func (s *wireAgent) CancelTask(ctx context.Context, r *a2a.CancelTaskRequest) (*a2a.Task, error) {
+	return s.cancel(ctx, r)
+}
+
+func TestCancelStopsActiveTaskAndSkipsTerminalTask(t *testing.T) {
+	for _, state := range []a2a.TaskState{a2a.TaskStateWorking, a2a.TaskStateCompleted, a2a.TaskStateCanceled} {
+		t.Run(string(state), func(t *testing.T) {
+			calls := 0
+			stub := &wireAgent{task: &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: state}}}
+			stub.cancel = func(_ context.Context, r *a2a.CancelTaskRequest) (*a2a.Task, error) {
+				calls++
+				require.Equal(t, a2a.TaskID("task-1"), r.ID)
+				return &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateCanceled}}, nil
+			}
+			c, err := New(wireServer(t, stub))
+			require.NoError(t, err)
+			defer c.Close()
+			require.NoError(t, c.CancelRequests(t.Context(), "item-1", "session-1"))
+			if state == a2a.TaskStateWorking {
+				require.Equal(t, 1, calls)
+			} else {
+				require.Zero(t, calls)
+			}
+		})
+	}
+}
+
+func TestCancelValidatesTaskIdentityAndProviderOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		name, session        string
+		cancelErr            error
+		responseState        a2a.TaskState
+		finishesDuringCancel bool
+		wantErr              bool
+	}{
+		{name: "wrong conversation", session: "other", wantErr: true},
+		{name: "provider failure", session: "session-1", cancelErr: a2a.ErrInternalError, wantErr: true},
+		{name: "still active", session: "session-1", responseState: a2a.TaskStateWorking, wantErr: true},
+		{name: "finished during cancel", session: "session-1", cancelErr: a2a.ErrTaskNotCancelable, finishesDuringCancel: true},
+		{name: "refuses cancellation", session: "session-1", cancelErr: a2a.ErrTaskNotCancelable, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			stub := &wireAgent{task: &a2a.Task{ID: "task-1", ContextID: tc.session, Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}}
+			stub.get = func(r *a2a.GetTaskRequest) {
+				require.NotNil(t, r.HistoryLength)
+				require.Zero(t, *r.HistoryLength)
+			}
+			stub.cancel = func(context.Context, *a2a.CancelTaskRequest) (*a2a.Task, error) {
+				calls++
+				if tc.finishesDuringCancel {
+					stub.task.Status.State = a2a.TaskStateCompleted
+				}
+				return &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: tc.responseState}}, tc.cancelErr
+			}
+			c, err := New(wireServer(t, stub))
+			require.NoError(t, err)
+			defer c.Close()
+			err = c.CancelRequests(t.Context(), "item-1", "session-1")
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			if tc.session == "other" {
+				require.Zero(t, calls)
+			}
+		})
+	}
+}
+
+func (s *wireAgent) GetSession(_ context.Context, r *apiv1.GetSessionRequest) (*apiv1.GetSessionResponse, error) {
+	return &apiv1.GetSessionResponse{Session: &apiv1.Session{Id: r.SessionId, Agent: &apiv1.AgentProvenance{Ref: &apiv1.ResourceReference{Namespace: "briquettes", Name: "researcher"}}}}, nil
+}
+func (s *wireAgent) ListTasks(_ context.Context, r *a2a.ListTasksRequest) (*a2a.ListTasksResponse, error) {
+	if s.list != nil {
+		return s.list(r)
+	}
+	tasks := []*a2a.Task{}
+	if s.task != nil {
+		tasks = append(tasks, s.task)
+	}
+	return &a2a.ListTasksResponse{Tasks: tasks}, nil
+}
+
+func TestCancelRequestsPaginatesAndContinuesAfterTaskFailure(t *testing.T) {
+	listed := []string{}
+	canceled := []string{}
+	stub := &wireAgent{}
+	stub.list = func(r *a2a.ListTasksRequest) (*a2a.ListTasksResponse, error) {
+		require.Equal(t, "session-1", r.ContextID)
+		require.NotNil(t, r.HistoryLength)
+		require.Zero(t, *r.HistoryLength)
+		require.False(t, r.IncludeArtifacts)
+		require.Equal(t, 100, r.PageSize)
+		listed = append(listed, r.PageToken)
+		tasks := []*a2a.Task{{ID: "broken", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}}
+		token := "next"
+		if r.PageToken == "next" {
+			tasks = []*a2a.Task{{ID: "done", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateCompleted}}, {ID: "paused", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateInputRequired}}}
+			token = ""
+		}
+		return &a2a.ListTasksResponse{Tasks: tasks, NextPageToken: token}, nil
+	}
+	stub.cancel = func(_ context.Context, r *a2a.CancelTaskRequest) (*a2a.Task, error) {
+		canceled = append(canceled, string(r.ID))
+		if r.ID == "broken" {
+			return nil, a2a.ErrInternalError
+		}
+		return &a2a.Task{ID: r.ID, ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateCanceled}}, nil
+	}
+	c, err := New(wireServer(t, stub))
+	require.NoError(t, err)
+	defer c.Close()
+	require.Error(t, c.CancelRequests(t.Context(), "item-1", "session-1"))
+	require.Equal(t, []string{"", "next"}, listed)
+	require.Equal(t, []string{"broken", "paused"}, canceled)
+}
+
+func TestCancelRequestsSlowTasksDoNotBlockHealthyTasks(t *testing.T) {
+	healthy := make(chan struct{})
+	stub := &wireAgent{}
+	stub.list = func(*a2a.ListTasksRequest) (*a2a.ListTasksResponse, error) {
+		return &a2a.ListTasksResponse{Tasks: []*a2a.Task{
+			{ID: "slow-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}},
+			{ID: "slow-2", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}},
+			{ID: "healthy", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}},
+		}}, nil
+	}
+	stub.cancel = func(ctx context.Context, r *a2a.CancelTaskRequest) (*a2a.Task, error) {
+		if r.ID == "healthy" {
+			close(healthy)
+		} else {
+			select {
+			case <-healthy:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		return &a2a.Task{ID: r.ID, ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateCanceled}}, nil
+	}
+	c, err := New(wireServer(t, stub))
+	require.NoError(t, err)
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	require.NoError(t, c.CancelRequests(ctx, "item-1", "session-1"))
+	select {
+	case <-healthy:
+	default:
+		t.Fatal("healthy task was never canceled")
 	}
 }

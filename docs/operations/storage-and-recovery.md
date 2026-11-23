@@ -18,7 +18,7 @@ delivery.
 
 ## Retention and completion
 
-REST reads query current or retained completed workflow state. Collection
+REST reads query current or retained completed/canceled workflow state. Collection
 visibility is eventually consistent; exact get is the read-after-create path.
 Temporal namespace retention is unchanged. Once workflow histories expire, there
 is no independent work-item projection to recover. Kagent's retention separately
@@ -109,3 +109,20 @@ it does not create a second execution environment. Detached or signal-ignoring
 children are not guaranteed to be cleaned up on normal return.
 Completion notifications apply to sandbox preparation and expert requests,
 not individual bash calls.
+
+## Workflow cancellation
+
+Use Temporal **Cancel** on the work-item workflow to cancel coordination and mark
+the retained work item `canceled`. Briquettes lets in-flight sends settle, then lists
+and cancels active tasks in every retained foreman and expert session. Session
+references and cancellation activity progress survive worker restarts. Existing
+conversation history is preserved; completed tasks are skipped.
+
+Cleanup is bounded: dispatch draining takes at most two minutes, followed by
+concurrent session cleanup with at most three attempts per session within one
+minute (30 seconds per attempt). Failed session/task cancellation is recorded in
+activity history and logs with work-item and session identity. Task failures also
+include task identity. Check these failures if agent execution continues after
+the workflow closes. Provider availability and external messages arriving after
+the sweep can prevent all execution from stopping. **Terminate** closes a workflow
+without running cancellation cleanup. Normal work-item completion is unchanged.

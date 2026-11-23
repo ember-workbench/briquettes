@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/temporal"
 	"google.golang.org/grpc"
 
 	"github.com/ember-workbench/briquettes/internal/config"
@@ -66,6 +68,7 @@ type toolAgent struct {
 	apiv1.UnimplementedSessionServiceServer
 	mu       sync.Mutex
 	tasks    map[string]map[a2a.TaskID]*a2a.Task
+	sessions map[string]*apiv1.ResourceReference
 	accepted map[string]a2a.TaskID
 	reads    int
 	requests []*a2a.SendMessageRequest
@@ -103,7 +106,7 @@ func (a *toolAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) 
 	return task, nil
 }
 func (a *toolAgent) GetTask(_ context.Context, r *a2a.GetTaskRequest) (*a2a.Task, error) {
-	if !experts.ValidRole(experts.Role(strings.TrimPrefix(r.Tenant, "briquettes/"))) {
+	if r.Tenant != "briquettes/foreman" && !experts.ValidRole(experts.Role(strings.TrimPrefix(r.Tenant, "briquettes/"))) {
 		return nil, a2a.ErrTaskNotFound
 	}
 	a.mu.Lock()
@@ -260,9 +263,93 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 
 func (a *toolAgent) CreateSession(_ context.Context, r *apiv1.CreateSessionRequest) (*apiv1.CreateSessionResponse, error) {
 	id := uuid.NewSHA1(uuid.NameSpaceURL, []byte(r.RequestId)).String()
+	a.mu.Lock()
+	if a.sessions == nil {
+		a.sessions = map[string]*apiv1.ResourceReference{}
+	}
+	a.sessions[id] = r.Agent
+	a.mu.Unlock()
 	return &apiv1.CreateSessionResponse{Session: &apiv1.Session{Id: id, Agent: &apiv1.AgentProvenance{Ref: r.Agent}}}, nil
 }
 
 func (a *toolAgent) GetSession(_ context.Context, r *apiv1.GetSessionRequest) (*apiv1.GetSessionResponse, error) {
-	return &apiv1.GetSessionResponse{Session: &apiv1.Session{Id: r.SessionId, Agent: &apiv1.AgentProvenance{Ref: &apiv1.ResourceReference{Namespace: "briquettes", Name: "foreman"}}}}, nil
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	agent := a.sessions[r.SessionId]
+	if agent == nil {
+		agent = &apiv1.ResourceReference{Namespace: "briquettes", Name: "foreman"}
+	}
+	return &apiv1.GetSessionResponse{Session: &apiv1.Session{Id: r.SessionId, Agent: &apiv1.AgentProvenance{Ref: agent}}}, nil
+}
+
+func (a *toolAgent) ListTasks(_ context.Context, r *a2a.ListTasksRequest) (*a2a.ListTasksResponse, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	tasks := []*a2a.Task{}
+	for _, task := range a.tasks[r.Tenant] {
+		if task.ContextID == r.ContextID {
+			copy := *task
+			tasks = append(tasks, &copy)
+		}
+	}
+	slices.SortFunc(tasks, func(a, b *a2a.Task) int { return strings.Compare(string(a.ID), string(b.ID)) })
+	return &a2a.ListTasksResponse{Tasks: tasks}, nil
+}
+func (a *toolAgent) CancelTask(_ context.Context, r *a2a.CancelTaskRequest) (*a2a.Task, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	task := a.tasks[r.Tenant][r.ID]
+	if task == nil {
+		return nil, a2a.ErrTaskNotFound
+	}
+	copy := *task
+	copy.Status.State = a2a.TaskStateCanceled
+	a.tasks[r.Tenant][r.ID] = &copy
+	return &copy, nil
+}
+
+func TestTemporalCancellationStopsForemanAndExpertRequests(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	agent := &toolAgent{}
+	remote, err := kagent.New(agentGateway(t, agent))
+	require.NoError(t, err)
+	defer remote.Close()
+	memory := newMemoryTemporal(t)
+	memory.remote = remote
+	service := &coordination.Service{Client: memory.client, Config: testConfig(), Remote: remote}
+	owner := workitems.Attribution{ActorName: "session-" + foremanSession, ActorID: "foreman-actor", SessionID: foremanSession}
+	id, err := service.CreateWorkItem(ctx, workitems.CreateRequest{Title: "Cancel me", Description: "Stop all work", Repository: "demo"}, owner)
+	require.NoError(t, err)
+	for _, role := range []experts.Role{experts.Triage, experts.Researcher} {
+		sent, err := service.SendExpertMessage(ctx, role, experts.MessageRequest{Message: "Work"}, owner)
+		require.NoError(t, err)
+		agent.waitForAcceptance(t, sent.RequestID)
+	}
+	// The sweep includes a foreman task without a saved per-task reference.
+	_, err = remote.NotifyConversation(ctx, kagent.ConversationNotice{WorkItemID: id, SessionID: foremanSession, MessageID: "notice", Message: "Update"})
+	require.NoError(t, err)
+	memory.mu.Lock()
+	run := memory.runs["briquettes-work-item-"+id]
+	memory.mu.Unlock()
+	run.env.CancelWorkflow()
+	select {
+	case <-run.done:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.True(t, temporal.IsCanceledError(run.env.GetWorkflowError()))
+	item, err := service.GetWorkItem(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "canceled", item.Status)
+	agent.mu.Lock()
+	defer agent.mu.Unlock()
+	count := 0
+	for _, tasks := range agent.tasks {
+		for _, task := range tasks {
+			count++
+			require.Equal(t, a2a.TaskStateCanceled, task.Status.State)
+		}
+	}
+	require.Equal(t, 3, count)
 }

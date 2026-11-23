@@ -106,14 +106,41 @@ func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, notice
 			noticeID += "/" + eventID[0]
 		}
 		notice := kagent.ConversationNotice{WorkItemID: item.ID, SessionID: item.Foreman.SessionID, MessageID: noticeID, Message: body.String()}
-		activityCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
-			StartToCloseTimeout: activityTimeout,
-			WaitForCancellation: true,
-			RetryPolicy:         &temporal.RetryPolicy{InitialInterval: retryInitialInterval, MaximumInterval: noticeRetryMax},
-		})
-		err = workflow.ExecuteActivity(activityCtx, deliverResponseNoticeActivity, notice).Get(ctx, nil)
+		retryDelay := retryInitialInterval
+		for ctx.Err() == nil {
+			_, err = sendConversationNotice(ctx, deliverResponseNoticeActivity, notice)
+			if err == nil {
+				break
+			}
+			var app *temporal.ApplicationError
+			if errors.As(err, &app) && app.NonRetryable() {
+				break
+			}
+			if sleepErr := workflow.Sleep(ctx, retryDelay); sleepErr != nil {
+				break
+			}
+			retryDelay = min(retryDelay*2, noticeRetryMax)
+		}
 	}
 	if err != nil && ctx.Err() == nil {
 		workflow.GetLogger(ctx).Warn("response notice delivery failed", "work_item_id", item.ID, "request_id", responseID, "error", err)
 	}
+}
+
+// sendConversationNotice lets one bounded send settle after cancellation, so
+// conversation cleanup cannot miss a request still being accepted. Retry waits
+// remain in the caller's cancelable scope and never start another send afterward.
+func sendConversationNotice(ctx workflow.Context, name string, notice kagent.ConversationNotice) (kagent.TaskRef, error) {
+	if ctx.Err() != nil {
+		return kagent.TaskRef{}, ctx.Err()
+	}
+	sendCtx, cancel := workflow.NewDisconnectedContext(ctx)
+	defer cancel()
+	sendCtx = workflow.WithActivityOptions(sendCtx, workflow.ActivityOptions{
+		StartToCloseTimeout: activityTimeout, ScheduleToCloseTimeout: activityTimeout,
+		RetryPolicy: &temporal.RetryPolicy{MaximumAttempts: 1},
+	})
+	var ref kagent.TaskRef
+	err := workflow.ExecuteActivity(sendCtx, name, notice).Get(sendCtx, &ref)
+	return ref, err
 }

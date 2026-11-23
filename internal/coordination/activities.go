@@ -19,6 +19,7 @@ type Remote interface {
 	NotifyConversation(context.Context, kagent.ConversationNotice) (kagent.TaskRef, error)
 	Send(context.Context, kagent.SendRequest) (kagent.TaskRef, error)
 	Task(context.Context, kagent.TaskRequest) (kagent.TaskSnapshot, error)
+	CancelRequests(context.Context, string, string) error
 }
 
 // Activities performs dispatch I/O outside deterministic workflow execution.
@@ -63,4 +64,12 @@ func (a *Activities) DeliverResponseNotice(ctx context.Context, r kagent.Convers
 		return ref, temporal.NewNonRetryableApplicationError("response notice could not be sent", responseNoticeRejected, err)
 	}
 	return ref, err
+}
+
+// CancelRequests requests cancellation of active requests in a retained
+// work-item conversation. The provider adapter checks execution state so
+// completed requests and activity retries are safe.
+func (a *Activities) CancelRequests(ctx context.Context, workItemID, conversationID string) error {
+	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, workItemID), slog.String("conversation_id", conversationID))
+	return a.Remote.CancelRequests(ctx, workItemID, conversationID)
 }

@@ -46,6 +46,7 @@ func (e SandboxStatus) Valid() bool {
 
 // Defines values for WorkItemStatus.
 const (
+	Canceled  WorkItemStatus = "canceled"
 	Completed WorkItemStatus = "completed"
 	Open      WorkItemStatus = "open"
 )
@@ -53,6 +54,8 @@ const (
 // Valid indicates whether the value is a known member of the WorkItemStatus enum.
 func (e WorkItemStatus) Valid() bool {
 	switch e {
+	case Canceled:
+		return true
 	case Completed:
 		return true
 	case Open:
@@ -1343,23 +1346,23 @@ func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"zFdNbyM3DP0rA7XHie1t0otvSdAUAYpFkaDtYbEI5BEdc1cjzVIcJ4Yx/72Q5jsj21k0KfYmWxL5+PhI",
+	"avYis3lhDRh2YrkXBK6wxkH4cSXVHXwrwbH/lVnDYMJSFoXGTDJaM//irPH/uWwDufSrnwnWYil+mvem",
+	"5/Wum/9GZElUVZUKBS4jLLwRsRS3Zis1qmRgOqHa+UxUqfho+caWRr0/kn8sfU2QIU8stRASYzlZe/8B",
+	"zF9GbiVqudLw/niurSWFpqak7D3PhD/bXPfWL5kJV2V9bS+kUujXUv9JtgBi9FldS+0gFcXgr72QGVt6",
+	"wEAu7woQS+GY0Dz6YOtNI3OIbqNzJVB0y4FzaM0hw65cfYGMI3tVKjzxSKDE8tMQQdpj/Zy212xtp0rF",
+	"tc0LDS0D4yAzqTXQqTQMSQwY81zS7jTG9mDa+onBq3M8RWZVnNscnJOPcNp7sNCfj/p+9h4H9fwG7DTV",
+	"0SR4LNsrwm8lMIM7s08GVNK2lmQjjdKQrC0lvEGXQEDWV3t6ItiB1+NsB7v3tQinETdmwtqXuztZoSMG",
+	"q86jJJK7k3p/qZf+bNpDiYVxYwlyGQngaNV+D5bO0OhaDMsdFNYhW9pN4aykg4cVSZNtoogOdpCS9GmM",
+	"TfX7s+nIVQzmvTRqZZ+nGKEtwAkIeC6QwD3IUBtrS7lfCSUZzhiD7ynHLLms7Zoy9ygLgkKGbY9eKt8P",
+	"1hI1DOk8pIjaWiweP5JuGfI3Ktts1CWPXRz005dzKc4hELvDw+c19dXWaxXhYd2XwjFDbcX46RSvDhrp",
+	"+JitgeJ9xnthHbvU6i+qEVuAEV0SoG5iJoO4SI6NoFQwsn7FeBh2yp7F9vo4sSNyOvx9co/p89pqDVl8",
+	"/HYt9lW9trU4bbMvQwvWpqD8OTRrOx1Ml49gGLPk3q75SRIkNzJrgm3oHMwukYotUD1AxIfZYrbwiHwK",
+	"ZYFiKc5ni9m5SEUheROCmssC50+Wvp51cT5C6CmejPCIu1ViKW7QqDZIF0gfPLx/WSze7F0ZyU3kkXmp",
+	"dULAEv2kfmpfwG6W/I0OV6iRd4kf1VswXEqtd0lmjUPn8YUn8a+L80NIutDmw3dzFVC8oGu+R1Ud5Ox3",
+	"4E4XnnKSOTCQE8tPe4E+DJ8G0Y4a0c3WWixMJaQD1nI0f4B55I1Yfpg258//Q06iz/2SCAzXHx9NQjJt",
+	"XZOXwFPiqxIC7xeLxSFvPe+DD7lw5eL0le57621zO2+fOvN9s7pVVW8ltA3rIrm/gwxwC3fNyffPfxo1",
+	"2YH+r8oKZq6s2n2XqOJjtXYfaYBjhNVE0RfT7vjRMq77D/DMkgLlxSh1eNAkSAQattLwj62/qvp3AA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
