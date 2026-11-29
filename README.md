@@ -149,3 +149,11 @@ See [architecture](docs/how-it-works.md),
 [storage/recovery](docs/operations/storage-and-recovery.md), and
 [OpenAPI](api/openapi.yaml). [CI](.github/workflows/ci.yml) and
 [Dockerfile](Dockerfile) own release/build configuration.
+
+[Agent skills](skills/README.md) are bundled separately with
+[Dockerfile.skills](Dockerfile.skills). Release charts pin that image by digest
+and attach ponytail to the implementer. To build the experimental bundle locally:
+
+```sh
+docker build -f Dockerfile.skills -t briquettes-skills:dev .
+```

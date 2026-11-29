@@ -558,6 +558,19 @@
     },
     "global": {
       "type": "object"
+    },
+    "skills": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "pattern": "^$|^[^\\s@]+@sha256:[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "image"
+      ]
     }
   },
   "required": [
@@ -579,7 +592,8 @@
     "workerPool",
     "snapshotLocation",
     "sandbox",
-    "egressPolicyRefs"
+    "egressPolicyRefs",
+    "skills"
   ],
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Briquettes installation values",

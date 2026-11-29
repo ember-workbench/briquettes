@@ -12,6 +12,13 @@ metadata:
     {{- include "br.labels" $ | nindent 4 }}
 spec:
   description: {{ printf "Briquettes %s" $role | quote }}
+  {{- if and (eq $role "implement") $.Values.skills.image }}
+  skills:
+    - name: ponytail
+      source:
+        oci: {{ $.Values.skills.image | quote }}
+        path: ponytail
+  {{- end }}
   modelConfig:
     name: {{ printf "%s-%s" $base $agent.model | quote }}
   systemPromptFrom:

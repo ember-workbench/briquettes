@@ -34,6 +34,11 @@ credentials. Resources use the release namespace, conventionally briquettes.
 Kagent pins the prepared identity for a conversation; incompatible tool changes
 require fresh conversations.
 
+The [skills directory](../skills/README.md) is published as a separate OCI image.
+Release charts bind its ponytail skill to the implementer's AgentTemplate using
+the exact image digest. Kagent loads it into the agent runtime; the Briquettes API
+pod and shared coding sandbox do not receive the skill files.
+
 ## Durable coordination
 
 Creation derives the caller's session from the incoming JWT actor name inside

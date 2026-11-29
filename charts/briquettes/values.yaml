@@ -4,6 +4,10 @@ image:
   # Empty selects the matching chart appVersion.
   tag: ""
 replicaCount: 1
+# Release CI fills skills.image with the matching digest. Local charts may override
+# it with a digest-pinned OCI image; empty omits the implementer's ponytail binding.
+skills:
+  image: ""
 imagePullSecrets: []
 nodeSelector:
   kubernetes.io/arch: amd64

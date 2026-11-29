@@ -32,3 +32,15 @@ MCP credentials do not authenticate Git automatically. Do not put tokens in valu
 Charts publish to `oci://ghcr.io/ember-workbench/charts/briquettes` after the
 matching image succeeds. Chart version, appVersion, and default image tag share
 one release number. Leave `image.tag` empty to keep them aligned.
+
+Release charts also pin `skills.image` to the matching
+`ghcr.io/example-org/project-22` image digest. Only the implementer
+receives the bundled ponytail skill. Source charts leave `skills.image` empty;
+set it to a published `repository@sha256:digest` to test skill bindings locally.
+Before deploying the first release with skills, make the `briquettes-skills`
+GHCR package public through its package settings after CI first publishes it.
+This permits anonymous pulls without configuring Substrate registry credentials;
+the Briquettes image, repository, and chart package retain their own visibility.
+Substrate workers need registry access and credentials for private images;
+Briquettes's `imagePullSecrets` do not configure worker image pulls. New agent
+sessions pick up changed skill bindings; existing sessions keep their revision.

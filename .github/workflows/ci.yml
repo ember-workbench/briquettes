@@ -48,8 +48,11 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      skills_digest: ${{ steps.skills.outputs.digest }}
     env:
       IMAGE_REPOSITORY: ghcr.io/ember-workbench/briquettes
+      SKILLS_REPOSITORY: ghcr.io/example-org/project-22
     steps:
       - uses: actions/checkout@v5
         with:
@@ -80,6 +83,20 @@ jobs:
             org.opencontainers.image.revision=${{ env.SOURCE_REVISION }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Build and publish skills
+        id: skills
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.skills
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.SKILLS_REPOSITORY }}:sha-${{ env.SOURCE_REVISION }}
+            ${{ env.SKILLS_REPOSITORY }}:${{ needs.release.outputs.image_version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SOURCE_REVISION }}
 
   chart:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -91,6 +108,7 @@ jobs:
       packages: write
     env:
       CHART_VERSION: ${{ needs.release.outputs.image_version }}
+      SKILLS_IMAGE: ghcr.io/example-org/project-22@${{ needs.image.outputs.skills_digest }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
@@ -101,6 +119,17 @@ jobs:
           version: ${{ env.HELM_VERSION }}
       - name: Package the matching chart
         run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          values = Path("charts/briquettes/values.yaml")
+          source = values.read_text()
+          default = 'skills:\n  image: ""'
+          assert source.count(default) == 1, "expected one skills image default"
+          values.write_text(source.replace(default, f'skills:\n  image: "{os.environ["SKILLS_IMAGE"]}"'))
+          PY
+          helm lint --strict charts/briquettes -f charts/testdata/direct.yaml
           helm package charts/briquettes --version "$CHART_VERSION" \
             --app-version "$CHART_VERSION" --destination "$RUNNER_TEMP/chart"
       - name: Publish chart to GitHub Container Registry

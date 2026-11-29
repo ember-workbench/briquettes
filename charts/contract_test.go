@@ -146,6 +146,28 @@ func TestChartOverrides(t *testing.T) {
 	}
 }
 
+func TestChartSkills(t *testing.T) {
+	image := "ghcr.io/example/skills@sha256:" + strings.Repeat("a", 64)
+	for _, configured := range []bool{false, true} {
+		var flags []string
+		if configured {
+			flags = []string{"--set-string", "skills.image=" + image}
+		}
+		resources := render(t, "trial", "other", flags...)
+		for _, role := range []string{"foreman", "spec", "implement", "review"} {
+			template := find(t, resources, "AgentTemplate", "trial-"+role)
+			if configured && role == "implement" {
+				require.Equal(t, []any{map[string]any{
+					"name":   "ponytail",
+					"source": map[string]any{"oci": image, "path": "ponytail"},
+				}}, template.Spec["skills"])
+			} else {
+				require.NotContains(t, template.Spec, "skills")
+			}
+		}
+	}
+}
+
 func TestChartRejectsInvalidConfiguration(t *testing.T) {
 	binary := os.Getenv("HELM_BIN")
 	if binary == "" {
@@ -157,6 +179,7 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 		{"models.coding.provider=missing", "unknown provider"},
 		{"models.coding.openAI.reasoningEffort=medium", "Codex"},
 		{"workerPool.replicas=-1", "/workerPool/replicas"},
+		{"skills.image=ghcr.io/example/skills:latest", "/skills/image"},
 		{"agents.foreman.compaction.prompt=missing placeholder", "/agents/foreman/compaction/prompt"},
 	} {
 		t.Run(row.flag, func(t *testing.T) {
