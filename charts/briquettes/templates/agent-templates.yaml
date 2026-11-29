@@ -1,4 +1,8 @@
 {{- $base := include "br.name" . }}
+{{- $skillsImage := .Values.skills.image }}
+{{- if .Values.skills.registry }}
+{{- $skillsImage = regexReplaceAll "^[^/]+/" $skillsImage (printf "%s/" .Values.skills.registry) }}
+{{- end }}
 {{- range $role := list "foreman" "spec" "implement" "review" }}
 {{- $agent := get $.Values.agents $role }}
 {{- $name := printf "%s-%s" $base $role }}
@@ -16,7 +20,7 @@ spec:
   skills:
     - name: ponytail
       source:
-        oci: {{ $.Values.skills.image | quote }}
+        oci: {{ $skillsImage | quote }}
         path: ponytail
   {{- end }}
   modelConfig:

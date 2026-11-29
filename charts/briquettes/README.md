@@ -37,9 +37,22 @@ Release charts also pin `skills.image` to the matching
 `ghcr.io/example-org/project-22` image digest. Only the implementer
 receives the bundled ponytail skill. Source charts leave `skills.image` empty;
 set it to a published `repository@sha256:digest` to test skill bindings locally.
-Before deploying the first release with skills, make the `briquettes-skills`
-GHCR package public through its package settings after CI first publishes it.
-This permits anonymous pulls without configuring Substrate registry credentials;
+To pull through an internal proxy without pinning an old release digest, set only
+`skills.registry` to its hostname and optional port, for example:
+
+```yaml
+skills:
+  registry: service-16.example.invalid:5000
+```
+
+The chart replaces the registry in `skills.image` and retains its repository path
+and digest. Chart upgrades therefore keep selecting the matching skills version.
+The proxy must serve that same path and digest. Leave `skills.registry` empty to
+use the registry in `skills.image`; an empty `skills.image` still omits skills.
+
+For direct anonymous pulls from GHCR, make the `briquettes-skills` package
+public through its package settings after CI first publishes it.
+This permits pulls without configuring Substrate registry credentials;
 the Briquettes image, repository, and chart package retain their own visibility.
 Substrate workers need registry access and credentials for private images;
 Briquettes's `imagePullSecrets` do not configure worker image pulls. New agent

@@ -8,6 +8,9 @@ replicaCount: 1
 # it with a digest-pinned OCI image; empty omits the implementer's ponytail binding.
 skills:
   image: ""
+  # Replace only the registry host (and optional port), retaining the image path
+  # and release digest. The proxy must serve the same repository path and digest.
+  registry: ""
 imagePullSecrets: []
 nodeSelector:
   kubernetes.io/arch: amd64

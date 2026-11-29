@@ -168,6 +168,21 @@ func TestChartSkills(t *testing.T) {
 	}
 }
 
+func TestChartSkillsRegistryOverride(t *testing.T) {
+	for _, row := range []struct{ image, registry, want string }{
+		{"ghcr.io/example-org/project-22@sha256:" + strings.Repeat("a", 64), "service-16.example.invalid:5000", "service-16.example.invalid:5000/example-org/project-22@sha256:" + strings.Repeat("a", 64)},
+		{"ghcr.io/example-org/project-22@sha256:" + strings.Repeat("b", 64), "service-16.example.invalid:5000", "service-16.example.invalid:5000/example-org/project-22@sha256:" + strings.Repeat("b", 64)},
+		{"mirror.example/custom/skills@sha256:" + strings.Repeat("c", 64), "localhost:5001", "localhost:5001/custom/skills@sha256:" + strings.Repeat("c", 64)},
+	} {
+		resources := render(t, "trial", "other", "--set-string", "skills.image="+row.image, "--set-string", "skills.registry="+row.registry)
+		template := find(t, resources, "AgentTemplate", "trial-implement")
+		source := template.Spec["skills"].([]any)[0].(map[string]any)["source"].(map[string]any)
+		require.Equal(t, row.want, source["oci"])
+	}
+	resources := render(t, "trial", "other", "--set-string", "skills.registry=service-16.example.invalid")
+	require.NotContains(t, find(t, resources, "AgentTemplate", "trial-implement").Spec, "skills")
+}
+
 func TestChartRejectsInvalidConfiguration(t *testing.T) {
 	binary := os.Getenv("HELM_BIN")
 	if binary == "" {
@@ -180,6 +195,8 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 		{"models.coding.openAI.reasoningEffort=medium", "Codex"},
 		{"workerPool.replicas=-1", "/workerPool/replicas"},
 		{"skills.image=ghcr.io/example/skills:latest", "/skills/image"},
+		{"skills.registry=https://service-16.example.invalid", "/skills/registry"},
+		{"skills.registry=service-16.example.invalid/path", "/skills/registry"},
 		{"agents.foreman.compaction.prompt=missing placeholder", "/agents/foreman/compaction/prompt"},
 	} {
 		t.Run(row.flag, func(t *testing.T) {
