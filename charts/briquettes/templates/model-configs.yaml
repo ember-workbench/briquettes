@@ -6,6 +6,8 @@ kind: ModelConfig
 metadata:
   name: {{ include "br.name" $ }}-{{ $key }}
   namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" $ | nindent 4 }}
 spec:
   provider: OpenAI
   model: {{ $model.model | quote }}

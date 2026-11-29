@@ -19,7 +19,7 @@ references; kagent retains execution state, answers, and transcripts.
 [The Helm chart](charts/briquettes/README.md) packages Briquettes, its agent team,
 MCP bindings, worker pool, and sandbox template for Flux. Supply repositories,
 provider connections, model selections, and credential references through values.
-[Canonical identities](config/agents/) are packaged with the matching release.
+[Canonical identities](charts/briquettes/files/agents/) are packaged with the matching release.
 Prepared conversations retain their identities; start fresh conversations when
 deploying changed tool contracts.
 

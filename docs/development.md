@@ -56,9 +56,8 @@ run `scripts/ci-helm.sh` to check chart rendering and packaging locally.
 
 ## Prompts and schemas
 
-Standing role instructions live in [config/agents](../config/agents/). Run
-`scripts/prepare-chart.sh` after editing them to update the packaged copies;
-CI checks equality. Tool descriptions and schemas own operation instructions and argument
+Standing instructions live in [the chart’s prompt files](../charts/briquettes/files/agents/).
+Edit them directly; chart checks exercise their rendering and packaging. Tool descriptions and schemas own operation instructions and argument
 documentation; role prompts own responsibilities and coordination policy. Edit
 usage documentation in the MCP definitions rather than copying it into prompts
 or guides. Experts can investigate and work in the prepared shared sandbox using

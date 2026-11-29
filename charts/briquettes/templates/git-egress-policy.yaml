@@ -1,0 +1,16 @@
+apiVersion: {{ include "br.kagentAPI" . }}
+kind: EgressPolicy
+metadata:
+  name: {{ include "br.name" . }}-git
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" . | nindent 4 }}
+spec:
+  destinations:
+    {{- $origins := list }}
+    {{- range .Values.repositories }}
+      {{- $origins = append $origins (include "br.origin" .url) }}
+    {{- end }}
+    {{- range uniq $origins }}
+    - origin: {{ . | quote }}
+    {{- end }}

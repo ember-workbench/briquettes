@@ -35,7 +35,7 @@ jobs:
           git diff --exit-code -- api pkg/briquettesapi
       - name: Vet, test, and race check
         run: scripts/ci-go.sh
-      - name: Verify chart assets, rendering, and packaging
+      - name: Verify chart rendering and packaging
         run: scripts/ci-helm.sh
       - name: Build Briquettes
         run: go build -o bin/briquettes ./cmd/api
@@ -99,9 +99,8 @@ jobs:
       - uses: azure/setup-helm@v5.0.0
         with:
           version: ${{ env.HELM_VERSION }}
-      - name: Prepare and package the matching chart
+      - name: Package the matching chart
         run: |
-          scripts/prepare-chart.sh
           helm package charts/briquettes --version "$CHART_VERSION" \
             --app-version "$CHART_VERSION" --destination "$RUNNER_TEMP/chart"
       - name: Publish chart to GitHub Container Registry

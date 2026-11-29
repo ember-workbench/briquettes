@@ -1,0 +1,16 @@
+apiVersion: {{ include "br.kagentAPI" . }}
+kind: EgressPolicy
+metadata:
+  name: {{ include "br.name" . }}-github
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" . | nindent 4 }}
+spec:
+  destinations:
+    - origin: {{ include "br.origin" .Values.github.endpoint | quote }}
+      authentication:
+        header: Authorization
+        prefix: "Bearer "
+        secretKeyRef:
+          name: {{ .Values.github.credentials.existingSecret | quote }}
+          key: {{ .Values.github.credentials.key | quote }}

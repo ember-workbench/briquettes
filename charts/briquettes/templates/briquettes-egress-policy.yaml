@@ -1,0 +1,15 @@
+apiVersion: {{ include "br.kagentAPI" . }}
+kind: EgressPolicy
+metadata:
+  name: {{ include "br.name" . }}-briquettes
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" . | nindent 4 }}
+spec:
+  destinations:
+    - origin: {{ .Values.briquettes.origin | quote }}
+      authentication:
+        header: Authorization
+        prefix: "Bearer "
+        actorJwt:
+          {{- toYaml .Values.briquettes.actorJwt | nindent 10 }}

@@ -21,8 +21,9 @@ type resource struct {
 	APIVersion string `yaml:"apiVersion"`
 	Kind       string `yaml:"kind"`
 	Metadata   struct {
-		Name      string `yaml:"name"`
-		Namespace string `yaml:"namespace"`
+		Name      string            `yaml:"name"`
+		Namespace string            `yaml:"namespace"`
+		Labels    map[string]string `yaml:"labels"`
 	} `yaml:"metadata"`
 	Spec map[string]any    `yaml:"spec"`
 	Data map[string]string `yaml:"data"`
@@ -100,7 +101,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 				modelRef := template.Spec["modelConfig"].(map[string]any)["name"].(string)
 				find(t, resources, "ModelConfig", modelRef)
 				require.Equal(t, map[string]any{"name": name, "key": "system-prompt"}, template.Spec["systemPromptFrom"])
-				source, err := os.ReadFile(filepath.Join("..", "config", "agents", role+".md"))
+				source, err := os.ReadFile(filepath.Join("briquettes", "files", "agents", role+".md"))
 				require.NoError(t, err)
 				require.Equal(t, string(source), find(t, resources, "ConfigMap", name).Data["system-prompt"])
 				harness := find(t, resources, "Harness", name)
@@ -155,6 +156,8 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 		{"agents.spec.model=missing", "unknown model"},
 		{"models.coding.provider=missing", "unknown provider"},
 		{"models.coding.openAI.reasoningEffort=medium", "Codex"},
+		{"workerPool.replicas=-1", "/workerPool/replicas"},
+		{"agents.foreman.compaction.prompt=missing placeholder", "/agents/foreman/compaction/prompt"},
 	} {
 		t.Run(row.flag, func(t *testing.T) {
 			out, err := exec.CommandContext(t.Context(), binary, "template", "trial", "briquettes", "-f", "testdata/direct.yaml", "--set", row.flag).CombinedOutput()
@@ -187,6 +190,7 @@ func TestPackagedChartRelease(t *testing.T) {
 		files[h.Name] = body
 	}
 	require.Contains(t, files, "briquettes/files/agents/LICENSE.warp")
+	require.Contains(t, files, "briquettes/files/agents/compaction.md")
 	for _, role := range []string{"foreman", "spec", "implement", "review"} {
 		require.Contains(t, files, "briquettes/files/agents/"+role+".md")
 	}
@@ -217,4 +221,53 @@ func TestChartPreservesStringScalars(t *testing.T) {
 			require.Equal(t, "true", selector["app.kubernetes.io/instance"])
 		}
 	}
+}
+
+func TestChartCompactionPrompt(t *testing.T) {
+	resources := render(t, "briquettes", "briquettes")
+	harness := find(t, resources, "Harness", "briquettes-foreman")
+	compaction := harness.Spec["kagent"].(map[string]any)["compaction"].(map[string]any)
+	require.NotNil(t, compaction["summarizer"], "foreman must receive the bundled compaction prompt")
+	summarizer := compaction["summarizer"].(map[string]any)
+	source, err := os.ReadFile(filepath.Join("briquettes", "files", "agents", "compaction.md"))
+	require.NoError(t, err)
+	require.Equal(t, string(source), summarizer["promptTemplate"])
+	require.Contains(t, summarizer["promptTemplate"], "{conversation_history}")
+	require.NotContains(t, summarizer, "modelConfigRef", "an unset compaction model uses the foreman's model")
+
+	resources = render(t, "briquettes", "briquettes", "--set-string", "agents.foreman.compaction.prompt=Keep decisions {conversation_history}", "--set-string", "agents.foreman.compaction.model=coordinator")
+	harness = find(t, resources, "Harness", "briquettes-foreman")
+	compaction = harness.Spec["kagent"].(map[string]any)["compaction"].(map[string]any)
+	summarizer = compaction["summarizer"].(map[string]any)
+	require.Equal(t, "Keep decisions {conversation_history}", summarizer["promptTemplate"])
+	require.Equal(t, map[string]any{"name": "briquettes-coordinator"}, summarizer["modelConfigRef"])
+}
+
+func TestChartZeroReplicas(t *testing.T) {
+	resources := render(t, "briquettes", "briquettes", "--set", "replicaCount=0", "--set", "workerPool.replicas=0")
+	require.Equal(t, 0, find(t, resources, "Deployment", "briquettes").Spec["replicas"])
+	require.Equal(t, 0, find(t, resources, "WorkerPool", "briquettes-pool").Spec["replicas"])
+}
+
+func TestChartLabelsAndStableSelectors(t *testing.T) {
+	resources := render(t, "briquettes", "briquettes")
+	for _, r := range resources {
+		require.Equal(t, "briquettes", r.Metadata.Labels["app.kubernetes.io/name"], "%s/%s", r.Kind, r.Metadata.Name)
+		require.Equal(t, "briquettes", r.Metadata.Labels["app.kubernetes.io/instance"])
+		require.Equal(t, "Helm", r.Metadata.Labels["app.kubernetes.io/managed-by"])
+		require.Equal(t, "briquettes-0.0.0-dev", r.Metadata.Labels["helm.sh/chart"])
+		require.Equal(t, "0.0.0-dev", r.Metadata.Labels["app.kubernetes.io/version"])
+	}
+	selector := map[string]any{"app.kubernetes.io/name": "briquettes", "app.kubernetes.io/instance": "briquettes"}
+	deployment := find(t, resources, "Deployment", "briquettes")
+	require.Equal(t, selector, deployment.Spec["selector"].(map[string]any)["matchLabels"])
+	require.Equal(t, selector, find(t, resources, "Service", "briquettes").Spec["selector"])
+	podLabels := deployment.Spec["template"].(map[string]any)["metadata"].(map[string]any)["labels"].(map[string]any)
+	for key, value := range selector {
+		require.Equal(t, value, podLabels[key])
+	}
+	require.Equal(t, "Helm", podLabels["app.kubernetes.io/managed-by"])
+	pool := find(t, resources, "WorkerPool", "briquettes-pool")
+	require.Equal(t, "briquettes-pool", pool.Metadata.Labels["kagent.dev/worker-pool-name"])
+	require.Equal(t, "true", find(t, resources, "ConfigMap", "briquettes-foreman").Metadata.Labels["kagent.dev/prompt-library"])
 }

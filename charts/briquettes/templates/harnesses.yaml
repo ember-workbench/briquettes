@@ -1,0 +1,29 @@
+{{- $base := include "br.name" . }}
+{{- range $role := list "foreman" "spec" "implement" "review" }}
+{{- $agent := get $.Values.agents $role }}
+{{- $name := printf "%s-%s" $base $role }}
+---
+apiVersion: {{ include "br.kagentAPI" $ }}
+kind: Harness
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" $ | nindent 4 }}
+spec:
+  {{- if eq $role "foreman" }}
+  kagent:
+    compaction:
+      {{- omit $agent.compaction "model" "prompt" | toYaml | nindent 6 }}
+      summarizer:
+        {{- with $agent.compaction.model }}
+        modelConfigRef:
+          name: {{ printf "%s-%s" $base . | quote }}
+        {{- end }}
+        promptTemplate: {{ default ($.Files.Get "files/agents/compaction.md") $agent.compaction.prompt | quote }}
+  {{- else }}
+  codex: {}
+  {{- end }}
+  substrate:
+    {{- include "br.substrate" $ | nindent 4 }}
+{{- end }}

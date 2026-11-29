@@ -51,6 +51,8 @@ agents:
     # Empty uses the packaged canonical prompt. Overrides are literal text.
     prompt: ""
     compaction:
+      # Empty uses the bundled handoff prompt. Overrides must contain {conversation_history}.
+      prompt: ""
       compactionInterval: 4
       overlapSize: 1
       tokenThreshold: 590000

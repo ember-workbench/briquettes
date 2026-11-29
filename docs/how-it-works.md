@@ -26,7 +26,7 @@ Repository context remains attached to the item; preparation clones it when
 requested, rather than injecting its contents into every message. There is no
 mandatory expert stage order, automatic PR creation, or merge operation.
 
-Canonical identities live in [config/agents](../config/agents/). The
+Canonical identities live in [the chart’s prompt files](../charts/briquettes/files/agents/). The
 [chart](../charts/briquettes/README.md) packages them with agents, tool
 bindings, harnesses, model configurations, and the dedicated pool and sandbox
 template. Installation values select repositories, providers, models, and

@@ -1,0 +1,59 @@
+{{- $base := include "br.name" . }}
+{{- range $role := list "foreman" "spec" "implement" "review" }}
+{{- $agent := get $.Values.agents $role }}
+{{- $name := printf "%s-%s" $base $role }}
+---
+apiVersion: {{ include "br.kagentAPI" $ }}
+kind: AgentTemplate
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" $ | nindent 4 }}
+spec:
+  description: {{ printf "Briquettes %s" $role | quote }}
+  modelConfig:
+    name: {{ printf "%s-%s" $base $agent.model | quote }}
+  systemPromptFrom:
+    name: {{ $name | quote }}
+    key: system-prompt
+  tools:
+    - mcp:
+        server:
+          kind: RemoteMCPServer
+          name: {{ $base | quote }}
+        tools:
+          {{- if eq $role "foreman" }}
+          - br_create_work_item
+          - br_find_work_items
+          - br_get_work_item
+          - br_send_spec_message
+          - br_get_spec_response
+          - br_send_implement_message
+          - br_get_implement_response
+          - br_send_review_message
+          - br_get_review_response
+          - br_complete_work_item
+          - br_request_sandbox
+          - br_get_sandbox
+          - br_sandbox_read_file
+          - br_sandbox_list_files
+          - br_sandbox_grep_file
+          {{- else }}
+          - br_get_sandbox
+          - br_sandbox_read_file
+          - br_sandbox_list_files
+          - br_sandbox_grep_file
+          - br_sandbox_write_file
+          - br_sandbox_edit_file
+          - br_sandbox_bash
+          {{- end }}
+    {{- if eq $role "foreman" }}
+    - mcp:
+        server:
+          kind: RemoteMCPServer
+          name: {{ printf "%s-github" $base | quote }}
+        tools:
+          {{- include "br.githubTools" $ | nindent 10 }}
+    {{- end }}
+{{- end }}

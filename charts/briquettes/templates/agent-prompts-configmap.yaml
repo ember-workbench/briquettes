@@ -1,0 +1,19 @@
+{{- $base := include "br.name" . }}
+{{- range $role := list "foreman" "spec" "implement" "review" }}
+{{- $agent := get $.Values.agents $role }}
+{{- $name := printf "%s-%s" $base $role }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" $ | nindent 4 }}
+    kagent.dev/prompt-library: "true"
+  annotations:
+    briquettes.dev/prompt-source-path: {{ printf "charts/briquettes/files/agents/%s.md" $role | quote }}
+    briquettes.dev/app-version: {{ $.Chart.AppVersion | quote }}
+data:
+  {{- dict "system-prompt" (default ($.Files.Get (printf "files/agents/%s.md" $role)) $agent.prompt) | toYaml | nindent 2 }}
+{{- end }}

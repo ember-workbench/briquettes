@@ -1,0 +1,11 @@
+{{- include "br.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "br.name" . }}-config
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" . | nindent 4 }}
+data:
+  briquettes.yaml: |
+    {{- include "br.config" . | nindent 4 }}

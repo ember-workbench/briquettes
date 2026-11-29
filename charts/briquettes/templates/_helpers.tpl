@@ -1,8 +1,14 @@
 {{- define "br.name" -}}{{ .Release.Name }}{{- end -}}
 {{- define "br.kagentAPI" -}}api.kagent.dev/v1alpha3{{- end -}}
-{{- define "br.labels" -}}
+{{- define "br.selectorLabels" -}}
 app.kubernetes.io/name: briquettes
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
+{{- end -}}
+{{- define "br.labels" -}}
+{{ include "br.selectorLabels" . }}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end -}}
 {{- define "br.origin" -}}
 {{- $url := urlParse . -}}

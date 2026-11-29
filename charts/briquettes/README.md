@@ -21,7 +21,9 @@ caller identity is not cryptographically verified by Briquettes.
 connections once and choose a named model for each agent. Providers support
 API-key Secret references or gateway actor-JWT audiences. The three Codex experts
 require the Responses API and do not support `openAI.reasoningEffort`; the foreman
-can use that option. Prompts can be replaced per agent.
+can use that option. Prompts can be replaced per agent. Foreman compaction uses
+the bundled handoff prompt; `agents.foreman.compaction.prompt` overrides it.
+`replicaCount` and `workerPool.replicas` accept zero for maintenance.
 
 The GitHub token Secret authenticates GitHub MCP. Private sandbox Git access uses
 an existing authenticated Git proxy and appropriate sandbox egress policies;
