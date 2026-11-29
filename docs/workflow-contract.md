@@ -86,6 +86,12 @@ response does not automatically change or complete a ticket.
 
 ## Stored record, completion and cancellation
 
+The publication skill includes a visible `Briquettes-Work-Item: <work-item-id>`
+line in PR bodies, using the exact Briquettes work-item ID. This links a PR back to
+the retained work item and its expert references. Branch-only handoffs include
+the same ID. This is an agent publication convention; Briquettes does not validate PR
+bodies or require PR metadata for work-item completion.
+
 Each item retains ticket fields, repository, creation `caller`, one `foreman`
 actor/session binding, and `experts`. Each expert entry contains `session_id`
 and ordered `requests`. Each entry contains the Briquettes-owned `request_id` and its
@@ -97,8 +103,14 @@ MCP reads and completion resolve the item from the caller's conversation; neithe
 accepts a work-item ID. Both verify the recorded foreman actor and session.
 Listing still returns all retained items, and REST detail reads remain ID-based.
 
-Completion requires a nonblank bounded summary for that conversation's item.
-It has no issue, PR, approval, or artifact prerequisite. It records a separate
+The foreman's publication workflow keeps repository-change items open until merge
+is confirmed. PR or branch handoff alone does not complete them; failed CI checks
+and revisions continue through the open item. Work without a repository change
+can complete when its requested outcome is delivered.
+
+The completion tool requires a nonblank bounded summary for that conversation's
+item. The service does not independently enforce a merge prerequisite; the agent
+workflow owns that check. Completion records a separate
 completion summary/caller and returns the full item. It closes the item workflow
 after request and notice delivery operations settle. Equal summaries return recorded state; conflicting summaries fail,
 including after workflow closure while retained. The foreman conversation can

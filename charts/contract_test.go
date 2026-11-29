@@ -156,10 +156,23 @@ func TestChartSkills(t *testing.T) {
 		resources := render(t, "trial", "other", flags...)
 		for _, role := range []string{"foreman", "spec", "implement", "review"} {
 			template := find(t, resources, "AgentTemplate", "trial-"+role)
-			if configured && role == "implement" {
+			if configured && role == "foreman" {
+				require.Equal(t, []any{
+					map[string]any{"name": "coordinate-change", "source": map[string]any{"oci": image, "path": "briquettes/foreman/coordinate-change"}},
+					map[string]any{"name": "publish-change", "source": map[string]any{"oci": image, "path": "briquettes/foreman/publish-change"}},
+				}, template.Spec["skills"])
+			} else if configured && role == "implement" {
+				require.Equal(t, []any{
+					map[string]any{"name": "ponytail", "source": map[string]any{"oci": image, "path": "ponytail"}},
+					map[string]any{"name": "implement-change", "source": map[string]any{"oci": image, "path": "briquettes/implement/implement-change"}},
+				}, template.Spec["skills"])
+			} else if configured && role == "spec" {
 				require.Equal(t, []any{map[string]any{
-					"name":   "ponytail",
-					"source": map[string]any{"oci": image, "path": "ponytail"},
+					"name": "develop-specification", "source": map[string]any{"oci": image, "path": "briquettes/spec/develop-specification"},
+				}}, template.Spec["skills"])
+			} else if configured && role == "review" {
+				require.Equal(t, []any{map[string]any{
+					"name": "review-change", "source": map[string]any{"oci": image, "path": "briquettes/review/review-change"},
 				}}, template.Spec["skills"])
 			} else {
 				require.NotContains(t, template.Spec, "skills")
@@ -175,12 +188,19 @@ func TestChartSkillsRegistryOverride(t *testing.T) {
 		{"mirror.example/custom/skills@sha256:" + strings.Repeat("c", 64), "localhost:5001", "localhost:5001/custom/skills@sha256:" + strings.Repeat("c", 64)},
 	} {
 		resources := render(t, "trial", "other", "--set-string", "skills.image="+row.image, "--set-string", "skills.registry="+row.registry)
-		template := find(t, resources, "AgentTemplate", "trial-implement")
-		source := template.Spec["skills"].([]any)[0].(map[string]any)["source"].(map[string]any)
-		require.Equal(t, row.want, source["oci"])
+		for _, role := range []string{"foreman", "spec", "implement", "review"} {
+			template := find(t, resources, "AgentTemplate", "trial-"+role)
+			for _, skill := range template.Spec["skills"].([]any) {
+				source := skill.(map[string]any)["source"].(map[string]any)
+				require.Equal(t, row.want, source["oci"])
+			}
+		}
 	}
 	resources := render(t, "trial", "other", "--set-string", "skills.registry=service-16.example.invalid")
 	require.NotContains(t, find(t, resources, "AgentTemplate", "trial-implement").Spec, "skills")
+	require.NotContains(t, find(t, resources, "AgentTemplate", "trial-foreman").Spec, "skills")
+	require.NotContains(t, find(t, resources, "AgentTemplate", "trial-spec").Spec, "skills")
+	require.NotContains(t, find(t, resources, "AgentTemplate", "trial-review").Spec, "skills")
 }
 
 func TestChartRejectsInvalidConfiguration(t *testing.T) {

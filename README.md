@@ -152,7 +152,9 @@ See [architecture](docs/how-it-works.md),
 
 [Agent skills](skills/README.md) are bundled separately with
 [Dockerfile.skills](Dockerfile.skills). Release charts pin that image by digest
-and attach ponytail to the implementer. To build the experimental bundle locally:
+and attach workflow skills to each agent, plus ponytail to implement. Source charts
+require a published `skills.image` digest to run the canonical agents' workflows. To build the
+bundle locally:
 
 ```sh
 docker build -f Dockerfile.skills -t briquettes-skills:dev .

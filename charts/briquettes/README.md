@@ -34,9 +34,12 @@ matching image succeeds. Chart version, appVersion, and default image tag share
 one release number. Leave `image.tag` empty to keep them aligned.
 
 Release charts also pin `skills.image` to the matching
-`ghcr.io/example-org/project-22` image digest. Only the implementer
-receives the bundled ponytail skill. Source charts leave `skills.image` empty;
-set it to a published `repository@sha256:digest` to test skill bindings locally.
+`ghcr.io/example-org/project-22` image digest. Foreman receives its
+coordination and publication workflows; spec and review receive their own workflow
+skills; implement receives its implementation workflow and ponytail. Source charts
+leave `skills.image` empty and omit skill bindings. Set it to a published
+`repository@sha256:digest` before running the canonical agents, which depend on
+these workflow skills.
 To pull through an internal proxy without pinning an old release digest, set only
 `skills.registry` to its hostname and optional port, for example:
 

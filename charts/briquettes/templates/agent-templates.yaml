@@ -16,12 +16,38 @@ metadata:
     {{- include "br.labels" $ | nindent 4 }}
 spec:
   description: {{ printf "Briquettes %s" $role | quote }}
-  {{- if and (eq $role "implement") $.Values.skills.image }}
+  {{- if and (eq $role "foreman") $.Values.skills.image }}
+  skills:
+    - name: coordinate-change
+      source:
+        oci: {{ $skillsImage | quote }}
+        path: briquettes/foreman/coordinate-change
+    - name: publish-change
+      source:
+        oci: {{ $skillsImage | quote }}
+        path: briquettes/foreman/publish-change
+  {{- else if and (eq $role "implement") $.Values.skills.image }}
   skills:
     - name: ponytail
       source:
         oci: {{ $skillsImage | quote }}
         path: ponytail
+    - name: implement-change
+      source:
+        oci: {{ $skillsImage | quote }}
+        path: briquettes/implement/implement-change
+  {{- else if and (eq $role "spec") $.Values.skills.image }}
+  skills:
+    - name: develop-specification
+      source:
+        oci: {{ $skillsImage | quote }}
+        path: briquettes/spec/develop-specification
+  {{- else if and (eq $role "review") $.Values.skills.image }}
+  skills:
+    - name: review-change
+      source:
+        oci: {{ $skillsImage | quote }}
+        path: briquettes/review/review-change
   {{- end }}
   modelConfig:
     name: {{ printf "%s-%s" $base $agent.model | quote }}

@@ -2,7 +2,9 @@
 
 The foreman owns one work item in one conversation. It creates the item before
 consulting experts, sends the context each expert needs, retrieves the answer,
-and explicitly completes the item when the goal is satisfied.
+and explicitly completes the item when the goal is satisfied. The agent workflow
+keeps repository-change items open after PR or branch handoff until merge is
+confirmed, allowing CI failures and revisions to continue in the same session.
 
 ## Ownership and tools
 
@@ -35,9 +37,13 @@ Kagent pins the prepared identity for a conversation; incompatible tool changes
 require fresh conversations.
 
 The [skills directory](../skills/README.md) is published as a separate OCI image.
-Release charts bind its ponytail skill to the implementer's AgentTemplate using
-the exact image digest. Kagent loads it into the agent runtime; the Briquettes API
-pod and shared coding sandbox do not receive the skill files.
+Release charts bind coordination and publication skills to foreman, specification
+and review skills to their respective experts, and implementation plus ponytail to
+implement, using the exact image digest. Core prompts require workflow selection
+from the runtime's skill catalog without naming skill files. Foreman uses kagent's
+skill tools; experts use the Codex runtime's skill discovery and loading mechanism.
+Skills run in the agent runtime; the Briquettes API pod and shared coding sandbox do
+not receive the skill files.
 
 ## Durable coordination
 
