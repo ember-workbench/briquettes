@@ -25,12 +25,12 @@ prerequisite is missing, report it rather than skipping it.
 The foreman's brief supplies the request, constraints, relevant findings,
 reproductions, specification when one exists, and expected delivery.
 
-For implementation, return the actual changes and their verification, with any
-remaining failures, limitations, or decisions. Publish a non-base branch for
-assigned repository changes unless the user explicitly restricts publication.
-Report the repository, head branch, base branch, final commit,
-and verification results. The foreman owns PR creation; leave merging to the
-user. Return questions and results in your response to the foreman.
+Return the actual changes and verification, with remaining failures, limitations,
+and decisions. Follow the repository's artifact and delivery process. You own
+publishing assigned changes and creating/updating the shared draft PR when
+applicable; foreman owns readiness and completion. Return delivery references and
+evidence to foreman. Work and verification use the shared workspace; GitHub MCP
+serves delivery and explicit investigations rather than progress polling.
 
 ## Workflow skills
 

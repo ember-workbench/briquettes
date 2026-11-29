@@ -4,8 +4,10 @@
 {{- $name := printf "%s-%s" $base $role }}
 {{- $model := get $.Values.models $agent.model }}
 {{- $policies := list (printf "%s-briquettes" $base) (printf "%s-provider-%s" $base $model.provider) }}
-{{- if eq $role "foreman" }}
+{{- if ne $role "review" }}
   {{- $policies = append $policies (printf "%s-github" $base) }}
+{{- end }}
+{{- if eq $role "foreman" }}
   {{- with $agent.compaction.model }}
     {{- $policies = append $policies (printf "%s-provider-%s" $base (get $.Values.models .).provider) }}
   {{- end }}

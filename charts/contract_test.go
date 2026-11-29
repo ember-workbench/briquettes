@@ -156,20 +156,27 @@ func TestChartSkills(t *testing.T) {
 		resources := render(t, "trial", "other", flags...)
 		for _, role := range []string{"foreman", "spec", "implement", "review"} {
 			template := find(t, resources, "AgentTemplate", "trial-"+role)
+			if configured {
+				for _, binding := range template.Spec["skills"].([]any) {
+					source := binding.(map[string]any)["source"].(map[string]any)
+					path := filepath.Join("..", "skills", source["path"].(string))
+					require.FileExists(t, filepath.Join(path, "SKILL.md"))
+				}
+			}
 			if configured && role == "foreman" {
 				require.Equal(t, []any{
 					map[string]any{"name": "coordinate-change", "source": map[string]any{"oci": image, "path": "briquettes/foreman/coordinate-change"}},
-					map[string]any{"name": "publish-change", "source": map[string]any{"oci": image, "path": "briquettes/foreman/publish-change"}},
 				}, template.Spec["skills"])
 			} else if configured && role == "implement" {
 				require.Equal(t, []any{
 					map[string]any{"name": "ponytail", "source": map[string]any{"oci": image, "path": "ponytail"}},
 					map[string]any{"name": "implement-change", "source": map[string]any{"oci": image, "path": "briquettes/implement/implement-change"}},
+					map[string]any{"name": "manage-pull-request", "source": map[string]any{"oci": image, "path": "briquettes/shared/manage-pull-request"}},
 				}, template.Spec["skills"])
 			} else if configured && role == "spec" {
 				require.Equal(t, []any{map[string]any{
 					"name": "develop-specification", "source": map[string]any{"oci": image, "path": "briquettes/spec/develop-specification"},
-				}}, template.Spec["skills"])
+				}, map[string]any{"name": "manage-pull-request", "source": map[string]any{"oci": image, "path": "briquettes/shared/manage-pull-request"}}}, template.Spec["skills"])
 			} else if configured && role == "review" {
 				require.Equal(t, []any{map[string]any{
 					"name": "review-change", "source": map[string]any{"oci": image, "path": "briquettes/review/review-change"},
@@ -330,4 +337,42 @@ func TestChartLabelsAndStableSelectors(t *testing.T) {
 	pool := find(t, resources, "WorkerPool", "briquettes-pool")
 	require.Equal(t, "briquettes-pool", pool.Metadata.Labels["kagent.dev/worker-pool-name"])
 	require.Equal(t, "true", find(t, resources, "ConfigMap", "briquettes-foreman").Metadata.Labels["kagent.dev/prompt-library"])
+}
+
+func TestChartGitHubAccess(t *testing.T) {
+	for _, flags := range [][]string{nil, {"-f", "testdata/gateway.yaml"}} {
+		resources := render(t, "trial", "other", flags...)
+		readTools := []any{"list_pull_requests", "pull_request_read", "actions_list", "actions_get", "get_job_logs"}
+		writeTools := []any{"create_pull_request", "update_pull_request"}
+		allTools := append(append([]any{}, readTools...), writeTools...)
+		for _, role := range []string{"foreman", "spec", "implement", "review"} {
+			template := find(t, resources, "AgentTemplate", "trial-"+role)
+			bindings := template.Spec["tools"].([]any)
+			policies := find(t, resources, "Agent", "trial-"+role).Spec["egressPolicyRefs"].([]any)
+			githubPolicy := map[string]any{"name": "trial-github"}
+			if role == "review" {
+				require.Len(t, bindings, 1)
+				require.NotContains(t, policies, githubPolicy)
+				continue
+			}
+			require.Contains(t, policies, githubPolicy)
+			require.Len(t, bindings, 2)
+			github := bindings[1].(map[string]any)["mcp"].(map[string]any)
+			require.Equal(t, map[string]any{"kind": "RemoteMCPServer", "name": "trial-github"}, github["server"])
+			if role == "foreman" {
+				require.ElementsMatch(t, append(append([]any{}, readTools...), "update_pull_request"), github["tools"])
+			} else {
+				require.ElementsMatch(t, allTools, github["tools"])
+			}
+		}
+		server := find(t, resources, "RemoteMCPServer", "trial-github")
+		var advertised []string
+		for _, h := range server.Spec["headersFrom"].([]any) {
+			header := h.(map[string]any)
+			if header["name"] == "X-MCP-Tools" {
+				advertised = strings.Split(header["value"].(string), ",")
+			}
+		}
+		require.ElementsMatch(t, allTools, advertised)
+	}
 }

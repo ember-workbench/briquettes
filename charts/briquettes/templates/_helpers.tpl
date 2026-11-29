@@ -36,8 +36,11 @@ workerPoolRef:
 snapshotPolicy:
   location: {{ .Values.snapshotLocation | quote }}
 {{- end -}}
+{{- define "br.githubForemanTools" -}}
+{{- list "list_pull_requests" "pull_request_read" "update_pull_request" "actions_list" "actions_get" "get_job_logs" | toYaml -}}
+{{- end -}}
 {{- define "br.githubTools" -}}
-{{- list "create_pull_request" "list_pull_requests" "pull_request_read" "update_pull_request" "actions_list" "actions_get" "get_job_logs" | toYaml -}}
+{{- append (include "br.githubForemanTools" . | fromYamlArray) "create_pull_request" | toYaml -}}
 {{- end -}}
 {{- define "br.validate" -}}
 {{- range $key, $model := .Values.models -}}

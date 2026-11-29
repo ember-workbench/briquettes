@@ -5,18 +5,25 @@ OCI image. The chart selects skills for each agent from that image through
 `skills.image`, pinned by digest. There are no per-agent skill settings.
 
 Authored Briquettes skills live under `briquettes/`, grouped by the
-agent that owns their procedure. Add `shared/` when a procedure actually serves
-multiple agents. Folder placement organizes the source; chart bindings determine
-which skills each agent receives.
+agent that owns their procedure. Shared procedures live under `shared/`. Folder
+placement organizes the source; chart bindings determine which skills each agent
+receives.
 
 | Agent | Skill | Image path |
 | --- | --- | --- |
 | Foreman | `coordinate-change` | `briquettes/foreman/coordinate-change` |
-| Foreman | `publish-change` | `briquettes/foreman/publish-change` |
+| Spec, Implement | `manage-pull-request` | `briquettes/shared/manage-pull-request` |
 | Spec | `develop-specification` | `briquettes/spec/develop-specification` |
 | Review | `review-change` | `briquettes/review/review-change` |
 | Implement | `implement-change` | `briquettes/implement/implement-change` |
 | Implement | `ponytail` | `ponytail` |
+
+Spec and implement use the shared PR skill for creating/updating the work item's
+single draft PR, keeping metadata current and reporting delivery to foreman.
+Foreman owns readiness and completion. Repository/user instructions determine
+artifact versioning and non-PR delivery; findings without a repository artifact
+convention or explicit document request stay in expert responses. Repository work
+and review stay in the shared workspace; PR reads are not a progress loop.
 
 Each agent selects and reads its workflow from the runtime's skill catalog. Core
 prompts do not enumerate skill names or paths. The foreman uses kagent's skill

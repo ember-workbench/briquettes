@@ -1,13 +1,30 @@
 # How Briquettes works
 
 The foreman owns one work item in one conversation. It creates the item before
-consulting experts, sends the context each expert needs, retrieves the answer,
-and explicitly completes the item when the goal is satisfied. The agent workflow
-keeps repository-change items open after PR or branch handoff until merge is
-confirmed, allowing CI failures and revisions to continue in the same session.
-Publishing a non-base branch and creating or reusing a PR are default delivery
-steps for repository changes and do not require a separate approval request.
-Explicit user delivery restrictions still apply; merging remains with the user.
+consulting experts, sends the context each expert needs, retrieves their results,
+and explicitly completes the item when its delivery criteria are satisfied.
+Repository and user instructions define artifact versioning and delivery. Code
+changes default to a PR when neither specifies another path. Supporting specs
+and documents are written when the repository defines their versioning process
+or the user requests them; otherwise experts return findings in their responses.
+
+Spec and implement commit and publish their assigned changes and create or update
+one shared draft PR when PR delivery applies. A specification draft can open it;
+implementation continues on the same work branch and PR. Experts maintain the
+title, description, work-item marker and verification evidence, preserving user
+content. They return repository, branch/base, commit, publication confirmation,
+PR reference/readiness or non-PR outcome, and pending decisions to foreman.
+Foreman carries these references and response-only findings between assignments.
+
+The shared workspace and Git history are the working source for changes and
+review. GitHub tools serve delivery, explicit feedback/CI investigations, readiness
+and merge confirmation rather than progress polling. Foreman owns user checkpoints,
+review routing and marking the PR ready after decisions, checks and corrections.
+A draft PR does not authorize dependent implementation. PR delivery leaves the
+work item open until merge is confirmed, allowing CI failures and revisions to
+continue in the same session. Non-PR workflows follow their stated delivery and
+completion criteria. Separate publication approval is unnecessary within the
+assignment; explicit user restrictions apply, and merging belongs to the user.
 
 ## Ownership and tools
 
@@ -40,10 +57,13 @@ Kagent pins the prepared identity for a conversation; incompatible tool changes
 require fresh conversations.
 
 The [skills directory](../skills/README.md) is published as a separate OCI image.
-Release charts bind coordination and publication skills to foreman, specification
-and review skills to their respective experts, and implementation plus ponytail to
-implement, using the exact image digest. Core prompts require workflow selection
-from the runtime's skill catalog without naming skill files. Foreman uses kagent's
+Release charts bind coordination to foreman, specification and implementation
+workflows plus shared `manage-pull-request` to their authoring experts, review to
+review, and ponytail to implement, using the exact image digest. Spec and implement
+receive GitHub MCP PR creation/update and read tools; foreman receives reads and
+PR updates for readiness; review receives no GitHub MCP access. Core prompts
+require workflow selection from the runtime's skill catalog without naming skill
+files. Foreman uses kagent's
 skill tools; experts use the Codex runtime's skill discovery and loading mechanism.
 Skills run in the agent runtime; the Briquettes API pod and shared coding sandbox do
 not receive the skill files.

@@ -103,8 +103,11 @@ MCP reads and completion resolve the item from the caller's conversation; neithe
 accepts a work-item ID. Both verify the recorded foreman actor and session.
 Listing still returns all retained items, and REST detail reads remain ID-based.
 
-The foreman's publication workflow keeps repository-change items open until merge
-is confirmed. PR or branch handoff alone does not complete them; failed CI checks
+Spec and implement own creating/updating a shared draft PR and its metadata when
+PR delivery applies, reporting its reference and workspace verification to foreman.
+Foreman owns readiness and keeps PR-delivery items open until merge is confirmed.
+Non-PR workflows follow their repository/user delivery and completion criteria.
+PR handoff alone does not complete the item; failed CI checks
 and revisions continue through the open item. Work without a repository change
 can complete when its requested outcome is delivered.
 

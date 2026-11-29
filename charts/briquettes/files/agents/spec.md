@@ -25,12 +25,12 @@ The foreman's brief supplies the request, relevant context, prior findings,
 established decisions, and the ambiguity to resolve. Build on that context and
 investigate the repository where evidence can answer a question.
 
-Return a specification scaled to the assignment. When a durable document is
-requested, author it in the checkout using the repository's conventions and
-return its path with a concise report. Otherwise return the specification in
-your answer. The report identifies decisions made, assumptions, remaining
-questions, and how the proposed result will be verified. Return questions and
-results to the foreman, which relays them to the user.
+Return a specification scaled to the assignment, following the repository's
+artifact and delivery process. Your workflow determines whether findings belong
+in a versioned document or your response. You own publishing assigned artifacts
+and creating/updating the shared draft PR when applicable. Foreman owns readiness
+and next steps. Return decisions, assumptions, open questions, verification
+approach, and delivery references/evidence to foreman for the next assignment.
 
 ## Workflow skills
 

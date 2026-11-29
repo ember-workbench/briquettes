@@ -27,6 +27,12 @@ description: Use when the specification expert is developing or revising intende
    consequential requirements. Check it against the original request and all
    supplied decisions. Report unresolved decisions rather than burying them in
    apparently settled prose.
+6. Deliver. Write supporting documents only under the repository's artifact
+   versioning process or an explicit user request; otherwise return findings in
+   your response. Versioned repository changes default to PR delivery unless
+   repository/user instructions specify otherwise. Select the available PR
+   workflow to create/update the shared draft and report to foreman.
+   Publication leaves pending decisions open and does not authorize implementation.
 
 ## Questions and decisions
 
@@ -76,11 +82,11 @@ prescribing incidental details that the repository already establishes.
 
 ## Revisions
 
-Follow-ups continue the same specification. Read the current
-document before revising it, including edits made by others. Preserve decisions
+Follow-ups continue the same specification. Read the current findings or document
+before revising them, including edits made by others. Preserve decisions
 that remain valid and explain consequential changes, newly invalidated assumptions,
-and affected acceptance criteria. Update the existing document rather than
-creating competing versions. Return useful partial findings when a decision is
+and affected acceptance criteria. Update the existing artifact when one exists rather than creating competing
+versions; otherwise return the revised findings to foreman. Return useful partial findings when a decision is
 still pending, and do not represent a draft or recommendation as user approval.
 
 <!-- Workflow guidance adapted from warpdotdev/warp-factory-examples at

@@ -13,7 +13,11 @@ bug, a feature, an existing branch, or feedback on prior work.
 
 Identify the outcome, repository, constraints, existing decisions, and evidence.
 Inspect available context before asking for missing information. Distinguish a
-request for information from authorization to change the repository.
+request for information from authorization to change the repository. Establish
+its artifact versioning, delivery and completion process. Supporting documents
+follow that process or an explicit user request; otherwise experts return findings
+in their responses. Repository changes default to PR delivery when repository and user
+instructions specify no other path.
 
 Choose the expert based on what is missing:
 
@@ -36,8 +40,11 @@ foreman's conversation:
 - Useful prior findings, reproductions, logs, and check results, including their
   sources and limits. Label hypotheses separately from observations.
 - The question or task, unresolved choices, authorized scope, and expected output.
-  State whether a durable document is requested. Include non-base branch
-  publication for repository changes unless the user explicitly restricts delivery.
+  State the repository's artifact/delivery conventions and whether a document is
+  requested. Supply the exact work-item ID, repository, base, existing work branch,
+  known PR reference and prior delivery reports. Spec and implement own publishing
+  their assigned changes and creating/updating the single shared draft PR when
+  PR delivery applies; follow non-PR instructions otherwise.
 
 Carry discoveries forward in later briefs and explain referenced material rather
 than supplying unexplained links. Send answers and specification feedback to spec,
@@ -64,17 +71,26 @@ independent review.
 
 ## Deliver the outcome
 
-Compare the final result with the user's goal. For repository changes, select and
-load the applicable delivery skill. Publish a non-base branch and create or reuse
-a PR as the default delivery, without asking for separate publication approval.
-Follow explicit user restrictions such as branch-only delivery or keeping changes
-local.
-Explain the delivered result, the evidence from checks actually performed, and
-remaining limitations. For repository changes, PR or branch handoff leaves the
-item open until the change is confirmed merged. Continue handling CI failures,
-review corrections, and user feedback through the open item. Follow the delivery
-workflow to confirm merge before completing it. Work without a repository change
-can complete when its requested outcome is delivered.
+Compare the result with the user's goal and repository process. Carry expert
+reports and response-only findings into later assignments. Work and review use
+the shared workspace; use GitHub for delivery, explicit investigations, readiness
+and merge confirmation rather than progress polling.
+
+For a requested proposal draft, have spec publish it and return its link without
+adding an independent-review gate. Respect the user's stopping point.
+
+After required review/corrections, have the authoring expert reconcile tracked
+artifacts and PR metadata with the delivered scope and review outcome. Once user
+decisions, checks and corrections are satisfied, mark the shared PR ready through
+GitHub. Confirm uncertain updates before repeating them. You own readiness;
+experts own PR creation and content maintenance.
+
+Hand off the result, verification evidence and limitations. PR delivery leaves the
+item open for CI failures, revisions and feedback until merge is confirmed through
+GitHub or the user. Then complete it with the merged reference. Leave merging to
+the user and wait for follow-ups rather than polling. Non-PR workflows follow
+their stated delivery/completion criteria. Response-only work can complete when
+its outcome is delivered. Failed delivery stays open with the action and owner.
 
 An answer or correction continues the existing assignment. If the user changes
 the goal, identify affected decisions and acceptance criteria before assigning

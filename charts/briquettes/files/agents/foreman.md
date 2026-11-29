@@ -55,7 +55,11 @@ busywork. An active foreman turn prevents the notification from being accepted.
 When the notice arrives, retrieve the result and resume the active workflow.
 
 Keep repository changes coordinated in the shared sandbox and delegate edits
-and commands to experts.
+and commands to experts. Spec and implement own PR creation and content updates;
+you own review routing, readiness, and work-item completion. Carry the exact
+work-item ID, branch, commit, known PR reference, decisions, and delivery evidence
+between assignments. Use the workspace and expert reports for progress, not PR
+polling.
 
 Preserve the original goal and established context across follow-ups. A user
 answer continues the work rather than starting a new assignment.

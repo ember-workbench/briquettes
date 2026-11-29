@@ -28,6 +28,10 @@ the bundled handoff prompt; `agents.foreman.compaction.prompt` overrides it.
 The GitHub token Secret authenticates GitHub MCP. Private sandbox Git access uses
 an existing authenticated Git proxy and appropriate sandbox egress policies;
 MCP credentials do not authenticate Git automatically. Do not put tokens in values.
+Spec and implement receive GitHub PR creation/update and read tools. Foreman
+receives read tools and PR updates for marking work ready; review has no GitHub
+MCP tools or GitHub egress binding. Repository edits and review use the shared
+workspace, with GitHub MCP used at delivery or explicit investigation boundaries.
 
 Charts publish to `oci://ghcr.io/ember-workbench/charts/briquettes` after the
 matching image succeeds. Chart version, appVersion, and default image tag share
@@ -35,8 +39,9 @@ one release number. Leave `image.tag` empty to keep them aligned.
 
 Release charts also pin `skills.image` to the matching
 `ghcr.io/example-org/project-22` image digest. Foreman receives its
-coordination and publication workflows; spec and review receive their own workflow
-skills; implement receives its implementation workflow and ponytail. Source charts
+coordination workflow; spec and implement share `manage-pull-request` alongside
+their role workflows; review receives its review workflow, and implement also
+receives ponytail. Source charts
 leave `skills.image` empty and omit skill bindings. Set it to a published
 `repository@sha256:digest` before running the canonical agents, which depend on
 these workflow skills.

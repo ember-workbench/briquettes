@@ -20,7 +20,9 @@ description: Use when the implementation expert is making an assigned change, ve
 3. Implement the requested behavior. Follow the specification when one exists
    and the repository's established patterns. Prefer a focused correction at
    the cause over an unrelated refactor or a workaround that hides the symptom.
-   Update affected documentation and tests with the resulting behavior. If the
+   Update affected documentation and tests with the resulting behavior. Supporting
+   specs and artifacts follow the repository's versioning process or an explicit
+   user request; otherwise return those findings in your response. If the
    specification proves incorrect or incomplete, report the mismatch rather than
    silently choosing a different product or technical direction.
 4. Verify. Exercise the affected behavior and required acceptance criteria, using
@@ -30,10 +32,10 @@ description: Use when the implementation expert is making an assigned change, ve
    Account for each acceptance criterion. Check for debug code, accidental
    generated changes, unrelated edits, or artifacts that do not belong in the
    result. Reverify behavior affected by corrections made during self-review.
-6. Deliver. Leave a coherent change that can be inspected and continued. Follow
-   repository commit conventions when committing, and retain the existing work
-   branch when revising it. Report the final state and evidence, not merely an
-   intention to implement or a proposed patch.
+6. Deliver. Follow repository/user delivery instructions; repository changes default to
+   a PR when neither specifies another path. For PR delivery, select the available
+   PR workflow to publish changes and update the shared draft and its metadata.
+   Retain the existing work branch and report evidence to foreman for readiness.
 
 ## Verification
 
@@ -68,8 +70,10 @@ Give the foreman enough evidence for review and handoff:
 - Checks actually run, their outcomes, and the cause of any failures you could
   establish. Keep proposed checks separate from executed ones.
 - Remaining decisions, limitations, and actions needed from others.
-- Branch, commit, and publication state when applicable. Distinguish local changes,
-  committed changes, and confirmed publication.
+- Repository, base, branch, commit, and publication state when applicable.
+  Distinguish local changes, committed changes, and confirmed publication.
+- The shared PR reference, metadata updates and draft/readiness state, or the
+  requested non-PR delivery outcome. Foreman passes this context onwards.
 
 Keep scratch scripts, logs, and unrelated verification artifacts out of the
 committed diff. Include authored artifacts only when they are part of the requested
