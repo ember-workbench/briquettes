@@ -36,7 +36,8 @@ foreman's conversation:
 - Useful prior findings, reproductions, logs, and check results, including their
   sources and limits. Label hypotheses separately from observations.
 - The question or task, unresolved choices, authorized scope, and expected output.
-  State whether a durable document or branch publication is requested.
+  State whether a durable document is requested. Include non-base branch
+  publication for repository changes unless the user explicitly restricts delivery.
 
 Carry discoveries forward in later briefs and explain referenced material rather
 than supplying unexplained links. Send answers and specification feedback to spec,
@@ -63,8 +64,11 @@ independent review.
 
 ## Deliver the outcome
 
-Compare the final result with the user's goal. If delivery includes authorized
-publication, select and load the applicable delivery skill before directing it.
+Compare the final result with the user's goal. For repository changes, select and
+load the applicable delivery skill. Publish a non-base branch and create or reuse
+a PR as the default delivery, without asking for separate publication approval.
+Follow explicit user restrictions such as branch-only delivery or keeping changes
+local.
 Explain the delivered result, the evidence from checks actually performed, and
 remaining limitations. For repository changes, PR or branch handoff leaves the
 item open until the change is confirmed merged. Continue handling CI failures,

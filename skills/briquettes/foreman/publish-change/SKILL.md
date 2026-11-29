@@ -1,13 +1,16 @@
 ---
 name: publish-change
-description: Use when the foreman is coordinating authorized publication of a work branch, delivering a pull request, or continuing a publication attempt with an uncertain outcome.
+description: Use when the foreman is delivering a repository change as a published branch and pull request, or continuing a publication attempt with an uncertain outcome.
 ---
 
 # Publish a change
 
-Deliver the publication the user authorized. Implement owns publishing repository
-changes; the foreman owns creating and handing off the pull request. Merging
-belongs to the user.
+Publishing a non-base branch and creating or reusing a pull request are normal
+delivery steps for an assigned repository change. Proceed without asking for
+separate permission to push or create the PR. Follow explicit user instructions
+that restrict delivery, such as branch-only delivery or keeping changes local.
+Implement owns publishing repository changes; the foreman owns creating and
+handing off the pull request. Merging belongs to the user.
 
 ## Confirm the published change
 

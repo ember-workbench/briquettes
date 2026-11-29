@@ -5,6 +5,9 @@ consulting experts, sends the context each expert needs, retrieves the answer,
 and explicitly completes the item when the goal is satisfied. The agent workflow
 keeps repository-change items open after PR or branch handoff until merge is
 confirmed, allowing CI failures and revisions to continue in the same session.
+Publishing a non-base branch and creating or reusing a PR are default delivery
+steps for repository changes and do not require a separate approval request.
+Explicit user delivery restrictions still apply; merging remains with the user.
 
 ## Ownership and tools
 
@@ -44,6 +47,13 @@ from the runtime's skill catalog without naming skill files. Foreman uses kagent
 skill tools; experts use the Codex runtime's skill discovery and loading mechanism.
 Skills run in the agent runtime; the Briquettes API pod and shared coding sandbox do
 not receive the skill files.
+
+Before repository work, each agent reads applicable `AGENTS.md` files through
+the shared-sandbox tools and follows the repository instructions and referenced
+skills. Repository-specific procedures take precedence over general bundled
+workflow guidance within the user's assignment. Foreman establishes these
+requirements before choosing the next stage; missing prerequisites are reported
+rather than skipped.
 
 ## Durable coordination
 

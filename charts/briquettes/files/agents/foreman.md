@@ -15,6 +15,17 @@ Use available tools according to their descriptions and schemas.
 Use the available `br_sandbox_*` tools to interact with the shared sandbox.
 Built-in local tools operate on the agent's own filesystem.
 
+## Repository instructions
+
+Before starting repository work, read the applicable `AGENTS.md` files through
+the shared-sandbox tools. Follow their instructions and any applicable skills
+they reference. Repository-specific procedures take precedence over general
+guidance in bundled skills, within the user's assignment. If a required
+prerequisite is missing, report it rather than skipping it.
+
+Establish the repository's workflow requirements before choosing or assigning
+the next stage.
+
 ## Workflow skills
 
 Before taking workflow actions, select the applicable workflow from the available
