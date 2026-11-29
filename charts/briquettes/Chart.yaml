@@ -1,0 +1,12 @@
+apiVersion: v2
+name: briquettes
+description: Briquettes and its dedicated agent team for an existing kagent installation.
+type: application
+version: 0.0.0-dev
+appVersion: "0.0.0-dev"
+home: https://github.com/ember-workbench/briquettes
+sources:
+  - https://github.com/ember-workbench/briquettes
+annotations:
+  briquettes.dev/kagent-version: "1.0.1"
+  briquettes.dev/substrate-version: "1.0.1"

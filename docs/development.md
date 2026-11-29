@@ -14,7 +14,7 @@ deterministic and independent of a deployed agent system.
 
 The default messaging tests compose native MCP, an official local A2A
 server/client, application services, and production workflows/activities in
-Temporal SDK test environments. They verify all five dedicated tool pairs,
+Temporal SDK test environments. They verify all three dedicated tool pairs,
 separate expert sessions, cross-expert and cross-item response isolation, frozen
 targets after configuration changes, and the missing-item guard, JWT-derived
 foreman binding, references recorded before return, pending and free-form
@@ -50,14 +50,15 @@ code. The [generation directive](../api/generate.go) owns the generator pin.
 ## Build and release configuration
 
 The [CI workflow](../.github/workflows/ci.yml) owns verification, release
-tagging, and image publication. The [Dockerfile](../Dockerfile) owns the
-container build.
+tagging, and matching image/chart publication. The [Dockerfile](../Dockerfile)
+owns the container build. With the workflow's pinned Helm version installed,
+run `scripts/ci-helm.sh` to check chart rendering and packaging locally.
 
 ## Prompts and schemas
 
-Standing role instructions live in [config/agents](../config/agents/). Homelab
-vendors exact copies and records their source revision; edit the Briquettes source
-first. Tool descriptions and schemas own operation instructions and argument
+Standing role instructions live in [config/agents](../config/agents/). Run
+`scripts/prepare-chart.sh` after editing them to update the packaged copies;
+CI checks equality. Tool descriptions and schemas own operation instructions and argument
 documentation; role prompts own responsibilities and coordination policy. Edit
 usage documentation in the MCP definitions rather than copying it into prompts
 or guides. Experts can investigate and work in the prepared shared sandbox using

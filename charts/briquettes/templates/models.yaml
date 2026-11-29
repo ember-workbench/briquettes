@@ -1,0 +1,23 @@
+{{- range $key, $model := .Values.models }}
+{{- $provider := get $.Values.providers $model.provider }}
+---
+apiVersion: {{ include "br.kagentAPI" $ }}
+kind: ModelConfig
+metadata:
+  name: {{ include "br.name" $ }}-{{ $key }}
+  namespace: {{ $.Release.Namespace | quote }}
+spec:
+  provider: OpenAI
+  model: {{ $model.model | quote }}
+  {{- with $provider.actorJwt }}
+  actorJwt:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $provider.credentials }}
+  apiKeySecret: {{ .existingSecret | quote }}
+  apiKeySecretKey: {{ .key | quote }}
+  {{- end }}
+  openAI:
+    baseUrl: {{ $provider.baseURL | quote }}
+    {{- merge (deepCopy ($model.openAI | default dict)) (dict "apiFormat" "responses") | toYaml | nindent 4 }}
+{{- end }}

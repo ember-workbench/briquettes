@@ -162,7 +162,7 @@ func agentGateway(t *testing.T, agent *toolAgent, register ...func(*grpc.Server)
 }
 func testConfig() *config.Config {
 	bindings := map[experts.Role]config.AgentRef{}
-	for _, role := range []experts.Role{"triage", "researcher", "spec", "implement", "review"} {
+	for _, role := range []experts.Role{"spec", "implement", "review"} {
 		bindings[role] = config.AgentRef{Namespace: "briquettes", Name: string(role)}
 	}
 	return &config.Config{Experts: bindings, Repositories: map[string]config.RepositoryConfig{"demo": {URL: "https://github.com/example/demo.git"}}}
@@ -186,7 +186,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NoError(t, err)
 	defer foreman.Close()
 	var sent experts.MessageResponse
-	require.Error(t, callTool(ctx, foreman, "br_send_triage_message", map[string]any{"message": "Too early"}, &sent))
+	require.Error(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Too early"}, &sent))
 	agent.mu.Lock()
 	require.Empty(t, agent.requests)
 	agent.mu.Unlock()
@@ -196,26 +196,26 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	args := map[string]any{"title": "Messaging", "description": "Get an expert answer", "repository": "demo"}
 	require.NoError(t, callTool(ctx, foreman, "br_create_work_item", args, &created))
 	require.NotEmpty(t, created.ID)
-	require.NoError(t, callTool(ctx, foreman, "br_send_triage_message", map[string]any{"message": "Say hello in ordinary prose"}, &sent))
+	require.NoError(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Say hello in ordinary prose"}, &sent))
 	first := sent.RequestID
 	require.NotEmpty(t, first)
 	var item workitems.WorkItem
 	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, foremanSession, item.Foreman.SessionID)
 	require.Equal(t, "foreman-actor", item.Foreman.ActorID)
-	require.Equal(t, first, item.Experts["triage"].Requests[0].RequestID)
+	require.Equal(t, first, item.Experts["spec"].Requests[0].RequestID)
 	require.Equal(t, "demo", item.Repository.Name)
 	var response experts.Response
-	require.NoError(t, callTool(ctx, foreman, "br_get_triage_response", map[string]any{"request_id": first}, &response))
+	require.NoError(t, callTool(ctx, foreman, "br_get_spec_response", map[string]any{"request_id": first}, &response))
 	require.Equal(t, "pending", response.Status)
 	require.Empty(t, response.Response)
-	agent.finishFor(t, "triage", first, "Hello foreman. This answer is not JSON.")
-	require.NoError(t, callTool(ctx, foreman, "br_get_triage_response", map[string]any{"request_id": first}, &response))
+	agent.finishFor(t, "spec", first, "Hello foreman. This answer is not JSON.")
+	require.NoError(t, callTool(ctx, foreman, "br_get_spec_response", map[string]any{"request_id": first}, &response))
 	require.Equal(t, "completed", response.Status)
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
 	// A fresh application/MCP transport uses the same durable references.
 	changedConfig := testConfig()
-	changedConfig.Experts[experts.Triage] = config.AgentRef{Namespace: "briquettes", Name: "changed-triage"}
+	changedConfig.Experts[experts.Spec] = config.AgentRef{Namespace: "briquettes", Name: "changed-spec"}
 	recovered := &coordination.Service{Client: memory.client, Config: changedConfig, Remote: remote}
 	recoveredHandler, err := server.New(recovered, mcpserver.New(recovered, nil))
 	require.NoError(t, err)
@@ -224,20 +224,20 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	resumed, err := connectMCP(ctx, restarted.URL+"/mcp", foremanSession)
 	require.NoError(t, err)
 	defer resumed.Close()
-	require.NoError(t, callTool(ctx, resumed, "br_send_triage_message", map[string]any{"message": "Now say goodbye"}, &sent))
+	require.NoError(t, callTool(ctx, resumed, "br_send_spec_message", map[string]any{"message": "Now say goodbye"}, &sent))
 	second := sent.RequestID
 	require.NotEqual(t, first, second)
-	agent.finishFor(t, "triage", second, "Goodbye.")
-	require.NoError(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"request_id": first}, &response))
+	agent.finishFor(t, "spec", second, "Goodbye.")
+	require.NoError(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"request_id": first}, &response))
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
-	require.Error(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"request_id": "unknown"}, &response))
+	require.Error(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"request_id": "unknown"}, &response))
 	require.NoError(t, callTool(ctx, resumed, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "open", item.Status)
-	require.Len(t, item.Experts["triage"].Requests, 2)
+	require.Len(t, item.Experts["spec"].Requests, 2)
 	agent.mu.Lock()
 	require.Len(t, agent.requests, 2)
-	require.Equal(t, item.Experts["triage"].SessionID, agent.requests[0].Message.ContextID)
-	require.Equal(t, item.Experts["triage"].SessionID, agent.requests[1].Message.ContextID)
+	require.Equal(t, item.Experts["spec"].SessionID, agent.requests[0].Message.ContextID)
+	require.Equal(t, item.Experts["spec"].SessionID, agent.requests[1].Message.ContextID)
 	require.Equal(t, "Say hello in ordinary prose", agent.requests[0].Message.Parts[0].Text())
 	require.Equal(t, "Now say goodbye", agent.requests[1].Message.Parts[0].Text())
 	agent.mu.Unlock()
@@ -245,8 +245,8 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NoError(t, callTool(ctx, resumed, "br_complete_work_item", complete, &item))
 	require.Equal(t, "completed", item.Status)
 	require.NoError(t, callTool(ctx, resumed, "br_complete_work_item", complete, &item))
-	require.Error(t, callTool(ctx, resumed, "br_send_triage_message", map[string]any{"message": "After completion"}, &sent))
-	require.NoError(t, callTool(ctx, resumed, "br_get_triage_response", map[string]any{"request_id": second}, &response))
+	require.Error(t, callTool(ctx, resumed, "br_send_spec_message", map[string]any{"message": "After completion"}, &sent))
+	require.NoError(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"request_id": second}, &response))
 	require.Equal(t, "Goodbye.", response.Response)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, app.URL+"/api/work-items/"+created.ID, nil)
 	require.NoError(t, err)
@@ -321,7 +321,7 @@ func TestTemporalCancellationStopsForemanAndExpertRequests(t *testing.T) {
 	owner := workitems.Attribution{ActorName: "session-" + foremanSession, ActorID: "foreman-actor", SessionID: foremanSession}
 	id, err := service.CreateWorkItem(ctx, workitems.CreateRequest{Title: "Cancel me", Description: "Stop all work", Repository: "demo"}, owner)
 	require.NoError(t, err)
-	for _, role := range []experts.Role{experts.Triage, experts.Researcher} {
+	for _, role := range []experts.Role{experts.Spec, experts.Review} {
 		sent, err := service.SendExpertMessage(ctx, role, experts.MessageRequest{Message: "Work"}, owner)
 		require.NoError(t, err)
 		agent.waitForAcceptance(t, sent.RequestID)

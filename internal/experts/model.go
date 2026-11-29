@@ -52,10 +52,6 @@ type Response struct {
 type Role string
 
 const (
-	// Triage assesses requests and identifies useful next steps.
-	Triage Role = "triage"
-	// Researcher answers bounded questions using supplied evidence.
-	Researcher Role = "researcher"
 	// Spec clarifies requirements and proposes specifications.
 	Spec Role = "spec"
 	// Implement reasons about implementation requests and proposed changes.
@@ -66,12 +62,12 @@ const (
 
 // Roles returns all supported expert roles in stable registration order.
 // The caller owns the returned slice.
-func Roles() []Role { return []Role{Triage, Researcher, Spec, Implement, Review} }
+func Roles() []Role { return []Role{Spec, Implement, Review} }
 
 // ValidRole reports whether role is a supported expert responsibility.
 func ValidRole(role Role) bool {
 	switch role {
-	case Triage, Researcher, Spec, Implement, Review:
+	case Spec, Implement, Review:
 		return true
 	}
 	return false

@@ -5,12 +5,6 @@ repositories:
       namespace: briquettes
       template: markdown
 experts:
-  triage:
-    namespace: briquettes
-    name: triage
-  researcher:
-    namespace: briquettes
-    name: researcher
   spec:
     namespace: briquettes
     name: spec

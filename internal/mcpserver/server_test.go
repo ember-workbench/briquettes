@@ -98,21 +98,21 @@ func TestMCPMessageToolsAndStrictSchemas(t *testing.T) {
 		require.Contains(t, string(b), `"additionalProperties":false`)
 	}
 	sort.Strings(names)
-	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_implement_response", "br_get_research_response", "br_get_review_response", "br_get_sandbox", "br_get_spec_response", "br_get_triage_response", "br_get_work_item", "br_request_sandbox", "br_sandbox_bash", "br_sandbox_edit_file", "br_sandbox_grep_file", "br_sandbox_list_files", "br_sandbox_read_file", "br_sandbox_write_file", "br_send_implement_message", "br_send_research_message", "br_send_review_message", "br_send_spec_message", "br_send_triage_message"}, names)
-	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_triage_message", Arguments: map[string]any{"message": "Question"}})
+	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_implement_response", "br_get_review_response", "br_get_sandbox", "br_get_spec_response", "br_get_work_item", "br_request_sandbox", "br_sandbox_bash", "br_sandbox_edit_file", "br_sandbox_grep_file", "br_sandbox_list_files", "br_sandbox_read_file", "br_sandbox_write_file", "br_send_implement_message", "br_send_review_message", "br_send_spec_message"}, names)
+	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_spec_message", Arguments: map[string]any{"message": "Question"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, 1, s.calls)
 	require.Equal(t, "uid", s.caller.ActorID)
 	require.Equal(t, "session-8ea51fb9-ef91-44f3-b27e-617266c69a5d", s.caller.ActorName)
-	response, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_get_triage_response", Arguments: map[string]any{"request_id": "response-1"}})
+	response, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_get_spec_response", Arguments: map[string]any{"request_id": "response-1"}})
 	require.NoError(t, err)
 	require.False(t, response.IsError)
 	body, err := json.Marshal(response.StructuredContent)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"status":"completed","response":"An ordinary answer"}`, string(body))
 	for _, args := range []map[string]any{{}, {"message": " "}, {"message": "hello", "response_id": "old"}} {
-		result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_triage_message", Arguments: args})
+		result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_spec_message", Arguments: args})
 		require.True(t, err != nil || result.IsError)
 	}
 	result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "br_find_work_items", Arguments: map[string]any{"repository": "demo"}})
@@ -124,7 +124,7 @@ func TestMCPRequiredIdentityBeforeService(t *testing.T) {
 	for _, header := range []string{"", "Bearer broken", token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d"}}`)} {
 		s := &fakeService{}
 		ctx, c := session(t, s, header)
-		for _, call := range []*mcp.CallToolParams{{Name: "br_send_triage_message", Arguments: map[string]any{"message": "hello"}}, {Name: "br_get_triage_response", Arguments: map[string]any{"request_id": "response-1"}}, {Name: "br_create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "br_complete_work_item", Arguments: map[string]any{"summary": "Done"}}, {Name: "br_find_work_items", Arguments: map[string]any{}}, {Name: "br_get_work_item", Arguments: map[string]any{}}} {
+		for _, call := range []*mcp.CallToolParams{{Name: "br_send_spec_message", Arguments: map[string]any{"message": "hello"}}, {Name: "br_get_spec_response", Arguments: map[string]any{"request_id": "response-1"}}, {Name: "br_create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "br_complete_work_item", Arguments: map[string]any{"summary": "Done"}}, {Name: "br_find_work_items", Arguments: map[string]any{}}, {Name: "br_get_work_item", Arguments: map[string]any{}}} {
 			result, err := c.CallTool(ctx, call)
 			require.NoError(t, err)
 			require.True(t, result.IsError)
@@ -146,8 +146,6 @@ func TestDedicatedExpertToolRouting(t *testing.T) {
 		role       experts.Role
 		send, read string
 	}{
-		{"triage", "br_send_triage_message", "br_get_triage_response"},
-		{"researcher", "br_send_research_message", "br_get_research_response"},
 		{"spec", "br_send_spec_message", "br_get_spec_response"},
 		{"implement", "br_send_implement_message", "br_get_implement_response"},
 		{"review", "br_send_review_message", "br_get_review_response"},

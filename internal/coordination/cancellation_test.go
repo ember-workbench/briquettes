@@ -24,7 +24,7 @@ func TestWorkflowCancellationStopsRequestsInAllConversations(t *testing.T) {
 			var suite testsuite.WorkflowTestSuite
 			env := suite.NewTestWorkflowEnvironment()
 			item := openItem()
-			item.Experts = map[string]workitems.ExpertSession{"triage": {SessionID: "expert-session"}, "researcher": {SessionID: "other-session"}, "duplicate": {SessionID: "expert-session"}, "not-started": {}}
+			item.Experts = map[string]workitems.ExpertSession{"spec": {SessionID: "expert-session"}, "review": {SessionID: "other-session"}, "duplicate": {SessionID: "expert-session"}, "not-started": {}}
 			var mu sync.Mutex
 			attempts := map[string]int{}
 			env.RegisterActivityWithOptions(func(ctx context.Context, id, session string) error {
@@ -60,7 +60,7 @@ func TestCancellationDuringDispatchSettlesSendAndStopsQueuedRequest(t *testing.T
 	env.RegisterActivityWithOptions(func(context.Context, kagent.SendRequest) (kagent.TaskRef, error) {
 		sends++
 		accepted = true
-		return kagent.TaskRef{TaskID: "accepted-during-cancel", SessionID: "triage-session"}, nil
+		return kagent.TaskRef{TaskID: "accepted-during-cancel", SessionID: "spec-session"}, nil
 	}, activity.RegisterOptions{Name: "Send"})
 	env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, _ converter.EncodedValues) {
 		if info.ActivityType.Name == "Send" {
@@ -77,14 +77,14 @@ func TestCancellationDuringDispatchSettlesSendAndStopsQueuedRequest(t *testing.T
 		return nil
 	}, activity.RegisterOptions{Name: "CancelRequests"})
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "one", &updateResult{}, experts.Triage, experts.MessageRequest{Message: "First"}, caller(), "first")
-		env.UpdateWorkflow("send_expert_message", "two", &updateResult{}, experts.Triage, experts.MessageRequest{Message: "Queued"}, caller(), "second")
+		env.UpdateWorkflow("send_expert_message", "one", &updateResult{}, experts.Spec, experts.MessageRequest{Message: "First"}, caller(), "first")
+		env.UpdateWorkflow("send_expert_message", "two", &updateResult{}, experts.Spec, experts.MessageRequest{Message: "Queued"}, caller(), "second")
 	}, time.Second)
-	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Triage: {Namespace: "team", Name: "triage"}}})
+	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Spec: {Namespace: "team", Name: "spec"}}})
 	require.True(t, temporal.IsCanceledError(env.GetWorkflowError()))
 	require.Equal(t, 1, sends)
-	require.Equal(t, map[string]bool{caller().SessionID: true, "triage-session": true}, canceled)
-	value, err := env.QueryWorkflow("expert_response", experts.Triage, "second")
+	require.Equal(t, map[string]bool{caller().SessionID: true, "spec-session": true}, canceled)
+	value, err := env.QueryWorkflow("expert_response", experts.Spec, "second")
 	require.NoError(t, err)
 	var outcome expertResponse
 	require.NoError(t, value.Get(&outcome))
@@ -114,7 +114,7 @@ func TestCancellationDuringForemanNoticeWaitsForAcceptance(t *testing.T) {
 			env.SetStartTime(time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC))
 			registerExpertCreation(env)
 			env.RegisterActivityWithOptions(func(context.Context, kagent.SendRequest) (kagent.TaskRef, error) {
-				return kagent.TaskRef{TaskID: "expert-task", SessionID: "triage-session"}, nil
+				return kagent.TaskRef{TaskID: "expert-task", SessionID: "spec-session"}, nil
 			}, activity.RegisterOptions{Name: "Send"})
 			accepted := false
 			env.RegisterActivityWithOptions(func(context.Context, kagent.ConversationNotice) (kagent.TaskRef, error) {
@@ -134,12 +134,12 @@ func TestCancellationDuringForemanNoticeWaitsForAcceptance(t *testing.T) {
 				if noticeType == "NotifySandboxOutcome" {
 					env.UpdateWorkflow("request_sandbox", "sandbox", &updateResult{}, caller())
 				} else {
-					env.UpdateWorkflow("send_expert_message", "send", &updateResult{}, experts.Triage, experts.MessageRequest{Message: "Go"}, caller(), "request")
-					env.SignalWorkflow("expert_response_ready", ResponseReady{RequestID: "request", ProviderTaskID: "expert-task", SessionID: "triage-session"})
+					env.UpdateWorkflow("send_expert_message", "send", &updateResult{}, experts.Spec, experts.MessageRequest{Message: "Go"}, caller(), "request")
+					env.SignalWorkflow("expert_response_ready", ResponseReady{RequestID: "request", ProviderTaskID: "expert-task", SessionID: "spec-session"})
 				}
 			}, time.Second)
 			input := sandboxInput()
-			input.Experts = map[experts.Role]config.AgentRef{experts.Triage: {Namespace: "team", Name: "triage"}}
+			input.Experts = map[experts.Role]config.AgentRef{experts.Spec: {Namespace: "team", Name: "spec"}}
 			env.ExecuteWorkflow(WorkItemWorkflow, input)
 			require.True(t, temporal.IsCanceledError(env.GetWorkflowError()))
 			assertCanceledItem(t, env)

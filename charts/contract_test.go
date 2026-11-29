@@ -1,0 +1,220 @@
+package charts
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+
+	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/experts"
+)
+
+type resource struct {
+	APIVersion string `yaml:"apiVersion"`
+	Kind       string `yaml:"kind"`
+	Metadata   struct {
+		Name      string `yaml:"name"`
+		Namespace string `yaml:"namespace"`
+	} `yaml:"metadata"`
+	Spec map[string]any    `yaml:"spec"`
+	Data map[string]string `yaml:"data"`
+}
+
+func helm(t *testing.T, args ...string) []byte {
+	t.Helper()
+	binary := os.Getenv("HELM_BIN")
+	if binary == "" {
+		t.Skip("set HELM_BIN to run local Helm contract checks")
+	}
+	cmd := exec.CommandContext(t.Context(), binary, args...)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	return out
+}
+
+func render(t *testing.T, release, namespace string, extra ...string) []resource {
+	t.Helper()
+	args := []string{"template", release, "briquettes", "--namespace", namespace, "-f", "testdata/direct.yaml"}
+	args = append(args, extra...)
+	decoder := yaml.NewDecoder(strings.NewReader(string(helm(t, args...))))
+	var resources []resource
+	for {
+		var r resource
+		err := decoder.Decode(&r)
+		if err == io.EOF {
+			break
+		}
+		require.NoError(t, err)
+		if r.Kind != "" {
+			resources = append(resources, r)
+		}
+	}
+	return resources
+}
+
+func find(t *testing.T, resources []resource, kind, name string) resource {
+	t.Helper()
+	for _, r := range resources {
+		if r.Kind == kind && r.Metadata.Name == name {
+			return r
+		}
+	}
+	t.Fatalf("missing %s %s", kind, name)
+	return resource{}
+}
+
+func TestChartTeamAndBindings(t *testing.T) {
+	for _, gateway := range []bool{false, true} {
+		t.Run(map[bool]string{false: "direct", true: "gateway"}[gateway], func(t *testing.T) {
+			var flags []string
+			if gateway {
+				flags = []string{"-f", "testdata/gateway.yaml"}
+			}
+			resources := render(t, "briquettes", "briquettes", flags...)
+			cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "briquettes-config").Data["briquettes.yaml"]))
+			require.NoError(t, err)
+			require.Len(t, cfg.Experts, 3)
+			require.Equal(t, "briquettes-sandbox", cfg.Repositories["demo"].Sandbox.Template)
+			require.Equal(t, "briquettes", cfg.Repositories["demo"].Sandbox.Namespace)
+			agents := 0
+			for _, r := range resources {
+				if r.Kind == "Agent" {
+					agents++
+				}
+				require.NotEqual(t, "CustomResourceDefinition", r.Kind)
+			}
+			require.Equal(t, 4, agents)
+			for _, role := range []string{"foreman", "spec", "implement", "review"} {
+				name := "briquettes-" + role
+				agent := find(t, resources, "Agent", name)
+				require.Equal(t, map[string]any{"name": name}, agent.Spec["harnessRef"])
+				template := find(t, resources, "AgentTemplate", name)
+				modelRef := template.Spec["modelConfig"].(map[string]any)["name"].(string)
+				find(t, resources, "ModelConfig", modelRef)
+				require.Equal(t, map[string]any{"name": name, "key": "system-prompt"}, template.Spec["systemPromptFrom"])
+				source, err := os.ReadFile(filepath.Join("..", "config", "agents", role+".md"))
+				require.NoError(t, err)
+				require.Equal(t, string(source), find(t, resources, "ConfigMap", name).Data["system-prompt"])
+				harness := find(t, resources, "Harness", name)
+				substrate := harness.Spec["substrate"].(map[string]any)
+				require.Equal(t, map[string]any{"name": "briquettes-pool"}, substrate["workerPoolRef"])
+				tools := template.Spec["tools"].([]any)[0].(map[string]any)["mcp"].(map[string]any)
+				require.Equal(t, map[string]any{"kind": "RemoteMCPServer", "name": "briquettes"}, tools["server"])
+				if role == "foreman" {
+					require.Equal(t, []any{"br_create_work_item", "br_find_work_items", "br_get_work_item", "br_send_spec_message", "br_get_spec_response", "br_send_implement_message", "br_get_implement_response", "br_send_review_message", "br_get_review_response", "br_complete_work_item", "br_request_sandbox", "br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file"}, tools["tools"])
+				} else {
+					require.Equal(t, []any{"br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file", "br_sandbox_write_file", "br_sandbox_edit_file", "br_sandbox_bash"}, tools["tools"])
+					require.Contains(t, harness.Spec, "codex")
+					require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: name}, cfg.Experts[experts.Role(role)])
+				}
+			}
+			find(t, resources, "Deployment", "briquettes")
+			find(t, resources, "WorkerPool", "briquettes-pool")
+			github := find(t, resources, "EgressPolicy", "briquettes-github")
+			auth := github.Spec["destinations"].([]any)[0].(map[string]any)["authentication"].(map[string]any)
+			require.Equal(t, map[string]any{"name": "github-credentials", "key": "token"}, auth["secretKeyRef"])
+			model := find(t, resources, "ModelConfig", "briquettes-coding")
+			if gateway {
+				require.Equal(t, map[string]any{"audiences": []any{"example-gateway"}}, model.Spec["actorJwt"])
+				require.NotContains(t, model.Spec, "apiKeySecret")
+			} else {
+				require.Equal(t, "model-credentials", model.Spec["apiKeySecret"])
+			}
+		})
+	}
+}
+
+func TestChartOverrides(t *testing.T) {
+	resources := render(t, "trial", "other", "--set-string", "agents.spec.prompt=Custom instructions", "--set-string", "models.coding.model=another-model")
+	cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "trial-config").Data["briquettes.yaml"]))
+	require.NoError(t, err)
+	require.Equal(t, "other", cfg.Experts[experts.Spec].Namespace)
+	require.Equal(t, "trial-spec", cfg.Experts[experts.Spec].Name)
+	require.Equal(t, "Custom instructions", find(t, resources, "ConfigMap", "trial-spec").Data["system-prompt"])
+	require.Equal(t, "another-model", find(t, resources, "ModelConfig", "trial-coding").Spec["model"])
+	for _, r := range resources {
+		require.Equal(t, "other", r.Metadata.Namespace)
+	}
+}
+
+func TestChartRejectsInvalidConfiguration(t *testing.T) {
+	binary := os.Getenv("HELM_BIN")
+	if binary == "" {
+		t.Skip("set HELM_BIN")
+	}
+	for _, row := range []struct{ flag, want string }{
+		{"briquettes.origin=", "/briquettes/origin"},
+		{"agents.spec.model=missing", "unknown model"},
+		{"models.coding.provider=missing", "unknown provider"},
+		{"models.coding.openAI.reasoningEffort=medium", "Codex"},
+	} {
+		t.Run(row.flag, func(t *testing.T) {
+			out, err := exec.CommandContext(t.Context(), binary, "template", "trial", "briquettes", "-f", "testdata/direct.yaml", "--set", row.flag).CombinedOutput()
+			require.Error(t, err)
+			require.Contains(t, string(out), row.want)
+		})
+	}
+}
+
+func TestPackagedChartRelease(t *testing.T) {
+	dir := t.TempDir()
+	helm(t, "package", "briquettes", "--destination", dir, "--version", "0.999.0", "--app-version", "0.999.0")
+	archive := filepath.Join(dir, "briquettes-0.999.0.tgz")
+	f, err := os.Open(archive)
+	require.NoError(t, err)
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	require.NoError(t, err)
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	files := map[string][]byte{}
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		require.NoError(t, err)
+		body, err := io.ReadAll(tr)
+		require.NoError(t, err)
+		files[h.Name] = body
+	}
+	require.Contains(t, files, "briquettes/files/agents/LICENSE.warp")
+	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+		require.Contains(t, files, "briquettes/files/agents/"+role+".md")
+	}
+	var metadata map[string]any
+	require.NoError(t, yaml.Unmarshal(files["briquettes/Chart.yaml"], &metadata))
+	require.Equal(t, "0.999.0", metadata["version"])
+	require.Equal(t, "0.999.0", metadata["appVersion"])
+	output := helm(t, "template", "trial", archive, "-f", "testdata/direct.yaml")
+	require.Contains(t, string(output), "ghcr.io/ember-workbench/briquettes:0.999.0")
+}
+
+func TestChartPreservesStringScalars(t *testing.T) {
+	// Untyped decoding exposes implicit booleans instead of coercing them into Go string fields.
+	output := helm(t, "template", "true", "briquettes", "--namespace", "false", "-f", "testdata/direct.yaml")
+	decoder := yaml.NewDecoder(strings.NewReader(string(output)))
+	for {
+		var r map[string]any
+		err := decoder.Decode(&r)
+		if err == io.EOF {
+			break
+		}
+		require.NoError(t, err)
+		metadata := r["metadata"].(map[string]any)
+		require.IsType(t, "", metadata["name"], "metadata.name must stay a string")
+		require.Equal(t, "false", metadata["namespace"])
+		if r["kind"] == "Service" {
+			selector := r["spec"].(map[string]any)["selector"].(map[string]any)
+			require.Equal(t, "true", selector["app.kubernetes.io/instance"])
+		}
+	}
+}

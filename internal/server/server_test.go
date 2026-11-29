@@ -39,7 +39,7 @@ func (s *fakeService) GetWorkItem(_ context.Context, id string) (workitems.WorkI
 	return workitems.WorkItem{}, workitems.ErrNotFound
 }
 func TestWorkItemCollectionAndDetail(t *testing.T) {
-	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"triage": {SessionID: "session-1", Requests: []workitems.ExpertRequest{{RequestID: "response-1"}}}}}}}
+	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"spec": {SessionID: "session-1", Requests: []workitems.ExpertRequest{{RequestID: "response-1"}}}}}}}
 	h, err := New(s, http.NotFoundHandler())
 	require.NoError(t, err)
 	for _, path := range []string{"/api/work-items", "/api/work-items/work-1"} {

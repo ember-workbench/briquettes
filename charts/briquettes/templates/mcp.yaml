@@ -1,0 +1,29 @@
+apiVersion: {{ include "br.kagentAPI" . }}
+kind: RemoteMCPServer
+metadata:
+  name: {{ include "br.name" . | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+spec:
+  description: Briquettes work items and sandbox tools
+  protocol: STREAMABLE_HTTP
+  url: {{ printf "%s/mcp" .Values.briquettes.origin | quote }}
+  actorJwt:
+    {{- toYaml .Values.briquettes.actorJwt | nindent 4 }}
+---
+apiVersion: {{ include "br.kagentAPI" . }}
+kind: RemoteMCPServer
+metadata:
+  name: {{ include "br.name" . }}-github
+  namespace: {{ .Release.Namespace | quote }}
+spec:
+  description: GitHub pull requests and Actions
+  protocol: STREAMABLE_HTTP
+  url: {{ .Values.github.endpoint | quote }}
+  headersFrom:
+    # Egress authentication replaces the placeholder; token stays outside runtime.
+    - name: Authorization
+      value: Bearer kagent-credential-injected
+    - name: X-MCP-Features
+      value: mcp_apps_disable_form_deferral
+    - name: X-MCP-Tools
+      value: {{ include "br.githubTools" . | fromYamlArray | join "," | quote }}

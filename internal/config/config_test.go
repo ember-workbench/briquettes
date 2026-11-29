@@ -11,12 +11,6 @@ const exampleConfig = `repositories:
   demo:
     url: https://github.com/example/demo.git
 experts:
-  triage:
-    namespace: briquettes
-    name: triage
-  researcher:
-    namespace: briquettes
-    name: researcher
   spec:
     namespace: briquettes
     name: spec
@@ -54,7 +48,7 @@ func TestResolveRejectsUnknownRepository(t *testing.T) {
 }
 
 func TestLoadRejectsLegacyOrInvalidConfiguration(t *testing.T) {
-	for _, source := range []string{exampleConfig + "workers: {}\n", strings.Replace(exampleConfig, "https://github.com/example/demo.git", "file:///tmp/repo", 1), strings.Replace(exampleConfig, "name: triage", "name: ''", 1)} {
+	for _, source := range []string{exampleConfig + "workers: {}\n", strings.Replace(exampleConfig, "https://github.com/example/demo.git", "file:///tmp/repo", 1), strings.Replace(exampleConfig, "name: spec", "name: ''", 1)} {
 		if _, err := Load(strings.NewReader(source)); err == nil {
 			t.Error("invalid configuration accepted")
 		}
@@ -65,7 +59,7 @@ func TestLoadRequiresEveryExpertBinding(t *testing.T) {
 	if _, err := Load(strings.NewReader(exampleConfig)); err != nil {
 		t.Fatal(err)
 	}
-	for _, role := range []string{"triage", "researcher", "spec", "implement", "review"} {
+	for _, role := range []string{"spec", "implement", "review"} {
 		t.Run(role, func(t *testing.T) {
 			block := "  " + role + ":\n    namespace: briquettes\n    name: " + role + "\n"
 			for _, source := range []string{
@@ -80,7 +74,7 @@ func TestLoadRequiresEveryExpertBinding(t *testing.T) {
 	}
 	for _, source := range []string{
 		exampleConfig + "  unknown:\n    namespace: briquettes\n    name: unknown\n",
-		"repositories:\n  demo:\n    url: https://github.com/example/demo.git\ntriage:\n  namespace: briquettes\n  name: triage\n",
+		"repositories:\n  demo:\n    url: https://github.com/example/demo.git\nspec:\n  namespace: briquettes\n  name: spec\n",
 	} {
 		if _, err := Load(strings.NewReader(source)); err == nil {
 			t.Fatal("unsupported expert configuration accepted")
@@ -89,26 +83,26 @@ func TestLoadRequiresEveryExpertBinding(t *testing.T) {
 }
 
 func TestLoadValidatesExpertResourceNames(t *testing.T) {
-	const binding = "  researcher:\n    namespace: briquettes\n    name: researcher\n"
+	const binding = "  spec:\n    namespace: briquettes\n    name: spec\n"
 	for _, row := range []struct {
 		namespace, name string
 		valid           bool
 	}{
-		{"bad_namespace", "researcher", false},
-		{"Bad-Namespace", "researcher", false},
-		{"namespace-", "researcher", false},
-		{"space.name", "researcher", false},
-		{strings.Repeat("n", 64), "researcher", false},
+		{"bad_namespace", "spec", false},
+		{"Bad-Namespace", "spec", false},
+		{"namespace-", "spec", false},
+		{"space.name", "spec", false},
+		{strings.Repeat("n", 64), "spec", false},
 		{"briquettes", "Bad-Agent", false},
 		{"briquettes", "bad_agent", false},
 		{"briquettes", "agent-", false},
 		{"briquettes", "agent..name", false},
 		{"briquettes", strings.Repeat("a", 254), false},
-		{strings.Repeat("n", 63), "researcher.v2", true},
+		{strings.Repeat("n", 63), "spec.v2", true},
 		{"briquettes", strings.Repeat("a", 253), true},
 	} {
 		t.Run(row.namespace+"/"+row.name, func(t *testing.T) {
-			replacement := "  researcher:\n    namespace: " + row.namespace + "\n    name: " + row.name + "\n"
+			replacement := "  spec:\n    namespace: " + row.namespace + "\n    name: " + row.name + "\n"
 			_, err := Load(strings.NewReader(strings.Replace(exampleConfig, binding, replacement, 1)))
 			if row.valid && err != nil {
 				t.Fatal(err)
@@ -134,6 +128,15 @@ func TestLoadRepositorySandboxBinding(t *testing.T) {
 	} {
 		if _, err := Load(strings.NewReader(source)); err == nil {
 			t.Fatalf("invalid sandbox binding accepted: %s", source)
+		}
+	}
+}
+
+func TestLoadRejectsRetiredExpertRoles(t *testing.T) {
+	for _, role := range []string{"triage", "researcher"} {
+		source := exampleConfig + "  " + role + ":\n    namespace: briquettes\n    name: " + role + "\n"
+		if _, err := Load(strings.NewReader(source)); err == nil {
+			t.Fatalf("retired expert %s accepted", role)
 		}
 	}
 }

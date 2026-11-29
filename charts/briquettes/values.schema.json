@@ -1,0 +1,612 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "tag"
+      ]
+    },
+    "replicaCount": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "nodeSelector": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "resources": {
+      "type": "object"
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "port"
+      ]
+    },
+    "ingress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "className": {
+          "type": "string"
+        },
+        "host": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tls": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": [
+        "enabled",
+        "className",
+        "host",
+        "annotations",
+        "tls"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "host": {
+                "type": "string",
+                "minLength": 1
+              },
+              "className": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "kagent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https?://[^\\s]+$"
+        }
+      },
+      "required": [
+        "url"
+      ]
+    },
+    "briquettes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "origin": {
+          "type": "string",
+          "pattern": "^https?://[a-z0-9][a-z0-9.:-]*[a-z0-9]$"
+        },
+        "actorJwt": {
+          "$ref": "#/definitions/actorJwt"
+        }
+      },
+      "required": [
+        "origin",
+        "actorJwt"
+      ]
+    },
+    "temporal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "minLength": 1
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "address",
+        "namespace"
+      ]
+    },
+    "repositories": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string",
+            "pattern": "^https://[^/@\\s?#]+/[^\\s?#]*$"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    "providers": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "baseURL": {
+            "type": "string",
+            "pattern": "^https?://[^\\s]+$"
+          },
+          "credentials": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/secret"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "actorJwt": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/actorJwt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "baseURL"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "credentials"
+            ],
+            "properties": {
+              "credentials": {
+                "$ref": "#/definitions/secret"
+              },
+              "actorJwt": {
+                "type": "null"
+              }
+            }
+          },
+          {
+            "required": [
+              "actorJwt"
+            ],
+            "properties": {
+              "actorJwt": {
+                "$ref": "#/definitions/actorJwt"
+              },
+              "credentials": {
+                "type": "null"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "models": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "provider": {
+            "type": "string",
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
+          "openAI": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "apiFormat": {
+                "type": "string",
+                "enum": [
+                  "responses",
+                  "chatCompletions"
+                ]
+              },
+              "reasoningEffort": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "minimal",
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              }
+            },
+            "required": []
+          }
+        },
+        "required": [
+          "provider",
+          "model"
+        ]
+      }
+    },
+    "agents": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "foreman": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "compaction": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "compactionInterval": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "overlapSize": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "tokenThreshold": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "eventRetentionSize": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "model": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "compactionInterval",
+                "overlapSize",
+                "tokenThreshold",
+                "eventRetentionSize",
+                "model"
+              ]
+            }
+          },
+          "required": [
+            "model",
+            "prompt",
+            "compaction"
+          ]
+        },
+        "spec": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "model",
+            "prompt"
+          ]
+        },
+        "implement": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "model",
+            "prompt"
+          ]
+        },
+        "review": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "model",
+            "prompt"
+          ]
+        }
+      },
+      "required": [
+        "foreman",
+        "spec",
+        "implement",
+        "review"
+      ]
+    },
+    "github": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "pattern": "^https?://[^\\s]+$"
+        },
+        "credentials": {
+          "$ref": "#/definitions/secret"
+        }
+      },
+      "required": [
+        "endpoint",
+        "credentials"
+      ]
+    },
+    "workerPool": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sandboxClass": {
+          "type": "string",
+          "minLength": 1
+        },
+        "configRef": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "replicas",
+        "image",
+        "sandboxClass",
+        "configRef"
+      ]
+    },
+    "snapshotLocation": {
+      "type": "string",
+      "pattern": "^\\S+$"
+    },
+    "sandbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "string",
+          "pattern": "^[^\\s@]+@sha256:[a-f0-9]{64}$"
+        },
+        "gitAuthorName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "gitAuthorEmail": {
+          "type": "string",
+          "minLength": 1
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ]
+          }
+        }
+      },
+      "required": [
+        "image",
+        "gitAuthorName",
+        "gitAuthorEmail",
+        "env"
+      ]
+    },
+    "egressPolicyRefs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agents": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+          }
+        },
+        "sandbox": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+          }
+        }
+      },
+      "required": [
+        "agents",
+        "sandbox"
+      ]
+    },
+    "global": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "image",
+    "replicaCount",
+    "imagePullSecrets",
+    "nodeSelector",
+    "resources",
+    "service",
+    "ingress",
+    "kagent",
+    "briquettes",
+    "temporal",
+    "repositories",
+    "providers",
+    "models",
+    "agents",
+    "github",
+    "workerPool",
+    "snapshotLocation",
+    "sandbox",
+    "egressPolicyRefs"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Briquettes installation values",
+  "definitions": {
+    "secret": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "existingSecret",
+        "key"
+      ]
+    },
+    "actorJwt": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "audiences": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "audiences"
+      ]
+    }
+  }
+}

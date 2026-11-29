@@ -13,10 +13,6 @@ import (
 )
 
 const (
-	toolSendTriageMessage    = "br_send_triage_message"
-	toolGetTriageResponse    = "br_get_triage_response"
-	toolSendResearchMessage  = "br_send_research_message"
-	toolGetResearchResponse  = "br_get_research_response"
 	toolSendSpecMessage      = "br_send_spec_message"
 	toolGetSpecResponse      = "br_get_spec_response"
 	toolSendImplementMessage = "br_send_implement_message"
@@ -99,8 +95,6 @@ type expertTool struct {
 }
 
 var expertTools = []expertTool{
-	{experts.Triage, toolSendTriageMessage, toolGetTriageResponse, "Assess requests and identify uncertainty and useful next steps."},
-	{experts.Researcher, toolSendResearchMessage, toolGetResearchResponse, "Investigate bounded questions using supplied evidence and available tools."},
 	{experts.Spec, toolSendSpecMessage, toolGetSpecResponse, "Investigate requirements and develop a specification, including repository inspection or document authoring in a prepared sandbox."},
 	{experts.Implement, toolSendImplementMessage, toolGetImplementResponse, "Make and verify requested repository changes in a prepared sandbox."},
 	{experts.Review, toolSendReviewMessage, toolGetReviewResponse, "Independently inspect changes or proposals and report findings, using a prepared sandbox when needed."},

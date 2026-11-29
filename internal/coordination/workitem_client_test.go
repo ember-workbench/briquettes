@@ -48,7 +48,7 @@ func TestMessageWithoutWorkItemFailsBeforeDispatch(t *testing.T) {
 	tc := &mocks.Client{}
 	s := &Service{Client: tc}
 	tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-"+creationID(caller().SessionID), "", "work_item").Return(nil, serviceerror.NewNotFound("missing"))
-	_, err := s.SendExpertMessage(context.Background(), experts.Triage, experts.MessageRequest{Message: "Hello"}, caller())
+	_, err := s.SendExpertMessage(context.Background(), experts.Spec, experts.MessageRequest{Message: "Hello"}, caller())
 	require.ErrorIs(t, err, workitems.ErrInvalid)
 	tc.AssertNotCalled(t, "UpdateWorkflow", mock.Anything, mock.Anything)
 }
@@ -121,8 +121,8 @@ func TestFailedExpertResponseIncludesBusyError(t *testing.T) {
 	item := openItem()
 	item.ID = creationID(caller().SessionID)
 	tc.On("QueryWorkflow", mock.Anything, workflowID(item.ID), "", stateQuery).Return(encoded{item}, nil)
-	tc.On("QueryWorkflow", mock.Anything, workflowID(item.ID), "", expertResponseQuery, experts.Triage, "request-1").Return(encoded{expertResponse{Status: "failed", Error: "The destination conversation is busy. This message was not accepted; try again when the conversation is available."}}, nil)
-	got, err := s.GetExpertResponse(t.Context(), experts.Triage, experts.ResponseRequest{RequestID: "request-1"}, caller())
+	tc.On("QueryWorkflow", mock.Anything, workflowID(item.ID), "", expertResponseQuery, experts.Spec, "request-1").Return(encoded{expertResponse{Status: "failed", Error: "The destination conversation is busy. This message was not accepted; try again when the conversation is available."}}, nil)
+	got, err := s.GetExpertResponse(t.Context(), experts.Spec, experts.ResponseRequest{RequestID: "request-1"}, caller())
 	require.NoError(t, err)
 	require.Equal(t, "failed", got.Status)
 	require.Equal(t, "The destination conversation is busy. This message was not accepted; try again when the conversation is available.", got.Error)

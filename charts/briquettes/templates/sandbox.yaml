@@ -1,0 +1,27 @@
+apiVersion: {{ include "br.kagentAPI" . }}
+kind: SandboxTemplate
+metadata:
+  name: {{ include "br.name" . }}-sandbox
+  namespace: {{ .Release.Namespace | quote }}
+spec:
+  workload:
+    image: {{ .Values.sandbox.image | quote }}
+  env:
+    - name: GIT_AUTHOR_NAME
+      value: {{ .Values.sandbox.gitAuthorName | quote }}
+    - name: GIT_AUTHOR_EMAIL
+      value: {{ .Values.sandbox.gitAuthorEmail | quote }}
+    - name: GIT_COMMITTER_NAME
+      value: {{ .Values.sandbox.gitAuthorName | quote }}
+    - name: GIT_COMMITTER_EMAIL
+      value: {{ .Values.sandbox.gitAuthorEmail | quote }}
+    {{- with .Values.sandbox.env }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  substrate:
+    {{- include "br.substrate" . | nindent 4 }}
+  egressPolicyRefs:
+    - name: {{ include "br.name" . }}-git
+    {{- range .Values.egressPolicyRefs.sandbox }}
+    - name: {{ . | quote }}
+    {{- end }}

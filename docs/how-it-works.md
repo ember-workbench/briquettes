@@ -13,7 +13,7 @@ task queue.
 
 The `workitems` package owns ticket fields, ownership, conversation references,
 attribution, and completion. `experts` owns shared message/response contracts
-and the five role identifiers. The kagent adapter owns A2A conversion and
+and the three role identifiers. The kagent adapter owns A2A conversion and
 final-answer extraction. Provider protocol types stay outside application
 contracts.
 
@@ -26,18 +26,19 @@ Repository context remains attached to the item; preparation clones it when
 requested, rather than injecting its contents into every message. There is no
 mandatory expert stage order, automatic PR creation, or merge operation.
 
-Canonical identities live in [config/agents](../config/agents/). Homelab
-installs revision-recorded copies, binds tools, and configures models and
-harnesses. Kagent pins the prepared identity for a conversation; incompatible
-tool changes require fresh conversations. Models reuse the shared kagent
-ModelConfig objects, while harnesses and other namespace-local references stay
-under briquettes.
+Canonical identities live in [config/agents](../config/agents/). The
+[chart](../charts/briquettes/README.md) packages them with agents, tool
+bindings, harnesses, model configurations, and the dedicated pool and sandbox
+template. Installation values select repositories, providers, models, and
+credentials. Resources use the release namespace, conventionally briquettes.
+Kagent pins the prepared identity for a conversation; incompatible tool changes
+require fresh conversations.
 
 ## Durable coordination
 
 Creation derives the caller's session from the incoming JWT actor name inside
 the identity adapter. Briquettes records the foreman's actor/session
-binding and freezes the configured repository and all five expert bindings. The
+binding and freezes the configured repository and all three expert bindings. The
 item ID derives from the owning session, so equal creation retries resolve the
 same item. Conflicting fields fail. A new foreman conversation is needed for a
 different work item.

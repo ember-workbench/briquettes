@@ -1,0 +1,32 @@
+# Briquettes chart
+
+Packages Briquettes, foreman/spec/implement/review, their prompts and MCP bindings,
+model configurations, a dedicated worker pool, and a sandbox template.
+
+Requires existing kagent and Substrate installations compatible with the versions
+in [Chart.yaml](Chart.yaml), an existing Temporal namespace, snapshot storage,
+and the namespace-local Secrets referenced in values. Configure kagent to watch
+the release namespace and Substrate to serve it and access its credentials/storage.
+Worker namespace permissions must allow the configured Substrate worker runtime.
+
+Use the [Flux example](../../examples/flux/briquettes.yaml) in your configuration
+repository. Create the `briquettes` Kubernetes namespace through your existing
+namespace management. Set the OCI source tag to a published release, and replace
+the example repositories, model IDs, endpoints, and Secret references. Enable and
+configure Ingress in values when needed for your Briquettes origin. Use a trusted
+network or access-controlled ingress: REST reads are unauthenticated and MCP
+caller identity is not cryptographically verified by Briquettes.
+
+[Commented values](values.yaml) describe the supported settings. Define provider
+connections once and choose a named model for each agent. Providers support
+API-key Secret references or gateway actor-JWT audiences. The three Codex experts
+require the Responses API and do not support `openAI.reasoningEffort`; the foreman
+can use that option. Prompts can be replaced per agent.
+
+The GitHub token Secret authenticates GitHub MCP. Private sandbox Git access uses
+an existing authenticated Git proxy and appropriate sandbox egress policies;
+MCP credentials do not authenticate Git automatically. Do not put tokens in values.
+
+Charts publish to `oci://ghcr.io/ember-workbench/charts/briquettes` after the
+matching image succeeds. Chart version, appVersion, and default image tag share
+one release number. Leave `image.tag` empty to keep them aligned.

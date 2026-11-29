@@ -1,0 +1,69 @@
+# Replace the example endpoints, repository, model IDs, and Secret names.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: briquettes
+  namespace: briquettes
+spec:
+  interval: 5m
+  url: oci://ghcr.io/ember-workbench/charts/briquettes
+  ref:
+    # Set to a published chart release; the image version follows it.
+    tag: "0.1.0"
+  # For private GHCR packages, reference a registry credential in this namespace.
+  # secretRef:
+  #   name: ghcr-pull
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: briquettes
+  namespace: briquettes
+spec:
+  interval: 5m
+  releaseName: briquettes
+  chartRef:
+    kind: OCIRepository
+    name: briquettes
+  values:
+    kagent:
+      url: http://kagent-controller.kagent.svc:8083
+    briquettes:
+      origin: https://briquettes.example.com
+    temporal:
+      address: temporal-frontend.temporal.svc:7233
+    repositories:
+      demo:
+        url: https://github.com/example/demo.git
+    providers:
+      primary:
+        baseURL: https://api.openai.com/v1
+        credentials:
+          existingSecret: model-credentials
+          key: api-key
+    models:
+      coordinator:
+        provider: primary
+        model: coordination-model
+        openAI:
+          apiFormat: responses
+          reasoningEffort: medium
+      coding:
+        provider: primary
+        model: coding-model
+        openAI:
+          apiFormat: responses
+    agents:
+      foreman:
+        model: coordinator
+      spec:
+        model: coding
+      implement:
+        model: coding
+      review:
+        model: coding
+    github:
+      credentials:
+        existingSecret: github-credentials
+        key: token
+    snapshotLocation: s3://example-snapshots/briquettes

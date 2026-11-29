@@ -1,0 +1,11 @@
+providers:
+  primary:
+    baseURL: https://gateway.example.com/models/v1
+    credentials: null
+    actorJwt:
+      audiences: [example-gateway]
+repositories:
+  demo:
+    url: https://gateway.example.com/git/example/demo.git
+egressPolicyRefs:
+  sandbox: [git-proxy]

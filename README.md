@@ -16,10 +16,12 @@ references; kagent retains execution state, answers, and transcripts.
 - A kagent gateway compatible with the pinned client.
 - Dedicated agents with the identities and tool allowlists described below.
 
-[Canonical identities](config/agents/) live in this repository. Homelab installs
-matching copies with their source revisions and configures agents, models,
-harnesses, MCP, and egress. Prepared conversations retain their identities;
-start fresh conversations when deploying these changed tool contracts.
+[The Helm chart](charts/briquettes/README.md) packages Briquettes, its agent team,
+MCP bindings, worker pool, and sandbox template for Flux. Supply repositories,
+provider connections, model selections, and credential references through values.
+[Canonical identities](config/agents/) are packaged with the matching release.
+Prepared conversations retain their identities; start fresh conversations when
+deploying changed tool contracts.
 
 ## Run
 
@@ -68,8 +70,6 @@ All Briquettes MCP tools use the `br_` prefix.
 | `br_create_work_item` | Yes | |
 | `br_find_work_items` | Yes | |
 | `br_get_work_item` | Yes | |
-| `br_send_triage_message` / `br_get_triage_response` | Yes | |
-| `br_send_research_message` / `br_get_research_response` | Yes | |
 | `br_send_spec_message` / `br_get_spec_response` | Yes | |
 | `br_send_implement_message` / `br_get_implement_response` | Yes | |
 | `br_send_review_message` / `br_get_review_response` | Yes | |
@@ -81,8 +81,8 @@ All Briquettes MCP tools use the `br_` prefix.
 | `br_sandbox_write_file` / `br_sandbox_edit_file` | | Yes |
 | `br_sandbox_bash` | | Yes |
 
-Configure all five bindings under `experts` in
-[briquettes.yaml](config/briquettes.yaml): `triage`, `researcher`, `spec`, `implement`,
+Configure all three bindings under `experts` in
+[briquettes.yaml](config/briquettes.yaml): `spec`, `implement`,
 and `review`. Each specifies its namespace and agent name. Briquettes freezes these
 bindings when creating an item.
 

@@ -11,10 +11,6 @@ domain models remain independent of generated transports.
 | `br_create_work_item` | `title`, `description`, `repository` | `work_item_id` | Foreman |
 | `br_find_work_items` | None | All retained `items` | Foreman |
 | `br_get_work_item` | None | Current conversation's current/retained item | Foreman |
-| `br_send_triage_message` | `message`, optional `request_id` | `request_id` | Foreman |
-| `br_get_triage_response` | `request_id` | `status`, available `response` | Foreman |
-| `br_send_research_message` | `message`, optional `request_id` | `request_id` | Foreman |
-| `br_get_research_response` | `request_id` | `status`, available `response` | Foreman |
 | `br_send_spec_message` | `message`, optional `request_id` | `request_id` | Foreman |
 | `br_get_spec_response` | `request_id` | `status`, available `response` | Foreman |
 | `br_send_implement_message` | `message`, optional `request_id` | `request_id` | Foreman |
@@ -42,7 +38,7 @@ structured JSON output schema; other tool output schemas are SDK-generated. Expe
 answers have no business-result JSON Schema: only explicit work-item commands
 validate changes to application state.
 
-The five expert roles are triage, researcher, spec, implement, and review. Their sandbox tools permit repository inspection, file changes and command
+The three expert roles are spec, implement, and review. Their sandbox tools permit repository inspection, file changes and command
 execution after preparation; session-specific external integrations remain
 separate. There is no
 required stage sequence, artifact lifecycle, or approval gate in this milestone.
@@ -65,8 +61,7 @@ in message text.
 Sending returns Briquettes's `request_id` when Temporal records the queued request.
 Dispatch runs in the background and records the accepted provider references
 privately. Each expert keeps a continuing session on the work item. Its binding
-is frozen at creation. Researcher uses the `research` tool stem and the
-`researcher` configuration key.
+is frozen at creation.
 
 Use the matching read tool with the request ID from the send result or the
 [notice](events.md). The ID must belong to the selected expert on the caller's
