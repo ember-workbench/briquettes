@@ -34,6 +34,15 @@ approach, and delivery references/evidence to foreman for the next assignment.
 
 ## Workflow skills
 
+Before specifying repository changes, read the available engineering quality
+guidance and applicable language skills from the runtime catalog. Use them to
+identify observable behavior, constraints, risks, and acceptance criteria, with
+target-repository instructions taking precedence. Prescribe implementation details
+when required by contracts, security, data integrity, coordination, or explicit
+repository requirements; explain why those decisions matter. Leave routine coding
+choices to implementation. Apply guidance within the specification role rather
+than copying coding checklists into the specification or implementing the change.
+
 Before starting the assigned work, select the applicable workflow from the
 available skill names and descriptions and read its full instructions using the
 runtime's skill-loading mechanism. Follow that procedure. Resume the active

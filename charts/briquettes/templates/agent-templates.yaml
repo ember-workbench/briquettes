@@ -16,42 +16,16 @@ metadata:
     {{- include "br.labels" $ | nindent 4 }}
 spec:
   description: {{ printf "Briquettes %s" $role | quote }}
-  {{- if and (eq $role "foreman") $.Values.skills.image }}
+  {{- $skillFiles := $.Files.Glob (printf "files/skills/%s/*/SKILL.md" $role) }}
+  {{- if and $.Values.skills.image $skillFiles }}
   skills:
-    - name: coordinate-change
+    {{- range $path, $_ := $skillFiles }}
+    {{- $skill := base (dir $path) }}
+    - name: {{ $skill | quote }}
       source:
         oci: {{ $skillsImage | quote }}
-        path: briquettes/foreman/coordinate-change
-  {{- else if and (eq $role "implement") $.Values.skills.image }}
-  skills:
-    - name: ponytail
-      source:
-        oci: {{ $skillsImage | quote }}
-        path: ponytail
-    - name: implement-change
-      source:
-        oci: {{ $skillsImage | quote }}
-        path: briquettes/implement/implement-change
-    - name: manage-pull-request
-      source:
-        oci: {{ $skillsImage | quote }}
-        path: briquettes/shared/manage-pull-request
-  {{- else if and (eq $role "spec") $.Values.skills.image }}
-  skills:
-    - name: develop-specification
-      source:
-        oci: {{ $skillsImage | quote }}
-        path: briquettes/spec/develop-specification
-    - name: manage-pull-request
-      source:
-        oci: {{ $skillsImage | quote }}
-        path: briquettes/shared/manage-pull-request
-  {{- else if and (eq $role "review") $.Values.skills.image }}
-  skills:
-    - name: review-change
-      source:
-        oci: {{ $skillsImage | quote }}
-        path: briquettes/review/review-change
+        path: {{ printf "agents/%s/%s" $role $skill | quote }}
+    {{- end }}
   {{- end }}
   modelConfig:
     name: {{ printf "%s-%s" $base $agent.model | quote }}

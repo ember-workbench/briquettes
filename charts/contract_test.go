@@ -2,6 +2,7 @@ package charts
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"io"
 	"os"
@@ -36,8 +37,10 @@ func helm(t *testing.T, args ...string) []byte {
 		t.Skip("set HELM_BIN to run local Helm contract checks")
 	}
 	cmd := exec.CommandContext(t.Context(), binary, args...)
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	require.NoError(t, err, "%s", stderr.String())
 	return out
 }
 
@@ -45,7 +48,12 @@ func render(t *testing.T, release, namespace string, extra ...string) []resource
 	t.Helper()
 	args := []string{"template", release, "briquettes", "--namespace", namespace, "-f", "testdata/direct.yaml"}
 	args = append(args, extra...)
-	decoder := yaml.NewDecoder(strings.NewReader(string(helm(t, args...))))
+	return decodeResources(t, helm(t, args...))
+}
+
+func decodeResources(t *testing.T, output []byte) []resource {
+	t.Helper()
+	decoder := yaml.NewDecoder(bytes.NewReader(output))
 	var resources []resource
 	for {
 		var r resource
@@ -146,45 +154,147 @@ func TestChartOverrides(t *testing.T) {
 	}
 }
 
+func selectedSkillNames(t *testing.T, role string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join("..", "skills", "agents", role))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	require.NoError(t, err, "agent %s", role)
+	var names []string
+	for _, entry := range entries {
+		require.NotZero(t, entry.Type()&os.ModeSymlink, "agent selection %s/%s must be a symlink", role, entry.Name())
+		imagePath := "agents/" + role + "/" + entry.Name()
+		link, err := os.Readlink(filepath.Join("..", "skills", imagePath))
+		require.NoError(t, err, "skill %s", imagePath)
+		require.False(t, filepath.IsAbs(link), "skill %s must use a relative link", imagePath)
+		target, err := filepath.EvalSymlinks(filepath.Join("..", "skills", imagePath))
+		require.NoError(t, err, "skill %s", imagePath)
+		relative, err := filepath.Rel(filepath.Join("..", "skills"), target)
+		require.NoError(t, err, "skill %s", imagePath)
+		require.NotEqual(t, "..", relative)
+		require.False(t, strings.HasPrefix(relative, ".."+string(filepath.Separator)))
+		data, err := os.ReadFile(filepath.Join(target, "SKILL.md"))
+		require.NoError(t, err, "skill %s", imagePath)
+		parts := strings.SplitN(string(data), "---", 3)
+		require.Len(t, parts, 3)
+		var metadata struct {
+			Name        string `yaml:"name"`
+			Description string `yaml:"description"`
+		}
+		require.NoError(t, yaml.Unmarshal([]byte(parts[1]), &metadata))
+		require.Equal(t, entry.Name(), metadata.Name)
+		require.NotEmpty(t, metadata.Description, "skill %s needs a description", imagePath)
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
 func TestChartSkills(t *testing.T) {
-	image := "ghcr.io/example/skills@sha256:" + strings.Repeat("a", 64)
-	for _, configured := range []bool{false, true} {
-		var flags []string
-		if configured {
-			flags = []string{"--set-string", "skills.image=" + image}
-		}
-		resources := render(t, "trial", "other", flags...)
-		for _, role := range []string{"foreman", "spec", "implement", "review"} {
-			template := find(t, resources, "AgentTemplate", "trial-"+role)
-			if configured {
-				for _, binding := range template.Spec["skills"].([]any) {
-					source := binding.(map[string]any)["source"].(map[string]any)
-					path := filepath.Join("..", "skills", source["path"].(string))
-					require.FileExists(t, filepath.Join(path, "SKILL.md"))
-				}
+	for _, tc := range []struct{ name, image string }{
+		{name: "without-image"},
+		{name: "with-image", image: "ghcr.io/example/skills@sha256:" + strings.Repeat("a", 64)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var flags []string
+			if tc.image != "" {
+				flags = []string{"--set-string", "skills.image=" + tc.image}
 			}
-			if configured && role == "foreman" {
-				require.Equal(t, []any{
-					map[string]any{"name": "coordinate-change", "source": map[string]any{"oci": image, "path": "briquettes/foreman/coordinate-change"}},
-				}, template.Spec["skills"])
-			} else if configured && role == "implement" {
-				require.Equal(t, []any{
-					map[string]any{"name": "ponytail", "source": map[string]any{"oci": image, "path": "ponytail"}},
-					map[string]any{"name": "implement-change", "source": map[string]any{"oci": image, "path": "briquettes/implement/implement-change"}},
-					map[string]any{"name": "manage-pull-request", "source": map[string]any{"oci": image, "path": "briquettes/shared/manage-pull-request"}},
-				}, template.Spec["skills"])
-			} else if configured && role == "spec" {
-				require.Equal(t, []any{map[string]any{
-					"name": "develop-specification", "source": map[string]any{"oci": image, "path": "briquettes/spec/develop-specification"},
-				}, map[string]any{"name": "manage-pull-request", "source": map[string]any{"oci": image, "path": "briquettes/shared/manage-pull-request"}}}, template.Spec["skills"])
-			} else if configured && role == "review" {
-				require.Equal(t, []any{map[string]any{
-					"name": "review-change", "source": map[string]any{"oci": image, "path": "briquettes/review/review-change"},
-				}}, template.Spec["skills"])
-			} else {
-				require.NotContains(t, template.Spec, "skills")
+			resources := render(t, "trial", "other", flags...)
+			for _, role := range []string{"foreman", "spec", "implement", "review"} {
+				t.Run(role, func(t *testing.T) {
+					template := find(t, resources, "AgentTemplate", "trial-"+role)
+					if tc.image == "" {
+						require.NotContains(t, template.Spec, "skills")
+						return
+					}
+					names := selectedSkillNames(t, role)
+					if len(names) == 0 {
+						require.NotContains(t, template.Spec, "skills")
+						return
+					}
+					var expected []any
+					for _, name := range names {
+						expected = append(expected, map[string]any{
+							"name":   name,
+							"source": map[string]any{"oci": tc.image, "path": "agents/" + role + "/" + name},
+						})
+					}
+					require.LessOrEqual(t, len(expected), 50, "pinned kagent skill binding limit")
+					require.Equal(t, expected, template.Spec["skills"])
+				})
 			}
-		}
+		})
+	}
+}
+
+func TestChartSkillSelectionChanges(t *testing.T) {
+	// Exercise adding and removing a link without changing any binding configuration.
+	for _, selection := range []struct {
+		name   string
+		remove bool
+	}{
+		{name: "added"},
+		{name: "removed", remove: true},
+	} {
+		t.Run(selection.name, func(t *testing.T) {
+			root := t.TempDir()
+			chart := filepath.Join(root, "chart")
+			require.NoError(t, os.MkdirAll(filepath.Join(chart, "templates"), 0o755))
+			require.NoError(t, os.MkdirAll(filepath.Join(chart, "files", "skills", "implement"), 0o755))
+			skill := filepath.Join(root, "new-skill")
+			require.NoError(t, os.MkdirAll(skill, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: new-skill\ndescription: New skill\n---\n"), 0o644))
+			require.NoError(t, os.Symlink("../../../../new-skill", filepath.Join(chart, "files", "skills", "implement", "new-skill")))
+			require.NoError(t, os.WriteFile(filepath.Join(chart, "Chart.yaml"), []byte("apiVersion: v2\nname: test\nversion: 0.1.0\n"), 0o644))
+			require.NoError(t, os.WriteFile(filepath.Join(chart, "values.yaml"), []byte(`skills:
+  image: ghcr.io/example/skills@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+agents:
+  foreman: {model: coding}
+  spec: {model: coding}
+  implement: {model: coding}
+  review: {model: coding}
+`), 0o644))
+			template, err := os.ReadFile(filepath.Join("briquettes", "templates", "agent-templates.yaml"))
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(chart, "templates", "agents.yaml"), template, 0o644))
+			helpers := `{{- define "br.name" -}}test{{- end -}}
+{{- define "br.kagentAPI" -}}kagent.dev/v1alpha3{{- end -}}
+{{- define "br.labels" -}}{}{{- end -}}
+{{- define "br.githubForemanTools" -}}[]{{- end -}}
+{{- define "br.githubTools" -}}[]{{- end -}}
+`
+			require.NoError(t, os.WriteFile(filepath.Join(chart, "templates", "_helpers.tpl"), []byte(helpers), 0o644))
+			if selection.remove {
+				require.NoError(t, os.Remove(filepath.Join(chart, "files", "skills", "implement", "new-skill")))
+			}
+			helm(t, "package", chart, "--destination", root)
+			for _, tc := range []struct{ name, path string }{
+				{name: "source", path: chart},
+				{name: "packaged", path: filepath.Join(root, "test-0.1.0.tgz")},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					resources := decodeResources(t, helm(t, "template", "test", tc.path))
+					for _, role := range []string{"foreman", "spec", "implement", "review"} {
+						t.Run(role, func(t *testing.T) {
+							template := find(t, resources, "AgentTemplate", "test-"+role)
+							if role != "implement" || selection.remove {
+								require.NotContains(t, template.Spec, "skills", "empty selections must omit skills")
+								return
+							}
+							require.Equal(t, []any{map[string]any{
+								"name": "new-skill",
+								"source": map[string]any{
+									"oci":  "ghcr.io/example/skills@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+									"path": "agents/implement/new-skill",
+								},
+							}}, template.Spec["skills"])
+						})
+					}
+				})
+			}
+
+		})
 	}
 }
 
@@ -197,7 +307,11 @@ func TestChartSkillsRegistryOverride(t *testing.T) {
 		resources := render(t, "trial", "other", "--set-string", "skills.image="+row.image, "--set-string", "skills.registry="+row.registry)
 		for _, role := range []string{"foreman", "spec", "implement", "review"} {
 			template := find(t, resources, "AgentTemplate", "trial-"+role)
-			for _, skill := range template.Spec["skills"].([]any) {
+			bindings, exists := template.Spec["skills"]
+			if !exists {
+				continue
+			}
+			for _, skill := range bindings.([]any) {
 				source := skill.(map[string]any)["source"].(map[string]any)
 				require.Equal(t, row.want, source["oci"])
 			}
@@ -267,6 +381,49 @@ func TestPackagedChartRelease(t *testing.T) {
 	require.Equal(t, "0.999.0", metadata["appVersion"])
 	output := helm(t, "template", "trial", archive, "-f", "testdata/direct.yaml")
 	require.Contains(t, string(output), "ghcr.io/ember-workbench/briquettes:0.999.0")
+	image := "ghcr.io/example/skills@sha256:" + strings.Repeat("a", 64)
+	packaged := decodeResources(t, helm(t, "template", "trial", archive, "-f", "testdata/direct.yaml", "--set-string", "skills.image="+image))
+	source := render(t, "trial", "default", "--set-string", "skills.image="+image)
+	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+		t.Run(role, func(t *testing.T) {
+			expected := find(t, source, "AgentTemplate", "trial-"+role)
+			actual := find(t, packaged, "AgentTemplate", "trial-"+role)
+			require.Equal(t, expected.Spec["skills"], actual.Spec["skills"], "packaging must preserve discovered skill selections")
+		})
+	}
+
+	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+		t.Run("contents/"+role, func(t *testing.T) {
+			for _, name := range selectedSkillNames(t, role) {
+				t.Run(name, func(t *testing.T) {
+					source, err := filepath.EvalSymlinks(filepath.Join("..", "skills", "agents", role, name))
+					require.NoError(t, err)
+					err = filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+						if err != nil {
+							return err
+						}
+						if entry.IsDir() {
+							return nil
+						}
+						relative, err := filepath.Rel(source, path)
+						if err != nil {
+							return err
+						}
+						content, err := os.ReadFile(path)
+						if err != nil {
+							return err
+						}
+						archivePath := "briquettes/files/skills/" + role + "/" + name + "/" + filepath.ToSlash(relative)
+						require.Contains(t, files, archivePath)
+						require.Equal(t, content, files[archivePath], "packaged skill file %s", archivePath)
+						return nil
+					})
+					require.NoError(t, err)
+				})
+			}
+		})
+	}
+
 }
 
 func TestChartPreservesStringScalars(t *testing.T) {

@@ -38,10 +38,11 @@ matching image succeeds. Chart version, appVersion, and default image tag share
 one release number. Leave `image.tag` empty to keep them aligned.
 
 Release charts also pin `skills.image` to the matching
-`ghcr.io/example-org/project-22` image digest. Foreman receives its
-coordination workflow; spec and implement share `manage-pull-request` alongside
-their role workflows; review receives its review workflow, and implement also
-receives ponytail. Source charts
+`ghcr.io/example-org/project-22` image digest. Per-agent folders in
+[`skills/agents`](../../skills/agents) select skills through relative symlinks;
+the chart discovers their `SKILL.md` files directly. See the
+[skills guide](../../skills/README.md) to add or remove selections without editing
+templates. Packaged charts include the linked files. Source charts
 leave `skills.image` empty and omit skill bindings. Set it to a published
 `repository@sha256:digest` before running the canonical agents, which depend on
 these workflow skills.

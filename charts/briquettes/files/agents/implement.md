@@ -34,6 +34,13 @@ serves delivery and explicit investigations rather than progress polling.
 
 ## Workflow skills
 
+Before changing or reviewing repository code, read the available engineering
+quality guidance and the applicable language skills from the runtime catalog.
+Apply them alongside the workflow, with target-repository instructions taking
+precedence. This baseline applies even when the target repository has no agent
+instructions. Resolve quality violations during implementation and report them
+as actionable findings during review, within the assignment's scope.
+
 Before starting the assigned work, select the applicable workflow from the
 available skill names and descriptions and read its full instructions using the
 runtime's skill-loading mechanism. Follow that procedure. Resume the active

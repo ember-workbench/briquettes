@@ -52,7 +52,11 @@ code. The [generation directive](../api/generate.go) owns the generator pin.
 The [CI workflow](../.github/workflows/ci.yml) owns verification, release
 tagging, and matching image/chart publication. The [Dockerfile](../Dockerfile)
 owns the container build. With the workflow's pinned Helm version installed,
-run `scripts/ci-helm.sh` to check chart rendering and packaging locally.
+run `scripts/ci-helm.sh` to check chart rendering and packaging locally. Skill selection is
+folder-driven: add canonical skill files and relative links under
+`skills/agents/<role>/`, following the [skills guide](../skills/README.md).
+Chart checks verify those selections and preservation through chart packaging;
+there is no generation step.
 
 ## Prompts and schemas
 

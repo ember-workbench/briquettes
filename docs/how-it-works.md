@@ -57,16 +57,23 @@ Kagent pins the prepared identity for a conversation; incompatible tool changes
 require fresh conversations.
 
 The [skills directory](../skills/README.md) is published as a separate OCI image.
-Release charts bind coordination to foreman, specification and implementation
-workflows plus shared `manage-pull-request` to their authoring experts, review to
-review, and ponytail to implement, using the exact image digest. Spec and implement
-receive GitHub MCP PR creation/update and read tools; foreman receives reads and
+Release charts use the matching image digest for the selections in each agent's
+folder. Spec and implement receive GitHub MCP PR creation/update and read tools;
+foreman receives reads and
 PR updates for readiness; review receives no GitHub MCP access. Core prompts
 require workflow selection from the runtime's skill catalog without naming skill
 files. Foreman uses kagent's
 skill tools; experts use the Codex runtime's skill discovery and loading mechanism.
 Skills run in the agent runtime; the Briquettes API pod and shared coding sandbox do
 not receive the skill files.
+Expert responsibilities and guidance selection are defined in the
+[agent prompts](../charts/briquettes/files/agents/).
+
+The [per-agent selections](../skills/agents/) contain relative symlinks to canonical
+skill folders. The chart discovers those selections directly through its `files/skills` link;
+adding a skill requires a directory and agent links, with no generated catalog or
+binding-list edits. Packaged charts contain the linked files, and the OCI image
+retains canonical folders and agent links together.
 
 Before repository work, each agent reads applicable `AGENTS.md` files through
 the shared-sandbox tools and follows the repository instructions and referenced

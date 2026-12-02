@@ -1,47 +1,23 @@
 # Agent skills
 
-`Dockerfile.skills` packages this directory into the `briquettes-skills`
-OCI image. The chart selects skills for each agent from that image through
-`skills.image`, pinned by digest. There are no per-agent skill settings.
+The [agent folders](agents/) are the source of truth for skill selection.
+Each entry is a relative symlink to a canonical skill directory under `skills/`.
+Add or remove links to change an agent's skills.
 
-Authored Briquettes skills live under `briquettes/`, grouped by the
-agent that owns their procedure. Shared procedures live under `shared/`. Folder
-placement organizes the source; chart bindings determine which skills each agent
-receives.
+A canonical skill contains `SKILL.md` and its supporting files. The symlink name
+must match the skill's frontmatter `name`; keep link targets within `skills/`.
+Keep applicable licenses with the source files.
 
-| Agent | Skill | Image path |
-| --- | --- | --- |
-| Foreman | `coordinate-change` | `briquettes/foreman/coordinate-change` |
-| Spec, Implement | `manage-pull-request` | `briquettes/shared/manage-pull-request` |
-| Spec | `develop-specification` | `briquettes/spec/develop-specification` |
-| Review | `review-change` | `briquettes/review/review-change` |
-| Implement | `implement-change` | `briquettes/implement/implement-change` |
-| Implement | `ponytail` | `ponytail` |
+The [chart template](../charts/briquettes/templates/agent-templates.yaml)
+discovers selections through its `files/skills` link. Helm includes linked content
+when packaging the chart. The [skills Dockerfile](../Dockerfile.skills) copies
+canonical directories and relative agent links together into the OCI image.
+No binding list or generation step is required.
 
-Spec and implement use the shared PR skill for creating/updating the work item's
-single draft PR, keeping metadata current and reporting delivery to foreman.
-Foreman owns readiness and completion. Repository/user instructions determine
-artifact versioning and non-PR delivery; findings without a repository artifact
-convention or explicit document request stay in expert responses. Repository work
-and review stay in the shared workspace; PR reads are not a progress loop.
+Run `scripts/ci-helm.sh` after changing selections. Tests verify discovery, link
+validity, metadata, binding limits, and packaged contents against the folders.
+They do not prescribe which skills an agent must receive.
 
-Each agent selects and reads its workflow from the runtime's skill catalog. Core
-prompts do not enumerate skill names or paths. The foreman uses kagent's skill
-tools; the experts use the Codex runtime's skill discovery and loading mechanism.
-
-Release charts supply the matching image digest. Source charts leave the image
-empty and omit skill bindings; configure a published digest-pinned image before
-running the canonical agents, which depend on these workflows.
-
-The authored workflows are adapted from the existing agent prompts, whose role
-structure derives from `warpdotdev/warp-factory-examples` at revision
-`d7bb88cfebdc35f42f829f2068d299b915f6495b`. Each skill retains attribution and a
-local `LICENSE.warp` so the notice accompanies the individually selected skill.
-
-`ponytail/SKILL.md` is copied unchanged from
-[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail/tree/ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10/skills/ponytail)
-at revision `ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10`, under the included
-MIT license. Only the standalone skill is bundled; plugin hooks are not needed.
-
-Skills run in the agent runtime. Their supporting files are not automatically
-available in Runner's shared coding sandbox. Ponytail requires no scripts.
+Skills and their supporting files are loaded in the agent runtime, separately
+from the shared coding sandbox. Agent responsibilities and skill-loading behavior
+live in the [agent prompts](../charts/briquettes/files/agents/).
