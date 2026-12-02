@@ -119,6 +119,7 @@ jobs:
           version: ${{ env.HELM_VERSION }}
       - name: Package the matching chart
         run: |
+          bash scripts/prepare-chart.sh
           python3 - <<'PY'
           import os
           from pathlib import Path

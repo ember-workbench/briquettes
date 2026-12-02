@@ -3,6 +3,14 @@
 {{- if .Values.skills.registry }}
 {{- $skillsImage = regexReplaceAll "^[^/]+/" $skillsImage (printf "%s/" .Values.skills.registry) }}
 {{- end }}
+{{- $skillCatalog := dict }}
+{{- if .Values.skills.image }}
+{{- $index := .Files.Get "files/skill-bindings.json" }}
+{{- if not $index }}
+{{- fail "skill bindings are missing; run bash scripts/prepare-chart.sh before rendering or packaging the source chart" }}
+{{- end }}
+{{- $skillCatalog = mustFromJson $index }}
+{{- end }}
 {{- range $role := list "foreman" "spec" "implement" "review" }}
 {{- $agent := get $.Values.agents $role }}
 {{- $name := printf "%s-%s" $base $role }}
@@ -16,11 +24,10 @@ metadata:
     {{- include "br.labels" $ | nindent 4 }}
 spec:
   description: {{ printf "Briquettes %s" $role | quote }}
-  {{- $skillFiles := $.Files.Glob (printf "files/skills/%s/*/SKILL.md" $role) }}
-  {{- if and $.Values.skills.image $skillFiles }}
+  {{- $skills := get $skillCatalog $role | default list }}
+  {{- if and $.Values.skills.image $skills }}
   skills:
-    {{- range $path, $_ := $skillFiles }}
-    {{- $skill := base (dir $path) }}
+    {{- range $skill := $skills }}
     - name: {{ $skill | quote }}
       source:
         oci: {{ $skillsImage | quote }}

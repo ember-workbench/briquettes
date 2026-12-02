@@ -40,9 +40,9 @@ one release number. Leave `image.tag` empty to keep them aligned.
 Release charts also pin `skills.image` to the matching
 `ghcr.io/example-org/project-22` image digest. Per-agent folders in
 [`skills/agents`](../../skills/agents) select skills through relative symlinks;
-the chart discovers their `SKILL.md` files directly. See the
+packaging derives a compact index of names from those folders. See the
 [skills guide](../../skills/README.md) to add or remove selections without editing
-templates. Packaged charts include the linked files. Source charts
+templates. Full skill contents are delivered only through the OCI image. Source charts
 leave `skills.image` empty and omit skill bindings. Set it to a published
 `repository@sha256:digest` before running the canonical agents, which depend on
 these workflow skills.

@@ -55,8 +55,9 @@ owns the container build. With the workflow's pinned Helm version installed,
 run `scripts/ci-helm.sh` to check chart rendering and packaging locally. Skill selection is
 folder-driven: add canonical skill files and relative links under
 `skills/agents/<role>/`, following the [skills guide](../skills/README.md).
-Chart checks verify those selections and preservation through chart packaging;
-there is no generation step.
+Chart checks prepare the derived binding index automatically and verify selection
+changes, payload exclusion, and Helm's encoded release-record size. See the
+skills guide for direct local Helm commands.
 
 ## Prompts and schemas
 

@@ -9,10 +9,14 @@ must match the skill's frontmatter `name`; keep link targets within `skills/`.
 Keep applicable licenses with the source files.
 
 The [chart template](../charts/briquettes/templates/agent-templates.yaml)
-discovers selections through its `files/skills` link. Helm includes linked content
-when packaging the chart. The [skills Dockerfile](../Dockerfile.skills) copies
-canonical directories and relative agent links together into the OCI image.
-No binding list or generation step is required.
+reads a compact index of names derived from those links by
+[chart preparation](../scripts/prepare-chart.sh). CI and the chart checks run this
+automatically. The index is ignored by Git and is never maintained by hand.
+For direct local Helm commands, first run `bash scripts/prepare-chart.sh`.
+
+Only that index is bundled in the chart. The
+[skills Dockerfile](../Dockerfile.skills) copies canonical directories and relative
+agent links together into the OCI image, which delivers the full skill contents.
 
 Run `scripts/ci-helm.sh` after changing selections. Tests verify discovery, link
 validity, metadata, binding limits, and packaged contents against the folders.

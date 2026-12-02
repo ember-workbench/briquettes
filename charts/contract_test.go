@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
+	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -241,11 +243,11 @@ func TestChartSkillSelectionChanges(t *testing.T) {
 			root := t.TempDir()
 			chart := filepath.Join(root, "chart")
 			require.NoError(t, os.MkdirAll(filepath.Join(chart, "templates"), 0o755))
-			require.NoError(t, os.MkdirAll(filepath.Join(chart, "files", "skills", "implement"), 0o755))
-			skill := filepath.Join(root, "new-skill")
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "skills", "agents", "implement"), 0o755))
+			skill := filepath.Join(root, "skills", "shared", "new-skill")
 			require.NoError(t, os.MkdirAll(skill, 0o755))
 			require.NoError(t, os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: new-skill\ndescription: New skill\n---\n"), 0o644))
-			require.NoError(t, os.Symlink("../../../../new-skill", filepath.Join(chart, "files", "skills", "implement", "new-skill")))
+			require.NoError(t, os.Symlink("../../shared/new-skill", filepath.Join(root, "skills", "agents", "implement", "new-skill")))
 			require.NoError(t, os.WriteFile(filepath.Join(chart, "Chart.yaml"), []byte("apiVersion: v2\nname: test\nversion: 0.1.0\n"), 0o644))
 			require.NoError(t, os.WriteFile(filepath.Join(chart, "values.yaml"), []byte(`skills:
   image: ghcr.io/example/skills@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -266,8 +268,11 @@ agents:
 `
 			require.NoError(t, os.WriteFile(filepath.Join(chart, "templates", "_helpers.tpl"), []byte(helpers), 0o644))
 			if selection.remove {
-				require.NoError(t, os.Remove(filepath.Join(chart, "files", "skills", "implement", "new-skill")))
+				require.NoError(t, os.Remove(filepath.Join(root, "skills", "agents", "implement", "new-skill")))
 			}
+			cmd := exec.CommandContext(t.Context(), "bash", "../scripts/prepare-chart.sh", "--chart", chart, "--skills", filepath.Join(root, "skills"))
+			output, err := cmd.CombinedOutput()
+			require.NoError(t, err, "%s", output)
 			helm(t, "package", chart, "--destination", root)
 			for _, tc := range []struct{ name, path string }{
 				{name: "source", path: chart},
@@ -392,37 +397,26 @@ func TestPackagedChartRelease(t *testing.T) {
 		})
 	}
 
-	for _, role := range []string{"foreman", "spec", "implement", "review"} {
-		t.Run("contents/"+role, func(t *testing.T) {
-			for _, name := range selectedSkillNames(t, role) {
-				t.Run(name, func(t *testing.T) {
-					source, err := filepath.EvalSymlinks(filepath.Join("..", "skills", "agents", role, name))
-					require.NoError(t, err)
-					err = filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
-						if err != nil {
-							return err
-						}
-						if entry.IsDir() {
-							return nil
-						}
-						relative, err := filepath.Rel(source, path)
-						if err != nil {
-							return err
-						}
-						content, err := os.ReadFile(path)
-						if err != nil {
-							return err
-						}
-						archivePath := "briquettes/files/skills/" + role + "/" + name + "/" + filepath.ToSlash(relative)
-						require.Contains(t, files, archivePath)
-						require.Equal(t, content, files[archivePath], "packaged skill file %s", archivePath)
-						return nil
-					})
-					require.NoError(t, err)
-				})
-			}
-		})
+	for name := range files {
+		require.False(t, strings.HasPrefix(name, "briquettes/files/skills/"), "skill payload must remain in the OCI image: %s", name)
 	}
+	require.Contains(t, files, "briquettes/files/skill-bindings.json")
+
+	// Helm stores base64(gzip(JSON release)) in a Kubernetes Secret. Check that
+	// representation, rather than the compressed chart archive alone.
+	release := helm(t, "install", "trial", archive,
+		"--dry-run=client", "--disable-openapi-validation", "--kubeconfig", os.DevNull,
+		"--output", "json", "-f", "testdata/direct.yaml", "--set-string", "skills.image="+image)
+	var compact, compressed bytes.Buffer
+	require.NoError(t, json.Compact(&compact, release))
+	writer, err := gzip.NewWriterLevel(&compressed, gzip.BestCompression)
+	require.NoError(t, err)
+	_, err = writer.Write(compact.Bytes())
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	encodedSize := base64.StdEncoding.EncodedLen(compressed.Len())
+	require.LessOrEqual(t, encodedSize, 1048576, "Helm release must fit the Kubernetes Secret data limit")
+	t.Logf("Helm release record: %d bytes", encodedSize)
 
 }
 

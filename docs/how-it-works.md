@@ -70,10 +70,9 @@ Expert responsibilities and guidance selection are defined in the
 [agent prompts](../charts/briquettes/files/agents/).
 
 The [per-agent selections](../skills/agents/) contain relative symlinks to canonical
-skill folders. The chart discovers those selections directly through its `files/skills` link;
-adding a skill requires a directory and agent links, with no generated catalog or
-binding-list edits. Packaged charts contain the linked files, and the OCI image
-retains canonical folders and agent links together.
+skill folders. Chart packaging derives a compact index of names from these links;
+the full skill contents remain exclusively in the OCI image. See the
+[skills guide](../skills/README.md) for the preparation workflow.
 
 Before repository work, each agent reads applicable `AGENTS.md` files through
 the shared-sandbox tools and follows the repository instructions and referenced
