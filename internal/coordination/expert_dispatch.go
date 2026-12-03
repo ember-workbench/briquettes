@@ -65,6 +65,11 @@ func dispatchExpertRequest(ctx workflow.Context, item *workitems.WorkItem, lock 
 		session.SessionID = sessionID
 		item.Experts[string(request.role)] = session
 	}
+	if err := publishConversations(ctx, *item); err != nil {
+		request.outcome.Status = experts.StatusFailed
+		workflow.GetLogger(ctx).Error("record expert conversation association", "error", err)
+		return
+	}
 	send := kagent.SendRequest{
 		Target: request.outcome.Target, WorkItemID: item.ID, MessageID: responseID, Message: message, SessionID: session.SessionID,
 	}

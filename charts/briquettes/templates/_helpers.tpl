@@ -15,6 +15,9 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- printf "%s://%s" $url.scheme $url.host -}}
 {{- end -}}
 {{- define "br.config" -}}
+foreman:
+  namespace: {{ .Release.Namespace | quote }}
+  name: {{ printf "%s-foreman" (include "br.name" .) | quote }}
 repositories:
 {{- range $key, $repo := .Values.repositories }}
   {{ $key }}:

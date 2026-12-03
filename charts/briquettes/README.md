@@ -14,7 +14,7 @@ repository. Create the `briquettes` Kubernetes namespace through your existing
 namespace management. Set the OCI source tag to a published release, and replace
 the example repositories, model IDs, endpoints, and Secret references. Enable and
 configure Ingress in values when needed for your Briquettes origin. Use a trusted
-network or access-controlled ingress: REST reads are unauthenticated and MCP
+network or access-controlled ingress: operator REST APIs are unauthenticated and MCP
 caller identity is not cryptographically verified by Briquettes.
 
 [Commented values](values.yaml) describe the supported settings. Define provider
@@ -66,3 +66,11 @@ the Briquettes image, repository, and chart package retain their own visibility.
 Substrate workers need registry access and credentials for private images;
 Briquettes's `imagePullSecrets` do not configure worker image pulls. New agent
 sessions pick up changed skill bindings; existing sessions keep their revision.
+
+
+The release image includes the React workspace at the Briquettes HTTP origin. The
+chart’s root ingress also serves its assets and `/api` routes; no separate UI
+service is needed. Its Briquettes configuration selects the release’s foreman for
+conversation discovery and creation. Browser operations use Briquettes’s APIs;
+provider sessions and A2A traffic stay server-side. Preserve SSE streaming through
+your ingress (avoid response buffering or a timeout shorter than five minutes).

@@ -33,6 +33,7 @@ type memoryRun struct {
 	client.WorkflowRun
 	env  *testsuite.TestWorkflowEnvironment
 	done chan struct{}
+	memo *commonpb.Memo
 }
 
 func (r *memoryRun) Get(ctx context.Context, target any) error {
@@ -104,6 +105,18 @@ func newMemoryTemporal(t *testing.T) *memoryTemporal {
 			coordination.RegisterSandbox(env, runtime, m.remote)
 		}
 		r := &memoryRun{env: env, done: make(chan struct{})}
+		env.OnUpsertMemo(mock.Anything).Run(func(args mock.Arguments) {
+			memo := &commonpb.Memo{Fields: map[string]*commonpb.Payload{}}
+			for key, value := range args.Get(0).(map[string]any) {
+				payload, err := converter.GetDefaultDataConverter().ToPayload(value)
+				require.NoError(t, err)
+				memo.Fields[key] = payload
+			}
+			m.mu.Lock()
+			r.memo = memo
+			m.mu.Unlock()
+		}).Return(nil)
+
 		m.runs[options.ID] = r
 		m.mu.Unlock()
 		ready := make(chan struct{})
@@ -165,7 +178,7 @@ func newMemoryTemporal(t *testing.T) *memoryTemporal {
 		result := &workflowservice.ListWorkflowExecutionsResponse{}
 		for id := range m.runs {
 			if len(id) >= len("briquettes-work-item-") && id[:len("briquettes-work-item-")] == "briquettes-work-item-" {
-				result.Executions = append(result.Executions, &workflowpb.WorkflowExecutionInfo{Execution: &commonpb.WorkflowExecution{WorkflowId: id}})
+				result.Executions = append(result.Executions, &workflowpb.WorkflowExecutionInfo{Execution: &commonpb.WorkflowExecution{WorkflowId: id}, Memo: m.runs[id].memo})
 			}
 		}
 		return result, nil

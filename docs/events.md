@@ -38,3 +38,32 @@ The local-style `br_sandbox_*` file/shell calls return their own results in the
 calling turn. They do not emit process-ready/completion messages or require
 agent status polling. Sandbox preparation and expert response notices keep the
 notification behavior described above.
+
+
+## Operator message subscriptions
+
+`GET /api/conversations/{id}/messages/{messageId}/events` validates the conversation
+and message relationship, then uses the official A2A subscription internally.
+The public stream is standard `text/event-stream`:
+
+```text
+event: change
+data: {"message_id":"message-1","kind":"status"}
+```
+
+`change` is an invalidation notification, not a transcript delta. Kinds include
+`snapshot`, `message`, `status`, and `artifact`. Re-read the canonical message or
+conversation after a change. Coalescing reads avoids token-frequency render/network
+churn and preserves one content authority. Clients do not interpret A2A events.
+
+`heartbeat` keeps idle observation active, `end` asks clients to reconcile/reconnect,
+and `stream-error` reports interrupted observation. Streams last at most five
+minutes, heartbeat every 15 seconds, and bound each write to ten seconds. The write
+deadline is cleared after flushing, so it does not expire an idle HTTP/2 stream.
+Disconnect/deadline cancellation releases and joins the subscription producer;
+it does not cancel accepted agent work.
+
+The React client re-reads canonical state before reconnecting with bounded backoff.
+Eight-second refreshes discover new messages/expert relationships. It preserves an
+accepted message handle independently of its loaded history windows. Reconnect
+never repeats a send. These events and APIs are also usable by non-browser clients.

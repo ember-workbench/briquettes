@@ -84,15 +84,17 @@ type Sandbox struct {
 // WorkItem contains ticket state and conversation references, without transcripts.
 // One foreman conversation owns the item; each expert has one continuing session.
 type WorkItem struct {
-	Sandbox     *Sandbox                 `json:"sandbox,omitempty"`
-	ID          string                   `json:"id"`
-	Title       string                   `json:"title"`
-	Description string                   `json:"description"`
-	Repository  Repository               `json:"repository"`
-	Status      string                   `json:"status"`
-	Caller      Attribution              `json:"caller"`
-	Foreman     Foreman                  `json:"foreman"`
-	Experts     map[string]ExpertSession `json:"experts"`
-	Completion  *Completion              `json:"completion,omitempty"`
-	Summary     string                   `json:"summary,omitempty"`
+	// CancellationRequested records durable operator intent before cleanup settles.
+	CancellationRequested bool                     `json:"cancellation_requested,omitempty"`
+	Sandbox               *Sandbox                 `json:"sandbox,omitempty"`
+	ID                    string                   `json:"id"`
+	Title                 string                   `json:"title"`
+	Description           string                   `json:"description"`
+	Repository            Repository               `json:"repository"`
+	Status                string                   `json:"status"`
+	Caller                Attribution              `json:"caller"`
+	Foreman               Foreman                  `json:"foreman"`
+	Experts               map[string]ExpertSession `json:"experts"`
+	Completion            *Completion              `json:"completion,omitempty"`
+	Summary               string                   `json:"summary,omitempty"`
 }

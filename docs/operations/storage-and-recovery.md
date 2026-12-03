@@ -126,3 +126,29 @@ include task identity. Check these failures if agent execution continues after
 the workflow closes. Provider availability and external messages arriving after
 the sweep can prevent all execution from stopping. **Terminate** closes a workflow
 without running cancellation cleanup. Normal work-item completion is unchanged.
+
+
+## Operator workspace recovery
+
+The web API adds no transcript database or process-local conversation registry.
+Provider session discovery restores foreman conversations after Briquettes restarts;
+retained work-item records restore expert relationships. Each system’s retention
+still applies independently. An expired work item can make its expert scope
+unavailable even when the provider retains the session.
+
+The browser stores composer drafts locally by conversation ID. Drafts remain on
+that browser/device; no draft synchronization is provided. An accepted send clears
+its draft. Failed or uncertain sends retain it and instruct the operator to check
+canonical history before another submission. Live reconnects re-read state and
+re-subscribe rather than repeating messages.
+
+`POST /api/work-items/{id}/cancel` durably updates the owning workflow with
+`cancellation_requested` before acknowledging. The workflow itself drives the
+existing cleanup/cancellation result; browser/API-process loss cannot discard that
+intent. Every client reads the same flag. Acknowledgment can precede cleanup.
+History and conversations are retained, not terminated or deleted.
+
+Conversation-role associations are also published in Temporal visibility memo.
+They are routing hints, rechecked against the matched workflow state, and expire
+with that workflow. Work-item-scoped links validate membership directly and do not
+need the association memo to read older retained items.

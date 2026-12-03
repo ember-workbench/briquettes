@@ -46,18 +46,24 @@ type Service interface {
 	GetWorkItem(context.Context, string) (workitems.WorkItem, error)
 }
 
-type handlers struct{ service Service }
+type handlers struct {
+	service Service
+	options Options
+}
 
 // New builds the REST and health handler with OpenAPI validation,
 // bounded request bodies, and per-request logging correlation. It does not start
 // a listener or own the lifetime of service.
-func New(service Service, mcpHandler http.Handler) (http.Handler, error) {
+func New(service Service, mcpHandler http.Handler, options ...Options) (http.Handler, error) {
 	spec, err := briquettesapi.GetSpec()
 	if err != nil {
 		return nil, err
 	}
 	spec.Servers = nil
 	h := &handlers{service: service}
+	if len(options) > 0 {
+		h.options = options[0]
+	}
 	strict := briquettesapi.NewStrictHandlerWithOptions(h, nil, briquettesapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
 			writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, invalidRequestMessage)
@@ -72,6 +78,9 @@ func New(service Service, mcpHandler http.Handler) (http.Handler, error) {
 	}})(briquettesapi.Handler(strict))
 	mux := http.NewServeMux()
 	mux.Handle(apiPrefix, api)
+	if h.options.UI != nil {
+		mux.Handle("/", h.options.UI)
+	}
 	mux.Handle(mcpPath, mcpHandler)
 	mux.HandleFunc(http.MethodGet+" "+healthPath, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

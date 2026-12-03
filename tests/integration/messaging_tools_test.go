@@ -96,7 +96,17 @@ func (a *toolAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) 
 	if a.tasks[r.Tenant] == nil {
 		a.tasks[r.Tenant] = map[a2a.TaskID]*a2a.Task{}
 	}
-	task := &a2a.Task{ID: a2a.TaskID(fmt.Sprintf("task-%d", len(a.tasks[r.Tenant])+1)), ContextID: sessionID, Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}
+	task := &a2a.Task{ID: a2a.TaskID(fmt.Sprintf("task-%d", len(a.tasks[r.Tenant])+1)), ContextID: sessionID, Status: a2a.TaskStatus{State: a2a.TaskStateWorking}, History: []*a2a.Message{r.Message}}
+	if r.Message.TaskID != "" {
+		existing := a.tasks[r.Tenant][r.Message.TaskID]
+		if existing == nil || existing.ContextID != sessionID || existing.Status.State.Terminal() {
+			return nil, a2a.ErrInvalidParams
+		}
+		copy := *existing
+		copy.History = append(append([]*a2a.Message{}, existing.History...), r.Message)
+		copy.Status = a2a.TaskStatus{State: a2a.TaskStateWorking}
+		task = &copy
+	}
 	a.tasks[r.Tenant][task.ID] = task
 	if a.accepted == nil {
 		a.accepted = make(map[string]a2a.TaskID)
@@ -287,7 +297,7 @@ func (a *toolAgent) ListTasks(_ context.Context, r *a2a.ListTasksRequest) (*a2a.
 	defer a.mu.Unlock()
 	tasks := []*a2a.Task{}
 	for _, task := range a.tasks[r.Tenant] {
-		if task.ContextID == r.ContextID {
+		if task.ContextID == r.ContextID && (r.Status == "" || r.Status == task.Status.State) {
 			copy := *task
 			tasks = append(tasks, &copy)
 		}
@@ -352,4 +362,17 @@ func TestTemporalCancellationStopsForemanAndExpertRequests(t *testing.T) {
 		}
 	}
 	require.Equal(t, 3, count)
+}
+
+func (a *toolAgent) ListSessions(_ context.Context, r *apiv1.ListSessionsRequest) (*apiv1.ListSessionsResponse, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := &apiv1.ListSessionsResponse{}
+	for id, agent := range a.sessions {
+		if agent.Namespace == r.Agent.Namespace && agent.Name == r.Agent.Name {
+			out.Sessions = append(out.Sessions, &apiv1.Session{Id: id, Agent: &apiv1.AgentProvenance{Ref: agent}})
+		}
+	}
+	slices.SortFunc(out.Sessions, func(a, b *apiv1.Session) int { return strings.Compare(a.Id, b.Id) })
+	return out, nil
 }

@@ -4,3 +4,6 @@
 bin/
 output/
 charts/briquettes/files/skill-bindings.json
+web/node_modules/
+web/dist/
+web/test-results/

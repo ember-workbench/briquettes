@@ -2,6 +2,7 @@ package kagent
 
 import (
 	"context"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -20,6 +21,8 @@ import (
 )
 
 type wireAgent struct {
+	readTask func(*a2a.GetTaskRequest) (*a2a.Task, error)
+	observe  func(context.Context, *a2a.SubscribeToTaskRequest) iter.Seq2[a2a.Event, error]
 	a2asrv.RequestHandler
 	apiv1.UnimplementedSessionServiceServer
 	list   func(*a2a.ListTasksRequest) (*a2a.ListTasksResponse, error)
@@ -33,6 +36,9 @@ func (s *wireAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) 
 	return s.send(ctx, r)
 }
 func (s *wireAgent) GetTask(_ context.Context, r *a2a.GetTaskRequest) (*a2a.Task, error) {
+	if s.readTask != nil {
+		return s.readTask(r)
+	}
 	if s.get != nil {
 		s.get(r)
 	}
@@ -374,4 +380,11 @@ func TestCancelRequestsSlowTasksDoNotBlockHealthyTasks(t *testing.T) {
 	default:
 		t.Fatal("healthy task was never canceled")
 	}
+}
+
+func (s *wireAgent) SubscribeToTask(ctx context.Context, r *a2a.SubscribeToTaskRequest) iter.Seq2[a2a.Event, error] {
+	if s.observe != nil {
+		return s.observe(ctx, r)
+	}
+	return func(yield func(a2a.Event, error) bool) { yield(nil, a2a.ErrUnsupportedOperation) }
 }

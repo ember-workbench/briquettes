@@ -20,6 +20,7 @@ const (
 	expertResponseQuery         = "expert_response"
 	messageExpertUpdate         = "send_expert_message"
 	completeWorkItemUpdate      = "complete_work_item"
+	requestCancellationUpdate   = "request_cancellation"
 	invalidRequestType          = "InvalidRequest"
 	createExpertSessionActivity = "CreateExpertSession"
 	sendActivity                = "Send"
@@ -52,6 +53,9 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		item.Experts = map[string]workitems.ExpertSession{}
 	}
 	if err := workflow.SetQueryHandler(ctx, stateQuery, func() (workitems.WorkItem, error) { return item, nil }); err != nil {
+		return item, err
+	}
+	if err := publishConversations(ctx, item); err != nil {
 		return item, err
 	}
 	requests := make(map[string]*expertRequest)
@@ -88,7 +92,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		if err := workitems.ValidateOwner(item.Foreman, caller); err != nil {
 			return experts.MessageResponse{}, invalid(err.Error())
 		}
-		if item.Status != workitems.StatusOpen {
+		if item.Status != workitems.StatusOpen || item.CancellationRequested {
 			return experts.MessageResponse{}, invalid("work item is not open")
 		}
 		if !workitems.ValidID(responseID) || requests[responseID] != nil {
@@ -127,6 +131,15 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	}); err != nil {
 		return item, err
 	}
+	if err := workflow.SetUpdateHandler(ctx, requestCancellationUpdate, func(_ workflow.Context) (workitems.WorkItem, error) {
+		if item.Status != workitems.StatusOpen {
+			return item, invalid("work item is not open")
+		}
+		item.CancellationRequested = true
+		return item, nil
+	}); err != nil {
+		return item, err
+	}
 	if err := workflow.SetUpdateHandler(ctx, completeWorkItemUpdate, func(_ workflow.Context, r workitems.CompleteRequest, caller workitems.Attribution) (workitems.WorkItem, error) {
 		if err := workitems.ValidateSummary(r.Summary); err != nil {
 			return item, invalid(err.Error())
@@ -140,7 +153,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 			}
 			return item, nil
 		}
-		if item.Status != workitems.StatusOpen {
+		if item.Status != workitems.StatusOpen || item.CancellationRequested {
 			return item, invalid("work item is not open")
 		}
 		item.Completion = &workitems.Completion{Summary: r.Summary, Caller: caller}
@@ -155,9 +168,13 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	}); err != nil {
 		return item, err
 	}
-	if err := workflow.Await(ctx, func() bool {
-		return item.Status == workitems.StatusCompleted && workflow.AllHandlersFinished(ctx) && !sandboxState.Running && noticesStopped && activeRequests == 0
-	}); err != nil {
+	err = workflow.Await(ctx, func() bool {
+		return workflow.AllHandlersFinished(ctx) && (item.CancellationRequested || item.Status == workitems.StatusCompleted && !sandboxState.Running && noticesStopped && activeRequests == 0)
+	})
+	if err == nil && item.CancellationRequested {
+		err = temporal.NewCanceledError()
+	}
+	if err != nil {
 		if temporal.IsCanceledError(err) {
 			item.Status = workitems.StatusCanceled
 			cancelOperations()

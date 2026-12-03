@@ -23,11 +23,12 @@ const (
 
 	// Lifecycle mutations execute inline; guest output records can reach 10 MiB
 	// before tool pagination. Keep these budgets separate from A2A limits.
-	sandboxAPITimeout       = 2 * time.Minute
-	sandboxWireMessageLimit = 16 << 20
-	requestTimeout          = 15 * time.Second
-	responseLimit           = 1024 * 1024
-	taskHistoryLength       = 1
+	sandboxAPITimeout            = 2 * time.Minute
+	sandboxWireMessageLimit      = 16 << 20
+	requestTimeout               = 15 * time.Second
+	responseLimit                = 1024 * 1024
+	conversationWireMessageLimit = 16 << 20
+	taskHistoryLength            = 1
 )
 
 // SendRequest sends a foreman-supplied message. MessageID correlates the dispatch
@@ -68,7 +69,7 @@ type Client struct {
 // New constructs a client for a kagent gateway base URL.
 // The returned client is owned by the caller, which must call Close.
 func New(base string) (*Client, error) {
-	gateway, err := client.NewGateway(base, client.WithGRPCTimeout(requestTimeout), client.WithGRPCMaxMessageSize(responseLimit))
+	gateway, err := client.NewGateway(base, client.WithGRPCTimeout(requestTimeout), client.WithGRPCMaxMessageSize(conversationWireMessageLimit))
 	if err != nil {
 		return nil, err
 	}

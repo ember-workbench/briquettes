@@ -26,6 +26,38 @@ continue in the same session. Non-PR workflows follow their stated delivery and
 completion criteria. Separate publication approval is unnecessary within the
 assignment; explicit user restrictions apply, and merging belongs to the user.
 
+## Operator workspace and client boundary
+
+`web/` is a React/TypeScript application built by Vite. Briquettes serves its built
+assets and known application deep links at the same origin as `/api`. Vite’s
+local development proxy preserves that API boundary. The production container
+has no Node runtime and builds the frontend in a separate stage.
+
+The conversation service in `internal/conversations` owns operator validation and
+conversation scope. HTTP translates generated OpenAPI wire types to domain
+records. The kagent conversation provider owns native Session API and A2A
+conversion: session creation/discovery, SendMessage, ListTasks, GetTask, and
+SubscribeToTask. The React app has no kagent client, provider credentials, or
+Temporal dependency. Other native/mobile clients can consume the same API.
+
+Configured foreman provenance scopes foreman conversations, including those
+without work items. Expert history is readable only through a recorded retained
+work-item association; operator messages remain foreman-only. This scope check
+is not user authentication. Foreman bindings are explicit configuration; expert
+bindings remain frozen when work is created.
+
+Provider task history remains authoritative. Briquettes normalizes user/agent roles,
+message states, visible text, artifacts, and tool activity while omitting thought
+parts. Bounded canonical reads reconcile subscription changes. Disconnecting a
+subscription stops observation, not agent execution. Browser state keeps drafts,
+filters, and cached reads; it is not an application store.
+
+Role swim lanes visualize parallel requests in foreman/spec/implement/review
+conversations, without adding stage ordering to the work-item model. Work
+cancellation records durable intent in the workflow, then uses its existing
+provider cleanup and cancellation result. External Temporal Cancel remains
+supported. API acknowledgment and settled cleanup remain distinct.
+
 ## Ownership and tools
 
 One HTTP process hosts native MCP, generated read-only REST routes, and a
@@ -161,3 +193,13 @@ small Bash command template is passed as command text on each process start;
 it merges stderr and attempts process-group cleanup on return. Native guest
 timeouts and signals own process execution. No executable or instruction file is
 uploaded, and preparation only creates the sandbox and clones the repository.
+
+
+Operator messages map one-to-one to native tasks inside the adapter; the public
+API stays conversation/message based. Briquettes resolves plain replies and typed
+question answers to the pending native execution. Lightweight conversation-role
+memo in Temporal visibility supports discovery, and an optional owning-work-item
+hint provides direct membership validation without querying unrelated workflows.
+Latest history windows use metadata scans/refresh cursors because the pinned
+provider’s pages are ascending; bounded content excerpts and independent active
+message discovery keep long conversations usable.

@@ -133,3 +133,44 @@ No live model/harness acceptance run was performed for this change.
 References: [Codex MCP configuration](https://developers.openai.com/codex/mcp/);
 pinned kagent `harness/codex/internal/adapter/adapter.go` and
 `core/internal/translator/codex/mcp.go` at a08cde76ad64.
+
+
+## Web workspace verification
+
+Use Node.js 24.23.0 (the CI/container version) or a supported newer runtime:
+
+```sh
+npm --prefix web ci
+npm --prefix web run generate
+npm --prefix web run typecheck
+npm --prefix web test -- --run
+npm --prefix web run build
+```
+
+`generate` derives frontend transport types from the same OpenAPI contract as the
+Go generator. Commit both generated outputs with contract edits; CI checks their
+reproducibility. Frontend tests substitute network I/O and cover expert navigation,
+read-only expert transcripts, draft retention after uncertain sends, stream
+reconciliation/reconnection, work-lane navigation, cancellation confirmation, and
+structural accessibility through axe. Automated DOM checks do not establish visual
+contrast, screen-reader behavior, or real mobile-browser layout.
+
+The Go integration journey composes production HTTP handlers, conversation
+services, official local A2A/session protocol fixtures, native MCP, and the
+Temporal in-memory environment. It exercises creation/discovery, message history,
+recorded expert linkage, foreman-only control, automatic same-message continuation, and durable cancellation intent/cleanup. Separate protocol/transport tests check native subscriptions and
+release of subscriptions after HTTP disconnect. No live model calls are made.
+
+For manual acceptance, run the frontend against a separately authorized deployed
+Briquettes and verify desktop/narrow layouts, keyboard focus and drawer return,
+long code/table overflow, conversation start/send, expert inspection, input-required
+continuation, stream recovery, and cancellation followed by retained state. Do not
+confuse fixture checks with deployed model/provider acceptance.
+
+The local regression suite also covers ascending provider pages with more than
+one window, large message excerpts, pending messages outside the window, typed
+native question correlation, interleaved message/artifact timelines, dialog focus
+return, context dismissal on navigation, cancellation intent after revisiting a
+view, and idle HTTP/2 heartbeats. The HTTP/2 regression uses one real 15-second
+idle interval against a local TLS fixture. No browser rendering or live-service
+acceptance is implied by those checks.

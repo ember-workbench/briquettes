@@ -1,17 +1,18 @@
 # Briquettes
 
 Briquettes is an Agentic Software Factory. Start a conversation with its
-foreman in kagent. The foreman creates a work item, messages the available
+foreman in Briquettes’s web workspace (or in kagent). The foreman creates a work item, messages the available
 experts, retrieves their responses, and explicitly completes the item when the
 goal is met.
 
-One process hosts native MCP at `/mcp`, read-only work-item REST routes, and a
+One process hosts the React workspace, native MCP at `/mcp`, conversation/work-item REST APIs, and a
 Temporal worker. Temporal retains work-item state and conversation/task
 references; kagent retains execution state, answers, and transcripts.
 
 ## Requirements
 
 - The Go version pinned in [go.mod](go.mod).
+- Node.js 24.23.0 and npm for frontend development/builds (not required in the release image).
 - A Temporal service with the configured namespace.
 - A kagent gateway compatible with the pinned client.
 - Dedicated agents with the identities and tool allowlists described below.
@@ -60,6 +61,51 @@ application and persistent development Temporal. Configure a reachable kagent
 gateway and a Briquettes origin that kagent can reach. Use HTTPS for the webhook
 origin. For development, set kagent's `config.push.allowHttp` for HTTP or
 `config.push.allowPrivateNetworks` for private addresses.
+
+## Web workspace
+
+Build the frontend, start Briquettes as above, then open `http://localhost:8000`:
+
+```sh
+npm --prefix web ci
+npm --prefix web run build
+```
+
+For frontend development, keep Briquettes running and use Vite’s development server:
+
+```sh
+npm --prefix web run dev
+# Optional, when Briquettes uses another origin:
+BRIQUETTES_API_ORIGIN=http://127.0.0.1:9000 npm --prefix web run dev
+```
+
+The development server proxies `/api` to Briquettes (port 8000 by default). Release
+images build and serve the frontend themselves. Fonts are bundled locally.
+Configure `foreman.namespace` and `foreman.name` in `config/briquettes.yaml`; the Helm
+chart binds these to its foreman automatically.
+
+Select New conversation to open the workspace and describe your goal. The first
+send creates a foreman conversation with a short title derived from your request;
+there is no naming dialog. Inspect the connected spec, implementation, and review
+conversations as the foreman delegates. Work
+items link to role swim lanes and cancellation. Expert transcripts are read-only;
+direct the team through the foreman. No work item is created merely by opening a
+conversation. Work states, transcripts, tool activity, and request states come
+from Briquettes/provider records; the UI contains no sample work.
+
+The UI supports narrow screens, keyboard navigation, focus-managed dialogs,
+reduced motion, and safe Markdown/code rendering. Browser drafts remain on the
+same device. A dropped connection preserves drafts and recovers history before
+re-subscribing; it never automatically repeats an uncertain send.
+
+The [OpenAPI contract](api/openapi.yaml) is independent of React. Other clients
+can create/read conversations, send/continue messages, read messages and their responses, subscribe to
+standard SSE notifications, and cancel work using Briquettes’s API. Provider access
+stays inside Briquettes. OpenAI-compatible chat adapters such as an OpenWebUI bridge
+are separate integrations, not supplied by these endpoints.
+
+Authentication enforcement remains deferred for these APIs, as for the existing
+REST surface. Deploy behind your existing trusted access boundary.
 
 ## Agent contract
 
@@ -130,7 +176,7 @@ The collection returns all retained items without public filters or pagination.
 Exact reads work after creation; collection visibility is eventually consistent.
 Detail includes ticket/repository fields, owning foreman, expert sessions with
 their task references, attribution, and completion. It does not copy transcripts
-or expert statuses from kagent. There is no REST creation endpoint. `GET
+or expert statuses from kagent. There is no REST work-item creation endpoint; creating a conversation is separate. `GET
 /healthz` checks the HTTP listener.
 
 ## Build and development

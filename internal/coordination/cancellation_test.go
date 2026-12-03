@@ -156,3 +156,24 @@ func assertCanceledItem(t *testing.T, env *testsuite.TestWorkflowEnvironment) {
 	require.Equal(t, "canceled", item.Status)
 	require.Nil(t, item.Completion)
 }
+
+func TestCancellationIntentIsRetainedAndRunsExistingCleanup(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	var update updateResult
+	cleaned := false
+	env.RegisterActivityWithOptions(func(context.Context, string, string) error { cleaned = true; return nil }, activity.RegisterOptions{Name: "CancelRequests"})
+	env.RegisterDelayedCallback(func() { env.UpdateWorkflow("request_cancellation", "cancel-1", &update) }, time.Second)
+	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem()})
+	require.NoError(t, update.err)
+	require.NoError(t, update.rejected)
+	require.True(t, update.value.(workitems.WorkItem).CancellationRequested)
+	require.True(t, temporal.IsCanceledError(env.GetWorkflowError()))
+	require.True(t, cleaned)
+	value, err := env.QueryWorkflow("work_item")
+	require.NoError(t, err)
+	var retained workitems.WorkItem
+	require.NoError(t, value.Get(&retained))
+	require.True(t, retained.CancellationRequested)
+	require.Equal(t, "canceled", retained.Status)
+}

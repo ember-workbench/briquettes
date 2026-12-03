@@ -101,3 +101,34 @@ func (s *Service) CompleteWorkItem(ctx context.Context, r workitems.CompleteRequ
 	}
 	return item, nil
 }
+
+// CancelWorkItem requests graceful cancellation of an open item's workflow.
+// Acceptance does not establish that provider cleanup has finished. Canceled
+// items are idempotent; completed items reject cancellation and retain history.
+func (s *Service) CancelWorkItem(ctx context.Context, id string) error {
+	item, err := s.GetWorkItem(ctx, id)
+	if err != nil {
+		return err
+	}
+	switch item.Status {
+	case workitems.StatusCanceled:
+		return nil
+	case workitems.StatusOpen:
+	default:
+		return workitems.ErrInvalid
+	}
+	if item.CancellationRequested {
+		return nil
+	}
+	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(id), UpdateName: requestCancellationUpdate, WaitForStage: client.WorkflowUpdateStageCompleted})
+	if err != nil {
+		return publicError(ctx, err)
+	}
+	if err := handle.Get(ctx, &item); err != nil {
+		return publicError(ctx, err)
+	}
+	if !item.CancellationRequested {
+		return workitems.ErrUnavailable
+	}
+	return nil
+}

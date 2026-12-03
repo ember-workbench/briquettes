@@ -1,0 +1,56 @@
+// Package webui serves the built operator application without owning API routes.
+package webui
+
+import (
+	"io/fs"
+	"net/http"
+	"path"
+	"strings"
+)
+
+const (
+	// DefaultDirectory is the production frontend asset directory relative to Briquettes.
+	DefaultDirectory = "web/dist"
+	shellName        = "index.html"
+	assetPrefix      = "/assets/"
+	assetCachePolicy = "public, max-age=31536000, immutable"
+	shellCachePolicy = "no-cache"
+)
+
+// New serves built assets and recognized application deep links from files.
+// Missing assets and non-UI paths return 404; no directory listings are exposed.
+// The caller retains ownership of files and the surrounding API routing.
+func New(files fs.FS) http.Handler {
+	assets := http.FileServerFS(files)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		cleaned := path.Clean(r.URL.Path)
+		if strings.HasPrefix(cleaned, assetPrefix) {
+			info, err := fs.Stat(files, strings.TrimPrefix(cleaned, "/"))
+			if err != nil || info.IsDir() {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Cache-Control", assetCachePolicy)
+			assets.ServeHTTP(w, r)
+			return
+		}
+		if cleaned != "/" && cleaned != "/conversations" && cleaned != "/work" && !strings.HasPrefix(cleaned, "/conversations/") && !strings.HasPrefix(cleaned, "/work/") {
+			http.NotFound(w, r)
+			return
+		}
+		body, err := fs.ReadFile(files, shellName)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", shellCachePolicy)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(body)
+		}
+	})
+}

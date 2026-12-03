@@ -7,7 +7,10 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
-const exampleConfig = `repositories:
+const exampleConfig = `foreman:
+  namespace: briquettes
+  name: foreman
+repositories:
   demo:
     url: https://github.com/example/demo.git
 experts:
@@ -137,6 +140,15 @@ func TestLoadRejectsRetiredExpertRoles(t *testing.T) {
 		source := exampleConfig + "  " + role + ":\n    namespace: briquettes\n    name: " + role + "\n"
 		if _, err := Load(strings.NewReader(source)); err == nil {
 			t.Fatalf("retired expert %s accepted", role)
+		}
+	}
+}
+
+func TestLoadValidatesForemanBinding(t *testing.T) {
+	for _, binding := range []string{"", "foreman:\n  namespace: Bad\n  name: foreman\n"} {
+		source := strings.Replace(exampleConfig, "foreman:\n  namespace: briquettes\n  name: foreman\n", binding, 1)
+		if _, err := Load(strings.NewReader(source)); err == nil {
+			t.Fatal("invalid foreman accepted")
 		}
 	}
 }

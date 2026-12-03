@@ -4,6 +4,128 @@ info:
   version: 1.0.0
   description: Agentic Software Factory
 paths:
+  /api/conversations:
+    get:
+      operationId: listConversations
+      parameters:
+        - {$ref: '#/components/parameters/PageToken'}
+      responses:
+        '200':
+          description: One bounded window of the latest foreman conversations, including those without work items.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationCollection'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: createConversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [request_id, name]
+              properties:
+                request_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
+                name: {type: string, maxLength: 16384}
+      responses:
+        '201':
+          description: Foreman conversation created; equal request IDs and names recover the same session.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Conversation'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/conversations/{id}:
+    get:
+      operationId: getConversation
+      parameters:
+        - {$ref: '#/components/parameters/WorkItemHint'}
+        - {$ref: '#/components/parameters/ConversationID'}
+        - {$ref: '#/components/parameters/PageToken'}
+      responses:
+        '200':
+          description: Scoped conversation and a recent window of submitted messages and their responses. Each message includes at most 100 recent transcript entries. Thought content is omitted.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationDetail'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/conversations/{id}/messages:
+    post:
+      operationId: sendConversationMessage
+      parameters:
+        - {$ref: '#/components/parameters/WorkItemHint'}
+        - {$ref: '#/components/parameters/ConversationID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConversationInput'}
+      responses:
+        '202':
+          description: Accepted for execution, not completed. Never automatically retry uncertain sends.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationMessage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/conversations/{id}/messages/{messageId}:
+    get:
+      operationId: getConversationMessage
+      description: Read one scoped message and its response history independently of conversation pagination.
+      parameters:
+        - {$ref: '#/components/parameters/WorkItemHint'}
+        - {$ref: '#/components/parameters/ConversationID'}
+        - {name: messageId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}}
+      responses:
+        '200':
+          description: Canonical message state and visible response history.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationMessage'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/conversations/{id}/messages/{messageId}/events:
+    get:
+      operationId: observeConversationMessage
+      description: Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
+      parameters:
+        - {$ref: '#/components/parameters/WorkItemHint'}
+        - {$ref: '#/components/parameters/ConversationID'}
+        - {name: messageId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}}
+      responses:
+        '200':
+          description: SSE events named change, end, or stream-error. Change data has message_id and kind; end requires reconciliation.
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/work-items/{id}/cancel:
+    post:
+      operationId: cancelWorkItem
+      parameters:
+        - {$ref: '#/components/parameters/ConversationID'}
+      responses:
+        '202':
+          description: Cancellation requested. Read retained work-item state for confirmation. Provider cleanup may still be pending or fail.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [cancellation_requested]}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/work-items:
     get:
       operationId: findWorkItems
@@ -45,7 +167,107 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
 components:
+  parameters:
+    WorkItemHint:
+      name: work_item_id
+      in: query
+      description: Optional owning work-item ID for direct association validation.
+      schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
+    ConversationID:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
+    PageToken:
+      name: page_token
+      in: query
+      schema: {type: string, maxLength: 4096}
   schemas:
+    Conversation:
+      type: object
+      required: [id, name, role]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        role: {type: string}
+        work_item_id: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    ConversationCollection:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Conversation'}}
+        next_page_token: {type: string}
+        refresh_page_token: {type: string}
+    ConversationDetail:
+      allOf:
+        - {$ref: '#/components/schemas/Conversation'}
+        - type: object
+          required: [messages]
+          properties:
+            messages: {type: array, items: {$ref: '#/components/schemas/ConversationMessage'}}
+            next_page_token: {type: string}
+            refresh_page_token: {type: string}
+            active_messages: {type: array, items: {$ref: '#/components/schemas/ConversationMessage'}}
+            active_incomplete: {type: boolean}
+    ConversationMessage:
+      type: object
+      required: [id, conversation_id, status, entries]
+      properties:
+        id: {type: string}
+        conversation_id: {type: string}
+        status: {type: string, enum: [submitted, working, input_required, auth_required, completed, canceled, failed, rejected, unspecified]}
+        entries: {type: array, items: {$ref: '#/components/schemas/ConversationEntry'}}
+        content_truncated: {type: boolean}
+        content_error: {type: string}
+        input_unsupported: {type: boolean}
+        question: {$ref: '#/components/schemas/QuestionRequest'}
+        created_at: {type: string, format: date-time}
+    ConversationEntry:
+      type: object
+      required: [id, role, kind, text]
+      properties:
+        id: {type: string}
+        role: {type: string}
+        kind: {type: string}
+        text: {type: string}
+        created_at: {type: string, format: date-time}
+    QuestionRequest:
+      type: object
+      required: [id, questions]
+      properties:
+        id: {type: string}
+        questions:
+          type: array
+          items:
+            type: object
+            required: [text, choices, multiple]
+            properties:
+              text: {type: string}
+              choices: {type: array, items: {type: string}}
+              multiple: {type: boolean}
+    QuestionAnswer:
+      type: object
+      additionalProperties: false
+      required: [question_id, answers]
+      properties:
+        question_id: {type: string, minLength: 1, maxLength: 4096}
+        answers:
+          type: array
+          minItems: 1
+          maxItems: 32
+          items: {type: array, minItems: 1, items: {type: string, minLength: 1}}
+    ConversationInput:
+      type: object
+      additionalProperties: false
+      required: [request_id, text]
+      properties:
+        request_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
+        text: {type: string, minLength: 1, maxLength: 1048576}
+        in_reply_to: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
+        answer: {$ref: '#/components/schemas/QuestionAnswer'}
+
     Repository:
       type: object
       required: [name, url, base_branch]
@@ -105,6 +327,7 @@ components:
         description: {type: string}
         repository: {$ref: '#/components/schemas/Repository'}
         status: {type: string, enum: [open, completed, canceled]}
+        cancellation_requested: {type: boolean, description: Durable operator cancellation intent; cleanup may still be settling.}
         experts:
           type: object
           additionalProperties: {$ref: '#/components/schemas/ExpertSession'}

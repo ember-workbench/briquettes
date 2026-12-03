@@ -53,8 +53,9 @@ type RepositoryConfig struct {
 }
 
 // Config binds logical repository and agent names to deployment resources.
-// Experts selects each dedicated expert; the foreman starts in the user interface.
+// Foreman selects the operator-facing agent; Experts selects dedicated experts.
 type Config struct {
+	Foreman      AgentRef                    `yaml:"foreman"`
 	Repositories map[string]RepositoryConfig `yaml:"repositories"`
 	Experts      map[experts.Role]AgentRef   `yaml:"experts"`
 }
@@ -79,6 +80,9 @@ func Load(r io.Reader) (*Config, error) {
 	if err := d.Decode(new(any)); err != io.EOF {
 		return nil, fmt.Errorf("configuration must contain one document")
 	}
+	if !validAgent(cfg.Foreman) {
+		return nil, fmt.Errorf("valid foreman binding is required")
+	}
 	if len(cfg.Repositories) == 0 {
 		return nil, fmt.Errorf("repositories are required")
 	}
@@ -87,7 +91,10 @@ func Load(r io.Reader) (*Config, error) {
 			return nil, fmt.Errorf("valid %s expert binding is required", role)
 		}
 	}
-	for role := range cfg.Experts {
+	for role, binding := range cfg.Experts {
+		if binding == cfg.Foreman {
+			return nil, fmt.Errorf("foreman and expert %s require distinct agent bindings", role)
+		}
 		if !experts.ValidRole(role) {
 			return nil, fmt.Errorf("unknown expert role %q", role)
 		}

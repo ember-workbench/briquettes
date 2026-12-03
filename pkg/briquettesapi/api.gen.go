@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,21 +24,60 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ConversationMessageStatus.
+const (
+	ConversationMessageStatusAuthRequired  ConversationMessageStatus = "auth_required"
+	ConversationMessageStatusCanceled      ConversationMessageStatus = "canceled"
+	ConversationMessageStatusCompleted     ConversationMessageStatus = "completed"
+	ConversationMessageStatusFailed        ConversationMessageStatus = "failed"
+	ConversationMessageStatusInputRequired ConversationMessageStatus = "input_required"
+	ConversationMessageStatusRejected      ConversationMessageStatus = "rejected"
+	ConversationMessageStatusSubmitted     ConversationMessageStatus = "submitted"
+	ConversationMessageStatusUnspecified   ConversationMessageStatus = "unspecified"
+	ConversationMessageStatusWorking       ConversationMessageStatus = "working"
+)
+
+// Valid indicates whether the value is a known member of the ConversationMessageStatus enum.
+func (e ConversationMessageStatus) Valid() bool {
+	switch e {
+	case ConversationMessageStatusAuthRequired:
+		return true
+	case ConversationMessageStatusCanceled:
+		return true
+	case ConversationMessageStatusCompleted:
+		return true
+	case ConversationMessageStatusFailed:
+		return true
+	case ConversationMessageStatusInputRequired:
+		return true
+	case ConversationMessageStatusRejected:
+		return true
+	case ConversationMessageStatusSubmitted:
+		return true
+	case ConversationMessageStatusUnspecified:
+		return true
+	case ConversationMessageStatusWorking:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SandboxStatus.
 const (
-	Failed    SandboxStatus = "failed"
-	Preparing SandboxStatus = "preparing"
-	Ready     SandboxStatus = "ready"
+	SandboxStatusFailed    SandboxStatus = "failed"
+	SandboxStatusPreparing SandboxStatus = "preparing"
+	SandboxStatusReady     SandboxStatus = "ready"
 )
 
 // Valid indicates whether the value is a known member of the SandboxStatus enum.
 func (e SandboxStatus) Valid() bool {
 	switch e {
-	case Failed:
+	case SandboxStatusFailed:
 		return true
-	case Preparing:
+	case SandboxStatusPreparing:
 		return true
-	case Ready:
+	case SandboxStatusReady:
 		return true
 	default:
 		return false
@@ -46,19 +86,34 @@ func (e SandboxStatus) Valid() bool {
 
 // Defines values for WorkItemStatus.
 const (
-	Canceled  WorkItemStatus = "canceled"
-	Completed WorkItemStatus = "completed"
-	Open      WorkItemStatus = "open"
+	WorkItemStatusCanceled  WorkItemStatus = "canceled"
+	WorkItemStatusCompleted WorkItemStatus = "completed"
+	WorkItemStatusOpen      WorkItemStatus = "open"
 )
 
 // Valid indicates whether the value is a known member of the WorkItemStatus enum.
 func (e WorkItemStatus) Valid() bool {
 	switch e {
-	case Canceled:
+	case WorkItemStatusCanceled:
 		return true
-	case Completed:
+	case WorkItemStatusCompleted:
 		return true
-	case Open:
+	case WorkItemStatusOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CancelWorkItem202JSONResponseBodyStatus.
+const (
+	CancellationRequested CancelWorkItem202JSONResponseBodyStatus = "cancellation_requested"
+)
+
+// Valid indicates whether the value is a known member of the CancelWorkItem202JSONResponseBodyStatus enum.
+func (e CancelWorkItem202JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case CancellationRequested:
 		return true
 	default:
 		return false
@@ -79,6 +134,71 @@ type Completion struct {
 	Caller  Attribution `json:"caller"`
 	Summary string      `json:"summary"`
 }
+
+// Conversation defines model for Conversation.
+type Conversation struct {
+	CreatedAt  *time.Time `json:"created_at,omitempty"`
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Role       string     `json:"role"`
+	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
+	WorkItemID *string    `json:"work_item_id,omitempty"`
+}
+
+// ConversationCollection defines model for ConversationCollection.
+type ConversationCollection struct {
+	Items            []Conversation `json:"items"`
+	NextPageToken    *string        `json:"next_page_token,omitempty"`
+	RefreshPageToken *string        `json:"refresh_page_token,omitempty"`
+}
+
+// ConversationDetail defines model for ConversationDetail.
+type ConversationDetail struct {
+	ActiveIncomplete *bool                  `json:"active_incomplete,omitempty"`
+	ActiveMessages   *[]ConversationMessage `json:"active_messages,omitempty"`
+	CreatedAt        *time.Time             `json:"created_at,omitempty"`
+	ID               string                 `json:"id"`
+	Messages         []ConversationMessage  `json:"messages"`
+	Name             string                 `json:"name"`
+	NextPageToken    *string                `json:"next_page_token,omitempty"`
+	RefreshPageToken *string                `json:"refresh_page_token,omitempty"`
+	Role             string                 `json:"role"`
+	UpdatedAt        *time.Time             `json:"updated_at,omitempty"`
+	WorkItemID       *string                `json:"work_item_id,omitempty"`
+}
+
+// ConversationEntry defines model for ConversationEntry.
+type ConversationEntry struct {
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	ID        string     `json:"id"`
+	Kind      string     `json:"kind"`
+	Role      string     `json:"role"`
+	Text      string     `json:"text"`
+}
+
+// ConversationInput defines model for ConversationInput.
+type ConversationInput struct {
+	Answer    *QuestionAnswer `json:"answer,omitempty"`
+	InReplyTo *string         `json:"in_reply_to,omitempty"`
+	RequestID string          `json:"request_id"`
+	Text      string          `json:"text"`
+}
+
+// ConversationMessage defines model for ConversationMessage.
+type ConversationMessage struct {
+	ContentError     *string                   `json:"content_error,omitempty"`
+	ContentTruncated *bool                     `json:"content_truncated,omitempty"`
+	ConversationID   string                    `json:"conversation_id"`
+	CreatedAt        *time.Time                `json:"created_at,omitempty"`
+	Entries          []ConversationEntry       `json:"entries"`
+	ID               string                    `json:"id"`
+	InputUnsupported *bool                     `json:"input_unsupported,omitempty"`
+	Question         *QuestionRequest          `json:"question,omitempty"`
+	Status           ConversationMessageStatus `json:"status"`
+}
+
+// ConversationMessageStatus defines model for ConversationMessage.Status.
+type ConversationMessageStatus string
 
 // Error defines model for Error.
 type Error struct {
@@ -106,6 +226,22 @@ type Foreman struct {
 	SessionID string `json:"session_id"`
 }
 
+// QuestionAnswer defines model for QuestionAnswer.
+type QuestionAnswer struct {
+	Answers    [][]string `json:"answers"`
+	QuestionID string     `json:"question_id"`
+}
+
+// QuestionRequest defines model for QuestionRequest.
+type QuestionRequest struct {
+	ID        string `json:"id"`
+	Questions []struct {
+		Choices  []string `json:"choices"`
+		Multiple bool     `json:"multiple"`
+		Text     string   `json:"text"`
+	} `json:"questions"`
+}
+
 // Repository defines model for Repository.
 type Repository struct {
 	BaseBranch string `json:"base_branch"`
@@ -125,17 +261,20 @@ type SandboxStatus string
 
 // WorkItem defines model for WorkItem.
 type WorkItem struct {
-	Caller      Attribution              `json:"caller"`
-	Completion  *Completion              `json:"completion,omitempty"`
-	Description string                   `json:"description"`
-	Experts     map[string]ExpertSession `json:"experts"`
-	Foreman     Foreman                  `json:"foreman"`
-	ID          string                   `json:"id"`
-	Repository  Repository               `json:"repository"`
-	Sandbox     *Sandbox                 `json:"sandbox,omitempty"`
-	Status      WorkItemStatus           `json:"status"`
-	Summary     *string                  `json:"summary,omitempty"`
-	Title       string                   `json:"title"`
+	Caller Attribution `json:"caller"`
+
+	// CancellationRequested Durable operator cancellation intent; cleanup may still be settling.
+	CancellationRequested *bool                    `json:"cancellation_requested,omitempty"`
+	Completion            *Completion              `json:"completion,omitempty"`
+	Description           string                   `json:"description"`
+	Experts               map[string]ExpertSession `json:"experts"`
+	Foreman               Foreman                  `json:"foreman"`
+	ID                    string                   `json:"id"`
+	Repository            Repository               `json:"repository"`
+	Sandbox               *Sandbox                 `json:"sandbox,omitempty"`
+	Status                WorkItemStatus           `json:"status"`
+	Summary               *string                  `json:"summary,omitempty"`
+	Title                 string                   `json:"title"`
 }
 
 // WorkItemStatus defines model for WorkItem.Status.
@@ -146,6 +285,15 @@ type WorkItemCollection struct {
 	Items []WorkItem `json:"items"`
 }
 
+// ConversationID defines model for ConversationID.
+type ConversationID = string
+
+// PageToken defines model for PageToken.
+type PageToken = string
+
+// WorkItemHint defines model for WorkItemHint.
+type WorkItemHint = string
+
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
 
@@ -155,8 +303,53 @@ type NotFound = Error
 // Unavailable defines model for Unavailable.
 type Unavailable = Error
 
+// ListConversationsParams defines parameters for ListConversations.
+type ListConversationsParams struct {
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// CreateConversationJSONBody defines parameters for CreateConversation.
+type CreateConversationJSONBody struct {
+	Name      string `json:"name"`
+	RequestID string `json:"request_id"`
+}
+
+// GetConversationParams defines parameters for GetConversation.
+type GetConversationParams struct {
+	// WorkItemID Optional owning work-item ID for direct association validation.
+	WorkItemID *WorkItemHint `form:"work_item_id,omitempty" json:"work_item_id,omitempty"`
+	PageToken  *PageToken    `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// SendConversationMessageParams defines parameters for SendConversationMessage.
+type SendConversationMessageParams struct {
+	// WorkItemID Optional owning work-item ID for direct association validation.
+	WorkItemID *WorkItemHint `form:"work_item_id,omitempty" json:"work_item_id,omitempty"`
+}
+
+// GetConversationMessageParams defines parameters for GetConversationMessage.
+type GetConversationMessageParams struct {
+	// WorkItemID Optional owning work-item ID for direct association validation.
+	WorkItemID *WorkItemHint `form:"work_item_id,omitempty" json:"work_item_id,omitempty"`
+}
+
+// ObserveConversationMessageParams defines parameters for ObserveConversationMessage.
+type ObserveConversationMessageParams struct {
+	// WorkItemID Optional owning work-item ID for direct association validation.
+	WorkItemID *WorkItemHint `form:"work_item_id,omitempty" json:"work_item_id,omitempty"`
+}
+
+// CancelWorkItem202JSONResponseBodyStatus defines parameters for CancelWorkItem.
+type CancelWorkItem202JSONResponseBodyStatus string
+
 // ReceiveResponseJSONBody defines parameters for ReceiveResponse.
 type ReceiveResponseJSONBody map[string]interface{}
+
+// CreateConversationJSONRequestBody defines body for CreateConversation for application/json ContentType.
+type CreateConversationJSONRequestBody CreateConversationJSONBody
+
+// SendConversationMessageJSONRequestBody defines body for SendConversationMessage for application/json ContentType.
+type SendConversationMessageJSONRequestBody = ConversationInput
 
 // ReceiveResponseJSONRequestBody defines body for ReceiveResponse for application/json ContentType.
 type ReceiveResponseJSONRequestBody ReceiveResponseJSONBody
@@ -235,11 +428,46 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
+	// ListConversations performs a GET /api/conversations (the `ListConversations` operationId) request.
+	ListConversations(ctx context.Context, params *ListConversationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateConversationWithBody performs a POST /api/conversations (the `CreateConversation` operationId) request,
+	// with any type of body and a specified content type.
+	CreateConversationWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateConversation performs a POST /api/conversations (the `CreateConversation` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CreateConversation(ctx context.Context, body CreateConversationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetConversation performs a GET /api/conversations/{id} (the `GetConversation` operationId) request.
+	GetConversation(ctx context.Context, id ConversationID, params *GetConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SendConversationMessageWithBody performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
+	// with any type of body and a specified content type.
+	SendConversationMessageWithBody(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SendConversationMessage performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
+	// Takes a body of the `application/json` content type.
+	SendConversationMessage(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetConversationMessage performs a GET /api/conversations/{id}/messages/{messageId} (the `GetConversationMessage` operationId) request.
+	//
+	// Read one scoped message and its response history independently of conversation pagination.
+	GetConversationMessage(ctx context.Context, id ConversationID, messageID string, params *GetConversationMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ObserveConversationMessage performs a GET /api/conversations/{id}/messages/{messageId}/events (the `ObserveConversationMessage` operationId) request.
+	//
+	// Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
+	ObserveConversationMessage(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	FindWorkItems(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkItem performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
 	GetWorkItem(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CancelWorkItem performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
+	CancelWorkItem(ctx context.Context, id ConversationID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReceiveResponseWithBody performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
 	// with any type of body and a specified content type.
@@ -248,6 +476,118 @@ type ClientInterface interface {
 	// ReceiveResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request.
 	// Takes a body of the `application/json` content type.
 	ReceiveResponse(ctx context.Context, id string, requestID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// ListConversations performs a GET /api/conversations (the `ListConversations` operationId) request.
+func (c *Client) ListConversations(ctx context.Context, params *ListConversationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListConversationsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateConversationWithBody performs a POST /api/conversations (the `CreateConversation` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CreateConversationWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateConversationRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateConversation performs a POST /api/conversations (the `CreateConversation` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CreateConversation(ctx context.Context, body CreateConversationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateConversationRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetConversation performs a GET /api/conversations/{id} (the `GetConversation` operationId) request.
+func (c *Client) GetConversation(ctx context.Context, id ConversationID, params *GetConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetConversationRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SendConversationMessageWithBody performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) SendConversationMessageWithBody(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendConversationMessageRequestWithBody(c.Server, id, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// SendConversationMessage performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) SendConversationMessage(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSendConversationMessageRequest(c.Server, id, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetConversationMessage performs a GET /api/conversations/{id}/messages/{messageId} (the `GetConversationMessage` operationId) request.
+//
+// Read one scoped message and its response history independently of conversation pagination.
+func (c *Client) GetConversationMessage(ctx context.Context, id ConversationID, messageID string, params *GetConversationMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetConversationMessageRequest(c.Server, id, messageID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ObserveConversationMessage performs a GET /api/conversations/{id}/messages/{messageId}/events (the `ObserveConversationMessage` operationId) request.
+//
+// Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
+func (c *Client) ObserveConversationMessage(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewObserveConversationMessageRequest(c.Server, id, messageID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
@@ -266,6 +606,19 @@ func (c *Client) FindWorkItems(ctx context.Context, reqEditors ...RequestEditorF
 // GetWorkItem performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
 func (c *Client) GetWorkItem(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetWorkItemRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CancelWorkItem performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
+func (c *Client) CancelWorkItem(ctx context.Context, id ConversationID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelWorkItemRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -302,6 +655,383 @@ func (c *Client) ReceiveResponse(ctx context.Context, id string, requestID strin
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewListConversationsRequest constructs an http.Request for the ListConversations method
+func NewListConversationsRequest(server string, params *ListConversationsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/conversations")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateConversationRequest calls the generic CreateConversation builder with application/json body
+func NewCreateConversationRequest(server string, body CreateConversationJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateConversationRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateConversationRequestWithBody constructs an http.Request for the CreateConversation method, with any body, and a specified content type
+func NewCreateConversationRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/conversations")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetConversationRequest constructs an http.Request for the GetConversation method
+func NewGetConversationRequest(server string, id ConversationID, params *GetConversationParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/conversations/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.WorkItemID != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "work_item_id", *params.WorkItemID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSendConversationMessageRequest calls the generic SendConversationMessage builder with application/json body
+func NewSendConversationMessageRequest(server string, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSendConversationMessageRequestWithBody(server, id, params, "application/json", bodyReader)
+}
+
+// NewSendConversationMessageRequestWithBody constructs an http.Request for the SendConversationMessage method, with any body, and a specified content type
+func NewSendConversationMessageRequestWithBody(server string, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/conversations/%s/messages", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.WorkItemID != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "work_item_id", *params.WorkItemID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetConversationMessageRequest constructs an http.Request for the GetConversationMessage method
+func NewGetConversationMessageRequest(server string, id ConversationID, messageID string, params *GetConversationMessageParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "messageId", messageID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/conversations/%s/messages/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.WorkItemID != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "work_item_id", *params.WorkItemID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewObserveConversationMessageRequest constructs an http.Request for the ObserveConversationMessage method
+func NewObserveConversationMessageRequest(server string, id ConversationID, messageID string, params *ObserveConversationMessageParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "messageId", messageID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/conversations/%s/messages/%s/events", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.WorkItemID != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "work_item_id", *params.WorkItemID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
 }
 
 // NewFindWorkItemsRequest constructs an http.Request for the FindWorkItems method
@@ -358,6 +1088,40 @@ func NewGetWorkItemRequest(server string, id string) (*http.Request, error) {
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCancelWorkItemRequest constructs an http.Request for the CancelWorkItem method
+func NewCancelWorkItemRequest(server string, id ConversationID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/work-items/%s/cancel", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -463,6 +1227,50 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// ListConversationsWithResponse performs a GET /api/conversations (the `ListConversations` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListConversationsWithResponse(ctx context.Context, params *ListConversationsParams, reqEditors ...RequestEditorFn) (*ListConversationsResponse, error)
+
+	// CreateConversationWithBodyWithResponse performs a POST /api/conversations (the `CreateConversation` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateConversationWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateConversationResponse, error)
+
+	// CreateConversationWithResponse performs a POST /api/conversations (the `CreateConversation` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CreateConversationWithResponse(ctx context.Context, body CreateConversationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateConversationResponse, error)
+
+	// GetConversationWithResponse performs a GET /api/conversations/{id} (the `GetConversation` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetConversationWithResponse(ctx context.Context, id ConversationID, params *GetConversationParams, reqEditors ...RequestEditorFn) (*GetConversationResponse, error)
+
+	// SendConversationMessageWithBodyWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	SendConversationMessageWithBodyWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error)
+
+	// SendConversationMessageWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	SendConversationMessageWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error)
+
+	// GetConversationMessageWithResponse performs a GET /api/conversations/{id}/messages/{messageId} (the `GetConversationMessage` operationId) request.
+	//
+	// Read one scoped message and its response history independently of conversation pagination.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetConversationMessageWithResponse(ctx context.Context, id ConversationID, messageID string, params *GetConversationMessageParams, reqEditors ...RequestEditorFn) (*GetConversationMessageResponse, error)
+
+	// ObserveConversationMessageWithResponse performs a GET /api/conversations/{id}/messages/{messageId}/events (the `ObserveConversationMessage` operationId) request.
+	//
+	// Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ObserveConversationMessageWithResponse(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*ObserveConversationMessageResponse, error)
+
 	// FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -473,6 +1281,11 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetWorkItemWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetWorkItemResponse, error)
 
+	// CancelWorkItemWithResponse performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CancelWorkItemWithResponse(ctx context.Context, id ConversationID, reqEditors ...RequestEditorFn) (*CancelWorkItemResponse, error)
+
 	// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
 	// with any type of body and a specified content type.
 	//
@@ -482,6 +1295,357 @@ type ClientWithResponsesInterface interface {
 	// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	ReceiveResponseWithResponse(ctx context.Context, id string, requestID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
+}
+
+type ListConversationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConversationCollection
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListConversationsResponse) GetJSON200() *ConversationCollection {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListConversationsResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListConversationsResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListConversationsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListConversationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListConversationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListConversationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateConversationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Conversation
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateConversationResponse) GetJSON201() *Conversation {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateConversationResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateConversationResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateConversationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateConversationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateConversationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateConversationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetConversationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConversationDetail
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetConversationResponse) GetJSON200() *ConversationDetail {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetConversationResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetConversationResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetConversationResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetConversationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetConversationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetConversationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetConversationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type SendConversationMessageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *ConversationMessage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r SendConversationMessageResponse) GetJSON202() *ConversationMessage {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r SendConversationMessageResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r SendConversationMessageResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r SendConversationMessageResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r SendConversationMessageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r SendConversationMessageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SendConversationMessageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r SendConversationMessageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetConversationMessageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConversationMessage
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetConversationMessageResponse) GetJSON200() *ConversationMessage {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetConversationMessageResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetConversationMessageResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetConversationMessageResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetConversationMessageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetConversationMessageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetConversationMessageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetConversationMessageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ObserveConversationMessageResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ObserveConversationMessageResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ObserveConversationMessageResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ObserveConversationMessageResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ObserveConversationMessageResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ObserveConversationMessageResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ObserveConversationMessageResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ObserveConversationMessageResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 type FindWorkItemsResponse struct {
@@ -594,6 +1758,72 @@ func (r GetWorkItemResponse) ContentType() string {
 	return ""
 }
 
+type CancelWorkItemResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *struct {
+		Status CancelWorkItem202JSONResponseBodyStatus `json:"status"`
+	}
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r CancelWorkItemResponse) GetJSON202() *struct {
+	Status CancelWorkItem202JSONResponseBodyStatus `json:"status"`
+} {
+	return r.JSON202
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CancelWorkItemResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CancelWorkItemResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CancelWorkItemResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CancelWorkItemResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CancelWorkItemResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CancelWorkItemResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CancelWorkItemResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ReceiveResponseResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -649,6 +1879,98 @@ func (r ReceiveResponseResponse) ContentType() string {
 	return ""
 }
 
+// ListConversationsWithResponse performs a GET /api/conversations (the `ListConversations` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListConversationsWithResponse(ctx context.Context, params *ListConversationsParams, reqEditors ...RequestEditorFn) (*ListConversationsResponse, error) {
+	rsp, err := c.ListConversations(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListConversationsResponse(rsp)
+}
+
+// CreateConversationWithBodyWithResponse performs a POST /api/conversations (the `CreateConversation` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateConversationWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateConversationResponse, error) {
+	rsp, err := c.CreateConversationWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateConversationResponse(rsp)
+}
+
+// CreateConversationWithResponse performs a POST /api/conversations (the `CreateConversation` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateConversationWithResponse(ctx context.Context, body CreateConversationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateConversationResponse, error) {
+	rsp, err := c.CreateConversation(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateConversationResponse(rsp)
+}
+
+// GetConversationWithResponse performs a GET /api/conversations/{id} (the `GetConversation` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetConversationWithResponse(ctx context.Context, id ConversationID, params *GetConversationParams, reqEditors ...RequestEditorFn) (*GetConversationResponse, error) {
+	rsp, err := c.GetConversation(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetConversationResponse(rsp)
+}
+
+// SendConversationMessageWithBodyWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SendConversationMessageWithBodyWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error) {
+	rsp, err := c.SendConversationMessageWithBody(ctx, id, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSendConversationMessageResponse(rsp)
+}
+
+// SendConversationMessageWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) SendConversationMessageWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error) {
+	rsp, err := c.SendConversationMessage(ctx, id, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSendConversationMessageResponse(rsp)
+}
+
+// GetConversationMessageWithResponse performs a GET /api/conversations/{id}/messages/{messageId} (the `GetConversationMessage` operationId) request.
+//
+// Read one scoped message and its response history independently of conversation pagination.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetConversationMessageWithResponse(ctx context.Context, id ConversationID, messageID string, params *GetConversationMessageParams, reqEditors ...RequestEditorFn) (*GetConversationMessageResponse, error) {
+	rsp, err := c.GetConversationMessage(ctx, id, messageID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetConversationMessageResponse(rsp)
+}
+
+// ObserveConversationMessageWithResponse performs a GET /api/conversations/{id}/messages/{messageId}/events (the `ObserveConversationMessage` operationId) request.
+//
+// Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ObserveConversationMessageWithResponse(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*ObserveConversationMessageResponse, error) {
+	rsp, err := c.ObserveConversationMessage(ctx, id, messageID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseObserveConversationMessageResponse(rsp)
+}
+
 // FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -671,6 +1993,17 @@ func (c *ClientWithResponses) GetWorkItemWithResponse(ctx context.Context, id st
 	return ParseGetWorkItemResponse(rsp)
 }
 
+// CancelWorkItemWithResponse performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CancelWorkItemWithResponse(ctx context.Context, id ConversationID, reqEditors ...RequestEditorFn) (*CancelWorkItemResponse, error) {
+	rsp, err := c.CancelWorkItem(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelWorkItemResponse(rsp)
+}
+
 // ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
 // with any type of body and a specified content type.
 //
@@ -691,6 +2024,267 @@ func (c *ClientWithResponses) ReceiveResponseWithResponse(ctx context.Context, i
 		return nil, err
 	}
 	return ParseReceiveResponseResponse(rsp)
+}
+
+// ParseListConversationsResponse parses an HTTP response from a ListConversationsWithResponse call
+func ParseListConversationsResponse(rsp *http.Response) (*ListConversationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListConversationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConversationCollection
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateConversationResponse parses an HTTP response from a CreateConversationWithResponse call
+func ParseCreateConversationResponse(rsp *http.Response) (*CreateConversationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateConversationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Conversation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetConversationResponse parses an HTTP response from a GetConversationWithResponse call
+func ParseGetConversationResponse(rsp *http.Response) (*GetConversationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetConversationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConversationDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSendConversationMessageResponse parses an HTTP response from a SendConversationMessageWithResponse call
+func ParseSendConversationMessageResponse(rsp *http.Response) (*SendConversationMessageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SendConversationMessageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest ConversationMessage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetConversationMessageResponse parses an HTTP response from a GetConversationMessageWithResponse call
+func ParseGetConversationMessageResponse(rsp *http.Response) (*GetConversationMessageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetConversationMessageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConversationMessage
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseObserveConversationMessageResponse parses an HTTP response from a ObserveConversationMessageWithResponse call
+func ParseObserveConversationMessageResponse(rsp *http.Response) (*ObserveConversationMessageResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ObserveConversationMessageResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
 }
 
 // ParseFindWorkItemsResponse parses an HTTP response from a FindWorkItemsWithResponse call
@@ -773,6 +2367,55 @@ func ParseGetWorkItemResponse(rsp *http.Response) (*GetWorkItemResponse, error) 
 	return response, nil
 }
 
+// ParseCancelWorkItemResponse parses an HTTP response from a CancelWorkItemWithResponse call
+func ParseCancelWorkItemResponse(rsp *http.Response) (*CancelWorkItemResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CancelWorkItemResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest struct {
+			Status CancelWorkItem202JSONResponseBodyStatus `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseReceiveResponseResponse parses an HTTP response from a ReceiveResponseWithResponse call
 func ParseReceiveResponseResponse(rsp *http.Response) (*ReceiveResponseResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -819,11 +2462,32 @@ func ParseReceiveResponseResponse(rsp *http.Response) (*ReceiveResponseResponse,
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
+	// (GET /api/conversations)
+	ListConversations(w http.ResponseWriter, r *http.Request, params ListConversationsParams)
+
+	// (POST /api/conversations)
+	CreateConversation(w http.ResponseWriter, r *http.Request)
+
+	// (GET /api/conversations/{id})
+	GetConversation(w http.ResponseWriter, r *http.Request, id ConversationID, params GetConversationParams)
+
+	// (POST /api/conversations/{id}/messages)
+	SendConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, params SendConversationMessageParams)
+
+	// (GET /api/conversations/{id}/messages/{messageId})
+	GetConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, messageID string, params GetConversationMessageParams)
+
+	// (GET /api/conversations/{id}/messages/{messageId}/events)
+	ObserveConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, messageID string, params ObserveConversationMessageParams)
+
 	// (GET /api/work-items)
 	FindWorkItems(w http.ResponseWriter, r *http.Request)
 
 	// (GET /api/work-items/{id})
 	GetWorkItem(w http.ResponseWriter, r *http.Request, id string)
+
+	// (POST /api/work-items/{id}/cancel)
+	CancelWorkItem(w http.ResponseWriter, r *http.Request, id ConversationID)
 
 	// (POST /api/work-items/{id}/requests/{requestId}/responses)
 	ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, requestID string)
@@ -837,6 +2501,252 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListConversations operation middleware
+func (siw *ServerInterfaceWrapper) ListConversations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListConversationsParams
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListConversations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateConversation operation middleware
+func (siw *ServerInterfaceWrapper) CreateConversation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateConversation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetConversation operation middleware
+func (siw *ServerInterfaceWrapper) GetConversation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ConversationID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetConversationParams
+
+	// ------------- Optional query parameter "work_item_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "work_item_id", r.URL.Query(), &params.WorkItemID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "work_item_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "work_item_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConversation(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendConversationMessage operation middleware
+func (siw *ServerInterfaceWrapper) SendConversationMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ConversationID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SendConversationMessageParams
+
+	// ------------- Optional query parameter "work_item_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "work_item_id", r.URL.Query(), &params.WorkItemID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "work_item_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "work_item_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendConversationMessage(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetConversationMessage operation middleware
+func (siw *ServerInterfaceWrapper) GetConversationMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ConversationID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetConversationMessageParams
+
+	// ------------- Optional query parameter "work_item_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "work_item_id", r.URL.Query(), &params.WorkItemID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "work_item_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "work_item_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConversationMessage(w, r, id, messageID, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ObserveConversationMessage operation middleware
+func (siw *ServerInterfaceWrapper) ObserveConversationMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ConversationID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ObserveConversationMessageParams
+
+	// ------------- Optional query parameter "work_item_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "work_item_id", r.URL.Query(), &params.WorkItemID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "work_item_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "work_item_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ObserveConversationMessage(w, r, id, messageID, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // FindWorkItems operation middleware
 func (siw *ServerInterfaceWrapper) FindWorkItems(w http.ResponseWriter, r *http.Request) {
@@ -869,6 +2779,32 @@ func (siw *ServerInterfaceWrapper) GetWorkItem(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetWorkItem(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelWorkItem operation middleware
+func (siw *ServerInterfaceWrapper) CancelWorkItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ConversationID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelWorkItem(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1033,6 +2969,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations", wrapper.ListConversations)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/conversations", wrapper.CreateConversation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}", wrapper.GetConversation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/conversations/{id}/messages", wrapper.SendConversationMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}/messages/{messageId}", wrapper.GetConversationMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}/messages/{messageId}/events", wrapper.ObserveConversationMessage)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/cancel", wrapper.CancelWorkItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items", wrapper.FindWorkItems)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}", wrapper.GetWorkItem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/requests/{requestId}/responses", wrapper.ReceiveResponse)
@@ -1045,6 +2988,398 @@ type BadRequestJSONResponse Error
 type NotFoundJSONResponse Error
 
 type UnavailableJSONResponse Error
+
+type ListConversationsRequestObject struct {
+	Params ListConversationsParams
+}
+
+type ListConversationsResponseObject interface {
+	VisitListConversationsResponse(w http.ResponseWriter) error
+}
+
+type ListConversations200JSONResponse ConversationCollection
+
+func (response ListConversations200JSONResponse) VisitListConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConversations400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListConversations400JSONResponse) VisitListConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConversations503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response ListConversations503JSONResponse) VisitListConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateConversationRequestObject struct {
+	Body *CreateConversationJSONRequestBody
+}
+
+type CreateConversationResponseObject interface {
+	VisitCreateConversationResponse(w http.ResponseWriter) error
+}
+
+type CreateConversation201JSONResponse Conversation
+
+func (response CreateConversation201JSONResponse) VisitCreateConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateConversation400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateConversation400JSONResponse) VisitCreateConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateConversation503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response CreateConversation503JSONResponse) VisitCreateConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationRequestObject struct {
+	ID     ConversationID `json:"id"`
+	Params GetConversationParams
+}
+
+type GetConversationResponseObject interface {
+	VisitGetConversationResponse(w http.ResponseWriter) error
+}
+
+type GetConversation200JSONResponse ConversationDetail
+
+func (response GetConversation200JSONResponse) VisitGetConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversation400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetConversation400JSONResponse) VisitGetConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversation404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetConversation404JSONResponse) VisitGetConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversation503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response GetConversation503JSONResponse) VisitGetConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendConversationMessageRequestObject struct {
+	ID     ConversationID `json:"id"`
+	Params SendConversationMessageParams
+	Body   *SendConversationMessageJSONRequestBody
+}
+
+type SendConversationMessageResponseObject interface {
+	VisitSendConversationMessageResponse(w http.ResponseWriter) error
+}
+
+type SendConversationMessage202JSONResponse ConversationMessage
+
+func (response SendConversationMessage202JSONResponse) VisitSendConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendConversationMessage400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response SendConversationMessage400JSONResponse) VisitSendConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendConversationMessage404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response SendConversationMessage404JSONResponse) VisitSendConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendConversationMessage503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response SendConversationMessage503JSONResponse) VisitSendConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationMessageRequestObject struct {
+	ID        ConversationID `json:"id"`
+	MessageID string         `json:"messageId"`
+	Params    GetConversationMessageParams
+}
+
+type GetConversationMessageResponseObject interface {
+	VisitGetConversationMessageResponse(w http.ResponseWriter) error
+}
+
+type GetConversationMessage200JSONResponse ConversationMessage
+
+func (response GetConversationMessage200JSONResponse) VisitGetConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationMessage400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetConversationMessage400JSONResponse) VisitGetConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationMessage404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetConversationMessage404JSONResponse) VisitGetConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationMessage503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response GetConversationMessage503JSONResponse) VisitGetConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ObserveConversationMessageRequestObject struct {
+	ID        ConversationID `json:"id"`
+	MessageID string         `json:"messageId"`
+	Params    ObserveConversationMessageParams
+}
+
+type ObserveConversationMessageResponseObject interface {
+	VisitObserveConversationMessageResponse(w http.ResponseWriter) error
+}
+
+type ObserveConversationMessage200TextEventStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response ObserveConversationMessage200TextEventStreamResponse) VisitObserveConversationMessageResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// If w doesn't support flushing, fall back to io.Copy.
+		_, err := io.Copy(w, response.Body)
+		return err
+	}
+	// text/event-stream messages are typically small; use a
+	// modest buffer and flush after each chunk so clients see
+	// events immediately instead of waiting on OS buffering.
+	buf := make([]byte, 4096)
+	for {
+		n, err := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return writeErr
+			}
+			flusher.Flush()
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+type ObserveConversationMessage400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ObserveConversationMessage400JSONResponse) VisitObserveConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ObserveConversationMessage404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ObserveConversationMessage404JSONResponse) VisitObserveConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ObserveConversationMessage503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response ObserveConversationMessage503JSONResponse) VisitObserveConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type FindWorkItemsRequestObject struct {
 }
@@ -1145,6 +3480,72 @@ func (response GetWorkItem503JSONResponse) VisitGetWorkItemResponse(w http.Respo
 	return err
 }
 
+type CancelWorkItemRequestObject struct {
+	ID ConversationID `json:"id"`
+}
+
+type CancelWorkItemResponseObject interface {
+	VisitCancelWorkItemResponse(w http.ResponseWriter) error
+}
+
+type CancelWorkItem202JSONResponse struct {
+	Status CancelWorkItem202JSONResponseBodyStatus `json:"status"`
+}
+
+func (response CancelWorkItem202JSONResponse) VisitCancelWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelWorkItem400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CancelWorkItem400JSONResponse) VisitCancelWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelWorkItem404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CancelWorkItem404JSONResponse) VisitCancelWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelWorkItem503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response CancelWorkItem503JSONResponse) VisitCancelWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ReceiveResponseRequestObject struct {
 	ID        string `json:"id"`
 	RequestID string `json:"requestId"`
@@ -1208,11 +3609,32 @@ func (response ReceiveResponse503JSONResponse) VisitReceiveResponseResponse(w ht
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
+	// (GET /api/conversations)
+	ListConversations(ctx context.Context, request ListConversationsRequestObject) (ListConversationsResponseObject, error)
+
+	// (POST /api/conversations)
+	CreateConversation(ctx context.Context, request CreateConversationRequestObject) (CreateConversationResponseObject, error)
+
+	// (GET /api/conversations/{id})
+	GetConversation(ctx context.Context, request GetConversationRequestObject) (GetConversationResponseObject, error)
+
+	// (POST /api/conversations/{id}/messages)
+	SendConversationMessage(ctx context.Context, request SendConversationMessageRequestObject) (SendConversationMessageResponseObject, error)
+
+	// (GET /api/conversations/{id}/messages/{messageId})
+	GetConversationMessage(ctx context.Context, request GetConversationMessageRequestObject) (GetConversationMessageResponseObject, error)
+
+	// (GET /api/conversations/{id}/messages/{messageId}/events)
+	ObserveConversationMessage(ctx context.Context, request ObserveConversationMessageRequestObject) (ObserveConversationMessageResponseObject, error)
+
 	// (GET /api/work-items)
 	FindWorkItems(ctx context.Context, request FindWorkItemsRequestObject) (FindWorkItemsResponseObject, error)
 
 	// (GET /api/work-items/{id})
 	GetWorkItem(ctx context.Context, request GetWorkItemRequestObject) (GetWorkItemResponseObject, error)
+
+	// (POST /api/work-items/{id}/cancel)
+	CancelWorkItem(ctx context.Context, request CancelWorkItemRequestObject) (CancelWorkItemResponseObject, error)
 
 	// (POST /api/work-items/{id}/requests/{requestId}/responses)
 	ReceiveResponse(ctx context.Context, request ReceiveResponseRequestObject) (ReceiveResponseResponseObject, error)
@@ -1255,6 +3677,180 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListConversations operation middleware
+func (sh *strictHandler) ListConversations(w http.ResponseWriter, r *http.Request, params ListConversationsParams) {
+	var request ListConversationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListConversations(ctx, request.(ListConversationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListConversations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListConversationsResponseObject); ok {
+		if err := validResponse.VisitListConversationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateConversation operation middleware
+func (sh *strictHandler) CreateConversation(w http.ResponseWriter, r *http.Request) {
+	var request CreateConversationRequestObject
+
+	var body CreateConversationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateConversation(ctx, request.(CreateConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateConversationResponseObject); ok {
+		if err := validResponse.VisitCreateConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetConversation operation middleware
+func (sh *strictHandler) GetConversation(w http.ResponseWriter, r *http.Request, id ConversationID, params GetConversationParams) {
+	var request GetConversationRequestObject
+
+	request.ID = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetConversation(ctx, request.(GetConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConversationResponseObject); ok {
+		if err := validResponse.VisitGetConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendConversationMessage operation middleware
+func (sh *strictHandler) SendConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, params SendConversationMessageParams) {
+	var request SendConversationMessageRequestObject
+
+	request.ID = id
+	request.Params = params
+
+	var body SendConversationMessageJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SendConversationMessage(ctx, request.(SendConversationMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendConversationMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendConversationMessageResponseObject); ok {
+		if err := validResponse.VisitSendConversationMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetConversationMessage operation middleware
+func (sh *strictHandler) GetConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, messageID string, params GetConversationMessageParams) {
+	var request GetConversationMessageRequestObject
+
+	request.ID = id
+	request.MessageID = messageID
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetConversationMessage(ctx, request.(GetConversationMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConversationMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConversationMessageResponseObject); ok {
+		if err := validResponse.VisitGetConversationMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ObserveConversationMessage operation middleware
+func (sh *strictHandler) ObserveConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, messageID string, params ObserveConversationMessageParams) {
+	var request ObserveConversationMessageRequestObject
+
+	request.ID = id
+	request.MessageID = messageID
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ObserveConversationMessage(ctx, request.(ObserveConversationMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ObserveConversationMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ObserveConversationMessageResponseObject); ok {
+		if err := validResponse.VisitObserveConversationMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // FindWorkItems operation middleware
@@ -1307,6 +3903,32 @@ func (sh *strictHandler) GetWorkItem(w http.ResponseWriter, r *http.Request, id 
 	}
 }
 
+// CancelWorkItem operation middleware
+func (sh *strictHandler) CancelWorkItem(w http.ResponseWriter, r *http.Request, id ConversationID) {
+	var request CancelWorkItemRequestObject
+
+	request.ID = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CancelWorkItem(ctx, request.(CancelWorkItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelWorkItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelWorkItemResponseObject); ok {
+		if err := validResponse.VisitCancelWorkItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ReceiveResponse operation middleware
 func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, requestID string) {
 	var request ReceiveResponseRequestObject
@@ -1346,23 +3968,46 @@ func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

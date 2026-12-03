@@ -54,7 +54,7 @@ func activityOptions(attempt, total time.Duration, retry bool) workflow.Activity
 func registerSandbox(ctx workflow.Context, item *workitems.WorkItem, binding *config.SandboxTemplateRef) (*sandboxPreparation, error) {
 	state := &sandboxPreparation{RequestID: item.ID + "/sandbox"}
 	if err := workflow.SetQueryHandler(ctx, sandboxBindingQuery, func(sessionID string) (sandboxes.Binding, error) {
-		if item.Status != workitems.StatusOpen || item.Sandbox == nil {
+		if (item.Status != workitems.StatusOpen || item.CancellationRequested) || item.Sandbox == nil {
 			return sandboxes.Binding{}, invalid("sandbox is not available on this item")
 		}
 		if !sandboxConversation(*item, sessionID) {
@@ -69,7 +69,7 @@ func registerSandbox(ctx workflow.Context, item *workitems.WorkItem, binding *co
 		if err := workitems.ValidateOwner(item.Foreman, caller); err != nil {
 			return sandboxes.RequestResponse{}, invalid(err.Error())
 		}
-		if item.Status != workitems.StatusOpen {
+		if item.Status != workitems.StatusOpen || item.CancellationRequested {
 			return sandboxes.RequestResponse{}, invalid("work item is not open")
 		}
 		if binding == nil {
@@ -90,7 +90,7 @@ func registerSandbox(ctx workflow.Context, item *workitems.WorkItem, binding *co
 	return state, err
 }
 func prepareSandbox(ctx, preparationCtx workflow.Context, item *workitems.WorkItem, binding *config.SandboxTemplateRef, state *sandboxPreparation) {
-	if item.Status != workitems.StatusOpen {
+	if item.Status != workitems.StatusOpen || item.CancellationRequested {
 		item.Sandbox.Status = sandboxes.StatusFailed
 		item.Sandbox.Error = "Work item completed before sandbox preparation started."
 		return
@@ -111,7 +111,7 @@ func prepareSandbox(ctx, preparationCtx workflow.Context, item *workitems.WorkIt
 			err = fmt.Errorf("sandbox unavailable or expired")
 		}
 	}
-	if err == nil && (item.Status != workitems.StatusOpen || !workflow.Now(ctx).Before(deadline)) {
+	if err == nil && ((item.Status != workitems.StatusOpen || item.CancellationRequested) || !workflow.Now(ctx).Before(deadline)) {
 		err = fmt.Errorf("preparation no longer active")
 	}
 	if err == nil {
@@ -119,7 +119,7 @@ func prepareSandbox(ctx, preparationCtx workflow.Context, item *workitems.WorkIt
 		cloneCtx := options(cloneStartTimeout, false)
 		err = workflow.ExecuteActivity(cloneCtx, startCloneActivity, state.ID, item.Repository).Get(ctx, &state.CloneProcessID)
 	}
-	if err == nil && (item.Status != workitems.StatusOpen || !workflow.Now(ctx).Before(deadline)) {
+	if err == nil && ((item.Status != workitems.StatusOpen || item.CancellationRequested) || !workflow.Now(ctx).Before(deadline)) {
 		err = fmt.Errorf("preparation no longer active")
 	}
 	if err == nil {
@@ -135,7 +135,7 @@ func prepareSandbox(ctx, preparationCtx workflow.Context, item *workitems.WorkIt
 		item.Sandbox.Status = sandboxes.StatusReady
 	} else {
 		item.Sandbox.Status = sandboxes.StatusFailed
-		if item.Status != workitems.StatusOpen {
+		if item.Status != workitems.StatusOpen || item.CancellationRequested {
 			failure = "Work item completed during sandbox preparation."
 		}
 		item.Sandbox.Error = failure
@@ -143,7 +143,7 @@ func prepareSandbox(ctx, preparationCtx workflow.Context, item *workitems.WorkIt
 	}
 	workflow.GetLogger(ctx).Info("sandbox preparation finished", "work_item_id", item.ID, "status", item.Sandbox.Status)
 	retryDelay := retryInitialInterval
-	for item.Status == workitems.StatusOpen && preparationCtx.Err() == nil {
+	for item.Status == workitems.StatusOpen && !item.CancellationRequested && preparationCtx.Err() == nil {
 		if item.Sandbox.Status == sandboxes.StatusReady && !box.ExpiresAt.After(workflow.Now(ctx)) {
 			item.Sandbox.Status = sandboxes.StatusFailed
 			item.Sandbox.Error = "Sandbox expired before its readiness message could be delivered."

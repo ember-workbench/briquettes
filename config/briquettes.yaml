@@ -1,3 +1,6 @@
+foreman:
+  namespace: briquettes
+  name: foreman
 repositories:
   briquettes-demo:
     url: https://github.com/example-org/project-20.git

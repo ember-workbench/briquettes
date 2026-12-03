@@ -90,7 +90,7 @@ func (s *Service) SendExpertMessage(ctx context.Context, role experts.Role, r ex
 	if err != nil {
 		return experts.MessageResponse{}, err
 	}
-	if item.Status != workitems.StatusOpen {
+	if item.Status != workitems.StatusOpen || item.CancellationRequested {
 		return experts.MessageResponse{}, workitems.ErrInvalid
 	}
 	responseID := uuid.NewString()

@@ -1,3 +1,10 @@
+FROM node:24.23.0-bookworm-slim AS frontend
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web ./
+RUN npm run build
+
 FROM golang:1.27.3-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -16,5 +23,6 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/briquettes /usr/local/bin/briquettes
 COPY config/briquettes.yaml ./config/briquettes.yaml
+COPY --from=frontend /src/web/dist ./web/dist
 EXPOSE 8000
 ENTRYPOINT ["/usr/local/bin/briquettes"]

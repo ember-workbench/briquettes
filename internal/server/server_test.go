@@ -148,3 +148,17 @@ func TestNativeQuestionsAndCompletionKeepDistinctEventIdentities(t *testing.T) {
 	require.NotEqual(t, seen[1].EventID, seen[2].EventID)
 	require.NotEqual(t, seen[2].EventID, seen[3].EventID)
 }
+
+func (s *fakeService) FindConversationWorkItem(_ context.Context, id string) (workitems.WorkItem, error) {
+	for _, item := range s.items {
+		if item.Foreman.SessionID == id {
+			return item, nil
+		}
+		for _, expert := range item.Experts {
+			if expert.SessionID == id {
+				return item, nil
+			}
+		}
+	}
+	return workitems.WorkItem{}, workitems.ErrNotFound
+}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/buildinfo"
 	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/conversations"
 	"github.com/ember-workbench/briquettes/internal/coordination"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/logging"
@@ -25,6 +26,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
+	"github.com/ember-workbench/briquettes/internal/webui"
 )
 
 const (
@@ -86,7 +88,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer w.Stop()
-	handler, err := server.New(service, mcpserver.New(service, &sandboxes.Service{Runtime: remote, Resolver: service}))
+	handler, err := server.New(service, mcpserver.New(service, &sandboxes.Service{Runtime: remote, Resolver: service}), server.Options{Conversations: &conversations.Service{Provider: &kagent.ConversationProvider{Client: remote, Foreman: cfg.Foreman}, Items: service}, Canceler: service, UI: webui.New(os.DirFS(webui.DefaultDirectory))})
 	if err != nil {
 		return err
 	}
