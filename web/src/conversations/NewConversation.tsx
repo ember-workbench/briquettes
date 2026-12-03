@@ -29,7 +29,7 @@ export function NewConversation() {
     try {
       const message = await api.send(conversation.id, { request_id: crypto.randomUUID(), text });
       client.setQueryData(['message', conversation.id, message.id, ''], message);
-      navigate(`/conversations/${conversation.id}#message-${encodeURIComponent(message.id)}`, {
+      navigate(`/conversations/${conversation.id}`, {
         replace: true,
       });
     } catch (error) {

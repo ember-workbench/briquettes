@@ -32,7 +32,7 @@ export function Composer({
   useEffect(() => {
     setText(readDraft(conversationId) || initialDraft);
     setError(deliveryUnconfirmed ? DELIVERY_ERROR : '');
-    if (autoFocus) input.current?.focus();
+    if (autoFocus) input.current?.focus({ preventScroll: true });
     if (initialDraft) {
       try {
         localStorage.setItem(DRAFT_PREFIX + conversationId, initialDraft);
@@ -56,7 +56,7 @@ export function Composer({
     try {
       await onSend(text);
       update('');
-      input.current?.focus();
+      input.current?.focus({ preventScroll: true });
     } catch {
       setError(DELIVERY_ERROR);
     } finally {
@@ -87,9 +87,9 @@ export function Composer({
           onChange={(e) => update(e.target.value)}
           placeholder="Talk to your foreman…"
           rows={3}
-          disabled={sending}
+          readOnly={sending}
           onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void submit();
             }
@@ -100,8 +100,8 @@ export function Composer({
             <span className="composer-dot" />
             Foreman
             <span className="composer-shortcut">
-              <kbd>⌘</kbd>
-              <CornerDownLeft size={12} aria-hidden="true" /> to send
+              <kbd>Enter</kbd> to send · <kbd>Shift</kbd>
+              <CornerDownLeft size={12} aria-hidden="true" /> for a new line
             </span>
           </span>
           <button

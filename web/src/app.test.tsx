@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import axe from 'axe-core';
 import { App } from './app';
@@ -50,6 +50,10 @@ const detail = (id: string) => ({
     },
   ],
 });
+function CurrentRoute() {
+  const location = useLocation();
+  return <output aria-label="Current route">{location.pathname + location.hash}</output>;
+}
 function setup(path: string, questions = false, failure?: 'send' | 'create') {
   let rejected = false;
   item.cancellation_requested = false;
@@ -112,6 +116,7 @@ function setup(path: string, questions = false, failure?: 'send' | 'create') {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <App />
+        <CurrentRoute />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -169,10 +174,12 @@ it('opens a full composer without creating a conversation until the first send',
   expect(composer).toHaveFocus();
   expect(calls.filter((c) => c.body)).toHaveLength(0);
   await user.type(composer, 'Build a better worker recovery flow');
-  await user.click(screen.getByRole('button', { name: 'Send message' }));
+  await user.keyboard('{Enter}');
   expect(
     await screen.findByRole('heading', { name: 'Build a better worker recovery flow', level: 1 }),
   ).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Message the foreman' })).toHaveFocus();
+  expect(screen.getByLabelText('Current route')).toHaveTextContent(/^\/conversations\/owner-1$/);
   const writes = calls
     .filter((c) => c.body)
     .map((c) => ({ path: c.path, body: JSON.parse(c.body!) }));
@@ -259,4 +266,16 @@ it('preserves a draft and recovers the same session after uncertain creation', a
   const creations = calls.filter((c) => c.path === '/api/conversations' && c.body);
   expect(creations).toHaveLength(2);
   expect(creations[0].body).toBe(creations[1].body);
+});
+
+it('keeps ordinary sends in the chat without navigating to a message anchor', async () => {
+  localStorage.clear();
+  const user = userEvent.setup();
+  setup('/conversations/owner-1');
+  const input = await screen.findByRole('textbox', { name: 'Message the foreman' });
+  await user.type(input, 'Continue the investigation');
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(input).toHaveValue(''));
+  expect(input).toHaveFocus();
+  expect(screen.getByLabelText('Current route')).toHaveTextContent(/^\/conversations\/owner-1$/);
 });

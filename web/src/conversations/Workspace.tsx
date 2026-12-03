@@ -188,10 +188,7 @@ export function ConversationPage() {
             }
           : previous,
     );
-    navigate(
-      { pathname: `/conversations/${id}`, search: location.search, hash: `message-${message.id}` },
-      { replace: true },
-    );
+    navigate({ pathname: `/conversations/${id}`, search: location.search }, { replace: true });
     void client.invalidateQueries({ queryKey: ['message', id, message.id] });
     void client.invalidateQueries({ queryKey: keys.conversation(id) });
     void client.invalidateQueries({ queryKey: keys.conversations });
@@ -326,6 +323,7 @@ export function ConversationPage() {
                 disabled={busy}
                 initialDraft={location.state?.initialDraft}
                 deliveryUnconfirmed={location.state?.deliveryUnconfirmed}
+                autoFocus
               />
             )}
           </>

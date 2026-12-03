@@ -117,8 +117,11 @@ export function Transcript({
   useEffect(() => {
     if (focusTask && focused.current !== focusTask) {
       const target = document.getElementById(`message-${focusTask}`);
-      if (target) {
-        target.scrollIntoView?.({ block: 'center' });
+      const viewport = region.current;
+      if (target && viewport) {
+        const bounds = target.getBoundingClientRect();
+        const inset = Math.max((viewport.clientHeight - bounds.height) / 2, 0);
+        viewport.scrollTop += bounds.top - viewport.getBoundingClientRect().top - inset;
         target.focus({ preventScroll: true });
         focused.current = focusTask;
         initial.current = false;
