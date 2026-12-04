@@ -100,6 +100,27 @@ Skills run in the agent runtime; the Briquettes API pod and shared coding sandbo
 not receive the skill files.
 Expert responsibilities and guidance selection are defined in the
 [agent prompts](../charts/briquettes/files/agents/).
+The roles share technical/reference guidance so coordination, specification,
+implementation, and review reason from the same standards. Workflow selections
+follow responsibility: access to expertise does not transfer ownership of another
+stage. Each role keeps its own conversation; independent review does not inherit
+the implementation conversation merely because both can discover the same skills.
+
+Binding a skill makes it discoverable, not fully preloaded. The runtime advertises
+catalog metadata; the agent reads relevant instructions and supporting files as
+needed. Both the catalog and material actually read cost context, so selection
+should respond to observed loading and quality rather than arbitrary knowledge
+silos. This follows the [Agent Skills progressive-disclosure design](https://www.anthropic.com/research/equipping-agents-for-the-real-world-with-agent-skills)
+and [context-engineering guidance](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents);
+neither establishes an optimal skill count for Briquettes.
+
+Preserve upstream methods and supporting files. Limit adaptations to autonomous
+discovery and generic cross-role handoffs. Agent prompts own role names, routing,
+and execution-tool access, so changing the execution environment does not require
+rewriting the skill collection. Implementation hands off independent review;
+[Pocock's implementation guide](https://www.aihero.dev/skills-implement) explicitly
+accepts separate-session review. The selection folders remain authoritative for
+which skills each role receives.
 
 The [per-agent selections](../skills/agents/) contain relative symlinks to canonical
 skill folders. Chart packaging derives a compact index of names from these links;

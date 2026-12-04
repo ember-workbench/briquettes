@@ -8,6 +8,9 @@ A canonical skill contains `SKILL.md` and its supporting files. The symlink name
 must match the skill's frontmatter `name`; keep link targets within `skills/`.
 Keep applicable licenses with the source files.
 
+Vendored snapshots and their upstream revisions are recorded in
+[the sources list](SOURCES.md).
+
 The [chart template](../charts/briquettes/templates/agent-templates.yaml)
 reads a compact index of names derived from those links by
 [chart preparation](../scripts/prepare-chart.sh). CI and the chart checks run this
