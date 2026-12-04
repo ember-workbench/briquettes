@@ -181,7 +181,9 @@ type ConversationInput struct {
 	Answer    *QuestionAnswer `json:"answer,omitempty"`
 	InReplyTo *string         `json:"in_reply_to,omitempty"`
 	RequestID string          `json:"request_id"`
-	Text      string          `json:"text"`
+
+	// Text Nonblank text of at most 1048576 UTF-8 bytes.
+	Text string `json:"text"`
 }
 
 // ConversationMessage defines model for ConversationMessage.
@@ -228,8 +230,10 @@ type Foreman struct {
 
 // QuestionAnswer defines model for QuestionAnswer.
 type QuestionAnswer struct {
-	Answers    [][]string `json:"answers"`
-	QuestionID string     `json:"question_id"`
+	Answers [][]string `json:"answers"`
+
+	// QuestionID At most 4096 UTF-8 bytes.
+	QuestionID string `json:"question_id"`
 }
 
 // QuestionRequest defines model for QuestionRequest.
@@ -288,7 +292,7 @@ type WorkItemCollection struct {
 // ConversationID defines model for ConversationID.
 type ConversationID = string
 
-// PageToken defines model for PageToken.
+// PageToken At most 4096 UTF-8 bytes.
 type PageToken = string
 
 // WorkItemHint defines model for WorkItemHint.
@@ -310,6 +314,7 @@ type ListConversationsParams struct {
 
 // CreateConversationJSONBody defines parameters for CreateConversation.
 type CreateConversationJSONBody struct {
+	// Name At most 16384 UTF-8 bytes before trimming.
 	Name      string `json:"name"`
 	RequestID string `json:"request_id"`
 }
@@ -444,10 +449,14 @@ type ClientInterface interface {
 
 	// SendConversationMessageWithBody performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
 	// with any type of body and a specified content type.
+	//
+	// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
 	SendConversationMessageWithBody(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SendConversationMessage performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
 	// Takes a body of the `application/json` content type.
+	//
+	// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
 	SendConversationMessage(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetConversationMessage performs a GET /api/conversations/{id}/messages/{messageId} (the `GetConversationMessage` operationId) request.
@@ -534,6 +543,8 @@ func (c *Client) GetConversation(ctx context.Context, id ConversationID, params 
 
 // SendConversationMessageWithBody performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
 // with any type of body and a specified content type.
+//
+// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
 func (c *Client) SendConversationMessageWithBody(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSendConversationMessageRequestWithBody(c.Server, id, params, contentType, body)
 	if err != nil {
@@ -548,6 +559,8 @@ func (c *Client) SendConversationMessageWithBody(ctx context.Context, id Convers
 
 // SendConversationMessage performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
 // Takes a body of the `application/json` content type.
+//
+// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
 func (c *Client) SendConversationMessage(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSendConversationMessageRequest(c.Server, id, params, body)
 	if err != nil {
@@ -1250,11 +1263,15 @@ type ClientWithResponsesInterface interface {
 	// SendConversationMessageWithBodyWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
 	// with any type of body and a specified content type.
 	//
+	// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
+	//
 	// Returns a wrapper object for the known response body format(s).
 	SendConversationMessageWithBodyWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error)
 
 	// SendConversationMessageWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
 	SendConversationMessageWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error)
 
 	// GetConversationMessageWithResponse performs a GET /api/conversations/{id}/messages/{messageId} (the `GetConversationMessage` operationId) request.
@@ -1926,6 +1943,8 @@ func (c *ClientWithResponses) GetConversationWithResponse(ctx context.Context, i
 // SendConversationMessageWithBodyWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
 // with any type of body and a specified content type.
 //
+// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
+//
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) SendConversationMessageWithBodyWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error) {
 	rsp, err := c.SendConversationMessageWithBody(ctx, id, params, contentType, body, reqEditors...)
@@ -1937,6 +1956,8 @@ func (c *ClientWithResponses) SendConversationMessageWithBodyWithResponse(ctx co
 
 // SendConversationMessageWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
 func (c *ClientWithResponses) SendConversationMessageWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error) {
 	rsp, err := c.SendConversationMessage(ctx, id, params, body, reqEditors...)
 	if err != nil {
@@ -3968,46 +3989,50 @@ func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"/xkA",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

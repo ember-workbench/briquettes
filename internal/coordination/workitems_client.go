@@ -48,7 +48,7 @@ func (s *Service) CreateWorkItem(ctx context.Context, r workitems.CreateRequest,
 	if err != nil {
 		var exists *serviceerror.WorkflowExecutionAlreadyStarted
 		if !errors.As(err, &exists) {
-			return "", publicError(ctx, err)
+			return "", classifyError(err)
 		}
 		previous, err := s.GetWorkItem(ctx, item.ID)
 		if err != nil {
@@ -94,10 +94,10 @@ func (s *Service) CompleteWorkItem(ctx context.Context, r workitems.CompleteRequ
 				return latest, nil
 			}
 		}
-		return item, publicError(ctx, err)
+		return item, classifyError(err)
 	}
 	if err := handle.Get(ctx, &item); err != nil {
-		return item, publicError(ctx, err)
+		return item, classifyError(err)
 	}
 	return item, nil
 }
@@ -122,10 +122,10 @@ func (s *Service) CancelWorkItem(ctx context.Context, id string) error {
 	}
 	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(id), UpdateName: requestCancellationUpdate, WaitForStage: client.WorkflowUpdateStageCompleted})
 	if err != nil {
-		return publicError(ctx, err)
+		return classifyError(err)
 	}
 	if err := handle.Get(ctx, &item); err != nil {
-		return publicError(ctx, err)
+		return classifyError(err)
 	}
 	if !item.CancellationRequested {
 		return workitems.ErrUnavailable

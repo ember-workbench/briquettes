@@ -166,10 +166,13 @@ Creation retries reuse one request identity; uncertain process starts do not
 retry. After recording readiness/failure, a notification activity sends
 into the existing foreman session using A2A.
 
-Sandbox routing reuses retained-item discovery, matching the owning foreman
+Sandbox routing scans retained visibility memos and queries only conversation
+candidates, matching the owning foreman
 (with its recorded actor identity) or a recorded expert conversation on a unique
 retained work item. It fails closed on absent/ambiguous membership or a
-completed item. This prototype scans retained items and inherits eventual
+completed item. Authoritative state rechecks memo membership, and all visibility
+pages are scanned before accepting a unique match. Unrelated workflow histories
+are not queried. This prototype inherits eventual
 visibility; a newly invisible association can yield temporary unavailability.
 File/process operations additionally check live sandbox readiness and expiration.
 No default/global sandbox is selected. These checks organize access under the

@@ -11,10 +11,69 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	ka "github.com/kagent-dev/kagent/go/api/a2a"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
 	"github.com/ember-workbench/briquettes/internal/conversations"
+	"github.com/ember-workbench/briquettes/internal/workitems"
 )
+
+func TestConversationErrorPreservesCancellationAndCause(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want error
+	}{
+		{name: "canceled context", err: fmt.Errorf("read session: %w", context.Canceled), want: context.Canceled},
+		{name: "expired context", err: fmt.Errorf("read session: %w", context.DeadlineExceeded), want: context.DeadlineExceeded},
+		{name: "canceled RPC", err: status.Error(codes.Canceled, "subscription canceled"), want: context.Canceled},
+		{name: "expired RPC", err: status.Error(codes.DeadlineExceeded, "session read timed out"), want: context.DeadlineExceeded},
+		{name: "unavailable RPC", err: status.Error(codes.Unavailable, "gateway unavailable"), want: workitems.ErrUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := conversationError(tc.err)
+			require.ErrorIs(t, err, tc.want)
+			require.ErrorIs(t, err, tc.err, "provider cause must remain inspectable")
+		})
+	}
+}
+
+func TestConversationHistoryActiveContentFallbackRespectsCancellation(t *testing.T) {
+	for _, name := range []string{"unavailable content", "canceled request"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			stub := &wireAgent{
+				list: func(r *a2a.ListTasksRequest) (*a2a.ListTasksResponse, error) {
+					if r.Status == a2a.TaskStateAuthRequired {
+						return &a2a.ListTasksResponse{Tasks: []*a2a.Task{{ID: "pending", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateAuthRequired}}}}, nil
+					}
+					return &a2a.ListTasksResponse{}, nil
+				},
+				readTask: func(*a2a.GetTaskRequest) (*a2a.Task, error) {
+					if name == "canceled request" {
+						cancel()
+					}
+					return nil, a2a.ErrInternalError
+				},
+			}
+			client, err := New(wireServer(t, stub))
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, client.Close()) })
+			provider := ConversationProvider{Client: client}
+			page, err := provider.History(ctx, "session-1", "")
+			if name == "canceled request" {
+				require.ErrorIs(t, err, context.Canceled)
+			} else {
+				require.NoError(t, err)
+				require.Len(t, page.ActiveMessages, 1)
+				require.Equal(t, "pending", page.ActiveMessages[0].ID)
+				require.Equal(t, "auth_required", page.ActiveMessages[0].Status)
+			}
+		})
+	}
+}
 
 func TestConversationTaskProjectionExcludesThoughtAndPreservesIdentity(t *testing.T) {
 	thought := a2a.NewTextPart("private reasoning")

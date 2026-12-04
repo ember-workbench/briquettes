@@ -3,6 +3,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -47,8 +48,21 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(conte
 			return nil, output, err
 		}
 		output, err = handler(ctx, input, caller)
-		return nil, output, err
+		return nil, output, toolError(ctx, err)
 	})
+}
+
+// toolError owns diagnostics before the SDK translates the error into tool content.
+func toolError(ctx context.Context, err error) error {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, workitems.ErrInvalid) || errors.Is(err, workitems.ErrNotFound) {
+		return err
+	}
+	slog.ErrorContext(ctx, "MCP tool operation failed", logging.Error, err)
+	if errors.Is(err, workitems.ErrUnavailable) {
+		return workitems.ErrUnavailable
+	}
+	return err
 }
 
 func attributedContext(ctx context.Context, name string, r *mcp.CallToolRequest) (context.Context, workitems.Attribution, error) {

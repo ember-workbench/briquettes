@@ -8,7 +8,6 @@ import (
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	commonpb "go.temporal.io/api/common/v1"
 	enumspb "go.temporal.io/api/enums/v1"
 	workflowpb "go.temporal.io/api/workflow/v1"
 	"go.temporal.io/api/workflowservice/v1"
@@ -175,11 +174,11 @@ func TestExpertSandboxRoutingRequiresUniqueRecordedSession(t *testing.T) {
 			if scenario == "preparing" {
 				item.Sandbox.Status = "preparing"
 			}
-			rows := []*workflowpb.WorkflowExecutionInfo{{Execution: &commonpb.WorkflowExecution{WorkflowId: "workflow-one"}}}
-			tc.On("QueryWorkflow", mock.Anything, "workflow-one", "", "work_item").Return(encoded{item}, nil)
+			rows := []*workflowpb.WorkflowExecutionInfo{conversationExecution(t, "item-1", item.Foreman.SessionID, "expert-one", "expert-two")}
+			tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "work_item").Return(encoded{item}, nil)
 			if scenario == "ambiguous" {
-				rows = append(rows, &workflowpb.WorkflowExecutionInfo{Execution: &commonpb.WorkflowExecution{WorkflowId: "workflow-two"}})
-				tc.On("QueryWorkflow", mock.Anything, "workflow-two", "", "work_item").Return(encoded{item}, nil)
+				rows = append(rows, conversationExecution(t, "item-2", "expert-one"))
+				tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-2", "", "work_item").Return(encoded{item}, nil)
 			}
 			tc.On("ListWorkflow", mock.Anything, mock.Anything).Return(&workflowservice.ListWorkflowExecutionsResponse{Executions: rows}, nil)
 			who := caller()
@@ -212,6 +211,62 @@ func TestExpertSandboxRoutingRequiresUniqueRecordedSession(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSandboxDiscoveryQueriesOnlyAuthoritativeConversationCandidates(t *testing.T) {
+	for _, scenario := range []string{"unrelated", "stale", "ambiguous"} {
+		t.Run(scenario, func(t *testing.T) {
+			tc := &mocks.Client{}
+			s := &Service{Client: tc}
+			item := openItem()
+			item.Sandbox = &workitems.Sandbox{Status: "ready"}
+			item.Experts = map[string]workitems.ExpertSession{"spec": {SessionID: "expert-one"}}
+			first := conversationExecution(t, "unrelated", "other-session")
+			if scenario != "unrelated" {
+				first = conversationExecution(t, "item-2", "expert-one")
+				candidate := item
+				candidate.ID = "item-2"
+				if scenario == "stale" {
+					candidate.Experts = nil
+				}
+				tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-2", "", "work_item").Return(encoded{candidate}, nil).Once()
+			}
+			tc.On("ListWorkflow", mock.Anything, mock.MatchedBy(func(r *workflowservice.ListWorkflowExecutionsRequest) bool {
+				return len(r.NextPageToken) == 0
+			})).Return(&workflowservice.ListWorkflowExecutionsResponse{
+				Executions: []*workflowpb.WorkflowExecutionInfo{first}, NextPageToken: []byte("next"),
+			}, nil).Once()
+			tc.On("ListWorkflow", mock.Anything, mock.MatchedBy(func(r *workflowservice.ListWorkflowExecutionsRequest) bool {
+				return string(r.NextPageToken) == "next"
+			})).Return(&workflowservice.ListWorkflowExecutionsResponse{
+				Executions: []*workflowpb.WorkflowExecutionInfo{conversationExecution(t, "item-1", "expert-one")},
+			}, nil).Once()
+			tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "work_item").Return(encoded{item}, nil).Once()
+			if scenario != "ambiguous" {
+				tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "sandbox_binding", "expert-one").Return(encoded{sandboxes.Binding{SandboxID: "box", Status: "ready"}}, nil).Once()
+			}
+			who := caller()
+			who.SessionID = "expert-one"
+			binding, err := s.ResolveSandbox(t.Context(), who)
+			if scenario == "ambiguous" {
+				require.ErrorIs(t, err, workitems.ErrInvalid)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, "box", binding.SandboxID)
+			}
+			tc.AssertNotCalled(t, "QueryWorkflow", mock.Anything, "briquettes-work-item-unrelated", "", "work_item")
+			tc.AssertExpectations(t)
+		})
+	}
+}
+
+func TestSandboxDiscoveryRejectsNonadvancingPagination(t *testing.T) {
+	tc := &mocks.Client{}
+	s := &Service{Client: tc}
+	tc.On("ListWorkflow", mock.Anything, mock.Anything).Return(&workflowservice.ListWorkflowExecutionsResponse{NextPageToken: []byte("same")}, nil).Twice()
+	_, err := s.ResolveSandbox(t.Context(), caller())
+	require.ErrorIs(t, err, workitems.ErrUnavailable)
+	tc.AssertExpectations(t)
 }
 
 func TestCompletedItemStopsPreparationRetries(t *testing.T) {

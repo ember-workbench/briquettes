@@ -5,6 +5,12 @@ Use the Go version declared in [go.mod](../go.mod). Run
 should stay cheap and require no external infrastructure, credentials, or model
 calls.
 
+Application/provider errors retain their causes until the HTTP or MCP boundary,
+which owns unexpected-failure logging and public error translation. Expected
+validation, missing-resource, and cancellation errors do not emit error records.
+SSE owns failures after streaming starts: subscription failures emit a generic
+stream event and retain diagnostics in logs; write failures stop the stream.
+
 CI uses a lightweight change check for pull requests and pushes to `main`.
 When every changed path is under `.scratch/` or `docs/`, or is the root
 `README.md`, `AGENTS.md`, or `.gitignore`, it skips the Go/chart and frontend
@@ -146,6 +152,11 @@ pinned kagent `harness/codex/internal/adapter/adapter.go` and
 
 
 ## Web workspace verification
+
+Conversation input limits count decoded UTF-8 bytes. Message submissions have a
+separate encoded JSON body budget: six times the one-MiB text limit plus 64 KiB
+for framing, identifiers, and optional answers. Answers and whitespace share that
+bounded budget; other REST bodies retain their one-MiB cap.
 
 Use Node.js 24.23.0 (the CI/container version) or a supported newer runtime:
 

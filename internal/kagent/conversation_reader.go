@@ -30,6 +30,14 @@ func conversationError(err error) error {
 	if err == nil {
 		return nil
 	}
+	// gRPC status errors do not unwrap to context errors. Restore cancellation
+	// classification at the provider boundary while retaining its diagnostic cause.
+	if errors.Is(err, context.Canceled) || status.Code(err) == codes.Canceled {
+		return fmt.Errorf("conversation provider: %w", errors.Join(context.Canceled, err))
+	}
+	if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
+		return fmt.Errorf("conversation provider: %w", errors.Join(context.DeadlineExceeded, err))
+	}
 	if status.Code(err) == codes.NotFound || errors.Is(err, a2a.ErrTaskNotFound) {
 		return fmt.Errorf("conversation resource: %w", workitems.ErrNotFound)
 	}
@@ -187,6 +195,9 @@ func (p *ConversationProvider) History(ctx context.Context, id, token string) (c
 				loaded[summary.ID] = true
 				raw, err := c.GetTask(ctx, &a2a.GetTaskRequest{ID: summary.ID, HistoryLength: &length})
 				if err != nil {
+					if ctx.Err() != nil {
+						return out, ctx.Err()
+					}
 					raw = summary
 				}
 				if raw == nil || raw.ID != summary.ID || raw.ContextID != id {

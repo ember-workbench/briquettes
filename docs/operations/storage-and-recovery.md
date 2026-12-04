@@ -81,8 +81,10 @@ Completed workflows may retain a ready summary after native expiration; expert
 tools check live readiness/expiration before guest I/O.
 
 Expert sessions are created and recorded before their first message is dispatched,
-so immediate tool calls can resolve their item. Routing scans retained items using
-existing discovery; visibility lag can produce transient unavailability. Missing,
+so immediate tool calls can resolve their item. Routing scans conversation-role
+visibility memos, queries only matching histories, and rechecks recorded membership
+before accepting a unique item. Unrelated unreadable histories do not block tools;
+visibility lag can still produce transient unavailability. Missing,
 ambiguous or completed-item membership never falls back to a shared global sandbox.
 This is a prototype lookup, not a scalable index or a verified identity boundary.
 

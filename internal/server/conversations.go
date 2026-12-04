@@ -38,9 +38,7 @@ func operatorFailure(ctx context.Context, err error) operatorError {
 	if errors.Is(err, workitems.ErrNotFound) {
 		status = http.StatusNotFound
 	}
-	if status == http.StatusServiceUnavailable {
-		slog.ErrorContext(ctx, "operator API operation failed", logging.Error, err)
-	}
+	logApplicationError(ctx, err)
 	body := applicationError(err)
 	if status == http.StatusNotFound {
 		body.Message = "Resource not found."

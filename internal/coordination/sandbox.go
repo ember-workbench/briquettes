@@ -1,8 +1,10 @@
 package coordination
 
 import (
+	"bytes"
 	"context"
 
+	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
@@ -18,11 +20,11 @@ func (s *Service) RequestSandbox(ctx context.Context, caller workitems.Attributi
 	}
 	h, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(item.ID), UpdateName: requestSandboxUpdate, Args: []any{caller}, WaitForStage: client.WorkflowUpdateStageCompleted})
 	if err != nil {
-		return sandboxes.RequestResponse{}, publicError(ctx, err)
+		return sandboxes.RequestResponse{}, classifyError(err)
 	}
 	var result sandboxes.RequestResponse
 	if err = h.Get(ctx, &result); err != nil {
-		return result, publicError(ctx, err)
+		return result, classifyError(err)
 	}
 	return result, nil
 }
@@ -30,30 +32,44 @@ func (s *Service) RequestSandbox(ctx context.Context, caller workitems.Attributi
 // ResolveSandbox finds the unique open item associated with the caller's conversation.
 // Owning foremen must also match their recorded actor identity.
 // Discovery is eventually consistent; missing visibility fails without any global sandbox fallback.
+// Only histories whose visibility metadata records this conversation are queried.
 // The retained reference is an association check, not verification of caller credentials.
 func (s *Service) ResolveSandbox(ctx context.Context, caller workitems.Attribution) (sandboxes.Binding, error) {
 	if err := workitems.ValidateSession(caller); err != nil {
 		return sandboxes.Binding{}, err
 	}
-	items, err := s.FindWorkItems(ctx)
-	if err != nil {
-		return sandboxes.Binding{}, err
-	}
 	var found *workitems.WorkItem
-	for i := range items {
-		item := &items[i]
-		if !sandboxConversation(*item, caller.SessionID) {
-			continue
+	request := &workflowservice.ListWorkflowExecutionsRequest{Query: workItemVisibilityQuery, PageSize: conversationVisibilityPageSize}
+	for {
+		page, err := s.Client.ListWorkflow(ctx, request)
+		if err != nil {
+			return sandboxes.Binding{}, classifyError(err)
 		}
-		if item.Foreman.SessionID == caller.SessionID {
-			if err := workitems.ValidateOwner(item.Foreman, caller); err != nil {
+		for _, execution := range page.Executions {
+			item, err := s.conversationCandidate(ctx, execution, caller.SessionID)
+			if err != nil {
 				return sandboxes.Binding{}, err
 			}
+			if item == nil {
+				continue
+			}
+			if item.Foreman.SessionID == caller.SessionID {
+				if err := workitems.ValidateOwner(item.Foreman, caller); err != nil {
+					return sandboxes.Binding{}, err
+				}
+			}
+			if found != nil {
+				return sandboxes.Binding{}, workitems.ErrInvalid
+			}
+			found = item
 		}
-		if found != nil {
-			return sandboxes.Binding{}, workitems.ErrInvalid
+		if len(page.NextPageToken) == 0 {
+			break
 		}
-		found = item
+		if bytes.Equal(page.NextPageToken, request.NextPageToken) {
+			return sandboxes.Binding{}, workitems.ErrUnavailable
+		}
+		request.NextPageToken = page.NextPageToken
 	}
 	if found == nil {
 		return sandboxes.Binding{}, workitems.ErrUnavailable
@@ -63,11 +79,11 @@ func (s *Service) ResolveSandbox(ctx context.Context, caller workitems.Attributi
 	}
 	value, err := s.Client.QueryWorkflow(ctx, workflowID(found.ID), "", sandboxBindingQuery, caller.SessionID)
 	if err != nil {
-		return sandboxes.Binding{}, publicError(ctx, err)
+		return sandboxes.Binding{}, classifyError(err)
 	}
 	var binding sandboxes.Binding
 	if err = value.Get(&binding); err != nil {
-		return binding, publicError(ctx, err)
+		return binding, classifyError(err)
 	}
 	return binding, nil
 }

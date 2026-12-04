@@ -29,7 +29,7 @@ paths:
               required: [request_id, name]
               properties:
                 request_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
-                name: {type: string, maxLength: 16384}
+                name: {type: string, maxLength: 16384, description: At most 16384 UTF-8 bytes before trimming.}
       responses:
         '201':
           description: Foreman conversation created; equal request IDs and names recover the same session.
@@ -57,6 +57,7 @@ paths:
   /api/conversations/{id}/messages:
     post:
       operationId: sendConversationMessage
+      description: The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
       parameters:
         - {$ref: '#/components/parameters/WorkItemHint'}
         - {$ref: '#/components/parameters/ConversationID'}
@@ -181,7 +182,7 @@ components:
     PageToken:
       name: page_token
       in: query
-      schema: {type: string, maxLength: 4096}
+      schema: {type: string, maxLength: 4096, description: At most 4096 UTF-8 bytes.}
   schemas:
     Conversation:
       type: object
@@ -252,7 +253,7 @@ components:
       additionalProperties: false
       required: [question_id, answers]
       properties:
-        question_id: {type: string, minLength: 1, maxLength: 4096}
+        question_id: {type: string, minLength: 1, maxLength: 4096, description: At most 4096 UTF-8 bytes.}
         answers:
           type: array
           minItems: 1
@@ -264,7 +265,7 @@ components:
       required: [request_id, text]
       properties:
         request_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
-        text: {type: string, minLength: 1, maxLength: 1048576}
+        text: {type: string, minLength: 1, maxLength: 1048576, description: Nonblank text of at most 1048576 UTF-8 bytes.}
         in_reply_to: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
         answer: {$ref: '#/components/schemas/QuestionAnswer'}
 

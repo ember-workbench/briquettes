@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 
 	"github.com/google/uuid"
 	"go.temporal.io/api/serviceerror"
@@ -38,11 +37,11 @@ func (s *Service) GetWorkItem(ctx context.Context, id string) (workitems.WorkIte
 	}
 	value, err := s.Client.QueryWorkflow(ctx, workflowID(id), "", stateQuery)
 	if err != nil {
-		return workitems.WorkItem{}, publicError(ctx, err)
+		return workitems.WorkItem{}, classifyError(err)
 	}
 	var item workitems.WorkItem
 	if err := value.Get(&item); err != nil {
-		return item, publicError(ctx, err)
+		return item, classifyError(err)
 	}
 	return item, nil
 }
@@ -96,11 +95,11 @@ func (s *Service) SendExpertMessage(ctx context.Context, role experts.Role, r ex
 	responseID := uuid.NewString()
 	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(item.ID), UpdateName: messageExpertUpdate, UpdateID: responseID, Args: []any{role, r, caller, responseID}, WaitForStage: client.WorkflowUpdateStageCompleted})
 	if err != nil {
-		return experts.MessageResponse{}, publicError(ctx, err)
+		return experts.MessageResponse{}, classifyError(err)
 	}
 	var result experts.MessageResponse
 	if err := handle.Get(ctx, &result); err != nil {
-		return result, publicError(ctx, err)
+		return result, classifyError(err)
 	}
 	return result, nil
 }
@@ -120,11 +119,11 @@ func (s *Service) GetExpertResponse(ctx context.Context, role experts.Role, r ex
 	}
 	value, err := s.Client.QueryWorkflow(ctx, workflowID(item.ID), "", expertResponseQuery, role, r.RequestID)
 	if err != nil {
-		return experts.Response{}, publicError(ctx, err)
+		return experts.Response{}, classifyError(err)
 	}
 	var result expertResponse
 	if err := value.Get(&result); err != nil {
-		return experts.Response{}, publicError(ctx, err)
+		return experts.Response{}, classifyError(err)
 	}
 	if result.Status == "" {
 		return experts.Response{}, fmt.Errorf("response does not belong to this expert on this work item: %w", workitems.ErrInvalid)
@@ -134,12 +133,14 @@ func (s *Service) GetExpertResponse(ctx context.Context, role experts.Role, r ex
 	}
 	snapshot, err := s.Remote.Task(ctx, kagent.TaskRequest{Target: result.Target, WorkItemID: item.ID, Ref: result.Ref})
 	if err != nil {
-		return experts.Response{}, publicError(ctx, err)
+		return experts.Response{}, classifyError(err)
 	}
 	return experts.Response{Status: snapshot.Status, Response: string(snapshot.Result)}, nil
 }
 
-func publicError(ctx context.Context, err error) error {
+// classifyError preserves unexpected causes for the transport that owns logging
+// and public error translation. Expected domain errors retain their classification.
+func classifyError(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return err
 	}
@@ -151,8 +152,7 @@ func publicError(ctx context.Context, err error) error {
 	if errors.As(err, &app) && app.Type() == invalidRequestType {
 		return fmt.Errorf("request was not accepted: %w", workitems.ErrInvalid)
 	}
-	slog.ErrorContext(ctx, "coordination request failed", "error", err)
-	return workitems.ErrUnavailable
+	return fmt.Errorf("coordination request failed: %w", errors.Join(workitems.ErrUnavailable, err))
 }
 
 // Registry is the registration surface shared by workers and SDK test environments.

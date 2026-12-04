@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	nethttpmiddleware "github.com/oapi-codegen/nethttp-middleware"
 
+	"github.com/ember-workbench/briquettes/internal/conversations"
 	"github.com/ember-workbench/briquettes/internal/coordination"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/logging"
@@ -35,6 +36,15 @@ const (
 	healthPath      = "/healthz"
 	apiPrefix       = "/api/"
 	jsonContentType = "application/json"
+
+	conversationPathPrefix = "/api/conversations/"
+	messagePathSuffix      = "/messages"
+	// A JSON string can encode each input byte as a six-byte Unicode escape.
+	jsonEscapeExpansion = 6
+	// The envelope also accommodates identifiers and optional question answers.
+	// Answers and whitespace share this budget; their size is not unbounded.
+	messageEnvelopeOverhead = 64 << 10
+	messageBodyLimit        = jsonEscapeExpansion*conversations.TextLimit + messageEnvelopeOverhead
 )
 
 // Service is the application surface consumed by REST and status notifications.
@@ -89,6 +99,9 @@ func New(service Service, mcpHandler http.Handler, options ...Options) (http.Han
 			r.Header.Set(headerContentType, jsonContentType)
 		}
 		limit := int64(bodyLimit)
+		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, conversationPathPrefix) && strings.HasSuffix(r.URL.Path, messagePathSuffix) {
+			limit = messageBodyLimit
+		}
 		if r.URL.Path == mcpPath {
 			limit = mcpBodyLimit
 		}
@@ -114,6 +127,14 @@ func applicationError(err error) briquettesapi.Error {
 	}
 }
 
+func logApplicationError(ctx context.Context, err error) {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, workitems.ErrInvalid) || errors.Is(err, workitems.ErrNotFound) {
+		return
+	}
+	slog.ErrorContext(ctx, "HTTP application operation failed", logging.Error, err)
+}
+
 // ReceiveResponse acknowledges response availability after recording the event.
 // The response text is retrieved independently through the expert's read tool.
 func (h *handlers) ReceiveResponse(ctx context.Context, r briquettesapi.ReceiveResponseRequestObject) (briquettesapi.ReceiveResponseResponseObject, error) {
@@ -135,6 +156,7 @@ func (h *handlers) ReceiveResponse(ctx context.Context, r briquettesapi.ReceiveR
 	case errors.Is(err, workitems.ErrInvalid):
 		return briquettesapi.ReceiveResponse400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(err))}, nil
 	case err != nil:
+		logApplicationError(ctx, err)
 		return briquettesapi.ReceiveResponse503JSONResponse{UnavailableJSONResponse: briquettesapi.UnavailableJSONResponse(applicationError(err))}, nil
 	default:
 		return briquettesapi.ReceiveResponse204Response{}, nil

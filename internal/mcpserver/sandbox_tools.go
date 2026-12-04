@@ -44,7 +44,7 @@ func registerSandboxTextTool[In any](server *mcp.Server, boxes *sandboxes.Servic
 		}
 		result, err := boxes.Execute(ctx, operation, raw, caller)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, toolError(ctx, err)
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: result}}}, nil, nil
 	})

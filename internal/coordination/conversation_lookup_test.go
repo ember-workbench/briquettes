@@ -15,6 +15,20 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
+func conversationExecution(t *testing.T, id string, sessions ...string) *workflowpb.WorkflowExecutionInfo {
+	t.Helper()
+	roles := make(map[string]string, len(sessions))
+	for _, session := range sessions {
+		roles[session] = "spec"
+	}
+	payload, err := converter.GetDefaultDataConverter().ToPayload(roles)
+	require.NoError(t, err)
+	return &workflowpb.WorkflowExecutionInfo{
+		Execution: &commonpb.WorkflowExecution{WorkflowId: "briquettes-work-item-" + id},
+		Memo:      &commonpb.Memo{Fields: map[string]*commonpb.Payload{"briquettes_conversations": payload}},
+	}
+}
+
 func TestConversationLookupDoesNotQueryUnrelatedWorkflowHistories(t *testing.T) {
 	tc := &mocks.Client{}
 	s := Service{Client: tc}

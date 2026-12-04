@@ -58,3 +58,12 @@ func TestFindWorkItemsEmptyAndCancelled(t *testing.T) {
 	_, err = s.FindWorkItems(ctx)
 	require.ErrorIs(t, err, context.Canceled)
 }
+
+func TestFindWorkItemsRejectsNonadvancingPagination(t *testing.T) {
+	tc := &mocks.Client{}
+	s := &Service{Client: tc}
+	tc.On("ListWorkflow", mock.Anything, mock.Anything).Return(&workflowservice.ListWorkflowExecutionsResponse{NextPageToken: []byte("same")}, nil).Twice()
+	_, err := s.FindWorkItems(t.Context())
+	require.ErrorIs(t, err, workitems.ErrUnavailable)
+	tc.AssertExpectations(t)
+}

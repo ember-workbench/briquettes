@@ -15,6 +15,7 @@ import (
 func (h *handlers) FindWorkItems(ctx context.Context, _ briquettesapi.FindWorkItemsRequestObject) (briquettesapi.FindWorkItemsResponseObject, error) {
 	items, err := h.service.FindWorkItems(ctx)
 	if err != nil {
+		logApplicationError(ctx, err)
 		return briquettesapi.FindWorkItems503JSONResponse{UnavailableJSONResponse: briquettesapi.UnavailableJSONResponse(applicationError(err))}, nil
 	}
 	result := briquettesapi.WorkItemCollection{Items: make([]briquettesapi.WorkItem, 0, len(items))}
@@ -38,6 +39,7 @@ func (h *handlers) GetWorkItem(ctx context.Context, r briquettesapi.GetWorkItemR
 	case errors.Is(err, workitems.ErrNotFound):
 		return briquettesapi.GetWorkItem404JSONResponse{NotFoundJSONResponse: briquettesapi.NotFoundJSONResponse(applicationError(err))}, nil
 	case err != nil:
+		logApplicationError(ctx, err)
 		return briquettesapi.GetWorkItem503JSONResponse{UnavailableJSONResponse: briquettesapi.UnavailableJSONResponse(applicationError(err))}, nil
 	}
 	wire, err := toWire(item)

@@ -1,6 +1,7 @@
 package coordination
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 
@@ -18,7 +19,7 @@ func (s *Service) FindWorkItems(ctx context.Context) ([]workitems.WorkItem, erro
 	for {
 		page, err := s.Client.ListWorkflow(ctx, request)
 		if err != nil {
-			return nil, publicError(ctx, err)
+			return nil, classifyError(err)
 		}
 		for _, execution := range page.Executions {
 			if execution.Execution == nil {
@@ -26,16 +27,19 @@ func (s *Service) FindWorkItems(ctx context.Context) ([]workitems.WorkItem, erro
 			}
 			value, err := s.Client.QueryWorkflow(ctx, execution.Execution.WorkflowId, "", stateQuery)
 			if err != nil {
-				return nil, publicError(ctx, err)
+				return nil, classifyError(err)
 			}
 			var item workitems.WorkItem
 			if err := value.Get(&item); err != nil {
-				return nil, publicError(ctx, err)
+				return nil, classifyError(err)
 			}
 			items = append(items, item)
 		}
 		if len(page.NextPageToken) == 0 {
 			return items, nil
+		}
+		if bytes.Equal(page.NextPageToken, request.NextPageToken) {
+			return nil, fmt.Errorf("visibility pagination did not advance: %w", workitems.ErrUnavailable)
 		}
 		request.NextPageToken = page.NextPageToken
 	}

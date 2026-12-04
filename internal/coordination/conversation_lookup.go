@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	workflowpb "go.temporal.io/api/workflow/v1"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/workflow"
@@ -51,30 +52,15 @@ func (s *Service) FindConversationWorkItem(ctx context.Context, sessionID string
 	for {
 		page, err := s.Client.ListWorkflow(ctx, request)
 		if err != nil {
-			return workitems.WorkItem{}, publicError(ctx, err)
+			return workitems.WorkItem{}, classifyError(err)
 		}
 		for _, execution := range page.Executions {
-			payload := execution.GetMemo().GetFields()[conversationMemoKey]
-			if payload == nil {
-				continue
-			}
-			var roles map[string]string
-			if err := converter.GetDefaultDataConverter().FromPayload(payload, &roles); err != nil {
-				return workitems.WorkItem{}, workitems.ErrUnavailable
-			}
-			if _, ok := roles[sessionID]; !ok {
-				continue
-			}
-			id := execution.GetExecution().GetWorkflowId()
-			if !strings.HasPrefix(id, workflowIDPrefix) || len(id) <= len(workflowIDPrefix) {
-				return workitems.WorkItem{}, workitems.ErrUnavailable
-			}
-			item, err := s.GetWorkItem(ctx, id[len(workflowIDPrefix):])
+			item, err := s.conversationCandidate(ctx, execution, sessionID)
 			if err != nil {
-				return item, err
+				return workitems.WorkItem{}, err
 			}
-			if _, ok := conversationRoles(item)[sessionID]; ok {
-				return item, nil
+			if item != nil {
+				return *item, nil
 			}
 		}
 		if len(page.NextPageToken) > 0 && bytes.Equal(page.NextPageToken, request.NextPageToken) {
@@ -85,4 +71,32 @@ func (s *Service) FindConversationWorkItem(ctx context.Context, sessionID string
 		}
 		request.NextPageToken = page.NextPageToken
 	}
+}
+
+// conversationCandidate queries only a visibility match and rechecks its recorded
+// membership. A stale memo association is not an authoritative match.
+func (s *Service) conversationCandidate(ctx context.Context, execution *workflowpb.WorkflowExecutionInfo, sessionID string) (*workitems.WorkItem, error) {
+	payload := execution.GetMemo().GetFields()[conversationMemoKey]
+	if payload == nil {
+		return nil, nil
+	}
+	var roles map[string]string
+	if err := converter.GetDefaultDataConverter().FromPayload(payload, &roles); err != nil {
+		return nil, workitems.ErrUnavailable
+	}
+	if _, ok := roles[sessionID]; !ok {
+		return nil, nil
+	}
+	id := execution.GetExecution().GetWorkflowId()
+	if !strings.HasPrefix(id, workflowIDPrefix) || len(id) <= len(workflowIDPrefix) {
+		return nil, workitems.ErrUnavailable
+	}
+	item, err := s.GetWorkItem(ctx, id[len(workflowIDPrefix):])
+	if err != nil {
+		return nil, err
+	}
+	if !sandboxConversation(item, sessionID) {
+		return nil, nil
+	}
+	return &item, nil
 }

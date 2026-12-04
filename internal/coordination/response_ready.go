@@ -46,7 +46,7 @@ func (s *Service) RecordResponseReady(ctx context.Context, id string, event Resp
 		if errors.As(err, &closed) {
 			return nil
 		}
-		return publicError(ctx, err)
+		return classifyError(err)
 	}
 	return nil
 }

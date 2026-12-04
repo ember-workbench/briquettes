@@ -14,28 +14,30 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
-func TestPublicErrorLogsOnlyUnexpectedFailures(t *testing.T) {
+func TestClassifyErrorRetainsUnexpectedCauseWithoutLogging(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		cause   error
-		want    error
-		wantLog bool
+		name      string
+		cause     error
+		want      error
+		wantCause bool
 	}{
 		{"not found", serviceerror.NewNotFound("missing workflow"), workitems.ErrNotFound, false},
 		{"invalid request", temporal.NewNonRetryableApplicationError("invalid input", "InvalidRequest", nil), workitems.ErrInvalid, false},
 		{"unavailable", errors.New("transport unavailable"), workitems.ErrUnavailable, true},
+		{"canceled", context.Canceled, context.Canceled, true},
+		{"deadline", context.DeadlineExceeded, context.DeadlineExceeded, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var output bytes.Buffer
 			previous := slog.Default()
 			slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
 			t.Cleanup(func() { slog.SetDefault(previous) })
-			require.ErrorIs(t, publicError(context.Background(), test.cause), test.want)
-			if test.wantLog {
-				require.Contains(t, output.String(), `"level":"ERROR"`)
-			} else {
-				require.Empty(t, output.String())
+			err := classifyError(test.cause)
+			require.ErrorIs(t, err, test.want)
+			if test.wantCause {
+				require.ErrorIs(t, err, test.cause)
 			}
+			require.Empty(t, output.String(), "the transport owns failure logging")
 		})
 	}
 }

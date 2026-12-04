@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/conversations"
+	"github.com/ember-workbench/briquettes/internal/logging"
 )
 
 const (
@@ -29,6 +31,15 @@ type messageStream struct {
 }
 
 func (s messageStream) VisitObserveConversationMessageResponse(w http.ResponseWriter) error {
+	// Once streaming starts, failures must terminate this response locally rather
+	// than invoke the generated handler's ordinary JSON error response.
+	if err := s.stream(w); err != nil && s.ctx.Err() == nil {
+		slog.WarnContext(s.ctx, "conversation stream write failed", logging.ConversationID, s.id, "message_id", s.message, logging.Error, err)
+	}
+	return nil
+}
+
+func (s messageStream) stream(w http.ResponseWriter) error {
 	ctx, cancel := context.WithTimeout(s.ctx, observationLifetime)
 	defer cancel()
 	w.Header().Set(headerContentType, eventStreamContentType)
@@ -80,6 +91,7 @@ func (s messageStream) VisitObserveConversationMessageResponse(w http.ResponseWr
 			// Restore the completion token for the joined goroutine in the defer.
 			done <- err
 			if err != nil && ctx.Err() == nil {
+				slog.ErrorContext(ctx, "conversation observation failed", logging.ConversationID, s.id, "message_id", s.message, logging.Error, err)
 				return write(eventError, map[string]string{"message": "Live updates interrupted. Refreshing canonical state is required."})
 			}
 			return write(eventEnd, map[string]string{"message_id": s.message})

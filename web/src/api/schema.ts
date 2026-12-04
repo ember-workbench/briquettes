@@ -45,6 +45,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** @description The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget. */
         post: operations["sendConversationMessage"];
         delete?: never;
         options?: never;
@@ -206,11 +207,13 @@ export interface components {
             }[];
         };
         QuestionAnswer: {
+            /** @description At most 4096 UTF-8 bytes. */
             question_id: string;
             answers: string[][];
         };
         ConversationInput: {
             request_id: string;
+            /** @description Nonblank text of at most 1048576 UTF-8 bytes. */
             text: string;
             in_reply_to?: string;
             answer?: components["schemas"]["QuestionAnswer"];
@@ -353,6 +356,7 @@ export interface operations {
             content: {
                 "application/json": {
                     request_id: string;
+                    /** @description At most 16384 UTF-8 bytes before trimming. */
                     name: string;
                 };
             };

@@ -1,8 +1,12 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -14,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/experts"
+	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
@@ -134,11 +139,22 @@ func TestMCPRequiredIdentityBeforeService(t *testing.T) {
 }
 
 func TestMCPApplicationErrorsAreToolErrors(t *testing.T) {
-	s := &fakeService{err: workitems.ErrUnavailable}
+	var output bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(logging.NewHandler(slog.NewJSONHandler(&output, nil))))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	cause := errors.New("private gateway diagnostic")
+	s := &fakeService{err: fmt.Errorf("coordination failed: %w", errors.Join(workitems.ErrUnavailable, cause))}
 	ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
 	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_find_work_items", Arguments: map[string]any{}})
 	require.NoError(t, err)
 	require.True(t, result.IsError)
+	body, err := json.Marshal(result.Content)
+	require.NoError(t, err)
+	require.NotContains(t, string(body), "private gateway diagnostic")
+	require.Equal(t, 1, strings.Count(output.String(), `"level":"ERROR"`))
+	require.Contains(t, output.String(), "private gateway diagnostic")
+	require.Contains(t, output.String(), `"tool":"br_find_work_items"`)
 }
 
 func TestDedicatedExpertToolRouting(t *testing.T) {
