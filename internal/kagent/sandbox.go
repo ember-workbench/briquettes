@@ -4,14 +4,18 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"time"
 
 	guestpb "github.com/agent-substrate/env/proto/ateenv/v1alpha"
 	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 )
+
+const sandboxLifetime = 24 * time.Hour
 
 // RetryableLifecycle reports only transient errors for idempotent lifecycle mutations.
 func RetryableLifecycle(err error) bool {
@@ -41,7 +45,11 @@ func sandboxValue(s *apiv1.Sandbox) (sandboxes.RuntimeSandbox, error) {
 
 // Create performs one idempotent sandbox creation attempt. The caller owns retries.
 func (c *Client) Create(ctx context.Context, r sandboxes.CreateRequest) (sandboxes.RuntimeSandbox, error) {
-	v, err := c.api.Sandbox.CreateSandbox(ctx, &apiv1.CreateSandboxRequest{RequestId: r.RequestID, SandboxTemplate: &apiv1.ResourceReference{Namespace: r.Namespace, Name: r.Template}})
+	v, err := c.api.Sandbox.CreateSandbox(ctx, &apiv1.CreateSandboxRequest{
+		RequestId:       r.RequestID,
+		SandboxTemplate: &apiv1.ResourceReference{Namespace: r.Namespace, Name: r.Template},
+		Ttl:             durationpb.New(sandboxLifetime),
+	})
 	if err != nil {
 		return sandboxes.RuntimeSandbox{}, err
 	}

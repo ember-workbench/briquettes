@@ -312,6 +312,9 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 
 	guest.mu.Lock()
 	require.Len(t, guest.creates, 1)
+	require.NotNil(t, guest.creates[0].Ttl)
+	require.Equal(t, int64(86400), guest.creates[0].Ttl.Seconds)
+	require.Zero(t, guest.creates[0].Ttl.Nanos)
 	for _, commands := range guest.commands {
 		require.Equal(t, []string{"git", "clone", "--branch", "main", "--", "https://gateway.example/git/org/demo.git", "/data/workspace/repository"}, commands[0].Command)
 	}

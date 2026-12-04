@@ -75,8 +75,11 @@ on the work item.
 
 Completion stops new preparation steps and notification attempts and drains active
 bounded activities before workflow closure. It does not delete the sandbox.
-Kagent's native expiration owns cleanup; activity does not extend lifetime and
-there are no renewal, replacement or suspend/resume tools in this increment.
+Briquettes requests a 24-hour lifetime when creating a sandbox, rather than inheriting
+kagent's one-hour default. The installation's maximum TTL must allow 24 hours.
+Existing sandboxes retain their recorded expiration. Kagent's native expiration
+owns cleanup; activity does not extend lifetime and there are no renewal,
+replacement or suspend/resume tools in this increment.
 Completed workflows may retain a ready summary after native expiration; expert
 tools check live readiness/expiration before guest I/O.
 
