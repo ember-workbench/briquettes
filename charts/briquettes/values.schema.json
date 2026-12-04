@@ -500,6 +500,16 @@
           "type": "string",
           "minLength": 1
         },
+        "egressOrigins": {
+          "$comment": "Origin syntax and limits match the pinned kagent EgressPolicy API.",
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "maxLength": 270,
+            "pattern": "^https?://(\\*\\.([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\\.)+|([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\\.)*)[a-z]([-a-z0-9]{0,61}[a-z0-9])?(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?$"
+          }
+        },
         "env": {
           "type": "array",
           "items": {
@@ -525,6 +535,7 @@
         "image",
         "gitAuthorName",
         "gitAuthorEmail",
+        "egressOrigins",
         "env"
       ]
     },

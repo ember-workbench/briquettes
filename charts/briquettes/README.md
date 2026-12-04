@@ -33,6 +33,14 @@ receives read tools and PR updates for marking work ready; review has no GitHub
 MCP tools or GitHub egress binding. Repository edits and review use the shared
 workspace, with GitHub MCP used at delivery or explicit investigation boundaries.
 
+The default Go sandbox attaches a development egress policy for public npm,
+Go modules/checksums and storage redirects, and GitHub source/API/release downloads.
+`sandbox.egressOrigins` in [values.yaml](values.yaml) lists the nine HTTPS origins.
+Overrides replace the entire list; `[]` omits that policy and its sandbox binding.
+Repository-origin policies and `egressPolicyRefs.sandbox` remain additive. These
+grants carry no credentials and allow every path on each origin. See the
+[setup guide](../../README.md#run) for download and image boundaries.
+
 Charts publish to `oci://ghcr.io/ember-workbench/charts/briquettes` after the
 matching image succeeds. Chart version, appVersion, and default image tag share
 one release number. Leave `image.tag` empty to keep them aligned.

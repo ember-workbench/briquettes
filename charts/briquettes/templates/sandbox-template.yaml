@@ -24,6 +24,9 @@ spec:
     {{- include "br.substrate" . | nindent 4 }}
   egressPolicyRefs:
     - name: {{ include "br.name" . }}-git
+    {{- if .Values.sandbox.egressOrigins }}
+    - name: {{ include "br.name" . }}-sandbox-egress
+    {{- end }}
     {{- range .Values.egressPolicyRefs.sandbox }}
     - name: {{ . | quote }}
     {{- end }}

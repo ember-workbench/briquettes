@@ -37,6 +37,20 @@ freezes this selection at work-item creation and clones the repository into a
 sandbox only when the foreman requests one. Configure a Git remote reachable
 through the template's egress policy.
 
+The chart's default Go sandbox allows public npm and Go dependency downloads,
+including Go's storage redirects, plus GitHub repository, API, source archive,
+raw file, and release downloads. Configure `sandbox.egressOrigins` in
+[chart values](charts/briquettes/values.yaml) to replace that destination
+list; Helm list overrides replace the full list, so include every origin you
+want to retain. Set it to `[]` to omit the development policy. Repository-origin
+grants and separately managed `egressPolicyRefs.sandbox` policies remain additive.
+Origins allow all paths, including all buckets at `service-18.example.invalid`.
+Go's default proxy, direct-fetch fallback, and checksum verification stay enabled;
+direct fetches still require allowed origins. Browser downloads, OS package
+mirrors, and private-registry credentials are outside these defaults. Egress
+permissions do not install tools in the sandbox image; React work needs an image
+with Node.js and npm.
+
 ```sh
 cp .env.example .env
 # Edit endpoints, then export the settings:

@@ -156,6 +156,77 @@ func TestChartOverrides(t *testing.T) {
 	}
 }
 
+func TestChartSandboxEgress(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		flags   []string
+		origins []string
+	}{
+		{
+			name: "defaults",
+			origins: []string{
+				"https://registry.npmjs.org",
+				"https://service-13.example.invalid",
+				"https://service-19.example.invalid",
+				"https://service-18.example.invalid",
+				"https://github.com",
+				"https://api.github.com",
+				"https://codeload.github.com",
+				"https://raw.githubusercontent.com",
+				"https://release-assets.githubusercontent.com",
+			},
+		},
+		{
+			name:    "replacement",
+			flags:   []string{"--set-json", `sandbox.egressOrigins=["https://registry.example.com"]`},
+			origins: []string{"https://registry.example.com"},
+		},
+		{
+			name:  "disabled",
+			flags: []string{"--set-json", "sandbox.egressOrigins=[]"},
+		},
+		{
+			name:    "duplicates",
+			flags:   []string{"--set-json", `sandbox.egressOrigins=["https://registry.example.com","https://registry.example.com"]`},
+			origins: []string{"https://registry.example.com"},
+		},
+		{
+			name:    "http-port-and-wildcard",
+			flags:   []string{"--set-json", `sandbox.egressOrigins=["http://registry.example.com:8080","https://*.example.com"]`},
+			origins: []string{"http://registry.example.com:8080", "https://*.example.com"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			flags := append([]string{"--set-string", "egressPolicyRefs.sandbox[0]=custom-egress"}, tc.flags...)
+			resources := render(t, "trial", "other", flags...)
+			refs := find(t, resources, "SandboxTemplate", "trial-sandbox").Spec["egressPolicyRefs"].([]any)
+			expectedRefs := []any{map[string]any{"name": "trial-git"}}
+			if len(tc.origins) > 0 {
+				expectedRefs = append(expectedRefs, map[string]any{"name": "trial-sandbox-egress"})
+				policy := find(t, resources, "EgressPolicy", "trial-sandbox-egress")
+				require.Equal(t, "other", policy.Metadata.Namespace)
+				var destinations []any
+				for _, origin := range tc.origins {
+					destinations = append(destinations, map[string]any{"origin": origin})
+				}
+				require.Equal(t, destinations, policy.Spec["destinations"])
+			} else {
+				for _, r := range resources {
+					if r.Kind == "EgressPolicy" {
+						require.NotEqual(t, "trial-sandbox-egress", r.Metadata.Name)
+					}
+				}
+			}
+			expectedRefs = append(expectedRefs, map[string]any{"name": "custom-egress"})
+			require.Equal(t, expectedRefs, refs)
+			require.Equal(t, []any{map[string]any{"origin": "https://github.com"}}, find(t, resources, "EgressPolicy", "trial-git").Spec["destinations"])
+			for _, role := range []string{"foreman", "spec", "implement", "review"} {
+				require.NotContains(t, find(t, resources, "Agent", "trial-"+role).Spec["egressPolicyRefs"], map[string]any{"name": "trial-sandbox-egress"})
+			}
+		})
+	}
+}
+
 func selectedSkillNames(t *testing.T, role string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join("..", "skills", "agents", role))
@@ -344,6 +415,12 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 		{"skills.registry=https://service-16.example.invalid", "/skills/registry"},
 		{"skills.registry=service-16.example.invalid/path", "/skills/registry"},
 		{"agents.foreman.compaction.prompt=missing placeholder", "/agents/foreman/compaction/prompt"},
+		{"sandbox.egressOrigins[0]=ssh://github.com", "/sandbox/egressOrigins/0"},
+		{"sandbox.egressOrigins[0]=https://registry.npmjs.org/path", "/sandbox/egressOrigins/0"},
+		{"sandbox.egressOrigins[0]=https://registry.npmjs.org?query", "/sandbox/egressOrigins/0"},
+		{"sandbox.egressOrigins[0]=https://registry.npmjs.org#fragment", "/sandbox/egressOrigins/0"},
+		{"sandbox.egressOrigins[0]=https://user:contact-33@example.invalid", "/sandbox/egressOrigins/0"},
+		{"sandbox.egressOrigins[0]=https://registry.npmjs.org:65536", "/sandbox/egressOrigins/0"},
 	} {
 		t.Run(row.flag, func(t *testing.T) {
 			out, err := exec.CommandContext(t.Context(), binary, "template", "trial", "briquettes", "-f", "testdata/direct.yaml", "--set", row.flag).CombinedOutput()

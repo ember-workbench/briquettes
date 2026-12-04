@@ -1,0 +1,14 @@
+{{- with .Values.sandbox.egressOrigins }}
+apiVersion: {{ include "br.kagentAPI" $ }}
+kind: EgressPolicy
+metadata:
+  name: {{ include "br.name" $ }}-sandbox-egress
+  namespace: {{ $.Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" $ | nindent 4 }}
+spec:
+  destinations:
+    {{- range uniq . }}
+    - origin: {{ . | quote }}
+    {{- end }}
+{{- end }}

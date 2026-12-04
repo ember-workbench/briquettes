@@ -99,6 +99,18 @@ sandbox:
   gitAuthorEmail: briquettes@localhost
   # Literal environment values only; never put credentials here.
   env: []
+  # Additional HTTP(S) origins granted to the sandbox, including all paths.
+  # Overrides replace the entire list; [] disables this policy, not other grants.
+  egressOrigins:
+    - https://registry.npmjs.org
+    - https://service-13.example.invalid
+    - https://service-19.example.invalid
+    - https://service-18.example.invalid
+    - https://github.com
+    - https://api.github.com
+    - https://codeload.github.com
+    - https://raw.githubusercontent.com
+    - https://release-assets.githubusercontent.com
 # Additional namespace-local policies. Repository origins are granted automatically.
 egressPolicyRefs:
   agents: []
