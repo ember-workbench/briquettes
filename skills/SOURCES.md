@@ -40,3 +40,11 @@ The follow-up commit enables autonomous workflow discovery and replaces two
 cross-role workflow calls with generic handoffs. Shared guidance and supporting
 files remain unchanged; role names, routing, and execution tools stay in the
 agent prompts.
+
+## Shared Go metadata
+
+The cc-skills-golang instructions and supporting files are preserved. Their
+frontmatter omits the upstream user-invocable and paths extensions and nested
+metadata.openclaw block: the foreman's Google ADK parser rejects those fields.
+Keep supported author, version, license, compatibility, and allowed-tools metadata.
+The chart tests validate every bound foreman skill with that runtime's parser.
