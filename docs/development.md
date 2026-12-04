@@ -5,6 +5,16 @@ Use the Go version declared in [go.mod](../go.mod). Run
 should stay cheap and require no external infrastructure, credentials, or model
 calls.
 
+CI uses a lightweight change check for pull requests and pushes to `main`.
+When every changed path is under `.scratch/` or `docs/`, or is the root
+`README.md`, `AGENTS.md`, or `.gitignore`, it skips the Go/chart and frontend
+checks, builds, release tagging, and image/chart publication. Any change outside
+those paths runs the normal
+pipeline, including runtime prompts and skills written in Markdown. Pull requests
+compare the entire PR against its merge base, so a later documentation-only
+commit does not hide earlier code changes. Pushes compare against the previous
+revision. Initial pushes without a previous revision run the normal pipeline.
+
 ## Test boundaries
 
 Use Temporal's in-memory test environment and virtual time to verify

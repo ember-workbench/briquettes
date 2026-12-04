@@ -147,3 +147,21 @@ for application persistence and data integrity.
 Update the existing guide that owns the behavior. Keep setup in README, architecture
 in `docs/how-it-works.md`, contracts in `docs/workflow-contract.md` and `docs/events.md`,
 and storage/recovery in `docs/operations/storage-and-recovery.md`.
+
+## Agent skills
+
+### Issue tracker
+
+Track work in local Markdown under `.scratch/<feature>/`.
+Read `docs/agents/issue-tracker.md` when creating, fetching,
+updating, or completing tickets, including work inherited from Superpowers.
+
+### Triage labels
+
+Use the default five triage roles. Read `docs/agents/triage-labels.md`
+when assigning or changing triage status.
+
+### Domain docs
+
+Use a single-context layout. Before exploring domain behavior or
+recording decisions, read `docs/agents/domain.md`.
