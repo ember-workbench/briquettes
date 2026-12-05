@@ -162,6 +162,33 @@ it.each([
     client.clear();
   },
 );
+it.each(['/work/work-1', '/conversations/owner-1'])(
+  'shows Unknown when sandbox status is unavailable on %s',
+  async (path) => {
+    const { client } = setup(path);
+    await screen.findAllByText('Prepared');
+    for (const sandbox of [{}, { status: null }, { status: '' }]) {
+      item.sandbox = JSON.parse(JSON.stringify(sandbox));
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await waitFor(() => {
+        const facts = screen.getAllByText('Sandbox', { selector: 'dt' });
+        expect(facts.length).toBeGreaterThan(0);
+        for (const term of facts) {
+          const fact = term.parentElement!;
+          expect(fact).toHaveTextContent('Unknown');
+          expect(fact.querySelector('svg.lucide-circle-question-mark')).toHaveAttribute(
+            'aria-hidden',
+            'true',
+          );
+        }
+      });
+    }
+    client.clear();
+  },
+);
+
 describe('operator workspace', () => {
   it('links the expert transcript while preserving the owning foreman', async () => {
     const user = userEvent.setup();

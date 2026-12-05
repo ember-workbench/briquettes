@@ -203,6 +203,9 @@ preparation results cannot restore an earlier status. Errors include a public
 explanation. The provider must confirm deletion or absence. Failures retain the
 item outcome and fall back to existing expiry; unknown identity never triggers
 creation recovery. An item without a sandbox request has no sandbox summary.
+The UI shows “Not requested” when that summary is absent. An existing sandbox
+summary with a missing, null, or empty status shows “Unknown” with a neutral
+question-mark icon in both the work-item and conversation views.
 Expert completion while the item remains open does not delete its shared workspace.
 Previously closed workflows keep their existing expiration behavior. There is no
 separate cleanup service or guest-command registry. Environment deletion can
