@@ -400,7 +400,7 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	}
 	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "completed", item.Status)
-	require.Equal(t, "deleted", item.SandboxCleanup.Status)
+	require.Equal(t, "deleted", item.Sandbox.Status)
 	guest.mu.Lock()
 	require.Len(t, guest.deletes, 1)
 	require.Len(t, guest.boxes, 1, "the other open item's sandbox remains")
@@ -410,7 +410,7 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, string(body), deletedID)
 	require.NoError(t, callTool(ctx, foreman, "br_complete_work_item", map[string]any{"summary": "Reviewed"}, &item))
-	require.Equal(t, "deleted", item.SandboxCleanup.Status)
+	require.Equal(t, "deleted", item.Sandbox.Status)
 
 	_, err = callTextTool(ctx, reviewer, "br_sandbox_read_file", map[string]any{"file_path": "SPEC.md"})
 	require.Error(t, err)

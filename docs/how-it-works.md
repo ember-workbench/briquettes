@@ -197,10 +197,12 @@ thirty-second attempts; worker restarts do not reset it. Cleanup runs independen
 of item cancellation and keeps the workflow alive until its outcome is retained.
 Conversation cancellation keeps its existing bounded session cleanup.
 
-Public `sandbox_cleanup` reports pending, deleted or unconfirmed independently of
-preparation. The provider must confirm deletion or absence. Failures retain the
+Public `sandbox.status` reports one lifecycle: preparing, prepared, deleting,
+deleted, or error. Closure moves it to deleting before draining preparation; late
+preparation results cannot restore an earlier status. Errors include a public
+explanation. The provider must confirm deletion or absence. Failures retain the
 item outcome and fall back to existing expiry; unknown identity never triggers
-creation recovery. An item without a sandbox request has no cleanup record.
+creation recovery. An item without a sandbox request has no sandbox summary.
 Expert completion while the item remains open does not delete its shared workspace.
 Previously closed workflows keep their existing expiration behavior. There is no
 separate cleanup service or guest-command registry. Environment deletion can

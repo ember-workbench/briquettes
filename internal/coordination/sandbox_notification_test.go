@@ -51,7 +51,7 @@ func TestSandboxNoticeRetriesResourceConflictPastTwoMinutes(t *testing.T) {
 	require.True(t, delivered)
 	var item workitems.WorkItem
 	require.NoError(t, env.GetWorkflowResult(&item))
-	require.Equal(t, "ready", item.Sandbox.Status)
+	require.Equal(t, "deleted", item.Sandbox.Status)
 	for _, n := range notices {
 		require.Equal(t, notices[0], n)
 	}

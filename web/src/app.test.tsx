@@ -1,13 +1,13 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import axe from 'axe-core';
 import { App } from './app';
-import type { ConversationDetail } from './api/client';
+import type { ConversationDetail, WorkItem } from './api/client';
 
-const item = {
+const item: WorkItem = {
   id: 'work-1',
   title: 'Fix worker recovery',
   description: 'Recover interrupted work without duplicating messages.',
@@ -26,7 +26,7 @@ const item = {
       requests: [{ request_id: 'request-1', caller: { actor_name: 'foreman', actor_id: 'owner' } }],
     },
   },
-  sandbox: { status: 'ready' },
+  sandbox: { status: 'prepared' },
 };
 const detail = (id: string) => ({
   id,
@@ -57,6 +57,8 @@ function CurrentRoute() {
 function setup(path: string, questions = false, failure?: 'send' | 'create') {
   let rejected = false;
   item.cancellation_requested = false;
+  item.status = 'open';
+  item.sandbox = { status: 'prepared' };
   const current = detail('owner-1') as ConversationDetail;
   if (questions)
     current.messages[0].question = {
@@ -120,8 +122,46 @@ function setup(path: string, questions = false, failure?: 'send' | 'create') {
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { calls };
+  return { calls, client };
 }
+it.each([
+  ['/work/work-1', 'deleted', 'Deleted'],
+  ['/work/work-1', 'error', 'Error'],
+  ['/conversations/owner-1', 'deleted', 'Deleted'],
+  ['/conversations/owner-1', 'error', 'Error'],
+] as const)(
+  'updates the sandbox lifecycle after Prepared on %s to %s',
+  async (path, outcome, outcomeLabel) => {
+    const { client } = setup(path);
+    await screen.findAllByText('Prepared');
+    const sandbox = () =>
+      screen.getAllByText('Sandbox', { selector: 'dt' }).map((term) => term.parentElement!);
+    expect(sandbox().length).toBeGreaterThan(0);
+    for (const [status, label] of [
+      ['deleting', 'Deleting'],
+      [outcome, outcomeLabel],
+    ] as const) {
+      item.status = 'completed';
+      item.sandbox = {
+        status,
+        ...(status === 'error' ? { error: 'Deletion could not be confirmed.' } : {}),
+      };
+      await act(async () => {
+        await client.invalidateQueries();
+      });
+      await waitFor(() => {
+        for (const fact of sandbox()) {
+          expect(fact).toHaveTextContent(label);
+          expect(fact).not.toHaveTextContent('Prepared');
+        }
+      });
+      if (status === 'error') {
+        expect(screen.getAllByText(/Deletion could not be confirmed/).length).toBeGreaterThan(0);
+      }
+    }
+    client.clear();
+  },
+);
 describe('operator workspace', () => {
   it('links the expert transcript while preserving the owning foreman', async () => {
     const user = userEvent.setup();

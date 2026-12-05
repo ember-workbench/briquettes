@@ -926,29 +926,33 @@ svg {
   flex-shrink: 0;
 }
 .status-working,
-.status-preparing {
+.status-preparing,
+.status-deleting {
   color: #c2b0f0;
 }
 .status-working svg,
-.status-preparing svg {
+.status-preparing svg,
+.status-deleting svg {
   animation: spin 3s linear infinite;
 }
 .status-open {
   color: #c3b4ef;
 }
 .status-input_required,
-.status-auth_required {
+.status-auth_required,
+.status-error {
   color: #e2bd86;
 }
 .status-completed,
-.status-ready {
+.status-prepared {
   color: #acd5b5;
 }
 .status-failed,
 .status-rejected {
   color: #f1a9a6;
 }
-.status-canceled {
+.status-canceled,
+.status-deleted {
   color: #b9b5c2;
 }
 .composer-wrap {

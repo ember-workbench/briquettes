@@ -53,7 +53,7 @@ func registerTools(server *mcp.Server, service Service) {
 		}
 		return result, nil
 	})
-	addTool(server, &mcp.Tool{Name: toolGetWorkItem, Description: "Read your current conversation's work item, retained expert references and sandbox_cleanup outcome (pending, deleted or unconfirmed). Your item is resolved automatically; no work-item ID is accepted.", InputSchema: toolSchema(toolGetWorkItem)}, func(ctx context.Context, _ empty, a workitems.Attribution) (briquettesapi.WorkItem, error) {
+	addTool(server, &mcp.Tool{Name: toolGetWorkItem, Description: "Read your current conversation's work item, retained expert references and current sandbox lifecycle (preparing, prepared, deleting, deleted or error). Your item is resolved automatically; no work-item ID is accepted.", InputSchema: toolSchema(toolGetWorkItem)}, func(ctx context.Context, _ empty, a workitems.Attribution) (briquettesapi.WorkItem, error) {
 		item, err := service.GetConversationWorkItem(ctx, a)
 		if err != nil {
 			return briquettesapi.WorkItem{}, err
@@ -67,7 +67,7 @@ func registerTools(server *mcp.Server, service Service) {
 		id, err := service.CreateWorkItem(ctx, r, a)
 		return createdItem{WorkItemID: id}, err
 	})
-	addTool(server, &mcp.Tool{Name: toolCompleteWorkItem, Description: "Explicitly complete your current conversation's work item when its goal is satisfied. Returns the full completed item while sandbox_cleanup may still be pending. Closure drains preparation and deletes the owned sandbox, including its files and running processes, with a two-minute deletion retry budget. Failure retains completion and records unconfirmed cleanup; missing identity is left to expiry without another creation request. Repeating the same summary returns recorded state; a different summary fails. Completion prevents further expert messages and sandbox file/process operations for this item. Completing an expert request does not complete the item. Further tracked work requires a new foreman conversation.", InputSchema: toolSchema(toolCompleteWorkItem)}, func(ctx context.Context, r workitems.CompleteRequest, a workitems.Attribution) (briquettesapi.WorkItem, error) {
+	addTool(server, &mcp.Tool{Name: toolCompleteWorkItem, Description: "Explicitly complete your current conversation's work item when its goal is satisfied. Returns the full completed item while the sandbox may still be deleting. Closure drains preparation and deletes the owned sandbox, including its files and running processes, with a two-minute deletion retry budget. Failure retains completion and records sandbox status error with an explanation; missing identity is left to expiry without another creation request. Repeating the same summary returns recorded state; a different summary fails. Completion prevents further expert messages and sandbox file/process operations for this item. Completing an expert request does not complete the item. Further tracked work requires a new foreman conversation.", InputSchema: toolSchema(toolCompleteWorkItem)}, func(ctx context.Context, r workitems.CompleteRequest, a workitems.Attribution) (briquettesapi.WorkItem, error) {
 		if err := workitems.ValidateSummary(r.Summary); err != nil {
 			return briquettesapi.WorkItem{}, err
 		}

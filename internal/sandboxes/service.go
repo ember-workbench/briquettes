@@ -40,36 +40,38 @@ func (s *Service) binding(ctx context.Context, caller workitems.Attribution, rea
 	if !ready {
 		return b, nil
 	}
-	if b.Status != StatusReady || b.SandboxID == "" {
+	if b.Status != StatusPrepared || b.SandboxID == "" {
 		return b, fmt.Errorf("sandbox is not ready: %w", workitems.ErrInvalid)
 	}
 	live, err := s.Runtime.Get(ctx, b.SandboxID)
 	if err != nil {
 		return b, err
 	}
-	if live.State != StatusReady || live.Operation != "" || !live.ExpiresAt.After(time.Now()) {
+	if live.State != RuntimeReady || live.Operation != "" || !live.ExpiresAt.After(time.Now()) {
 		return b, fmt.Errorf("sandbox unavailable or expired: %w", workitems.ErrUnavailable)
 	}
 	return b, nil
 }
 
-// GetSandbox reports preparation status and checks live expiration after readiness.
+// GetSandbox reports lifecycle status and checks live availability after preparation.
 func (s *Service) GetSandbox(ctx context.Context, caller workitems.Attribution) (Snapshot, error) {
 	b, err := s.binding(ctx, caller, false)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	result := Snapshot{Status: b.Status, ExpiresAt: b.ExpiresAt, Error: b.Error}
-	if b.Status == StatusReady {
+	if b.Status == StatusPrepared {
 		live, err := s.Runtime.Get(ctx, b.SandboxID)
 		if err != nil {
 			return result, err
 		}
 		result.ExpiresAt = &live.ExpiresAt
 		if !live.ExpiresAt.After(time.Now()) {
-			result.Status = StatusExpired
-		} else if live.State != StatusReady || live.Operation != "" {
-			result.Status = StatusFailed
+			result.Status = StatusError
+			result.Error = "Sandbox expired."
+		} else if live.State != RuntimeReady || live.Operation != "" {
+			result.Status = StatusError
+			result.Error = "Sandbox runtime is unavailable."
 		}
 	}
 	return result, nil

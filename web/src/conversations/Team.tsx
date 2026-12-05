@@ -3,6 +3,7 @@ import { Braces, ChevronRight, Diamond, Orbit, ScanEye } from 'lucide-react';
 import { withWorkScope, type WorkItem } from '../api/client';
 import { loadedMessages, useConversation } from '../api/query';
 import { roleNames, roles, Status } from '../components/ui';
+import { SandboxState } from '../components/SandboxState';
 const icons = { foreman: Orbit, spec: Diamond, implement: Braces, review: ScanEye };
 function AgentLink({
   role,
@@ -126,10 +127,11 @@ export function Team({ item, foremanID }: { item?: WorkItem; foremanID?: string 
             </div>
             <div>
               <dt>Sandbox</dt>
-              <dd>{item.sandbox ? <Status value={item.sandbox.status} /> : 'Not requested'}</dd>
+              <dd>
+                <SandboxState item={item} />
+              </dd>
             </div>
           </dl>
-          {item.sandbox?.error && <p className="error-text">{item.sandbox.error}</p>}
         </>
       ) : (
         <p className="context-note">

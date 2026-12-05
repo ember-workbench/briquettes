@@ -72,7 +72,7 @@ func (a *SandboxActivities) ObserveClone(ctx context.Context, id, process string
 	if err != nil {
 		return observationError(err)
 	}
-	if box.State != sandboxes.StatusReady || box.Operation != "" || !box.ExpiresAt.After(time.Now()) {
+	if box.State != sandboxes.RuntimeReady || box.Operation != "" || !box.ExpiresAt.After(time.Now()) {
 		return temporal.NewNonRetryableApplicationError("sandbox unavailable or expired", sandboxOperationFailed, nil)
 	}
 	p, err := a.Runtime.ObserveProcess(ctx, id, process)

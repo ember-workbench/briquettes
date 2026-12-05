@@ -6,6 +6,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { keys, useItem } from '../api/query';
 import { Breadcrumb, Failure, Loading, Status } from '../components/ui';
+import { SandboxState } from '../components/SandboxState';
 import { SwimLanes } from './SwimLanes';
 import { CancelWorkDialog } from './CancelWorkDialog';
 export function WorkDetail() {
@@ -97,15 +98,12 @@ export function WorkDetail() {
           </div>
           <div>
             <dt>Sandbox</dt>
-            <dd>{item.sandbox ? <Status value={item.sandbox.status} /> : 'Not requested'}</dd>
+            <dd>
+              <SandboxState item={item} />
+            </dd>
           </div>
         </dl>
       </div>
-      {item.sandbox?.error && (
-        <p role="status" className="inline-warning">
-          Sandbox: {item.sandbox.error}
-        </p>
-      )}
       {item.completion && (
         <section className="completion-summary">
           <h2>

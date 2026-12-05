@@ -249,16 +249,9 @@ export interface components {
         };
         Sandbox: {
             /** @enum {string} */
-            status: "preparing" | "ready" | "failed";
+            status: "preparing" | "prepared" | "deleting" | "deleted" | "error";
             /** Format: date-time */
             expires_at?: string;
-            error?: string;
-        };
-        /** @description Cleanup on work-item closure, independent of preparation. Deleted requires confirmed absence; unconfirmed relies on the recorded expiration. */
-        SandboxCleanup: {
-            /** @enum {string} */
-            status: "pending" | "deleted" | "unconfirmed";
-            /** @description Bounded public explanation without provider identifiers. */
             error?: string;
         };
         WorkItem: {
@@ -276,7 +269,6 @@ export interface components {
                 [key: string]: components["schemas"]["ExpertSession"];
             };
             sandbox?: components["schemas"]["Sandbox"];
-            sandbox_cleanup?: components["schemas"]["SandboxCleanup"];
             completion?: components["schemas"]["Completion"];
             summary?: string;
         };

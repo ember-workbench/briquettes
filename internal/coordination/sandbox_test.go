@@ -57,7 +57,7 @@ func TestSandboxRequestReturnsBeforePreparationAndJoinsDuplicates(t *testing.T) 
 		var item workitems.WorkItem
 		require.NoError(t, v.Get(&item))
 		require.NotNil(t, item.Sandbox)
-		require.Equal(t, "ready", item.Sandbox.Status)
+		require.Equal(t, "prepared", item.Sandbox.Status)
 		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
 	}, 5*time.Second)
 	env.ExecuteWorkflow(WorkItemWorkflow, sandboxInput())
@@ -98,6 +98,15 @@ func TestSandboxFailureDoesNotRestartCloneOrNotification(t *testing.T) {
 			env.RegisterDelayedCallback(func() {
 				if failure != "completed" {
 					env.UpdateWorkflow("request_sandbox", "repeat", &repeat, caller())
+					value, err := env.QueryWorkflow("work_item")
+					require.NoError(t, err)
+					var before workitems.WorkItem
+					require.NoError(t, value.Get(&before))
+					expected := "prepared"
+					if failure == "clone" || failure == "observation" {
+						expected = "error"
+					}
+					require.Equal(t, expected, before.Sandbox.Status)
 					env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
 				}
 			}, 6*time.Second)
@@ -106,12 +115,7 @@ func TestSandboxFailureDoesNotRestartCloneOrNotification(t *testing.T) {
 			var item workitems.WorkItem
 			require.NoError(t, env.GetWorkflowResult(&item))
 			require.NotNil(t, item.Sandbox)
-			if failure == "clone" || failure == "observation" || failure == "completed" {
-				require.Equal(t, "failed", item.Sandbox.Status)
-			} else {
-				require.NotNil(t, item.Sandbox)
-				require.Equal(t, "ready", item.Sandbox.Status)
-			}
+			require.Equal(t, "deleted", item.Sandbox.Status)
 			env.AssertExpectations(t)
 		})
 	}
@@ -167,7 +171,7 @@ func TestExpertSandboxRoutingRequiresUniqueRecordedSession(t *testing.T) {
 			tc := &mocks.Client{}
 			s := &Service{Client: tc}
 			item := openItem()
-			item.Sandbox = &workitems.Sandbox{Status: "ready"}
+			item.Sandbox = &workitems.Sandbox{Status: "prepared"}
 			item.Experts = map[string]workitems.ExpertSession{"spec": {SessionID: "expert-one"}, "review": {SessionID: "expert-two"}}
 			if scenario == "closed" {
 				item.Status = "completed"
@@ -220,7 +224,7 @@ func TestSandboxDiscoveryQueriesOnlyAuthoritativeConversationCandidates(t *testi
 			tc := &mocks.Client{}
 			s := &Service{Client: tc}
 			item := openItem()
-			item.Sandbox = &workitems.Sandbox{Status: "ready"}
+			item.Sandbox = &workitems.Sandbox{Status: "prepared"}
 			item.Experts = map[string]workitems.ExpertSession{"spec": {SessionID: "expert-one"}}
 			first := conversationExecution(t, "unrelated", "other-session")
 			if scenario != "unrelated" {
@@ -244,7 +248,7 @@ func TestSandboxDiscoveryQueriesOnlyAuthoritativeConversationCandidates(t *testi
 			}, nil).Once()
 			tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "work_item").Return(encoded{item}, nil).Once()
 			if scenario != "ambiguous" {
-				tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "sandbox_binding", "expert-one").Return(encoded{sandboxes.Binding{SandboxID: "box", Status: "ready"}}, nil).Once()
+				tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "sandbox_binding", "expert-one").Return(encoded{sandboxes.Binding{SandboxID: "box", Status: "prepared"}}, nil).Once()
 			}
 			who := caller()
 			who.SessionID = "expert-one"
@@ -318,31 +322,37 @@ func TestSandboxExpiryAndUncertainStartProduceUsefulPublicOutcomes(t *testing.T)
 			var requested, done updateResult
 			env.RegisterDelayedCallback(func() { env.UpdateWorkflow("request_sandbox", "one", &requested, caller()) }, time.Second)
 			env.RegisterDelayedCallback(func() {
+				value, err := env.QueryWorkflow("work_item")
+				require.NoError(t, err)
+				var before workitems.WorkItem
+				require.NoError(t, value.Get(&before))
+				require.Equal(t, "error", before.Sandbox.Status)
+				if scenario == "start-timeout" {
+					require.Contains(t, before.Sandbox.Error, "may have started")
+					require.NotContains(t, before.Sandbox.Error, "ActivityID")
+				}
 				env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
 			}, 6*time.Second)
 			env.ExecuteWorkflow(WorkItemWorkflow, sandboxInput())
 			require.NoError(t, env.GetWorkflowError())
 			var item workitems.WorkItem
 			require.NoError(t, env.GetWorkflowResult(&item))
-			require.Equal(t, "failed", item.Sandbox.Status)
-			if scenario == "start-timeout" {
-				require.Contains(t, item.Sandbox.Error, "may have started")
-				require.NotContains(t, item.Sandbox.Error, "ActivityID")
-			}
+			require.Equal(t, "deleted", item.Sandbox.Status)
+			require.Empty(t, item.Sandbox.Error)
 		})
 	}
 }
 func TestSandboxBindingQueryChecksCurrentMembership(t *testing.T) {
 	env := sandboxTestEnv()
 	input := sandboxInput()
-	input.Item.Sandbox = &workitems.Sandbox{Status: "ready"}
+	input.Item.Sandbox = &workitems.Sandbox{Status: "prepared"}
 	input.Item.Experts = map[string]workitems.ExpertSession{"spec": {SessionID: "expert"}}
 	env.RegisterDelayedCallback(func() {
 		v, err := env.QueryWorkflow("sandbox_binding", "expert")
 		require.NoError(t, err)
 		var b sandboxes.Binding
 		require.NoError(t, v.Get(&b))
-		require.Equal(t, "ready", b.Status)
+		require.Equal(t, "prepared", b.Status)
 		_, err = env.QueryWorkflow("sandbox_binding", caller().SessionID)
 		require.NoError(t, err)
 		_, err = env.QueryWorkflow("sandbox_binding", "other")

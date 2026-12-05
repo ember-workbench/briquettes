@@ -6,12 +6,18 @@ import "time"
 const (
 	// StatusPreparing means creation or repository cloning is in progress.
 	StatusPreparing = "preparing"
-	// StatusReady means repository preparation succeeded.
-	StatusReady = "ready"
-	// StatusFailed means preparation or the runtime cannot be used.
-	StatusFailed = "failed"
-	// StatusExpired means the sandbox's lifetime has elapsed.
-	StatusExpired = "expired"
+	// StatusPrepared means repository preparation succeeded and access is available.
+	StatusPrepared = "prepared"
+	// StatusDeleting means closure is settling preparation or deleting the sandbox.
+	StatusDeleting = "deleting"
+	// StatusDeleted means the provider confirmed deletion or absence.
+	StatusDeleted = "deleted"
+	// StatusError means preparation, expiration, or deletion prevents use.
+	StatusError = "error"
+	// RuntimeReady means the provider instance is available, before repository preparation.
+	RuntimeReady = "ready"
+	// RuntimeFailed means the provider instance cannot be used.
+	RuntimeFailed = "failed"
 	// OperationPending prevents access before a lifecycle operation finishes.
 	OperationPending = "pending"
 	// CheckoutPath is the repository directory inside every prepared sandbox.
@@ -61,7 +67,7 @@ type Process struct {
 	ExitCode *int32 `json:"exit_code,omitempty"`
 }
 
-// Snapshot reports preparation or live expiration to an assigned expert.
+// Snapshot reports the sandbox lifecycle and any live availability error.
 type Snapshot struct {
 	Status    string     `json:"status"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`

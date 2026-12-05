@@ -1,0 +1,1 @@
+Sandbox prepared for work item {{.ID}}. Briquettes cloned the configured repository {{.Repository.Name}}. Experts in this work item can now use the shared sandbox file and process tools. No sandbox ID is needed.

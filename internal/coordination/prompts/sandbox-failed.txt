@@ -1,1 +1,0 @@
-Sandbox preparation failed for work item {{.ID}} (repository {{.Repository.Name}}). The sandbox is not ready for expert work. Read the work item for the recorded failure. Repeating the sandbox request does not start another preparation.

@@ -314,16 +314,9 @@ components:
       type: object
       required: [status]
       properties:
-        status: {type: string, enum: [preparing, ready, failed]}
+        status: {type: string, enum: [preparing, prepared, deleting, deleted, error]}
         expires_at: {type: string, format: date-time}
-        error: {type: string}
-    SandboxCleanup:
-      type: object
-      description: Cleanup on work-item closure, independent of preparation. Deleted requires confirmed absence; unconfirmed relies on the recorded expiration.
-      required: [status]
-      properties:
-        status: {type: string, enum: [pending, deleted, unconfirmed]}
-        error: {type: string, maxLength: 4096, description: Bounded public explanation without provider identifiers.}
+        error: {type: string, maxLength: 4096}
     WorkItem:
       type: object
       required: [id, caller, foreman, title, description, repository, status, experts]
@@ -340,7 +333,6 @@ components:
           type: object
           additionalProperties: {$ref: '#/components/schemas/ExpertSession'}
         sandbox: {$ref: '#/components/schemas/Sandbox'}
-        sandbox_cleanup: {$ref: '#/components/schemas/SandboxCleanup'}
         completion: {$ref: '#/components/schemas/Completion'}
         summary: {type: string}
     WorkItemCollection:

@@ -73,8 +73,8 @@ type Repository struct {
 	BaseBranch string `json:"base_branch"`
 }
 
-// Sandbox summarizes repository preparation without exposing provider references.
-// Readiness is retained preparation state; expiration still bounds live access.
+// Sandbox reports the current lifecycle without exposing provider references.
+// Error explains a failed preparation, expiration, or deletion; expiry bounds live access.
 type Sandbox struct {
 	Status    string     `json:"status"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
@@ -87,7 +87,6 @@ type WorkItem struct {
 	// CancellationRequested records durable operator intent before cleanup settles.
 	CancellationRequested bool                     `json:"cancellation_requested,omitempty"`
 	Sandbox               *Sandbox                 `json:"sandbox,omitempty"`
-	SandboxCleanup        *SandboxCleanup          `json:"sandbox_cleanup,omitempty"`
 	ID                    string                   `json:"id"`
 	Title                 string                   `json:"title"`
 	Description           string                   `json:"description"`

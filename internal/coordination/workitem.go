@@ -137,7 +137,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 			return item, invalid("work item is not open")
 		}
 		item.CancellationRequested = true
-		markSandboxCleanupPending(&item)
+		markSandboxDeleting(&item)
 		return item, nil
 	}); err != nil {
 		return item, err
@@ -160,7 +160,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		}
 		item.Completion = &workitems.Completion{Summary: r.Summary, Caller: caller}
 		item.Status = workitems.StatusCompleted
-		markSandboxCleanupPending(&item)
+		markSandboxDeleting(&item)
 		cancelOperations()
 		if sandboxState.Cancel != nil {
 			sandboxState.Cancel()
@@ -180,7 +180,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	if err != nil {
 		if temporal.IsCanceledError(err) {
 			item.Status = workitems.StatusCanceled
-			markSandboxCleanupPending(&item)
+			markSandboxDeleting(&item)
 			cancelOperations()
 			if sandboxState.Cancel != nil {
 				sandboxState.Cancel()

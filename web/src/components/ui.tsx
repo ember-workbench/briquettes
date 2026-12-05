@@ -22,19 +22,22 @@ const labels: Record<string, string> = {
   rejected: 'Rejected',
   unspecified: 'Unknown',
   preparing: 'Preparing',
-  ready: 'Ready',
+  prepared: 'Prepared',
+  deleting: 'Deleting',
+  deleted: 'Deleted',
+  error: 'Error',
 };
 export function Status({ value }: { value: string }) {
   const Icon =
-    value === 'completed' || value === 'ready'
+    value === 'completed' || value === 'prepared'
       ? Check
-      : value === 'working' || value === 'preparing'
+      : value === 'working' || value === 'preparing' || value === 'deleting'
         ? LoaderCircle
         : value === 'input_required' || value === 'auth_required'
           ? Pause
-          : value === 'failed' || value === 'rejected'
+          : value === 'failed' || value === 'rejected' || value === 'error'
             ? AlertCircle
-            : value === 'canceled'
+            : value === 'canceled' || value === 'deleted'
               ? Square
               : Circle;
   return (

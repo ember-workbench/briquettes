@@ -290,12 +290,12 @@ func TestMCPNamesDoNotCollideWithKagentTools(t *testing.T) {
 	}
 }
 
-func TestWorkItemToolsRetainSandboxCleanup(t *testing.T) {
-	for _, state := range []string{"pending", "deleted", "unconfirmed", ""} {
+func TestWorkItemToolsRetainSandboxLifecycle(t *testing.T) {
+	for _, state := range []string{"preparing", "prepared", "deleting", "deleted", "error", ""} {
 		t.Run(state, func(t *testing.T) {
 			s := &fakeService{item: workitems.WorkItem{ID: "closed", Status: "completed", Summary: "Done", Experts: map[string]workitems.ExpertSession{}}}
 			if state != "" {
-				s.item.SandboxCleanup = &workitems.SandboxCleanup{Status: state, Error: "Bounded public explanation."}
+				s.item.Sandbox = &workitems.Sandbox{Status: state, Error: "Bounded public explanation."}
 			}
 			ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
 			for _, call := range []*mcp.CallToolParams{
@@ -309,7 +309,8 @@ func TestWorkItemToolsRetainSandboxCleanup(t *testing.T) {
 				require.NoError(t, err)
 				var item workitems.WorkItem
 				require.NoError(t, json.Unmarshal(body, &item))
-				require.Equal(t, s.item.SandboxCleanup, item.SandboxCleanup)
+				require.Equal(t, s.item.Sandbox, item.Sandbox)
+				require.NotContains(t, string(body), "sandbox_cleanup")
 				require.NotContains(t, string(body), "sandbox_id")
 			}
 		})

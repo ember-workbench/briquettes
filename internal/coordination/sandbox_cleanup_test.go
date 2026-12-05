@@ -33,7 +33,7 @@ func TestCompletionAcknowledgesBeforeSandboxDeletion(t *testing.T) {
 	env.RegisterDelayedCallback(func() {
 		require.NoError(t, done.err)
 		require.Equal(t, "completed", done.value.(workitems.WorkItem).Status)
-		require.Equal(t, "pending", done.value.(workitems.WorkItem).SandboxCleanup.Status)
+		require.Equal(t, "deleting", done.value.(workitems.WorkItem).Sandbox.Status)
 		env.UpdateWorkflow("complete_work_item", "repeat", &again, workitems.CompleteRequest{Summary: "Done"}, caller())
 	}, 4*time.Second)
 	env.ExecuteWorkflow(WorkItemWorkflow, sandboxInput())
@@ -42,9 +42,9 @@ func TestCompletionAcknowledgesBeforeSandboxDeletion(t *testing.T) {
 	require.NoError(t, env.GetWorkflowResult(&item))
 	require.Equal(t, "completed", item.Status)
 	require.Equal(t, "Done", item.Completion.Summary)
-	require.NotNil(t, item.SandboxCleanup)
-	require.Equal(t, "deleted", item.SandboxCleanup.Status)
-	require.Empty(t, item.SandboxCleanup.Error)
+	require.NotNil(t, item.Sandbox)
+	require.Equal(t, "deleted", item.Sandbox.Status)
+	require.Empty(t, item.Sandbox.Error)
 	require.NoError(t, again.err)
 	env.AssertExpectations(t)
 }
@@ -145,13 +145,13 @@ func TestClosureSettlesPreparationAndCleansKnownIdentity(t *testing.T) {
 				var item workitems.WorkItem
 				require.NoError(t, value.Get(&item))
 				if preparation == "never requested" {
-					require.Nil(t, item.SandboxCleanup)
+					require.Nil(t, item.Sandbox)
 				} else if known {
-					require.Equal(t, "deleted", item.SandboxCleanup.Status)
+					require.Equal(t, "deleted", item.Sandbox.Status)
 					require.Equal(t, 1, deleted)
 				} else {
-					require.Equal(t, "unconfirmed", item.SandboxCleanup.Status)
-					require.Contains(t, item.SandboxCleanup.Error, "no identity")
+					require.Equal(t, "error", item.Sandbox.Status)
+					require.Contains(t, item.Sandbox.Error, "no identity")
 					require.Zero(t, deleted)
 				}
 				if closure == "complete" {
@@ -234,13 +234,13 @@ func TestSandboxCleanupRetriesShareOneDurableBudget(t *testing.T) {
 					require.Equal(t, 30*time.Second, info.StartToCloseTimeout)
 				}
 				if outcome == "permanent" || outcome == "deadline" {
-					require.Equal(t, "unconfirmed", item.SandboxCleanup.Status)
-					require.NotEmpty(t, item.SandboxCleanup.Error)
-					require.LessOrEqual(t, len(item.SandboxCleanup.Error), 4096)
-					require.NotContains(t, item.SandboxCleanup.Error, "private-box")
+					require.Equal(t, "error", item.Sandbox.Status)
+					require.NotEmpty(t, item.Sandbox.Error)
+					require.LessOrEqual(t, len(item.Sandbox.Error), 4096)
+					require.NotContains(t, item.Sandbox.Error, "private-box")
 				} else {
 					require.Len(t, attempts, 2)
-					require.Equal(t, "deleted", item.SandboxCleanup.Status)
+					require.Equal(t, "deleted", item.Sandbox.Status)
 				}
 				if outcome == "permanent" {
 					require.Len(t, attempts, 1)
@@ -286,7 +286,7 @@ func TestClosureDrainsActiveCloneBeforeDeletion(t *testing.T) {
 	require.NoError(t, env.GetWorkflowError())
 	var item workitems.WorkItem
 	require.NoError(t, env.GetWorkflowResult(&item))
-	require.Equal(t, "deleted", item.SandboxCleanup.Status)
+	require.Equal(t, "deleted", item.Sandbox.Status)
 	env.AssertExpectations(t)
 }
 
@@ -305,6 +305,69 @@ func TestCompletedOutcomeSurvivesCancellationDuringDeletion(t *testing.T) {
 	require.NoError(t, env.GetWorkflowResult(&item))
 	require.Equal(t, "completed", item.Status)
 	require.Equal(t, "Done", item.Completion.Summary)
-	require.Equal(t, "deleted", item.SandboxCleanup.Status)
+	require.Equal(t, "deleted", item.Sandbox.Status)
 	env.AssertExpectations(t)
+}
+
+func TestLatePreparationCannotRestoreStateDuringDeletion(t *testing.T) {
+	for _, step := range []string{"create", "clone", "observe"} {
+		for _, failed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/failed=%t", step, failed), func(t *testing.T) {
+				env := sandboxTestEnv()
+				start := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
+				env.SetStartTime(start)
+				var resultErr error
+				if failed {
+					resultErr = temporal.NewNonRetryableApplicationError("preparation failed", "failed", nil)
+				}
+				switch step {
+				case "create":
+					env.OnActivity("CreateSandbox", mock.Anything, mock.Anything).After(3*time.Second).
+						Return(sandboxes.RuntimeSandbox{ID: "late-box", State: "ready", ExpiresAt: start.Add(time.Hour)}, resultErr).Once()
+				case "clone":
+					env.OnActivity("StartSandboxClone", mock.Anything, mock.Anything, mock.Anything).
+						After(3*time.Second).Return("late-clone", resultErr).Once()
+				case "observe":
+					env.OnActivity("ObserveSandboxClone", mock.Anything, mock.Anything, mock.Anything).
+						After(3 * time.Second).Return(resultErr).Once()
+				}
+				env.OnActivity("NotifySandboxOutcome", mock.Anything, mock.Anything).Never()
+				env.OnActivity("DeleteSandbox", mock.Anything, mock.Anything, mock.Anything).
+					After(10 * time.Second).Return(nil).Maybe()
+				observedDeleting := false
+				env.RegisterDelayedCallback(func() {
+					env.UpdateWorkflow("request_sandbox", "request", &updateResult{}, caller())
+				}, time.Second)
+				env.RegisterDelayedCallback(func() {
+					env.UpdateWorkflow("complete_work_item", "close", &updateResult{}, workitems.CompleteRequest{Summary: "Done"}, caller())
+				}, 2*time.Second)
+				env.RegisterDelayedCallback(func() {
+					value, err := env.QueryWorkflow("work_item")
+					require.NoError(t, err)
+					var item workitems.WorkItem
+					require.NoError(t, value.Get(&item))
+					if step == "create" && failed {
+						require.Equal(t, "error", item.Sandbox.Status)
+						require.Contains(t, item.Sandbox.Error, "no identity")
+						return
+					}
+					require.Equal(t, "deleting", item.Sandbox.Status)
+					require.Empty(t, item.Sandbox.Error)
+					observedDeleting = true
+				}, 5*time.Second)
+				env.ExecuteWorkflow(WorkItemWorkflow, sandboxInput())
+				require.NoError(t, env.GetWorkflowError())
+				var item workitems.WorkItem
+				require.NoError(t, env.GetWorkflowResult(&item))
+				if step == "create" && failed {
+					require.Equal(t, "error", item.Sandbox.Status)
+					require.Contains(t, item.Sandbox.Error, "no identity")
+				} else {
+					require.True(t, observedDeleting, "observe state after preparation settles, before deletion finishes")
+					require.Equal(t, "deleted", item.Sandbox.Status)
+				}
+				env.AssertExpectations(t)
+			})
+		}
+	}
 }

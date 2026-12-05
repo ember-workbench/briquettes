@@ -29,12 +29,12 @@ func sandboxValue(s *apiv1.Sandbox) (sandboxes.RuntimeSandbox, error) {
 	if s == nil || s.Id == "" || s.ExpiresAt == nil || !s.ExpiresAt.IsValid() {
 		return sandboxes.RuntimeSandbox{}, fmt.Errorf("invalid sandbox response")
 	}
-	state := sandboxes.StatusFailed
+	state := sandboxes.RuntimeFailed
 	switch s.State {
 	case apiv1.RuntimeState_RUNTIME_STATE_CREATING:
 		state = sandboxes.StatusPreparing
 	case apiv1.RuntimeState_RUNTIME_STATE_READY:
-		state = sandboxes.StatusReady
+		state = sandboxes.RuntimeReady
 	}
 	operation := ""
 	if s.Operation != apiv1.RuntimeOperation_RUNTIME_OPERATION_NONE {

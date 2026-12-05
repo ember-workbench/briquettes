@@ -11,6 +11,7 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -45,26 +46,31 @@ func (a *SandboxCleanupActivities) Delete(ctx context.Context, workItemID, id st
 	return err
 }
 
-func markSandboxCleanupPending(item *workitems.WorkItem) {
-	if item.Sandbox != nil && item.SandboxCleanup == nil {
-		item.SandboxCleanup = &workitems.SandboxCleanup{Status: workitems.CleanupPending}
+func markSandboxDeleting(item *workitems.WorkItem) {
+	if item.Sandbox == nil {
+		return
+	}
+	switch item.Sandbox.Status {
+	case sandboxes.StatusPreparing, sandboxes.StatusPrepared, sandboxes.StatusError:
+		item.Sandbox.Status = sandboxes.StatusDeleting
+		item.Sandbox.Error = ""
 	}
 }
 
 func cleanupSandbox(ctx workflow.Context, item *workitems.WorkItem, state *sandboxPreparation) {
-	if item.Sandbox == nil {
+	if item.Sandbox == nil || item.Sandbox.Status == sandboxes.StatusDeleted {
 		return
 	}
-	markSandboxCleanupPending(item)
+	markSandboxDeleting(item)
 	cleanupCtx, cancel := workflow.NewDisconnectedContext(ctx)
 	defer cancel()
 	logger := workflow.GetLogger(cleanupCtx)
 	defer func() {
-		logger.Info("sandbox cleanup finished", "work_item_id", item.ID, "status", item.SandboxCleanup.Status)
+		logger.Info("sandbox cleanup finished", "work_item_id", item.ID, "status", item.Sandbox.Status)
 	}()
 	unconfirmed := func(message string) {
-		item.SandboxCleanup.Status = workitems.CleanupUnconfirmed
-		item.SandboxCleanup.Error = message
+		item.Sandbox.Status = sandboxes.StatusError
+		item.Sandbox.Error = message
 	}
 	// Preparation activities already have bounded schedule-to-close timeouts.
 	// Wait for their final acknowledgments instead of racing deletion against them.
@@ -86,7 +92,7 @@ func cleanupSandbox(ctx workflow.Context, item *workitems.WorkItem, state *sandb
 		unconfirmed("Sandbox deletion could not be confirmed within the cleanup policy. Recorded expiration still applies.")
 		return
 	}
-	item.SandboxCleanup.Status = workitems.CleanupDeleted
+	item.Sandbox.Status = sandboxes.StatusDeleted
 }
 
 func registerSandboxCleanup(reg Registry, runtime SandboxDeleter) {

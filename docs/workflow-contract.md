@@ -170,14 +170,14 @@ Repository configuration may contain `sandbox: {namespace, template}`. The
 binding and configured repository are frozen for the item. `br_request_sandbox()`
 requires its recorded foreman and an open item, and fails before I/O if no
 template is configured. It accepts no selection arguments and returns promptly.
-Its statuses are `preparing`, `ready`, and `failed`. Repeated requests observe
+Its statuses are `preparing`, `prepared`, and `error`. Repeated requests observe
 the same preparation, including failures, rather than replacing the sandbox.
 
 The optional public `sandbox` summary has `status`, optional `expires_at`, and
 optional bounded `error`. Raw sandbox/request/clone identifiers remain private.
 `br_get_sandbox` reports status for an associated foreman or expert conversation;
-it can additionally report `expired` from live state. File and process operations
-require a ready unexpired sandbox and an open item. Every recorded expert on the item shares its files and processes.
+it reports `error` with an explanation when live state is expired or unavailable.
+File and process operations require a prepared unexpired sandbox and an open item. Every recorded expert on the item shares its files and processes.
 No process ownership registry or writer lock restricts their coordination.
 
 Completing or canceling a work item stops new preparation steps and notifications,
@@ -186,19 +186,25 @@ including one left by failed preparation. A creation result arriving during this
 drain is retained before deciding whether deletion can run. Expert completion
 alone leaves the shared sandbox available while the work item remains open.
 
-REST and MCP work-item details expose optional `sandbox_cleanup`, separate from
-`sandbox` preparation status. Its `status` is `pending` during closure cleanup,
-`deleted` after confirmed deletion or absence, or `unconfirmed` with an optional
-public `error` bounded to 4,096 UTF-8 bytes. Provider identities stay private.
-A completion response may report pending; retained reads report the final outcome.
-Cleanup failure preserves completed/canceled status and the completion summary.
-An item that never requested a sandbox has no cleanup summary or provider call.
+REST and MCP work-item details expose one optional `sandbox` lifecycle summary.
+Its `status` is `preparing`, `prepared`, `deleting`, `deleted`, or `error`.
+`error` contains an optional public explanation bounded to 4,096 UTF-8 bytes;
+`expires_at` remains available when known. Provider identities stay private.
+The normal progression is preparing → prepared → deleting → deleted. Preparation,
+expiration, or deletion failures use error with an explanation. Closing an item
+can move a preparation error into deleting to clean up the failed sandbox.
+Closure marks deleting immediately, including while active preparation settles;
+late preparation results cannot move the lifecycle backward. Only confirmed
+provider deletion or absence records deleted. The UI displays this same status.
+A completion response may report deleting; retained reads report the final outcome.
+Deletion failure preserves completed/canceled status and the completion summary.
+An item that never requested a sandbox has no sandbox summary or provider call.
 
 Deletion retries transient failures and lifecycle conflicts for at most two
 minutes from its first scheduled attempt, including retry waits. This deadline
-survives worker restarts. Permanent failure or exhaustion records unconfirmed
+survives worker restarts. Permanent failure or exhaustion records error with an explanation
 and leaves the existing expiration as fallback. Missing identity also records
-unconfirmed: Briquettes never repeats creation solely to recover an ID for cleanup.
+error: Briquettes never repeats creation solely to recover an ID for cleanup.
 An expired sandbox still requires confirmed deletion or absence to report deleted;
 acceptance or a pending provider operation is insufficient.
 

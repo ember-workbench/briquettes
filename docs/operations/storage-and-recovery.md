@@ -84,14 +84,14 @@ one two-minute schedule-to-close budget including retries. The recorded schedule
 and final outcome survive worker restarts without resetting that budget. Transient
 failures and active-operation conflicts retry; only confirmed deletion or absence
 records deleted. Expired instances require the same confirmation. Permanent failure
-or budget exhaustion records unconfirmed and relies on existing expiration.
-Unknown identity also records unconfirmed without repeating creation for recovery.
+or budget exhaustion records sandbox status error and relies on existing expiration.
+Unknown identity also records sandbox status error without repeating creation for recovery.
 
-REST/MCP retained item details expose optional `sandbox_cleanup` with `status`
-pending/deleted/unconfirmed and optional public `error` bounded to 4,096 UTF-8 bytes.
-Preparation status remains separate; provider references remain private. Cleanup
-failure cannot alter completed/canceled status or erase the completion summary.
-Items without a sandbox request have no cleanup record. Expert completion alone
+REST/MCP retained item details expose optional `sandbox` with one `status`:
+preparing/prepared/deleting/deleted/error, optional expiration, and a public
+`error` explanation bounded to 4,096 UTF-8 bytes. Provider references remain private.
+Cleanup failure cannot alter completed/canceled status or erase the completion summary.
+Items without a sandbox request have no sandbox summary. Expert completion alone
 does not delete the shared environment. Work-item records and conversation history
 remain available after deletion. Previously closed workflows are not reopened for
 cleanup; no orphan sweeper or additional background service is introduced.

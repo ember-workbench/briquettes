@@ -81,7 +81,7 @@ func TestRemovedCallbackRoute(t *testing.T) {
 }
 
 func TestWorkItemSandboxSummary(t *testing.T) {
-	for _, state := range []string{"preparing", "ready", "failed"} {
+	for _, state := range []string{"preparing", "prepared", "deleting", "deleted", "error"} {
 		t.Run(state, func(t *testing.T) {
 			expires := time.Date(2026, 11, 21, 16, 0, 0, 0, time.UTC)
 			wire, err := toWire(workitems.WorkItem{Sandbox: &workitems.Sandbox{Status: state, ExpiresAt: &expires, Error: "clone failed"}})
@@ -163,14 +163,14 @@ func (s *fakeService) FindConversationWorkItem(_ context.Context, id string) (wo
 	return workitems.WorkItem{}, workitems.ErrNotFound
 }
 
-func TestRetainedSandboxCleanupSummary(t *testing.T) {
-	for _, state := range []string{"pending", "deleted", "unconfirmed", ""} {
+func TestRetainedSandboxLifecycle(t *testing.T) {
+	for _, state := range []string{"preparing", "prepared", "deleting", "deleted", "error", ""} {
 		t.Run(state, func(t *testing.T) {
 			item := workitems.WorkItem{ID: "closed", Status: "completed", Summary: "Delivered"}
 			if state != "" {
-				item.SandboxCleanup = &workitems.SandboxCleanup{Status: state}
-				if state == "unconfirmed" {
-					item.SandboxCleanup.Error = "Deletion was not confirmed; expiry still applies."
+				item.Sandbox = &workitems.Sandbox{Status: state}
+				if state == "error" {
+					item.Sandbox.Error = "Deletion was not confirmed; expiry still applies."
 				}
 			}
 			h, err := New(&fakeService{items: []workitems.WorkItem{item}}, http.NotFoundHandler())
@@ -181,14 +181,15 @@ func TestRetainedSandboxCleanupSummary(t *testing.T) {
 			var body map[string]any
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 			if state == "" {
-				require.NotContains(t, body, "sandbox_cleanup")
+				require.NotContains(t, body, "sandbox")
 			} else {
-				cleanup := body["sandbox_cleanup"].(map[string]any)
+				cleanup := body["sandbox"].(map[string]any)
 				require.Equal(t, state, cleanup["status"])
-				if state == "unconfirmed" {
-					require.Equal(t, item.SandboxCleanup.Error, cleanup["error"])
+				if state == "error" {
+					require.Equal(t, item.Sandbox.Error, cleanup["error"])
 				}
 			}
+			require.NotContains(t, body, "sandbox_cleanup")
 			require.NotContains(t, w.Body.String(), "sandbox_id")
 			require.NotContains(t, w.Body.String(), "provider")
 		})
