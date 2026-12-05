@@ -22,16 +22,18 @@ import (
 type toolControl struct {
 	guestpb.UnimplementedProcessServiceServer
 	guestpb.UnimplementedFileSystemServiceServer
-	mu          sync.Mutex
-	starts      int
-	signals     int
-	request     *guestpb.StartProcessRequest
-	wait        bool
-	streamCalls int
-	stopped     chan struct{}
-	fileWrites  int
-	missing     bool
-	output      []byte
+	mu           sync.Mutex
+	starts       int
+	signals      int
+	request      *guestpb.StartProcessRequest
+	wait         bool
+	streamCalls  int
+	stopped      chan struct{}
+	fileWrites   int
+	missing      bool
+	output       []byte
+	deadlineLead time.Duration
+	streamErr    error
 }
 
 func (s *toolControl) WriteFile(stream grpc.ClientStreamingServer[guestpb.WriteFileRequest, guestpb.WriteFileResponse]) error {
@@ -101,9 +103,26 @@ func (s *toolControl) StreamProcessOutput(r *guestpb.StreamProcessOutputRequest,
 	s.streamCalls++
 	stopped := s.stopped
 	s.mu.Unlock()
+	if s.streamErr != nil {
+		return s.streamErr
+	}
 	if s.wait {
 		if !r.Follow {
 			return nil
+		}
+		if s.deadlineLead > 0 {
+			deadline, ok := stream.Context().Deadline()
+			if !ok {
+				return status.Error(codes.Internal, "missing RPC deadline")
+			}
+			timer := time.NewTimer(max(0, time.Until(deadline)-s.deadlineLead))
+			defer timer.Stop()
+			select {
+			case <-timer.C:
+				return status.Error(codes.DeadlineExceeded, "remote deadline arrived before local context")
+			case <-stream.Context().Done():
+				return stream.Context().Err()
+			}
 		}
 		if stopped != nil {
 			select {
@@ -235,6 +254,42 @@ func TestCommandWaitDeadlineReturnsHandleWithoutKillingProcess(t *testing.T) {
 	require.NoError(t, err)
 	_, err = c.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.CancelCommand, request)
 	require.NoError(t, err)
+}
+
+func TestCommandWaitDoesNotDependOnRPCDeadlineOrdering(t *testing.T) {
+	s := &toolControl{wait: true, deadlineLead: 50 * time.Millisecond}
+	c := toolClient(t, s)
+	out, err := c.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.Bash, []byte(`{"command":"sleep 20","wait_seconds":1}`))
+	require.NoError(t, err)
+	var result sandboxexec.CommandResult
+	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	require.Equal(t, "running", result.Status)
+	require.NotEmpty(t, result.Handle)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.Equal(t, 1, s.starts)
+	require.Zero(t, s.signals)
+}
+
+func TestCommandObservationPreservesUpstreamErrors(t *testing.T) {
+	for _, code := range []codes.Code{codes.DeadlineExceeded, codes.Unavailable} {
+		t.Run(code.String(), func(t *testing.T) {
+			s := &toolControl{wait: true, streamErr: status.Error(code, "upstream failed before observation window elapsed")}
+			c := toolClient(t, s)
+			request, err := json.Marshal(sandboxexec.ReadCommandRequest{Handle: commandHandle("box", "one")})
+			require.NoError(t, err)
+			_, err = c.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.ReadCommand, request)
+			require.Error(t, err)
+			require.Equal(t, code, status.Code(err))
+			if code == codes.DeadlineExceeded {
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			require.Zero(t, s.starts)
+			require.Zero(t, s.signals)
+		})
+	}
 }
 
 func TestMissingCommandIsUnknownAndNeverRestarted(t *testing.T) {

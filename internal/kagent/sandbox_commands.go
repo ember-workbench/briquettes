@@ -19,6 +19,7 @@ import (
 )
 
 var errCommandOutputPage = errors.New("command output page full")
+var errCommandWaitElapsed = errors.New("command observation wait elapsed")
 
 func commandJSON(value any, err error) (string, error) {
 	body, encodeErr := json.Marshal(value)
@@ -129,12 +130,15 @@ func (c *Client) readToolCommand(ctx context.Context, id string, r sandboxexec.R
 	if err != nil {
 		return result, err
 	}
-	budget := wait
-	if budget == 0 {
-		budget = time.Duration(sandboxexec.CommandWaitSeconds) * time.Second
+	// Keep the observation timer separate from the RPC deadline. Advertising
+	// the wait as an RPC deadline lets the remote/client transport expire before
+	// the local context timer, making an ordinary yield look like an I/O failure.
+	readCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	if wait > 0 {
+		timer := time.AfterFunc(wait, func() { cancel(errCommandWaitElapsed) })
+		defer timer.Stop()
 	}
-	readCtx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
 	var output strings.Builder
 	drained := false
 	err = c.api.Sandbox.ReadProcessOutput(readCtx, id, &guestpb.StreamProcessOutputRequest{ProcessId: process, StdoutOffset: r.StdoutOffset, StderrOffset: r.StderrOffset, Follow: wait > 0}, func(record *guestpb.ProcessOutput) error {
@@ -189,10 +193,19 @@ func (c *Client) readToolCommand(ctx context.Context, id string, r sandboxexec.R
 	if ctx.Err() != nil {
 		return result, ctx.Err()
 	}
-	if readCtx.Err() != nil && errors.Is(readCtx.Err(), context.DeadlineExceeded) {
+	if errors.Is(context.Cause(readCtx), errCommandWaitElapsed) &&
+		(errors.Is(err, context.Canceled) || status.Code(err) == codes.Canceled) {
 		return result, nil
 	}
 	if err != nil {
+		// Preserve standard context classification even when the transport
+		// observes caller cancellation before the local context reports it.
+		switch status.Code(err) {
+		case codes.Canceled:
+			err = errors.Join(err, context.Canceled)
+		case codes.DeadlineExceeded:
+			err = errors.Join(err, context.DeadlineExceeded)
+		}
 		return result, fmt.Errorf("read command output: %w", err)
 	}
 	return result, nil
