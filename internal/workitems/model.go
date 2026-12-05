@@ -87,6 +87,7 @@ type WorkItem struct {
 	// CancellationRequested records durable operator intent before cleanup settles.
 	CancellationRequested bool                     `json:"cancellation_requested,omitempty"`
 	Sandbox               *Sandbox                 `json:"sandbox,omitempty"`
+	SandboxCleanup        *SandboxCleanup          `json:"sandbox_cleanup,omitempty"`
 	ID                    string                   `json:"id"`
 	Title                 string                   `json:"title"`
 	Description           string                   `json:"description"`

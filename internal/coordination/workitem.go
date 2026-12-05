@@ -42,6 +42,7 @@ func invalid(message string) error {
 // WorkItemWorkflow retains the ticket, its owner, and expert requests.
 // Message updates record requests before returning. Background activities dispatch
 // requests and deliver notices. Explicit completion stops both operations.
+// Sandbox cleanup is bounded and independent of the recorded item outcome.
 // Cancellation retains canceled item state and attempts to stop active requests in all
 // retained conversations before returning the cancellation error.
 func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.WorkItem, error) {
@@ -136,6 +137,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 			return item, invalid("work item is not open")
 		}
 		item.CancellationRequested = true
+		markSandboxCleanupPending(&item)
 		return item, nil
 	}); err != nil {
 		return item, err
@@ -158,6 +160,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		}
 		item.Completion = &workitems.Completion{Summary: r.Summary, Caller: caller}
 		item.Status = workitems.StatusCompleted
+		markSandboxCleanupPending(&item)
 		cancelOperations()
 		if sandboxState.Cancel != nil {
 			sandboxState.Cancel()
@@ -169,7 +172,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		return item, err
 	}
 	err = workflow.Await(ctx, func() bool {
-		return workflow.AllHandlersFinished(ctx) && (item.CancellationRequested || item.Status == workitems.StatusCompleted && !sandboxState.Running && noticesStopped && activeRequests == 0)
+		return workflow.AllHandlersFinished(ctx) && (item.CancellationRequested || item.Status == workitems.StatusCompleted && noticesStopped && activeRequests == 0)
 	})
 	if err == nil && item.CancellationRequested {
 		err = temporal.NewCanceledError()
@@ -177,14 +180,17 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	if err != nil {
 		if temporal.IsCanceledError(err) {
 			item.Status = workitems.StatusCanceled
+			markSandboxCleanupPending(&item)
 			cancelOperations()
 			if sandboxState.Cancel != nil {
 				sandboxState.Cancel()
 			}
 			cancelWorkItemRequests(ctx, &item, func() bool { return activeRequests == 0 && noticesStopped && !sandboxState.Running })
+			cleanupSandbox(ctx, &item, sandboxState)
 			workflow.GetLogger(ctx).Info("work item canceled", "work_item_id", item.ID)
 		}
 		return item, err
 	}
+	cleanupSandbox(ctx, &item, sandboxState)
 	return item, nil
 }

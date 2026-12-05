@@ -31,9 +31,9 @@ across retained items. Completion retries validate ownership before returning
 retained state, including when workflow closure races the request.
 
 Expert completion never completes a work item. The foreman's explicit completion
-command records summary/caller and closes the workflow after accepted handlers
-finish. Equal retries return retained state; different summaries conflict. The
-foreman conversation remains available in kagent. One conversation owns one
+command records summary/caller and can acknowledge before sandbox deletion.
+The workflow closes after accepted handlers and sandbox cleanup finish. Equal
+retries return retained state; different summaries conflict. The foreman conversation remains available in kagent. One conversation owns one
 item; new tracked work uses a new foreman conversation and item.
 
 Shutdown cancels request waits, drains HTTP, stops the worker, and closes owned
@@ -73,13 +73,35 @@ the same message ID so kagent can deduplicate an uncertain delivery. Permanent
 rejections are retained/logged separately; sandbox readiness remains available
 on the work item.
 
-Completion stops new preparation steps and notification attempts and drains active
-bounded activities before workflow closure. It does not delete the sandbox.
+Completion and cancellation stop new preparation steps and notification attempts.
+Each active bounded activity settles in a disconnected scope before deletion,
+including a creation response arriving after closure starts. No subsequent clone
+or creation retry starts during cleanup. The workflow then deletes any recorded
+sandbox, including a known instance left by failed preparation.
+
+Deletion is a cancellation-independent activity with thirty-second attempts and
+one two-minute schedule-to-close budget including retries. The recorded schedule
+and final outcome survive worker restarts without resetting that budget. Transient
+failures and active-operation conflicts retry; only confirmed deletion or absence
+records deleted. Expired instances require the same confirmation. Permanent failure
+or budget exhaustion records unconfirmed and relies on existing expiration.
+Unknown identity also records unconfirmed without repeating creation for recovery.
+
+REST/MCP retained item details expose optional `sandbox_cleanup` with `status`
+pending/deleted/unconfirmed and optional public `error` bounded to 4,096 UTF-8 bytes.
+Preparation status remains separate; provider references remain private. Cleanup
+failure cannot alter completed/canceled status or erase the completion summary.
+Items without a sandbox request have no cleanup record. Expert completion alone
+does not delete the shared environment. Work-item records and conversation history
+remain available after deletion. Previously closed workflows are not reopened for
+cleanup; no orphan sweeper or additional background service is introduced.
+
 Briquettes requests a 24-hour lifetime when creating a sandbox, rather than inheriting
 kagent's one-hour default. The installation's maximum TTL must allow 24 hours.
 Existing sandboxes retain their recorded expiration. Kagent's native expiration
-owns cleanup; activity does not extend lifetime and there are no renewal,
-replacement or suspend/resume tools in this increment.
+remains the fallback when closure cleanup is unconfirmed; activity does not extend
+lifetime and there are no renewal, replacement or suspend/resume tools in this
+increment.
 Completed workflows may retain a ready summary after native expiration; expert
 tools check live readiness/expiration before guest I/O.
 
@@ -114,10 +136,11 @@ process watchdog and native output/concurrency/retention limits remain in force.
 Sandbox expiration or suspension can interrupt commands sooner.
 
 Experts retain command handles and finish or cancel their own commands before
-handoff. Work-item completion/cancellation does
-not automatically stop these shell commands; this trial relies on agent cleanup
-and the existing guest watchdog. After closure, normal tool routing rejects the
-item, so unresolved commands may require operator intervention. Individual
+handoff. Work-item completion/cancellation deletes the entire sandbox through the
+lifecycle above. Provider deletion removes files and terminates remaining sandbox
+processes, potentially interrupting operations accepted before closure. There is
+no separate guest-command drain; new access to closed items is rejected. If
+deletion is unconfirmed, existing expiration remains the fallback. Individual
 commands do not send completion notifications.
 
 File transfers remain confined by the guest root. Reads and edits remain bounded;
@@ -132,14 +155,15 @@ and cancels active tasks in every retained foreman and expert session. Session
 references and cancellation activity progress survive worker restarts. Existing
 conversation history is preserved; completed tasks are skipped.
 
-Cleanup is bounded: dispatch draining takes at most two minutes, followed by
-concurrent session cleanup with at most three attempts per session within one
+Conversation cleanup is bounded: dispatch draining takes at most two minutes,
+followed by concurrent session cleanup with at most three attempts per session within one
 minute (30 seconds per attempt). Failed session/task cancellation is recorded in
 activity history and logs with work-item and session identity. Task failures also
 include task identity. Check these failures if agent execution continues after
 the workflow closes. Provider availability and external messages arriving after
 the sweep can prevent all execution from stopping. **Terminate** closes a workflow
-without running cancellation cleanup. Normal work-item completion is unchanged.
+without running cancellation or sandbox cleanup. Normal completion also performs
+sandbox deletion, independently of conversation cancellation.
 
 
 ## Operator workspace recovery

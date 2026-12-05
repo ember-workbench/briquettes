@@ -162,3 +162,35 @@ func (s *fakeService) FindConversationWorkItem(_ context.Context, id string) (wo
 	}
 	return workitems.WorkItem{}, workitems.ErrNotFound
 }
+
+func TestRetainedSandboxCleanupSummary(t *testing.T) {
+	for _, state := range []string{"pending", "deleted", "unconfirmed", ""} {
+		t.Run(state, func(t *testing.T) {
+			item := workitems.WorkItem{ID: "closed", Status: "completed", Summary: "Delivered"}
+			if state != "" {
+				item.SandboxCleanup = &workitems.SandboxCleanup{Status: state}
+				if state == "unconfirmed" {
+					item.SandboxCleanup.Error = "Deletion was not confirmed; expiry still applies."
+				}
+			}
+			h, err := New(&fakeService{items: []workitems.WorkItem{item}}, http.NotFoundHandler())
+			require.NoError(t, err)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/work-items/closed", nil))
+			require.Equal(t, 200, w.Code)
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			if state == "" {
+				require.NotContains(t, body, "sandbox_cleanup")
+			} else {
+				cleanup := body["sandbox_cleanup"].(map[string]any)
+				require.Equal(t, state, cleanup["status"])
+				if state == "unconfirmed" {
+					require.Equal(t, item.SandboxCleanup.Error, cleanup["error"])
+				}
+			}
+			require.NotContains(t, w.Body.String(), "sandbox_id")
+			require.NotContains(t, w.Body.String(), "provider")
+		})
+	}
+}

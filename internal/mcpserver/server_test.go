@@ -289,3 +289,29 @@ func TestMCPNamesDoNotCollideWithKagentTools(t *testing.T) {
 		require.False(t, nativeTools[tool.Name], "Briquettes MCP tool %q collides with a native kagent tool", tool.Name)
 	}
 }
+
+func TestWorkItemToolsRetainSandboxCleanup(t *testing.T) {
+	for _, state := range []string{"pending", "deleted", "unconfirmed", ""} {
+		t.Run(state, func(t *testing.T) {
+			s := &fakeService{item: workitems.WorkItem{ID: "closed", Status: "completed", Summary: "Done", Experts: map[string]workitems.ExpertSession{}}}
+			if state != "" {
+				s.item.SandboxCleanup = &workitems.SandboxCleanup{Status: state, Error: "Bounded public explanation."}
+			}
+			ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
+			for _, call := range []*mcp.CallToolParams{
+				{Name: "br_get_work_item", Arguments: map[string]any{}},
+				{Name: "br_complete_work_item", Arguments: map[string]any{"summary": "Done"}},
+			} {
+				result, err := c.CallTool(ctx, call)
+				require.NoError(t, err)
+				require.False(t, result.IsError)
+				body, err := json.Marshal(result.StructuredContent)
+				require.NoError(t, err)
+				var item workitems.WorkItem
+				require.NoError(t, json.Unmarshal(body, &item))
+				require.Equal(t, s.item.SandboxCleanup, item.SandboxCleanup)
+				require.NotContains(t, string(body), "sandbox_id")
+			}
+		})
+	}
+}

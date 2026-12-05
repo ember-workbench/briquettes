@@ -154,8 +154,9 @@ session in the application service, and the workflow independently checks
 completion ownership. The list tool and ID-based REST detail reads remain global.
 
 Completion records a summary and caller, marks the item completed, and closes
-its workflow after accepted handlers finish. Equal completion summaries return
-retained state; conflicting summaries fail. Expert task completion never closes
+its workflow after accepted handlers, dispatches, notices and sandbox cleanup finish.
+The completion update can return before sandbox deletion. Equal completion
+summaries return retained state; conflicting summaries fail. Expert task completion never closes
 the item.
 
 ## Discovery and recovery boundaries
@@ -186,6 +187,25 @@ kagent sandbox API. The application root owns both API and gateway connections.
 Creation retries reuse one request identity; uncertain process starts do not
 retry. After recording readiness/failure, a notification activity sends
 into the existing foreman session using A2A.
+
+The work-item lifecycle owns sandbox cleanup on completion and cancellation.
+Closure stops preparation retries and notifications while each active bounded
+attempt settles in a disconnected scope, preserving late creation identities.
+Only then does a narrow deletion activity invoke the existing provider adapter.
+One recorded activity schedule supplies a two-minute total retry budget, with
+thirty-second attempts; worker restarts do not reset it. Cleanup runs independently
+of item cancellation and keeps the workflow alive until its outcome is retained.
+Conversation cancellation keeps its existing bounded session cleanup.
+
+Public `sandbox_cleanup` reports pending, deleted or unconfirmed independently of
+preparation. The provider must confirm deletion or absence. Failures retain the
+item outcome and fall back to existing expiry; unknown identity never triggers
+creation recovery. An item without a sandbox request has no cleanup record.
+Expert completion while the item remains open does not delete its shared workspace.
+Previously closed workflows keep their existing expiration behavior. There is no
+separate cleanup service or guest-command registry. Environment deletion can
+interrupt accepted commands/file operations while work-item and conversation
+history remain available.
 
 Sandbox routing scans retained visibility memos and queries only conversation
 candidates, matching the owning foreman
@@ -230,8 +250,9 @@ Briquettes supplies no shell execution timeout; the guest's existing one-hour
 watchdog remains. The Bash wrapper still cleans up ordinary background children
 when their shell exits, and explicit cancellation requests process-group
 termination. Reads ending or being cancelled leave commands running. Expert
-instructions own polling and cleanup before handoff; this trial adds no handoff
-lock, automatic work-item cleanup, or completion notifications.
+instructions own observation and command cleanup before handoff. Work-item closure
+now deletes the whole environment; it adds no separate command drain, handoff lock
+or command completion notifications.
 
 Operator messages map one-to-one to native tasks inside the adapter; the public
 API stays conversation/message based. Briquettes resolves plain replies and typed

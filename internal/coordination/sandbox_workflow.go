@@ -96,36 +96,83 @@ func prepareSandbox(ctx, preparationCtx workflow.Context, item *workitems.WorkIt
 		return
 	}
 	deadline := workflow.Now(ctx).Add(preparationTimeout)
-	options := func(attempt time.Duration, retry bool) workflow.Context {
-		return workflow.WithActivityOptions(preparationCtx, activityOptions(attempt, max(time.Nanosecond, deadline.Sub(workflow.Now(ctx))), retry))
+	// Let each active attempt settle, including a late creation identity. Stop
+	// retries and subsequent steps through preparationCtx between attempts.
+	settleCtx, cancelSettle := workflow.NewDisconnectedContext(ctx)
+	defer cancelSettle()
+	preparationActive := func() bool {
+		return item.Status == workitems.StatusOpen && !item.CancellationRequested && preparationCtx.Err() == nil
+	}
+	runActivity := func(attempt time.Duration, retry bool, name string, result any, args ...any) error {
+		delay := retryInitialInterval
+		for {
+			if !preparationActive() {
+				return fmt.Errorf("preparation no longer active")
+			}
+			remaining := deadline.Sub(workflow.Now(settleCtx))
+			if remaining <= 0 {
+				return fmt.Errorf("sandbox preparation deadline exceeded")
+			}
+			attemptCtx := workflow.WithActivityOptions(settleCtx, activityOptions(attempt, remaining, false))
+			err := workflow.ExecuteActivity(attemptCtx, name, args...).Get(settleCtx, result)
+			var app *temporal.ApplicationError
+			permanent := errors.As(err, &app) && app.NonRetryable()
+			if err == nil || !retry || permanent || temporal.IsCanceledError(err) {
+				return err
+			}
+			if err = workflow.Sleep(preparationCtx, min(delay, max(time.Nanosecond, deadline.Sub(workflow.Now(settleCtx))))); err != nil {
+				return err
+			}
+			delay = min(delay*2, retryMaximumInterval)
+		}
 	}
 	failure := "Sandbox creation did not finish successfully."
 	var box sandboxes.RuntimeSandbox
-	createCtx := options(lifecycleAttemptTimeout, true)
-	err := workflow.ExecuteActivity(createCtx, createSandboxActivity, sandboxes.CreateRequest{RequestID: state.RequestID, Namespace: binding.Namespace, Template: binding.Template}).Get(ctx, &box)
-	if err == nil {
+	var err error
+	for {
+		err = runActivity(
+			lifecycleAttemptTimeout, true, createSandboxActivity, &box,
+			sandboxes.CreateRequest{RequestID: state.RequestID, Namespace: binding.Namespace, Template: binding.Template},
+		)
+		if err != nil {
+			break
+		}
 		state.ID = box.ID
 		expires := box.ExpiresAt
 		item.Sandbox.ExpiresAt = &expires
-		if box.State != sandboxes.StatusReady || box.Operation != "" || !box.ExpiresAt.After(workflow.Now(ctx)) {
-			err = fmt.Errorf("sandbox unavailable or expired")
+		if !preparationActive() {
+			err = fmt.Errorf("preparation no longer active")
+			break
 		}
-	}
-	if err == nil && ((item.Status != workitems.StatusOpen || item.CancellationRequested) || !workflow.Now(ctx).Before(deadline)) {
-		err = fmt.Errorf("preparation no longer active")
+		if !workflow.Now(ctx).Before(deadline) || !box.ExpiresAt.After(workflow.Now(ctx)) || box.ID == "" {
+			err = fmt.Errorf("sandbox unavailable or expired")
+			break
+		}
+		if box.State == sandboxes.StatusPreparing || box.Operation != "" {
+			err = workflow.Sleep(preparationCtx, retryInitialInterval)
+			if err != nil {
+				break
+			}
+			continue
+		}
+		if box.State != sandboxes.StatusReady {
+			err = fmt.Errorf("sandbox unavailable")
+		}
+		break
 	}
 	if err == nil {
 		failure = "Repository clone start was not confirmed; it may have started. It will not be started again automatically."
-		cloneCtx := options(cloneStartTimeout, false)
-		err = workflow.ExecuteActivity(cloneCtx, startCloneActivity, state.ID, item.Repository).Get(ctx, &state.CloneProcessID)
+		err = runActivity(cloneStartTimeout, false, startCloneActivity, &state.CloneProcessID, state.ID, item.Repository)
 	}
-	if err == nil && ((item.Status != workitems.StatusOpen || item.CancellationRequested) || !workflow.Now(ctx).Before(deadline)) {
+	if err == nil && (!preparationActive() || !workflow.Now(ctx).Before(deadline)) {
 		err = fmt.Errorf("preparation no longer active")
 	}
 	if err == nil {
 		failure = "Repository clone did not finish successfully or could not be observed. It was not restarted."
-		observeCtx := options(preparationTimeout, true)
-		err = workflow.ExecuteActivity(observeCtx, observeCloneActivity, state.ID, state.CloneProcessID).Get(ctx, nil)
+		err = runActivity(preparationTimeout, true, observeCloneActivity, nil, state.ID, state.CloneProcessID)
+	}
+	if err == nil && !preparationActive() {
+		err = fmt.Errorf("preparation no longer active")
 	}
 	if err == nil && !box.ExpiresAt.After(workflow.Now(ctx)) {
 		failure = "Sandbox expired before repository preparation completed."

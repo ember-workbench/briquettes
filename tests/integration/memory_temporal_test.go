@@ -69,9 +69,19 @@ type memoryUpdate struct {
 	err   error
 }
 
-func (u *memoryUpdate) Accept()                       {}
-func (u *memoryUpdate) Reject(err error)              { u.err = err; close(u.done) }
-func (u *memoryUpdate) Complete(value any, err error) { u.value = value; u.err = err; close(u.done) }
+func (u *memoryUpdate) Accept()          {}
+func (u *memoryUpdate) Reject(err error) { u.err = err; close(u.done) }
+func (u *memoryUpdate) Complete(value any, err error) {
+	// Temporal serializes the result before resuming workflow execution. Preserve
+	// that boundary instead of sharing mutable workflow pointers with HTTP/MCP.
+	body, encodeErr := json.Marshal(value)
+	if err == nil {
+		err = encodeErr
+	}
+	u.value = json.RawMessage(body)
+	u.err = err
+	close(u.done)
+}
 func (u *memoryUpdate) Get(ctx context.Context, target any) error {
 	select {
 	case <-ctx.Done():

@@ -21,7 +21,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -49,6 +51,7 @@ type sandboxGuest struct {
 	boxes           map[string]*apiv1.Sandbox
 	roots           map[string]string
 	creates         []*apiv1.CreateSandboxRequest
+	deletes         []string
 	commands        map[string][]*guestpb.StartProcessRequest
 	fileServices    map[string]*guestfs.Service
 	processServices map[string]*guestprocess.Service
@@ -94,8 +97,25 @@ func (g *sandboxGuest) CreateSandbox(_ context.Context, r *apiv1.CreateSandboxRe
 func (g *sandboxGuest) GetSandbox(_ context.Context, r *apiv1.GetSandboxRequest) (*apiv1.GetSandboxResponse, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.boxes[r.SandboxId] == nil {
+		return nil, status.Error(codes.NotFound, "sandbox absent")
+	}
 	return &apiv1.GetSandboxResponse{Sandbox: g.boxes[r.SandboxId]}, nil
 }
+
+// DeleteSandbox substitutes provider environment destruction; it verifies routing
+// and confirmation only. Guest process/file lifetime is owned by fixture teardown.
+func (g *sandboxGuest) DeleteSandbox(_ context.Context, r *apiv1.DeleteSandboxRequest) (*apiv1.DeleteSandboxResponse, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.boxes[r.SandboxId] == nil {
+		return nil, status.Error(codes.NotFound, "sandbox absent")
+	}
+	g.deletes = append(g.deletes, r.SandboxId)
+	delete(g.boxes, r.SandboxId)
+	return &apiv1.DeleteSandboxResponse{Sandbox: &apiv1.Sandbox{Id: r.SandboxId, State: apiv1.RuntimeState_RUNTIME_STATE_DELETED, Operation: apiv1.RuntimeOperation_RUNTIME_OPERATION_NONE}}, nil
+}
+
 func guestID(ctx context.Context) string {
 	md, _ := metadata.FromIncomingContext(ctx)
 	return md.Get("kagent-sandbox-id")[0]
@@ -366,7 +386,32 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	}
 	text, err = callTextTool(ctx, other, "br_sandbox_read_file", map[string]any{"file_path": "SPEC.md"})
 	require.Error(t, err)
+	guest.mu.Lock()
+	require.Empty(t, guest.deletes, "expert completion while the item is open keeps the shared sandbox")
+	guest.mu.Unlock()
 	require.NoError(t, callTool(ctx, foreman, "br_complete_work_item", map[string]any{"summary": "Reviewed"}, &item))
+	memory.mu.Lock()
+	closed := memory.runs["briquettes-work-item-"+item.ID]
+	memory.mu.Unlock()
+	select {
+	case <-closed.done:
+	case <-ctx.Done():
+		t.Fatal("sandbox cleanup did not finish")
+	}
+	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
+	require.Equal(t, "completed", item.Status)
+	require.Equal(t, "deleted", item.SandboxCleanup.Status)
+	guest.mu.Lock()
+	require.Len(t, guest.deletes, 1)
+	require.Len(t, guest.boxes, 1, "the other open item's sandbox remains")
+	deletedID := guest.deletes[0]
+	guest.mu.Unlock()
+	body, err := json.Marshal(item)
+	require.NoError(t, err)
+	require.NotContains(t, string(body), deletedID)
+	require.NoError(t, callTool(ctx, foreman, "br_complete_work_item", map[string]any{"summary": "Reviewed"}, &item))
+	require.Equal(t, "deleted", item.SandboxCleanup.Status)
+
 	_, err = callTextTool(ctx, reviewer, "br_sandbox_read_file", map[string]any{"file_path": "SPEC.md"})
 	require.Error(t, err)
 }

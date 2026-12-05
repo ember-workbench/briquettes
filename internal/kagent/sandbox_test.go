@@ -26,6 +26,7 @@ type controlServer struct {
 	apiv1.UnimplementedSandboxServiceServer
 	apiv1.UnimplementedSessionServiceServer
 	guestpb.UnimplementedProcessServiceServer
+	deleteSandbox   func(context.Context, *apiv1.DeleteSandboxRequest) (*apiv1.DeleteSandboxResponse, error)
 	create          *apiv1.CreateSandboxRequest
 	session         *apiv1.CreateSessionRequest
 	startCalls      int
@@ -164,4 +165,8 @@ func TestSandboxLifecycleRetainsCallerDeadline(t *testing.T) {
 	_, err := c.Create(ctx, sandboxes.CreateRequest{RequestID: "stable", Namespace: "team", Template: "docs"})
 	require.NoError(t, err)
 	require.Greater(t, s.createRemaining, 55*time.Second)
+}
+
+func (s *controlServer) DeleteSandbox(ctx context.Context, r *apiv1.DeleteSandboxRequest) (*apiv1.DeleteSandboxResponse, error) {
+	return s.deleteSandbox(ctx, r)
 }

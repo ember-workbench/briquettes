@@ -33,6 +33,7 @@ func sandboxTestEnv() *testsuite.TestWorkflowEnvironment {
 	env.RegisterActivityWithOptions(func(context.Context, kagent.ConversationNotice) (kagent.TaskRef, error) {
 		return kagent.TaskRef{SessionID: caller().SessionID, TaskID: "notice"}, nil
 	}, activity.RegisterOptions{Name: "NotifySandboxOutcome"})
+	env.RegisterActivityWithOptions(func(context.Context, string, string) error { return nil }, activity.RegisterOptions{Name: "DeleteSandbox"})
 	return env
 }
 func sandboxInput() WorkItemInput {

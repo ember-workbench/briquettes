@@ -17,8 +17,9 @@ import (
 
 const sandboxOperationFailed = "SandboxOperationFailed"
 
-// SandboxRuntime supplies only external operations required for repository preparation.
+// SandboxRuntime supplies only external operations required for repository preparation and cleanup.
 type SandboxRuntime interface {
+	SandboxDeleter
 	Create(context.Context, sandboxes.CreateRequest) (sandboxes.RuntimeSandbox, error)
 	Get(context.Context, string) (sandboxes.RuntimeSandbox, error)
 	StartProcess(context.Context, string, sandboxes.StartRequest) (sandboxes.Process, error)
@@ -31,8 +32,9 @@ type SandboxActivities struct {
 	Remote  Remote
 }
 
-// RegisterSandbox installs preparation activities on the same worker as work items.
+// RegisterSandbox installs preparation and cleanup activities on the same worker as work items.
 func RegisterSandbox(reg Registry, runtime SandboxRuntime, remote Remote) {
+	registerSandboxCleanup(reg, runtime)
 	a := &SandboxActivities{Runtime: runtime, Remote: remote}
 	reg.RegisterActivityWithOptions(a.Create, activity.RegisterOptions{Name: createSandboxActivity})
 	reg.RegisterActivityWithOptions(a.StartClone, activity.RegisterOptions{Name: startCloneActivity})
@@ -40,18 +42,14 @@ func RegisterSandbox(reg Registry, runtime SandboxRuntime, remote Remote) {
 	reg.RegisterActivityWithOptions(a.Notify, activity.RegisterOptions{Name: notifySandboxActivity})
 }
 
-// Create retries only transient lifecycle errors with the same persisted input.
+// Create retries only transient transport errors with the same persisted input.
+// Successful responses, including pending or failed instances, return their identity
+// to the workflow before further preparation so closure can clean up known instances.
 func (a *SandboxActivities) Create(ctx context.Context, r sandboxes.CreateRequest) (sandboxes.RuntimeSandbox, error) {
 	ctx = logging.NewContext(ctx, slog.String("sandbox_request_id", r.RequestID))
 	box, err := a.Runtime.Create(ctx, r)
 	if err != nil && !kagent.RetryableLifecycle(err) {
 		return box, temporal.NewNonRetryableApplicationError("sandbox creation failed", sandboxOperationFailed, err)
-	}
-	if err == nil && (box.State == sandboxes.StatusPreparing || box.Operation != "") {
-		return box, fmt.Errorf("sandbox creation is pending; retry same request")
-	}
-	if err == nil && (box.State != sandboxes.StatusReady || !box.ExpiresAt.After(time.Now())) {
-		return box, temporal.NewNonRetryableApplicationError("sandbox unavailable or expired", sandboxOperationFailed, nil)
 	}
 	return box, err
 }
