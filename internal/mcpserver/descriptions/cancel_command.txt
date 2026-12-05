@@ -1,0 +1,6 @@
+Cancel a command in your assigned shared sandbox using its handle.
+
+- Requests TERM for the command process group, escalating to KILL if needed, and attempts to confirm exit.
+- Returns JSON status and exit_code. Already-exited commands are observed without sending another signal. Unknown means the guest no longer retains the command; cleanup cannot be confirmed from that result.
+- If cancellation fails, report the failure and keep the handle for investigation. Never treat an unconfirmed stop as a safe handoff.
+- Ordinary child processes share the command group; deliberately detached jobs are not guaranteed cleanup.

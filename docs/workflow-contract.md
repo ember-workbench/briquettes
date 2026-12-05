@@ -25,7 +25,9 @@ domain models remain independent of generated transports.
 | `br_sandbox_edit_file` | `file_path`, `old_string`, `new_string`, optional `replace_all` | Readable completion/error | Experts |
 | `br_sandbox_list_files` | Optional `path` | Directory entries and sizes | Foreman, experts |
 | `br_sandbox_grep_file` | `pattern`, `path`, optional `recursive`, `ignore_case` | Matching paths, line numbers and text | Foreman, experts |
-| `br_sandbox_bash` | `command` string, optional `description`, `timeout_seconds` | Readable combined output or command error | Experts |
+| `br_sandbox_bash` | `command` string, optional `description`, `wait_seconds` | Completed output/error or running command handle | Experts |
+| `br_sandbox_read_command` | `handle`, optional output offsets and `wait_seconds` | Status, incremental output, offsets, exit code | Experts |
+| `br_sandbox_cancel_command` | `handle` | Observed status after process-group termination | Experts |
 
 No expert has work-item or peer-messaging tools. Experts receive the context the
 foreman chooses to send, without automatic ticket, repository, or result-schema
@@ -33,7 +35,7 @@ injection.
 
 Tools use stateless Streamable HTTP at `/mcp`. Authored input schemas live in
 [`internal/mcpserver/schemas`](../internal/mcpserver/schemas/) as separate JSON
-files. The six local-style sandbox tools return MCP text content without a
+files. The sandbox file/command tools return MCP text content without a
 structured JSON output schema; other tool output schemas are SDK-generated. Expert
 answers have no business-result JSON Schema: only explicit work-item commands
 validate changes to application state.
@@ -200,28 +202,43 @@ inherit the guest file API's supported paths and errors. Shared files have no wr
 lock, so the foreman must coordinate overlapping edits. Interrupted writes may
 be partial.
 
-`br_sandbox_bash` accepts a shell command string, waits for completion and returns
-combined readable stdout/stderr. Its default timeout is 60 seconds; explicit
-`timeout_seconds` may be 0 (default) through 600. The native
-guest timeout applies to the process group. Briquettes requests termination and
-confirms exit on cancellation or a broken output stream, escalating to a kill
-signal if needed. A short per-command Bash template merges stderr and attempts
-TERM cleanup of ordinary background children on return. Deliberately detached
-or signal-ignoring jobs are not promised the local tool's stronger cleanup behavior. Capture is
-capped at 64 KiB with a truncation marker while excess output continues draining.
-Redirect large output to a file and read it through `br_sandbox_read_file`.
-Nonzero exits include the exit code and captured output. There are no process
-handles, base64 results, output offsets or status polling in this tool surface.
-Command/edit validation failures use readable `Error:` results; native file,
-routing, validation and transport failures are MCP tool errors. An uncertain
-start or interrupted mutation must not be blindly repeated.
+`br_sandbox_bash` starts a shell command and waits up to `wait_seconds`
+(default 30, range 0–30). Fast commands return combined readable output or a
+nonzero-exit error. Commands still running, or with output exceeding one response,
+return JSON text with `handle`, `status`, `output`, `stdout_offset`,
+`stderr_offset`, `more_output`, and `exit_code` when observed. The handle is bound
+to the caller's assigned sandbox, not to a Briquettes replica or expert session.
 
-Briquettes directly invokes kagent's file-transfer and process APIs. Reads/writes
-transfer only the requested file; exact edits are validated in Briquettes before
-writing. Listing, search and bash start the installed utilities and follow their
-output to an explicit native process exit. The sandbox must supply Bash, `ls`
-and `grep`; a missing utility fails with its ordinary execution error. Briquettes
-uploads no executable, architecture-specific binary or private request file.
+`br_sandbox_read_command` accepts that handle and the last acknowledged output
+byte offsets. It waits briefly by default, or reads immediately with
+`wait_seconds: 0`. Each page uses the existing 64 KiB output budget. Continue
+reading until `status` is `exited` and `more_output` is false; inspect `exit_code`.
+Interrupted reads do not consume output for another caller: reuse the last
+acknowledged offsets. Output is readable text, not base64; the handle is opaque.
+Native guest spool limits and truncation still apply. `unknown` means the guest
+no longer retains the process, not that it finished successfully.
+
+`br_sandbox_cancel_command` requests TERM for the recorded process group,
+escalates to KILL if needed, and attempts to confirm exit. Cancelling a read or
+returning a handle never cancels the command. A short per-command Bash template
+merges stderr and requests TERM cleanup of ordinary background children when the
+command shell exits. Deliberately detached jobs are not guaranteed cleanup.
+
+Briquettes supplies no shell execution deadline. The pinned guest's existing default
+one-hour process watchdog, concurrency limit, output limits and retention remain
+in force. Sandbox expiry, suspension or guest restart can interrupt commands;
+workspace persistence does not preserve native process identities or results.
+Experts preserve returned handles and finish or cancel their own commands before
+returning assignments. Work-item completion/cancellation does
+not automatically stop these commands; there is no new handoff lock or automatic
+completion notification. Cleanup is agent-managed in this trial.
+
+Command/edit validation failures use readable `Error:` results or MCP tool
+errors. An uncertain process start must not be blindly repeated. If a start
+response is lost, a command may be running without a recoverable handle. Briquettes
+keeps no command index or receipt files; report the uncertainty rather than
+restarting work. No executable or private command payload is uploaded.
+File listing/search retain their existing synchronous behavior and cleanup.
 
 Git operations use the frozen repository remote. The initial demo publishes a
 non-base branch only; no PR or merge is part of this contract. Sandbox
@@ -240,11 +257,10 @@ Sandbox tools resolve the caller through the owning foreman conversation or a re
 
 If busy rejections exhaust expert-send retries, the read tool returns `status: "failed"` with an `error` explaining that the destination conversation is busy and this message was not accepted. The dispatch-failure notice includes the same explanation. `error` describes Briquettes dispatch, while `response` remains the expert's free-form content. This does not change retry counts or timing.
 
-The client/harness may impose a shorter deadline than Briquettes's bash limit. In
-particular, the pinned kagent Codex harness omits Codex's MCP timeout override;
-see [the Codex boundary](development.md#codex-harness-timeout-boundary) before
-using commands longer than the documented 60-second Codex MCP default. This
-change does not modify or validate that upstream harness.
+The pinned Codex harness still omits the MCP timeout override. Bounded shell
+observation calls return within that client deadline; commands continue between
+calls. See [the Codex boundary](development.md#codex-harness-timeout-boundary).
+The upstream harness is unchanged.
 
 
 ## Operator conversation API

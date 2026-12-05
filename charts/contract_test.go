@@ -122,7 +122,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 				if role == "foreman" {
 					require.Equal(t, []any{"br_create_work_item", "br_find_work_items", "br_get_work_item", "br_send_spec_message", "br_get_spec_response", "br_send_implement_message", "br_get_implement_response", "br_send_review_message", "br_get_review_response", "br_complete_work_item", "br_request_sandbox", "br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file"}, tools["tools"])
 				} else {
-					require.Equal(t, []any{"br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file", "br_sandbox_write_file", "br_sandbox_edit_file", "br_sandbox_bash"}, tools["tools"])
+					require.Equal(t, []any{"br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file", "br_sandbox_write_file", "br_sandbox_edit_file", "br_sandbox_bash", "br_sandbox_read_command", "br_sandbox_cancel_command"}, tools["tools"])
 					require.Contains(t, harness.Spec, "codex")
 					require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: name}, cfg.Experts[experts.Role(role)])
 				}

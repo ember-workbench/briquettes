@@ -140,6 +140,12 @@ All Briquettes MCP tools use the `br_` prefix.
 | `br_sandbox_list_files` / `br_sandbox_grep_file` | Yes | Yes |
 | `br_sandbox_write_file` / `br_sandbox_edit_file` | | Yes |
 | `br_sandbox_bash` | | Yes |
+| `br_sandbox_read_command` / `br_sandbox_cancel_command` | | Yes |
+
+Shell calls wait briefly, then return a handle for commands still running.
+Experts retain that handle to read progress or cancel the command. See the
+[sandbox command contract](docs/workflow-contract.md#sandbox-preparation-and-tools) for execution,
+output and cleanup semantics.
 
 Configure all three bindings under `experts` in
 [briquettes.yaml](config/briquettes.yaml): `spec`, `implement`,

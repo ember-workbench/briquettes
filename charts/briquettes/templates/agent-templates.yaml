@@ -69,6 +69,8 @@ spec:
           - br_sandbox_write_file
           - br_sandbox_edit_file
           - br_sandbox_bash
+          - br_sandbox_read_command
+          - br_sandbox_cancel_command
           {{- end }}
     {{- if ne $role "review" }}
     - mcp:

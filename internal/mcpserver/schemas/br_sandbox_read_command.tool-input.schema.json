@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "handle": {"type": "string", "minLength": 1},
+    "stdout_offset": {"type": "integer", "minimum": 0},
+    "stderr_offset": {"type": "integer", "minimum": 0},
+    "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 30}
+  },
+  "required": ["handle"],
+  "additionalProperties": false
+}

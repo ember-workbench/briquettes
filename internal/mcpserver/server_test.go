@@ -103,7 +103,7 @@ func TestMCPMessageToolsAndStrictSchemas(t *testing.T) {
 		require.Contains(t, string(b), `"additionalProperties":false`)
 	}
 	sort.Strings(names)
-	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_implement_response", "br_get_review_response", "br_get_sandbox", "br_get_spec_response", "br_get_work_item", "br_request_sandbox", "br_sandbox_bash", "br_sandbox_edit_file", "br_sandbox_grep_file", "br_sandbox_list_files", "br_sandbox_read_file", "br_sandbox_write_file", "br_send_implement_message", "br_send_review_message", "br_send_spec_message"}, names)
+	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_implement_response", "br_get_review_response", "br_get_sandbox", "br_get_spec_response", "br_get_work_item", "br_request_sandbox", "br_sandbox_bash", "br_sandbox_cancel_command", "br_sandbox_edit_file", "br_sandbox_grep_file", "br_sandbox_list_files", "br_sandbox_read_command", "br_sandbox_read_file", "br_sandbox_write_file", "br_send_implement_message", "br_send_review_message", "br_send_spec_message"}, names)
 	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_spec_message", Arguments: map[string]any{"message": "Question"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
@@ -237,12 +237,14 @@ func TestSandboxToolSchemasRejectInfrastructureSelectors(t *testing.T) {
 	ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
 	for name, args := range map[string]map[string]any{
 		"br_request_sandbox": {"repository": "demo"}, "br_get_sandbox": {"sandbox_id": "other"},
-		"br_sandbox_read_file":  {"file_path": "README.md", "sandbox_id": "other"},
-		"br_sandbox_write_file": {"file_path": "README.md", "content": "", "work_item_id": "other"},
-		"br_sandbox_edit_file":  {"file_path": "README.md", "old_string": "a", "new_string": "b", "sandbox_id": "other"},
-		"br_sandbox_list_files": {"sandbox_id": "other"},
-		"br_sandbox_grep_file":  {"path": ".", "pattern": "a", "sandbox_id": "other"},
-		"br_sandbox_bash":       {"command": "true", "timeout_seconds": 601},
+		"br_sandbox_read_file":      {"file_path": "README.md", "sandbox_id": "other"},
+		"br_sandbox_write_file":     {"file_path": "README.md", "content": "", "work_item_id": "other"},
+		"br_sandbox_edit_file":      {"file_path": "README.md", "old_string": "a", "new_string": "b", "sandbox_id": "other"},
+		"br_sandbox_list_files":     {"sandbox_id": "other"},
+		"br_sandbox_grep_file":      {"path": ".", "pattern": "a", "sandbox_id": "other"},
+		"br_sandbox_bash":           {"command": "true", "wait_seconds": 31},
+		"br_sandbox_read_command":   {"handle": "x", "stdout_offset": -1},
+		"br_sandbox_cancel_command": {"handle": "x", "sandbox_id": "other"},
 	} {
 		result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 		require.True(t, err != nil || result.IsError, name)

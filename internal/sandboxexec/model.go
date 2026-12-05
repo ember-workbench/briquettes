@@ -15,11 +15,21 @@ const (
 	ListFiles = "list_files"
 	// GrepFile identifies a regular-expression search.
 	GrepFile = "grep_file"
-	// Bash identifies a bounded shell invocation.
+	// Bash starts a shell invocation with a bounded observation wait.
 	Bash = "bash"
-	// MaxTimeoutSeconds bounds one shell invocation.
-	MaxTimeoutSeconds = 600
-	// DefaultTimeoutSeconds is the default shell execution time.
+	// ReadCommand observes a previously started command without restarting it.
+	ReadCommand = "read_command"
+	// CancelCommand terminates a recorded command's process group.
+	CancelCommand = "cancel_command"
+	// CommandWaitSeconds bounds observation below the harness's MCP deadline.
+	CommandWaitSeconds = 30
+	// CommandRunning means the native command has not exited.
+	CommandRunning = "running"
+	// CommandExited means the native exit code is available.
+	CommandExited = "exited"
+	// CommandUnknown means the guest no longer retains authoritative state.
+	CommandUnknown = "unknown"
+	// DefaultTimeoutSeconds bounds file utility and file-transfer operations.
 	DefaultTimeoutSeconds = 60
 	// MaxRequestBytes bounds one tool request.
 	MaxRequestBytes = 2 << 20
@@ -69,9 +79,36 @@ type GrepRequest struct {
 	IgnoreCase bool   `json:"ignore_case,omitempty"`
 }
 
-// BashRequest runs a fresh shell in the checkout with a bounded lifetime.
+// BashRequest starts a fresh shell, returning a handle after a bounded wait.
+// Execution inherits the guest's process timeout independently of this wait.
 type BashRequest struct {
-	Command        string `json:"command"`
-	Description    string `json:"description,omitempty"`
-	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+	Command     string `json:"command"`
+	Description string `json:"description,omitempty"`
+	WaitSeconds *int   `json:"wait_seconds,omitempty"`
+}
+
+// CommandRequest identifies a command in the caller's assigned sandbox.
+type CommandRequest struct {
+	Handle string `json:"handle"`
+}
+
+// ReadCommandRequest resumes output at byte offsets returned by an earlier read.
+// Omitted WaitSeconds waits briefly; zero returns currently available output.
+type ReadCommandRequest struct {
+	Handle       string `json:"handle"`
+	StdoutOffset int64  `json:"stdout_offset,omitempty"`
+	StderrOffset int64  `json:"stderr_offset,omitempty"`
+	WaitSeconds  *int   `json:"wait_seconds,omitempty"`
+}
+
+// CommandResult contains resumable output and an authoritative observed status.
+// Unknown status means the guest no longer retains the process; it is not success.
+type CommandResult struct {
+	Handle       string `json:"handle"`
+	Status       string `json:"status"`
+	ExitCode     *int32 `json:"exit_code,omitempty"`
+	Output       string `json:"output,omitempty"`
+	StdoutOffset int64  `json:"stdout_offset"`
+	StderrOffset int64  `json:"stderr_offset"`
+	MoreOutput   bool   `json:"more_output"`
 }

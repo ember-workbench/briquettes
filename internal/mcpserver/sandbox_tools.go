@@ -29,6 +29,8 @@ func registerSandboxTools(server *mcp.Server, service Service, boxes *sandboxes.
 	registerSandboxTextTool[sandboxexec.ListRequest](server, boxes, sandboxexec.ListFiles)
 	registerSandboxTextTool[sandboxexec.GrepRequest](server, boxes, sandboxexec.GrepFile)
 	registerSandboxTextTool[sandboxexec.BashRequest](server, boxes, sandboxexec.Bash)
+	registerSandboxTextTool[sandboxexec.ReadCommandRequest](server, boxes, sandboxexec.ReadCommand)
+	registerSandboxTextTool[sandboxexec.CommandRequest](server, boxes, sandboxexec.CancelCommand)
 }
 
 func registerSandboxTextTool[In any](server *mcp.Server, boxes *sandboxes.Service, operation string) {

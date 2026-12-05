@@ -19,6 +19,7 @@ const (
 	commandInvocationName = "mr-sandbox-command"
 	commandCleanupTimeout = 5 * time.Second
 	commandTransportGrace = 10 * time.Second
+	commandRequestTimeout = time.Duration(sandboxexec.CommandWaitSeconds)*time.Second + commandTransportGrace
 	commandOutputMarker   = "\n[output truncated; redirect output to a file for the full result]"
 )
 
@@ -27,11 +28,16 @@ var commandScript string
 
 // ExecuteTool implements the agent-facing operation through kagent's existing
 // file and process primitives. It uploads no executable or instruction files.
-// Commands are started once and streamed to explicit exit; cancellation stops
-// the command process group through a separate bounded cleanup context.
+// File utilities wait for exit and clean up on cancellation. Shell commands
+// remain independently observable after a bounded wait or interrupted request.
 func (c *Client) ExecuteTool(ctx context.Context, id, workspace, operation string, input json.RawMessage) (string, error) {
 	if len(input) > sandboxexec.MaxRequestBytes {
 		return "", fmt.Errorf("tool request exceeds size limit")
+	}
+	if operation == sandboxexec.Bash || operation == sandboxexec.ReadCommand || operation == sandboxexec.CancelCommand {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, commandRequestTimeout)
+		defer cancel()
 	}
 	timeout := time.Duration(sandboxexec.DefaultTimeoutSeconds) * time.Second
 	switch operation {
@@ -100,14 +106,21 @@ func (c *Client) ExecuteTool(ctx context.Context, id, workspace, operation strin
 		if strings.TrimSpace(r.Command) == "" {
 			return "Error: No command provided", nil
 		}
-		if r.TimeoutSeconds < 0 || r.TimeoutSeconds > sandboxexec.MaxTimeoutSeconds {
-			return fmt.Sprintf("Error: timeout_seconds must be between 0 and %d (0 uses the %d-second default)", sandboxexec.MaxTimeoutSeconds, sandboxexec.DefaultTimeoutSeconds), nil
+		return c.startToolCommand(ctx, id, workspace, r)
+	case sandboxexec.ReadCommand:
+		var r sandboxexec.ReadCommandRequest
+		if err := json.Unmarshal(input, &r); err != nil {
+			return "", err
 		}
-		if r.TimeoutSeconds > 0 {
-			timeout = time.Duration(r.TimeoutSeconds) * time.Second
+		result, err := c.readToolCommand(ctx, id, r)
+		return commandJSON(result, err)
+	case sandboxexec.CancelCommand:
+		var r sandboxexec.CommandRequest
+		if err := json.Unmarshal(input, &r); err != nil {
+			return "", err
 		}
-		out, code, err := c.runToolCommand(ctx, id, workspace, []string{"bash", "-c", r.Command}, timeout)
-		return commandResult(out, code, err)
+		result, err := c.cancelToolCommand(ctx, id, r)
+		return commandJSON(result, err)
 	default:
 		return "", fmt.Errorf("unknown sandbox operation %q", operation)
 	}

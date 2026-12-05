@@ -1,8 +1,11 @@
 package kagent
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,13 +30,15 @@ type toolControl struct {
 	streamCalls int
 	stopped     chan struct{}
 	fileWrites  int
+	missing     bool
+	output      []byte
 }
 
-func (s *toolControl) WriteFile(grpc.ClientStreamingServer[guestpb.WriteFileRequest, guestpb.WriteFileResponse]) error {
+func (s *toolControl) WriteFile(stream grpc.ClientStreamingServer[guestpb.WriteFileRequest, guestpb.WriteFileResponse]) error {
 	s.mu.Lock()
 	s.fileWrites++
 	s.mu.Unlock()
-	return status.Error(codes.PermissionDenied, "no helper or request-file transfer permitted")
+	return status.Error(codes.PermissionDenied, "shell commands must not write discovery files")
 }
 
 func TestListFilesUsesProcessPrimitivesWithoutInjectedFiles(t *testing.T) {
@@ -48,17 +53,30 @@ func TestListFilesUsesProcessPrimitivesWithoutInjectedFiles(t *testing.T) {
 	require.Zero(t, s.fileWrites)
 }
 
-func TestCommandForwardsNativeTimeoutAndLiteralArguments(t *testing.T) {
+func TestCommandInheritsGuestTimeoutAndPreservesLiteralArguments(t *testing.T) {
 	s := &toolControl{}
 	c := toolClient(t, s)
-	_, err := c.ExecuteTool(t.Context(), "box", "/data/workspace/repository", sandboxexec.Bash, []byte(`{"command":"printf 'literal value'","timeout_seconds":600}`))
+	_, err := c.ExecuteTool(t.Context(), "box", "/data/workspace/repository", sandboxexec.Bash, []byte(`{"command":"printf 'literal value'"}`))
 	require.NoError(t, err)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	require.Equal(t, 600*time.Second, s.request.Timeout.AsDuration())
+	require.Nil(t, s.request.Timeout)
 	require.Equal(t, "/data/workspace/repository", s.request.Cwd)
 	require.Equal(t, []string{"bash", "-c", "printf 'literal value'"}, s.request.Command[len(s.request.Command)-3:])
 	require.Zero(t, s.fileWrites)
+}
+
+func (s *toolControl) GetProcess(_ context.Context, r *guestpb.GetProcessRequest) (*guestpb.Process, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.missing {
+		return nil, status.Error(codes.NotFound, "process no longer retained")
+	}
+	state := guestpb.ProcessState_PROCESS_STATE_RUNNING
+	if !s.wait || s.signals > 0 {
+		state = guestpb.ProcessState_PROCESS_STATE_EXITED
+	}
+	return &guestpb.Process{ProcessId: r.ProcessId, State: state}, nil
 }
 
 func (s *toolControl) StartProcess(_ context.Context, r *guestpb.StartProcessRequest) (*guestpb.Process, error) {
@@ -83,10 +101,10 @@ func (s *toolControl) StreamProcessOutput(r *guestpb.StreamProcessOutputRequest,
 	s.streamCalls++
 	stopped := s.stopped
 	s.mu.Unlock()
-	if !r.Follow {
-		return status.Error(codes.InvalidArgument, "expected follow stream")
-	}
 	if s.wait {
+		if !r.Follow {
+			return nil
+		}
 		if stopped != nil {
 			select {
 			case <-stopped:
@@ -95,11 +113,55 @@ func (s *toolControl) StreamProcessOutput(r *guestpb.StreamProcessOutputRequest,
 			}
 		}
 	}
-	if err := stream.Send(&guestpb.ProcessOutput{Output: &guestpb.ProcessOutput_Stdout{Stdout: []byte("hello 世界")}}); err != nil {
-		return err
+	payload := s.output
+	if payload == nil {
+		payload = []byte("hello 世界")
+	}
+	if r.StdoutOffset < int64(len(payload)) {
+		if err := stream.Send(&guestpb.ProcessOutput{Output: &guestpb.ProcessOutput_Stdout{Stdout: payload[r.StdoutOffset:]}}); err != nil {
+			return err
+		}
 	}
 	return stream.Send(&guestpb.ProcessOutput{Output: &guestpb.ProcessOutput_Exit{Exit: &guestpb.Process{ExitCode: 0}}})
 }
+
+func TestCommandOutputPagination(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		output      []byte
+		firstOffset int64
+		wantText    string
+	}{
+		{name: "invalid continuation bytes", output: bytes.Repeat([]byte{0x80}, 70000), firstOffset: 65536},
+		{name: "valid rune across page boundary", output: []byte(strings.Repeat("界", 24000)), firstOffset: 65535, wantText: strings.Repeat("界", 24000)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &toolControl{output: tc.output}
+			c := toolClient(t, s)
+			out, err := c.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.Bash, []byte(`{"command":"emit output"}`))
+			require.NoError(t, err)
+			var result sandboxexec.CommandResult
+			require.NoError(t, json.Unmarshal([]byte(out), &result))
+			require.True(t, result.MoreOutput)
+			require.Equal(t, tc.firstOffset, result.StdoutOffset)
+			first := result.Output
+			request, err := json.Marshal(sandboxexec.ReadCommandRequest{Handle: result.Handle, StdoutOffset: result.StdoutOffset})
+			require.NoError(t, err)
+			out, err = c.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.ReadCommand, request)
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal([]byte(out), &result))
+			require.EqualValues(t, len(tc.output), result.StdoutOffset)
+			require.False(t, result.MoreOutput)
+			require.Equal(t, "exited", result.Status)
+			require.NotNil(t, result.ExitCode)
+			require.Zero(t, *result.ExitCode)
+			if tc.wantText != "" {
+				require.Equal(t, tc.wantText, first+result.Output)
+			}
+		})
+	}
+}
+
 func toolClient(t *testing.T, s *toolControl) *Client {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -113,7 +175,7 @@ func toolClient(t *testing.T, s *toolControl) *Client {
 	t.Cleanup(func() { _ = c.Close(); srv.Stop() })
 	return c
 }
-func TestToolCancellationSignalsGuestWithoutRestart(t *testing.T) {
+func TestObservationCancellationPreservesGuestCommand(t *testing.T) {
 	s := &toolControl{wait: true}
 	s.stopped = make(chan struct{})
 	c := toolClient(t, s)
@@ -124,6 +186,72 @@ func TestToolCancellationSignalsGuestWithoutRestart(t *testing.T) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	require.Equal(t, 1, s.starts)
-	require.Positive(t, s.signals)
-	require.Equal(t, 2, s.streamCalls, "cancellation must observe command exit before returning")
+	require.Zero(t, s.signals)
+	require.Equal(t, 1, s.streamCalls)
+}
+
+func TestCommandHandleCanBeReadAndCancelledByAnotherClient(t *testing.T) {
+	s := &toolControl{wait: true, stopped: make(chan struct{})}
+	c := toolClient(t, s)
+	out, err := c.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.Bash, []byte(`{"command":"sleep 20","wait_seconds":0}`))
+	require.NoError(t, err)
+	var result sandboxexec.CommandResult
+	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	require.Equal(t, "running", result.Status)
+	// Rebuild the adapter: no command registry lives in this client.
+	replacement := &Client{api: c.api}
+	read, err := json.Marshal(sandboxexec.ReadCommandRequest{Handle: result.Handle, WaitSeconds: new(int)})
+	require.NoError(t, err)
+	_, err = replacement.ExecuteTool(t.Context(), "other-box", "/repo", sandboxexec.ReadCommand, read)
+	require.ErrorContains(t, err, "does not belong")
+	cancel, err := json.Marshal(sandboxexec.CommandRequest{Handle: result.Handle})
+	require.NoError(t, err)
+	out, err = replacement.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.CancelCommand, cancel)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	require.Equal(t, "exited", result.Status)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.Equal(t, 1, s.starts)
+	require.Equal(t, 1, s.signals)
+}
+
+func TestCommandWaitDeadlineReturnsHandleWithoutKillingProcess(t *testing.T) {
+	s := &toolControl{wait: true, stopped: make(chan struct{})}
+	c := toolClient(t, s)
+	started := time.Now()
+	out, err := c.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.Bash, []byte(`{"command":"sleep 20","wait_seconds":1}`))
+	require.NoError(t, err)
+	require.Less(t, time.Since(started), 3*time.Second)
+	var result sandboxexec.CommandResult
+	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	require.Equal(t, "running", result.Status)
+	require.NotEmpty(t, result.Handle)
+	s.mu.Lock()
+	require.Equal(t, 1, s.starts)
+	require.Zero(t, s.signals)
+	s.mu.Unlock()
+	request, err := json.Marshal(sandboxexec.CommandRequest{Handle: result.Handle})
+	require.NoError(t, err)
+	_, err = c.ExecuteTool(t.Context(), "box", "/repo", sandboxexec.CancelCommand, request)
+	require.NoError(t, err)
+}
+
+func TestMissingCommandIsUnknownAndNeverRestarted(t *testing.T) {
+	s := &toolControl{missing: true}
+	c := toolClient(t, s)
+	request, err := json.Marshal(sandboxexec.CommandRequest{Handle: commandHandle("box", "lost")})
+	require.NoError(t, err)
+	for _, operation := range []string{sandboxexec.ReadCommand, sandboxexec.CancelCommand} {
+		out, err := c.ExecuteTool(t.Context(), "box", "/repo", operation, request)
+		require.NoError(t, err)
+		var result sandboxexec.CommandResult
+		require.NoError(t, json.Unmarshal([]byte(out), &result))
+		require.Equal(t, "unknown", result.Status)
+		require.Nil(t, result.ExitCode)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.Zero(t, s.starts)
+	require.Zero(t, s.signals)
 }

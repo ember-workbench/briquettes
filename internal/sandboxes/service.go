@@ -75,12 +75,12 @@ func (s *Service) GetSandbox(ctx context.Context, caller workitems.Attribution) 
 	return result, nil
 }
 
-// Execute performs one local-style operation in the caller's assigned sandbox.
-// The runtime owns the operation and any child processes until completion or
-// cancellation; no process handles or transport encodings are returned.
+// Execute performs one operation in the caller's assigned sandbox. Shell
+// commands may outlive the request; reads and cancellation resolve the same
+// live sandbox on every call, independently of the Briquettes replica serving it.
 func (s *Service) Execute(ctx context.Context, operation string, input json.RawMessage, caller workitems.Attribution) (string, error) {
 	switch operation {
-	case sandboxexec.ReadFile, sandboxexec.WriteFile, sandboxexec.EditFile, sandboxexec.ListFiles, sandboxexec.GrepFile, sandboxexec.Bash:
+	case sandboxexec.ReadFile, sandboxexec.WriteFile, sandboxexec.EditFile, sandboxexec.ListFiles, sandboxexec.GrepFile, sandboxexec.Bash, sandboxexec.ReadCommand, sandboxexec.CancelCommand:
 	default:
 		return "", workitems.ErrInvalid
 	}

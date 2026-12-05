@@ -211,19 +211,27 @@ read-only restrictions. Other destinations remain denied by default.
 
 ## Shared sandbox tool execution
 
-The six file/shell tools operate on the shared repository checkout. Briquettes
+The sandbox file/command tools operate on the shared repository checkout. Briquettes
 resolves each caller's work item, delegates reads/writes to kagent's existing
 file-transfer API, and delegates commands to its process API. Exact text edits
 and file-page formatting happen in Briquettes. Directory listings use the sandbox's
 `ls`; searches use its `grep`; bash uses the installed Bash shell.
 
-Briquettes follows the native output stream to explicit exit, drains output after
-its 64 KiB capture limit, and returns readable text in one MCP response. The
-small Bash command template is passed as command text on each process start;
-it merges stderr and attempts process-group cleanup on return. Native guest
-timeouts and signals own process execution. No executable or instruction file is
-uploaded, and preparation only creates the sandbox and clones the repository.
+Shell execution starts a native process and observes it for at most 30 seconds.
+Fast commands return completed output; longer commands return a handle for
+subsequent reads and cancellation. Each read resumes from caller-supplied byte
+offsets within the existing output budget. Returned handles can be used through
+any Briquettes replica; no command registry or receipt files are created. A lost
+start response may leave a running command without a recoverable handle. Native
+process state can be lost on guest restart or retention expiry. File listing
+and search remain synchronous.
 
+Briquettes supplies no shell execution timeout; the guest's existing one-hour
+watchdog remains. The Bash wrapper still cleans up ordinary background children
+when their shell exits, and explicit cancellation requests process-group
+termination. Reads ending or being cancelled leave commands running. Expert
+instructions own polling and cleanup before handoff; this trial adds no handoff
+lock, automatic work-item cleanup, or completion notifications.
 
 Operator messages map one-to-one to native tasks inside the adapter; the public
 API stays conversation/message based. Briquettes resolves plain replies and typed

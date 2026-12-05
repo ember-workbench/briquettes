@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -30,6 +31,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
+	"github.com/ember-workbench/briquettes/internal/sandboxexec"
 	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
@@ -289,8 +291,21 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 
 	text, err = callTextTool(ctx, reviewer, "br_sandbox_bash", map[string]any{"command": "head -c 100000 /dev/zero | tr '\\0' x; printf done > finished"})
 	require.NoError(t, err)
-	require.Contains(t, text, "output truncated")
-	require.Less(t, len(text), 66000)
+	var command sandboxexec.CommandResult
+	require.NoError(t, json.Unmarshal([]byte(text), &command))
+	require.True(t, command.MoreOutput)
+	require.Len(t, command.Output, 65536)
+	var combined strings.Builder
+	combined.WriteString(command.Output)
+	for command.Status != "exited" || command.MoreOutput {
+		text, err = callTextTool(ctx, reviewer, "br_sandbox_read_command", map[string]any{"handle": command.Handle, "stdout_offset": command.StdoutOffset, "stderr_offset": command.StderrOffset})
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal([]byte(text), &command))
+		combined.WriteString(command.Output)
+	}
+	require.Equal(t, strings.Repeat("x", 100000), combined.String())
+	require.NotNil(t, command.ExitCode)
+	require.Zero(t, *command.ExitCode)
 	text, err = callTextTool(ctx, reviewer, "br_sandbox_read_file", map[string]any{"file_path": "finished"})
 	require.NoError(t, err)
 	require.Contains(t, text, "done")
@@ -348,10 +363,11 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestNativeGuestCommandTimeoutCancellationAndReturnCleanup(t *testing.T) {
+func TestNativeGuestCommandHandlesAndCleanup(t *testing.T) {
 	guest := &sandboxGuest{root: t.TempDir()}
 	t.Cleanup(guest.close)
-	remote, err := kagent.New(agentGateway(t, &toolAgent{}, guest.register))
+	gateway := agentGateway(t, &toolAgent{}, guest.register)
+	remote, err := kagent.New(gateway)
 	require.NoError(t, err)
 	defer remote.Close()
 	box, err := remote.Create(t.Context(), sandboxes.CreateRequest{RequestID: "native-lifecycle", Namespace: "briquettes", Template: "test"})
@@ -361,29 +377,71 @@ func TestNativeGuestCommandTimeoutCancellationAndReturnCleanup(t *testing.T) {
 	root := filepath.Join(guest.roots[box.ID], "repository")
 	guest.mu.Unlock()
 
-	t.Run("native timeout", func(t *testing.T) {
-		started := time.Now()
-		out, err := remote.ExecuteTool(t.Context(), box.ID, workspace, "bash", []byte(`{"command":"printf started; (sleep 2; printf leaked > timeout-leak) & wait","timeout_seconds":1}`))
+	out, err := remote.ExecuteTool(t.Context(), box.ID, workspace, "bash", []byte(`{"command":"printf first; sleep 1; printf second; sleep 60","wait_seconds":0}`))
+	require.NoError(t, err)
+	var command sandboxexec.CommandResult
+	require.NoError(t, json.Unmarshal([]byte(out), &command))
+	require.Equal(t, "running", command.Status)
+	handle := command.Handle
+	// A new API client can observe the returned handle without starting work.
+	replacement, err := kagent.New(gateway)
+	require.NoError(t, err)
+	defer replacement.Close()
+	var combined strings.Builder
+	combined.WriteString(command.Output)
+	args, err := json.Marshal(sandboxexec.ReadCommandRequest{Handle: handle, StdoutOffset: command.StdoutOffset, StderrOffset: command.StderrOffset})
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	out, err = replacement.ExecuteTool(ctx, box.ID, workspace, "read_command", args)
+	cancel()
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	// Re-read from the acknowledged offsets: an interrupted response cannot
+	// consume output for a later caller.
+	var observed sandboxexec.CommandResult
+	require.Eventually(t, func() bool {
+		zero := 0
+		args, err = json.Marshal(sandboxexec.ReadCommandRequest{Handle: handle, StdoutOffset: command.StdoutOffset, StderrOffset: command.StderrOffset, WaitSeconds: &zero})
 		require.NoError(t, err)
-		require.Contains(t, out, "Error:")
-		require.Contains(t, out, "started")
-		require.Less(t, time.Since(started), 3*time.Second)
-	})
-	t.Run("cancellation", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-		defer cancel()
-		_, err := remote.ExecuteTool(ctx, box.ID, workspace, "bash", []byte(`{"command":"printf started; (sleep 0.4; printf leaked > cancel-leak) & wait"}`))
-		require.ErrorIs(t, err, context.DeadlineExceeded)
-	})
-	t.Run("normal return", func(t *testing.T) {
+		out, err = replacement.ExecuteTool(t.Context(), box.ID, workspace, "read_command", args)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal([]byte(out), &observed))
+		return strings.Contains(command.Output+observed.Output, "firstsecond")
+	}, 3*time.Second, 20*time.Millisecond)
+	combined.WriteString(observed.Output)
+	require.Equal(t, "firstsecond", combined.String())
+	require.Equal(t, "running", observed.Status)
+
+	other, err := remote.Create(t.Context(), sandboxes.CreateRequest{RequestID: "other", Namespace: "briquettes", Template: "test"})
+	require.NoError(t, err)
+	_, err = remote.ExecuteTool(t.Context(), other.ID, workspace, "read_command", args)
+	require.ErrorContains(t, err, "does not belong")
+	args, err = json.Marshal(sandboxexec.CommandRequest{Handle: handle})
+	require.NoError(t, err)
+	out, err = replacement.ExecuteTool(t.Context(), box.ID, workspace, "cancel_command", args)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal([]byte(out), &observed))
+	require.Equal(t, "exited", observed.Status)
+	require.NotNil(t, observed.ExitCode)
+	require.NotZero(t, *observed.ExitCode)
+	guest.mu.Lock()
+	// Observation and cancellation never start another native process.
+	require.Len(t, guest.commands[box.ID], 1)
+	userStarts := 0
+	for _, r := range guest.commands[box.ID] {
+		if len(r.Command) > 0 && r.Command[len(r.Command)-1] == "printf first; sleep 1; printf second; sleep 60" {
+			userStarts++
+			require.Nil(t, r.Timeout, "inherit the existing guest watchdog")
+		}
+	}
+	guest.mu.Unlock()
+	require.Equal(t, 1, userStarts)
+	require.NoDirExists(t, filepath.Join(root, "..", ".mr-commands"))
+
+	t.Run("normal return cleans children", func(t *testing.T) {
 		out, err := remote.ExecuteTool(t.Context(), box.ID, workspace, "bash", []byte(`{"command":"(sleep 0.4; printf leaked > return-leak) & printf done"}`))
 		require.NoError(t, err)
 		require.Equal(t, "done", out)
+		time.Sleep(600 * time.Millisecond)
+		require.NoFileExists(t, filepath.Join(root, "return-leak"))
 	})
-	// Observe past each child's scheduled write, so an early return alone cannot
-	// falsely establish that the native signals actually stopped its children.
-	time.Sleep(1100 * time.Millisecond)
-	for _, name := range []string{"timeout-leak", "cancel-leak", "return-leak"} {
-		require.NoFileExists(t, filepath.Join(root, name))
-	}
 }

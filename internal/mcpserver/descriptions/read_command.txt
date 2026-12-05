@@ -1,0 +1,8 @@
+Read or briefly wait for a command started by br_sandbox_bash in your assigned shared sandbox.
+
+- Supply its handle and the last returned stdout_offset/stderr_offset (default 0 replays available output).
+- wait_seconds defaults to 30; 0 reads immediately; maximum 30. Waiting or cancelling this read never terminates the command or restarts it.
+- Returns JSON with handle, status (running, exited, unknown), combined readable output, continuation byte offsets, optional more_output, and exit_code when known.
+- Each output page is capped at 64 KiB. Continue while more_output is true, even if status is exited. Guest output retention is bounded and may already contain a native truncation notice.
+- Check the exit code; running is not success. Unknown means the process was lost or pruned, not that it passed. A handle for another sandbox is rejected.
+- Finish or explicitly cancel your commands before handing back an assignment. Briquettes adds no execution deadline; the pinned guest's one-hour watchdog remains.

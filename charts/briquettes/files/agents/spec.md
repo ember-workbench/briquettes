@@ -10,6 +10,9 @@ Use available tools according to their descriptions and schemas.
 
 Use the available `br_sandbox_*` tools to interact with the shared sandbox.
 Built-in local tools operate on the agent's own filesystem.
+Preserve returned command handles and follow commands you start through
+completion or confirmed cancellation before returning the assignment;
+report any command whose outcome or cleanup remains uncertain.
 
 ## Repository instructions
 

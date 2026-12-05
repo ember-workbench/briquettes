@@ -93,27 +93,36 @@ This is a prototype lookup, not a scalable index or a verified identity boundary
 
 ## Local-style sandbox tools
 
-The six `br_sandbox_*` interfaces use existing kagent file/process primitives.
-There is no executable installation or private request-file transfer. Existing
-ready sandboxes can resume tool calls after the corrected Briquettes is deployed;
-the public names/arguments and preparation state are unchanged. Files left by
-the previous implementation are unused and expire with their sandbox.
+The sandbox file/command tools use existing kagent process/file primitives.
+Interactive calls are not durable Temporal activities. A lost start response may
+leave a running command; never automatically repeat that start.
 
-Interactive tool calls are not durable Temporal activities. A lost response must
-not cause automatic mutation retries. Native file transfers enforce the guest's
-workspace root. Reads are streamed into bounded file pages; exact edits are
-bounded and validated before writing, though concurrent edits remain coordinated
-by the foreman. Interrupted writes may be partial.
+Shell calls wait briefly, then return a handle. Returned handles can be observed
+or cancelled through any Briquettes replica. Briquettes keeps no command index or
+receipt files: preserve the returned handles. A lost start response may leave a
+command running without a recoverable handle; report that uncertainty rather
+than automatically repeating the command. Native status/output remain in the
+guest's registry and spool. A guest restart loses process state, and retention
+can prune completed processes. These appear as `unknown`, not success.
 
-Commands use the guest's installed Bash/`ls`/`grep` through the process API.
-The native watchdog enforces the requested timeout. On cancellation or a broken
-output stream Briquettes signals the recorded process group and waits for exit,
-using a separate bounded cleanup context and a kill fallback. On ordinary return
-the per-command Bash template requests TERM cleanup in the same process group;
-it does not create a second execution environment. Detached or signal-ignoring
-children are not guaranteed to be cleaned up on normal return.
-Completion notifications apply to sandbox preparation and expert requests,
-not individual bash calls.
+Cancelling an observation or losing Briquettes does not terminate the command.
+Explicit cancellation requests TERM and then KILL if needed and attempts to
+confirm exit. The Bash wrapper requests TERM cleanup of ordinary background
+children when the shell exits; detached jobs are not guaranteed cleanup.
+Briquettes adds no command execution deadline. The pinned guest's existing one-hour
+process watchdog and native output/concurrency/retention limits remain in force.
+Sandbox expiration or suspension can interrupt commands sooner.
+
+Experts retain command handles and finish or cancel their own commands before
+handoff. Work-item completion/cancellation does
+not automatically stop these shell commands; this trial relies on agent cleanup
+and the existing guest watchdog. After closure, normal tool routing rejects the
+item, so unresolved commands may require operator intervention. Individual
+commands do not send completion notifications.
+
+File transfers remain confined by the guest root. Reads and edits remain bounded;
+concurrent edits are coordinated by the foreman and interrupted writes may be
+partial. Listing/search use synchronous utilities with their existing cleanup.
 
 ## Workflow cancellation
 

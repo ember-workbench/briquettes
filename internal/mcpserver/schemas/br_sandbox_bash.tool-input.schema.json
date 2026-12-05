@@ -8,10 +8,10 @@
     "description": {
       "type": "string"
     },
-    "timeout_seconds": {
+    "wait_seconds": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 600
+      "maximum": 30
     }
   },
   "required": [

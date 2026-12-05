@@ -86,7 +86,7 @@ their assigned tools; see the [tool contract](workflow-contract.md).
 
 Authored [tool-input schemas](../internal/mcpserver/schemas/) are separate JSON
 files embedded by the MCP package. Structured tool-output schemas and REST contracts
-remain generated; the six local-style sandbox tools return text content. Expert answers are free-form and do not require a task-result
+remain generated; the sandbox file/command tools return text content. Expert answers are free-form and do not require a task-result
 schema.
 
 See [architecture](how-it-works.md) for responsibility boundaries and [workflow
@@ -127,10 +127,9 @@ Dedicated Git-only routing, JWT hardening, and exclusive writer control remain
 separate increments.
 
 The default suite verifies file semantics, Unicode and quoting, output bounds,
-native process timeouts and signal cleanup,
-MCP contracts and gRPC routing without model calls. MCP clients/proxies must allow
-the requested bash timeout plus transport cleanup time; the pinned Go ADK MCP
-client defaults to 30 minutes, exceeding the ten-minute bash maximum.
+command continuation, output pagination, explicit cancellation and ordinary
+child cleanup, MCP contracts and gRPC routing without model calls. Observation
+cancellation leaves commands running; the test owns explicit cleanup.
 
 ### Codex harness timeout boundary
 
@@ -138,13 +137,18 @@ Codex can consume these tools through kagent's existing MCP binding. It does not
 replace its built-in local tools: role instructions and tool descriptions must
 continue to direct repository work to the shared sandbox.
 
-Briquettes's bash contract accepts up to 600 seconds. Codex documents a default
-60-second MCP tool timeout (`tool_timeout_sec`), but the pinned kagent Codex
-adapter does not render that field, and its MCP translator explicitly ignores
-RemoteMCPServer timeout overrides. Consequently, the ten-minute server contract
-is not established through the current Codex harness; supporting long calls there
-requires a harness change. The Go ADK's default MCP timeout is 30 minutes.
-No live model/harness acceptance run was performed for this change.
+Codex documents a default 60-second MCP tool timeout (`tool_timeout_sec`), but
+the pinned kagent Codex adapter does not render that field and ignores
+RemoteMCPServer timeout overrides. Shell start/read operations therefore wait at
+most 30 seconds for completion before returning a handle. File/API setup and
+observation share a request budget below the MCP deadline. The command itself
+continues independently under the existing guest one-hour watchdog; Briquettes adds
+no execution deadline. No custom guest or harness image is needed for this trial.
+
+The local guest fixture verifies surviving interrupted reads, handle routing,
+reconnection through another client, output continuation, and explicit cleanup.
+These checks make no model calls and do not establish a live Codex/harness
+acceptance run. Deploy matching tool allowlists and use fresh conversations.
 
 References: [Codex MCP configuration](https://developers.openai.com/codex/mcp/);
 pinned kagent `harness/codex/internal/adapter/adapter.go` and
