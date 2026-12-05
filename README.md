@@ -95,6 +95,9 @@ BRIQUETTES_API_ORIGIN=http://127.0.0.1:9000 npm --prefix web run dev
 
 The development server proxies `/api` to Briquettes (port 8000 by default). Release
 images build and serve the frontend themselves. Fonts are bundled locally.
+The original moon favicon, app icons, Apple touch icons, and standalone web app
+manifest are bundled from `web/public`. On iPhone or iPad, use Safari’s Share →
+Add to Home Screen to install the workspace with its moon icon.
 Configure `foreman.namespace` and `foreman.name` in `config/briquettes.yaml`; the Helm
 chart binds these to its foreman automatically.
 

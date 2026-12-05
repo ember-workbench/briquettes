@@ -8,14 +8,14 @@ import {
   useOutletContext,
 } from 'react-router-dom';
 import * as Dialog from '@radix-ui/react-dialog';
-import { AudioLines, Layers3, Menu, MessageSquare, Plus, X } from 'lucide-react';
+import { Layers3, Menu, MessageSquare, Moon, Plus, X } from 'lucide-react';
 import { useConversations, useWork } from '../api/query';
 
 export function Brand() {
   return (
     <Link className="brand" to="/conversations" aria-label="Briquettes home">
       <span className="brand-mark" aria-hidden="true">
-        <AudioLines size={25} strokeWidth={1.6} />
+        <Moon size={25} strokeWidth={1.6} fill="currentColor" />
       </span>
       <span>
         midnight

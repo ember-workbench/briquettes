@@ -3,11 +3,50 @@ package webui
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestWebIdentityAssets(t *testing.T) {
+	handler := New(os.DirFS("../../web/public"))
+	for _, asset := range []struct {
+		path        string
+		contentType string
+	}{
+		{path: "/favicon.svg", contentType: "image/svg+xml"},
+		{path: "/manifest.json", contentType: "application/json"},
+		{path: "/icons/app-192.png", contentType: "image/png"},
+		{path: "/icons/app-512.png", contentType: "image/png"},
+		{path: "/icons/apple-167.png", contentType: "image/png"},
+		{path: "/icons/apple-180.png", contentType: "image/png"},
+		{path: "/icons/maskable-512.png", contentType: "image/png"},
+	} {
+		t.Run(asset.path, func(t *testing.T) {
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, httptest.NewRequest(method, asset.path, nil))
+				require.Equal(t, http.StatusOK, w.Code)
+				require.Contains(t, w.Header().Get("Content-Type"), asset.contentType)
+				require.Equal(t, "no-cache", w.Header().Get("Cache-Control"))
+				if method == http.MethodHead {
+					require.Empty(t, w.Body.Bytes())
+					continue
+				}
+				body, err := os.ReadFile("../../web/public" + asset.path)
+				require.NoError(t, err)
+				require.Equal(t, body, w.Body.Bytes())
+			}
+		})
+	}
+	for _, path := range []string{"/icons/", "/icons/missing.png", "/icons/../private.txt"} {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusNotFound, w.Code, path)
+	}
+}
 
 func TestSPAFallbackDoesNotMaskMissingAssetsOrAPI(t *testing.T) {
 	files := fstest.MapFS{"index.html": {Data: []byte("<html>Briquettes</html>")}, "assets/app-abc.js": {Data: []byte("console.log('briquettes')")}}

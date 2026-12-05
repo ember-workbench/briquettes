@@ -10,11 +10,15 @@ import (
 
 const (
 	// DefaultDirectory is the production frontend asset directory relative to Briquettes.
-	DefaultDirectory = "web/dist"
-	shellName        = "index.html"
-	assetPrefix      = "/assets/"
-	assetCachePolicy = "public, max-age=31536000, immutable"
-	shellCachePolicy = "no-cache"
+	DefaultDirectory    = "web/dist"
+	shellName           = "index.html"
+	faviconPath         = "/favicon.svg"
+	manifestPath        = "/manifest.json"
+	iconPrefix          = "/icons/"
+	assetPrefix         = "/assets/"
+	assetCachePolicy    = "public, max-age=31536000, immutable"
+	shellCachePolicy    = "no-cache"
+	identityCachePolicy = "no-cache"
 )
 
 // New serves built assets and recognized application deep links from files.
@@ -28,13 +32,19 @@ func New(files fs.FS) http.Handler {
 			return
 		}
 		cleaned := path.Clean(r.URL.Path)
-		if strings.HasPrefix(cleaned, assetPrefix) {
+		isAsset := strings.HasPrefix(cleaned, assetPrefix)
+		isIdentity := cleaned == faviconPath || cleaned == manifestPath || strings.HasPrefix(cleaned, iconPrefix)
+		if isAsset || isIdentity {
 			info, err := fs.Stat(files, strings.TrimPrefix(cleaned, "/"))
 			if err != nil || info.IsDir() {
 				http.NotFound(w, r)
 				return
 			}
-			w.Header().Set("Cache-Control", assetCachePolicy)
+			cachePolicy := assetCachePolicy
+			if isIdentity {
+				cachePolicy = identityCachePolicy
+			}
+			w.Header().Set("Cache-Control", cachePolicy)
 			assets.ServeHTTP(w, r)
 			return
 		}
