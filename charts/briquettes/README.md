@@ -25,9 +25,15 @@ can use that option. Prompts can be replaced per agent. Foreman compaction uses
 the bundled handoff prompt; `agents.foreman.compaction.prompt` overrides it.
 `replicaCount` and `workerPool.replicas` accept zero for maintenance.
 
-The GitHub token Secret authenticates GitHub MCP. Private sandbox Git access uses
-an existing authenticated Git proxy and appropriate sandbox egress policies;
-MCP credentials do not authenticate Git automatically. Do not put tokens in values.
+The GitHub Secret holds both the MCP token (`github.credentials.key`) and a complete
+Git Authorization header (`github.gitAuthorizationKey`): `Basic ` followed by
+base64 of `username:token`, using the same token. Provision both keys before
+switching private repositories to GitHub HTTPS URLs. The token needs repository
+contents read access to clone and write access to push, as well as PR permissions.
+Do not put credentials in values. The sandbox sends a GitHub-scoped placeholder
+header for clone, fetch, and push; the egress gateway replaces it with the Secret
+value. The real credential stays outside the sandbox. Each work item still clones
+its configured branch when its sandbox starts.
 Spec and implement receive GitHub PR creation/update and read tools. Foreman
 receives read tools and PR updates for marking work ready; review has no GitHub
 MCP tools or GitHub egress binding. Repository edits and review use the shared
@@ -38,7 +44,8 @@ Go modules/checksums and storage redirects, and GitHub source/API/release downlo
 `sandbox.egressOrigins` in [values.yaml](values.yaml) lists the nine HTTPS origins.
 Overrides replace the entire list; `[]` omits that policy and its sandbox binding.
 Repository-origin policies and `egressPolicyRefs.sandbox` remain additive. These
-grants carry no credentials and allow every path on each origin. See the
+development grants carry no credentials and allow every path on each origin.
+The repository-origin policy authenticates GitHub Git requests. See the
 [setup guide](../../README.md#run) for download and image boundaries.
 
 Charts publish to `oci://ghcr.io/ember-workbench/charts/briquettes` after the

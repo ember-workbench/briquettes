@@ -79,11 +79,13 @@ agents:
 
 github:
   endpoint: https://api.githubcopilot.com/mcp/
-  # One existing token Secret for GitHub MCP, in the release namespace.
-  # Private sandbox Git uses a separately configured authenticated Git proxy.
+  # Existing Secret in the release namespace containing the MCP token and the
+  # Git Authorization value derived from that same token. Never put tokens here.
   credentials:
     existingSecret: ""
     key: token
+  # Complete header value: Basic <base64(username:token)>.
+  gitAuthorizationKey: git-authorization
 
 workerPool:
   replicas: 1

@@ -229,14 +229,18 @@ File/process operations additionally check live sandbox readiness and expiration
 No default/global sandbox is selected. These checks organize access under the
 existing reported-identity model; JWT verification remains deferred.
 
-The sandbox's own egress and Git proxy credentials bound its external authority;
+The sandbox's own egress and injected Git credentials bound its external authority;
 expert integrations stay in their sessions. The chart attaches repository-origin
 grants, a configurable development policy for public npm, Go module/checksum and
 storage downloads, and GitHub source/API/release downloads, plus any separately
 managed policy references. Grants are additive and cover every path on an
 allowed HTTP(S) origin, including all Google storage buckets when
-`service-18.example.invalid` is allowed. Shared Git gateway grants likewise permit
-other paths on that origin. They do not impose repository, package, bucket, or
+`service-18.example.invalid` is allowed. Direct GitHub HTTPS remotes use the GitHub
+Secret's Git Authorization key through gateway header replacement; a GitHub-scoped
+Git configuration supplies an inert placeholder for clone, fetch, and push. The
+Secret holds a Basic Authorization value derived from the same token used for PRs.
+Cloning remains per work item rather than part of template preparation. GitHub
+grants likewise permit other paths on that origin. They do not impose repository, package, bucket, or
 read-only restrictions. Other destinations remain denied by default.
 
 ## Shared sandbox tool execution

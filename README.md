@@ -37,6 +37,11 @@ freezes this selection at work-item creation and clones the repository into a
 sandbox only when the foreman requests one. Configure a Git remote reachable
 through the template's egress policy.
 
+For direct GitHub HTTPS remotes, the chart authenticates sandbox Git through
+egress using a Basic Authorization value derived from the PR token. Provision
+the additional Secret key described in the [chart setup](charts/briquettes/README.md)
+before switching private repositories. The token stays outside the sandbox.
+
 The chart's default Go sandbox allows public npm and Go dependency downloads,
 including Go's storage redirects, plus GitHub repository, API, source archive,
 raw file, and release downloads. Configure `sandbox.egressOrigins` in

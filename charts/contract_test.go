@@ -143,6 +143,23 @@ func TestChartTeamAndBindings(t *testing.T) {
 	}
 }
 
+func TestSandboxGitAuthentication(t *testing.T) {
+	resources := render(t, "trial", "other", "--set-string", "github.gitAuthorizationKey=git-auth", "--set-string", "repositories.other.url=https://git.example.com/team/repo.git")
+	destinations := find(t, resources, "EgressPolicy", "trial-git").Spec["destinations"].([]any)
+	require.ElementsMatch(t, []any{
+		map[string]any{"origin": "https://github.com", "authentication": map[string]any{
+			"header": "Authorization", "secretKeyRef": map[string]any{"name": "github-credentials", "key": "git-auth"},
+		}},
+		map[string]any{"origin": "https://git.example.com"},
+	}, destinations)
+	sandbox := find(t, resources, "SandboxTemplate", "trial-sandbox")
+	env := sandbox.Spec["env"].([]any)
+	require.Contains(t, env, map[string]any{"name": "GIT_CONFIG_COUNT", "value": "1"})
+	require.Contains(t, env, map[string]any{"name": "GIT_CONFIG_KEY_0", "value": "http.https://github.com/.extraHeader"})
+	require.Contains(t, env, map[string]any{"name": "GIT_CONFIG_VALUE_0", "value": "Authorization: Basic kagent-credential-injected"})
+	require.Contains(t, sandbox.Spec["egressPolicyRefs"], map[string]any{"name": "trial-git"})
+}
+
 func TestChartOverrides(t *testing.T) {
 	resources := render(t, "trial", "other", "--set-string", "agents.spec.prompt=Custom instructions", "--set-string", "models.coding.model=another-model")
 	cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "trial-config").Data["briquettes.yaml"]))
@@ -219,7 +236,13 @@ func TestChartSandboxEgress(t *testing.T) {
 			}
 			expectedRefs = append(expectedRefs, map[string]any{"name": "custom-egress"})
 			require.Equal(t, expectedRefs, refs)
-			require.Equal(t, []any{map[string]any{"origin": "https://github.com"}}, find(t, resources, "EgressPolicy", "trial-git").Spec["destinations"])
+			require.Equal(t, []any{map[string]any{
+				"origin": "https://github.com",
+				"authentication": map[string]any{
+					"header":       "Authorization",
+					"secretKeyRef": map[string]any{"name": "github-credentials", "key": "git-authorization"},
+				},
+			}}, find(t, resources, "EgressPolicy", "trial-git").Spec["destinations"])
 			for _, role := range []string{"foreman", "spec", "implement", "review"} {
 				require.NotContains(t, find(t, resources, "Agent", "trial-"+role).Spec["egressPolicyRefs"], map[string]any{"name": "trial-sandbox-egress"})
 			}
