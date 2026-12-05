@@ -21,7 +21,7 @@ const (
 )
 
 func conversationTask(raw *a2a.Task) (conversations.Message, error) {
-	return conversationTaskLimit(raw, conversations.TextLimit)
+	return conversationTaskLimit(raw, conversations.TranscriptTextLimit)
 }
 func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, error) {
 	if raw == nil || raw.ID == "" || raw.ContextID == "" {

@@ -97,10 +97,10 @@ func TestConversationTaskProjectionExcludesThoughtAndPreservesIdentity(t *testin
 	require.Equal(t, stamp, *got.Entries[0].CreatedAt)
 }
 func TestConversationProjectionBoundsOutput(t *testing.T) {
-	got, err := conversationTask(&a2a.Task{ID: "task-1", ContextID: "conversation-1", History: []*a2a.Message{a2a.NewMessage(a2a.MessageRoleAgent, a2a.NewTextPart(strings.Repeat("x", 1048577)))}})
+	got, err := conversationTask(&a2a.Task{ID: "task-1", ContextID: "conversation-1", History: []*a2a.Message{a2a.NewMessage(a2a.MessageRoleAgent, a2a.NewTextPart(strings.Repeat("x", (16<<20)+1)))}})
 	require.NoError(t, err)
 	require.True(t, got.ContentTruncated)
-	require.Len(t, got.Entries[0].Text, 1048576)
+	require.Len(t, got.Entries[0].Text, 16<<20)
 }
 
 func TestConversationHistoryStartsAtLatestDespiteAscendingProvider(t *testing.T) {
@@ -146,8 +146,10 @@ func TestConversationHistoryStartsAtLatestDespiteAscendingProvider(t *testing.T)
 	require.NotEmpty(t, page.RefreshPageToken)
 	require.Len(t, page.ActiveMessages, 1)
 	require.Equal(t, "task-1", page.ActiveMessages[0].ID)
-	require.True(t, page.Messages[0].ContentTruncated)
-	require.LessOrEqual(t, len(page.Messages[0].Entries[0].Text), 32<<10)
+	require.False(t, page.Messages[0].ContentTruncated)
+	require.Len(t, page.Messages[0].Entries[0].Text, 40<<10)
+	require.False(t, page.ActiveMessages[0].ContentTruncated)
+	require.Len(t, page.ActiveMessages[0].Entries[0].Text, 40<<10)
 	older, err := provider.History(t.Context(), "session-1", page.NextPageToken)
 	require.NoError(t, err)
 	require.Len(t, older.Messages, 1)

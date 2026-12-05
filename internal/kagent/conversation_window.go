@@ -11,9 +11,7 @@ import (
 )
 
 const (
-	historyReadTimeout     = 30 * time.Second
-	pageTaskContentLimit   = 32 << 10
-	activeTaskContentLimit = 2 << 10
+	historyReadTimeout = 30 * time.Second
 )
 
 type conversationCursor struct {

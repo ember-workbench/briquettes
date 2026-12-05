@@ -8,8 +8,10 @@ const (
 	PageSize = 30
 	// HistoryLength bounds messages returned per task.
 	HistoryLength = 100
-	// TextLimit bounds message and normalized task content in bytes.
+	// TextLimit bounds operator-authored message input in bytes.
 	TextLimit = 1 << 20
+	// TranscriptTextLimit bounds displayed content per turn independently of input.
+	TranscriptTextLimit = 16 << 20
 	// PageTokenLimit bounds opaque provider cursors.
 	PageTokenLimit = 4096
 	// QuestionLimit bounds prompts answered in one correlated response.

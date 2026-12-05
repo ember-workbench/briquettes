@@ -283,17 +283,18 @@ old transcripts. Newest conversations are listed first; message transcript entri
 are merged by native timeline positions, keeping ties and unknown positions stable.
 
 Each message includes up to 100 recent native transcript entries. Window excerpts
-are capped at 32 KiB per message, with `content_truncated` explicitly indicating
-shortened content. A specific message read permits up to 1 MiB. Oversized or
-unavailable content does not make the entire window unreadable: `content_error`
+permit up to 16 MiB per turn, including specific message reads and active messages
+outside the current window, with `content_truncated` explicitly indicating
+shortened content. Operator-authored message input remains capped at 1 MiB.
+Oversized or unavailable content does not make the entire window unreadable: `content_error`
 identifies content that could not be read. Artifacts/tool output share these limits;
 thought parts are excluded. Metadata reads omit artifacts/history. The native
 transport receive budget is separately bounded to 16 MiB.
 
 Nonterminal messages are also discovered independently of the history window,
 covering queued, working, input-required, and authentication-required states.
-There are up to 30 summaries per state, with 2 KiB excerpts for messages outside
-the current window; `active_incomplete` makes an incomplete active set explicit.
+There are up to 30 summaries per state; `active_incomplete` makes an incomplete
+active set explicit.
 The browser will not enable a new send based on an incomplete set. Question
 payloads have separate 64 KiB/32-question display limits. The frontend keeps at most
 ten history windows; specific retained message links remain readable beyond them.

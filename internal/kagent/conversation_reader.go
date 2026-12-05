@@ -153,7 +153,7 @@ func (p *ConversationProvider) History(ctx context.Context, id, token string) (c
 			if ctx.Err() != nil {
 				return out, ctx.Err()
 			}
-			task, _ := conversationTaskLimit(summary, pageTaskContentLimit)
+			task, _ := conversationTask(summary)
 			task.Entries = []conversations.Entry{}
 			task.ContentError = "Task content could not be loaded. Open the task to retry."
 			out.Messages = append(out.Messages, task)
@@ -162,7 +162,7 @@ func (p *ConversationProvider) History(ctx context.Context, id, token string) (c
 		if raw == nil || raw.ID != summary.ID || raw.ContextID != id {
 			return out, workitems.ErrUnavailable
 		}
-		task, err := conversationTaskLimit(raw, pageTaskContentLimit)
+		task, err := conversationTask(raw)
 		if err != nil {
 			return out, err
 		}
@@ -203,7 +203,7 @@ func (p *ConversationProvider) History(ctx context.Context, id, token string) (c
 				if raw == nil || raw.ID != summary.ID || raw.ContextID != id {
 					return out, workitems.ErrUnavailable
 				}
-				task, err := conversationTaskLimit(raw, activeTaskContentLimit)
+				task, err := conversationTask(raw)
 				if err != nil {
 					return out, err
 				}
@@ -317,7 +317,7 @@ func (p *ConversationProvider) Pending(ctx context.Context, id string) ([]conver
 			if raw.Status.State != state {
 				continue
 			}
-			message, err := conversationTaskLimit(raw, activeTaskContentLimit)
+			message, err := conversationTask(raw)
 			if err != nil {
 				return nil, err
 			}
