@@ -41,6 +41,8 @@ type Collection struct {
 
 // Entry is a stable, ordered transcript entry; thought content is excluded.
 type Entry struct {
+	// ToolName is the normalized tool identity, empty when unavailable or not a tool.
+	ToolName  string     `json:"tool_name,omitempty"`
 	ID        string     `json:"id"`
 	Role      string     `json:"role"`
 	Kind      string     `json:"kind"`

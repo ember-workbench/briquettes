@@ -146,3 +146,38 @@ func TestHTTP2ObservationRemainsOpenUntilIdleHeartbeat(t *testing.T) {
 func (conversationProvider) Pending(context.Context, string) ([]conversations.Message, error) {
 	return nil, nil
 }
+
+type toolConversationProvider struct{ conversationProvider }
+
+func (toolConversationProvider) Message(_ context.Context, id, task string) (conversations.Message, error) {
+	return conversations.Message{
+		ID: task, ConversationID: id, Status: conversations.StatusWorking,
+		Entries: []conversations.Entry{
+			{ID: "call", Role: conversations.SpeakerAgent, Kind: conversations.EntryTool,
+				ToolName: "read_skill", Text: "raw call"},
+			{ID: "result", Role: conversations.SpeakerAgent, Kind: conversations.EntryTool,
+				ToolName: "read_skill", Text: "raw result"},
+			{ID: "unknown", Role: conversations.SpeakerAgent, Kind: conversations.EntryTool, Text: "raw unknown"},
+		},
+	}, nil
+}
+
+func TestConversationHTTPPreservesNormalizedToolNames(t *testing.T) {
+	t.Parallel()
+	items := &fakeService{}
+	service := &conversations.Service{Provider: toolConversationProvider{}, Items: items}
+	h, err := New(items, http.NotFoundHandler(), Options{Conversations: service})
+	require.NoError(t, err)
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/api/conversations/foreman-1/messages/task-1", nil)
+	h.ServeHTTP(w, r)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.JSONEq(t, `{
+		"id":"task-1", "conversation_id":"foreman-1", "status":"working",
+		"entries":[
+			{"id":"call","role":"agent","kind":"tool","tool_name":"read_skill","text":"raw call"},
+			{"id":"result","role":"agent","kind":"tool","tool_name":"read_skill","text":"raw result"},
+			{"id":"unknown","role":"agent","kind":"tool","text":"raw unknown"}
+		]
+	}`, w.Body.String())
+}

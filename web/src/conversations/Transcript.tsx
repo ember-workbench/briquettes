@@ -36,7 +36,8 @@ function Entry({ entry, role }: { entry: ConversationEntry; role: string }) {
       <details className="tool-entry">
         <summary>
           <Terminal size={15} aria-hidden="true" />
-          Tool activity<span>Inspect</span>
+          Tool Activity{entry.tool_name ? ` - ${entry.tool_name}` : ''}
+          <span>Inspect</span>
         </summary>
         <pre>{entry.text}</pre>
       </details>

@@ -233,6 +233,9 @@ components:
         role: {type: string}
         kind: {type: string}
         text: {type: string}
+        tool_name:
+          type: string
+          description: Tool identity for tool entries, trimmed of surrounding whitespace. Omitted when unavailable; text remains the inspectable payload.
         created_at: {type: string, format: date-time}
     QuestionRequest:
       type: object

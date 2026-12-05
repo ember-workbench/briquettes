@@ -48,7 +48,12 @@ bindings remain frozen when work is created.
 
 Provider task history remains authoritative. Briquettes normalizes user/agent roles,
 message states, visible text, artifacts, and tool activity while omitting thought
-parts. Bounded canonical reads reconcile subscription changes. Disconnecting a
+parts. The provider adapter normalizes tool identity into the entry's optional
+`tool_name` field. Tool calls and results appear collapsed, labeled
+`Tool Activity - <tool name>` or `Tool Activity` when the name is unavailable.
+Inspect expands the raw payload; the browser
+does not parse it for labels, and arguments and output are not used as labels.
+Bounded canonical reads reconcile subscription changes. Disconnecting a
 subscription stops observation, not agent execution. Browser state keeps drafts,
 filters, and cached reads; it is not an application store.
 

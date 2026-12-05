@@ -340,7 +340,12 @@ outside the current window, with `content_truncated` explicitly indicating
 shortened content. Operator-authored message input remains capped at 1 MiB.
 Oversized or unavailable content does not make the entire window unreadable: `content_error`
 identifies content that could not be read. Artifacts/tool output share these limits;
-thought parts are excluded. Metadata reads omit artifacts/history. The native
+thought parts are excluded. Tool entries expose an optional `tool_name`, normalized
+by the provider adapter with surrounding whitespace removed. Missing, blank, or
+non-string provider names are omitted. The name is independent of the inspectable
+`text` payload, including when that payload is truncated. The transcript summary
+retains the category: `Tool Activity - <tool name>` when named, or `Tool Activity`
+when `tool_name` is absent. Metadata reads omit artifacts/history. The native
 transport receive budget is separately bounded to 16 MiB.
 
 Nonterminal messages are also discovered independently of the history window,

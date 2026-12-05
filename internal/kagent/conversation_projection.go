@@ -63,7 +63,7 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, err
 		}
 		seen[id] = true
 
-		appendEntry := func(entryID, entryKind, text string) error {
+		appendEntry := func(entryID, entryKind, text, toolName string) error {
 			if text == "" {
 				return nil
 			}
@@ -79,7 +79,9 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, err
 				return nil
 			}
 			total += len(text)
-			entry := conversations.Entry{ID: entryID, Role: role, Kind: entryKind, Text: text}
+			entry := conversations.Entry{
+				ID: entryID, Role: role, Kind: entryKind, Text: text, ToolName: toolName,
+			}
 			if t, ok := ka.TimelinePosition(carrier); ok {
 				entry.CreatedAt = &t
 			}
@@ -94,7 +96,7 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, err
 				entryID += "-text-" + strconv.Itoa(segment)
 			}
 			segment++
-			err := appendEntry(entryID, kind, b.String())
+			err := appendEntry(entryID, kind, b.String(), "")
 			b.Reset()
 			return err
 		}
@@ -102,7 +104,7 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, err
 			if part == nil || ka.IsThought(part) {
 				continue
 			}
-			if _, ok := ka.ParseToolActivity(part); ok {
+			if activity, ok := ka.ParseToolActivity(part); ok {
 				if b.Len() > 0 {
 					if err := flush(); err != nil {
 						return err
@@ -112,7 +114,12 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, err
 				if err != nil {
 					return fmt.Errorf("encode tool activity: %w", err)
 				}
-				if err := appendEntry(id+"-tool-"+strconv.Itoa(i), conversations.EntryTool, string(encoded)); err != nil {
+				if err := appendEntry(
+					id+"-tool-"+strconv.Itoa(i),
+					conversations.EntryTool,
+					string(encoded),
+					strings.TrimSpace(activity.Name),
+				); err != nil {
 					return err
 				}
 				continue

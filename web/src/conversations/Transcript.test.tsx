@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
 import { Transcript } from './Transcript';
 import type { ConversationMessage } from '../api/client';
 it('keeps canonical entry identities stable across a snapshot replacement', () => {
@@ -62,3 +62,61 @@ it('scrolls only the transcript when following an explicit message link', () => 
   expect(outerScroll).not.toHaveBeenCalled();
   expect(document.getElementById('message-target')).toHaveFocus();
 });
+
+it.each([
+  'private command arguments',
+  'private tool output',
+  '{"name":"private payload identity","response":"truncated',
+])('shows normalized tool identity and preserves collapsed inspection: %s', async (text) => {
+  const user = userEvent.setup();
+  render(
+    <Transcript
+      role="implement"
+      messages={[
+        {
+          id: 'message-1',
+          conversation_id: 'owner',
+          status: 'working',
+          entries: [
+            { id: 'tool-1', role: 'agent', kind: 'tool', tool_name: 'br_sandbox_bash', text },
+          ],
+        },
+      ]}
+    />,
+  );
+  const summary = screen.getByText('Tool Activity - br_sandbox_bash').closest('summary')!;
+  const details = summary.closest('details')!;
+  expect(summary).toHaveTextContent('Tool Activity - br_sandbox_bashInspect');
+  expect(summary).not.toHaveTextContent('private');
+  expect(details).not.toHaveAttribute('open');
+  expect(details.querySelector('pre')?.textContent).toBe(text);
+  await user.click(summary);
+  expect(details).toHaveAttribute('open');
+  await user.click(summary);
+  expect(details).not.toHaveAttribute('open');
+});
+
+it.each([undefined, ''])(
+  'uses a generic label when normalized identity is unavailable: %s',
+  (tool_name) => {
+    const text = '{"name":"payload identity","args":{"name":"argument identity"}}';
+    render(
+      <Transcript
+        role="foreman"
+        messages={[
+          {
+            id: 'message-1',
+            conversation_id: 'owner',
+            status: 'completed',
+            entries: [{ id: 'tool-1', role: 'agent', kind: 'tool', tool_name, text }],
+          },
+        ]}
+      />,
+    );
+    const summary = screen.getByText('Tool Activity').closest('summary')!;
+    expect(summary).toHaveTextContent('Tool ActivityInspect');
+    expect(summary).not.toHaveTextContent('identity');
+    expect(summary.closest('details')).not.toHaveAttribute('open');
+    expect(summary.closest('details')?.querySelector('pre')?.textContent).toBe(text);
+  },
+);

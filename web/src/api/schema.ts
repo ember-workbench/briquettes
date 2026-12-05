@@ -195,6 +195,8 @@ export interface components {
             role: string;
             kind: string;
             text: string;
+            /** @description Tool identity for tool entries, trimmed of surrounding whitespace. Omitted when unavailable; text remains the inspectable payload. */
+            tool_name?: string;
             /** Format: date-time */
             created_at?: string;
         };
