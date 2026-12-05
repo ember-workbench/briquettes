@@ -68,8 +68,8 @@ github.com/grpc-ecosystem/grpc-gateway/v2 v2.31.0/go.mod h1:nN7ts3dFXKtCZWc//yfk
 github.com/hpcloud/tail v1.0.0/go.mod h1:ab1qPbhIpdTxEkNHXyeSf5vhxWSCs/tWer42PpOxQnU=
 github.com/ianlancetaylor/demangle v0.0.0-20200824232613-28f6c0f3b639/go.mod h1:aSSvb/t6k1mPoxDqO4vJh6VOCGPwU4O0C2/Eqndh1Sc=
 github.com/juju/gnuflag v0.0.0-20171113085948-2ce1bb71843d/go.mod h1:2PavIy+JPciBPrBUjwbNvtwB6RQlve+hkpll6QSNmOE=
-github.com/kagent-dev/kagent/go v0.0.0-20261109152041-a08cde76ad64 h1:YewjLhVHsY2XdBG9RMvloHYapKXW5kgetbiMCO4qfsM=
-github.com/kagent-dev/kagent/go v0.0.0-20261109152041-a08cde76ad64/go.mod h1:NKU6s2dR2gHN4TTLwcr+TvNyhhUmArZ+n/d47FvGyyw=
+github.com/kagent-dev/kagent/go v0.0.0-20261111150159-558e3d761d8e h1:WzkMZ8zGhG+EnmDLSOGHbuIC6nJkgB4GyppZ9Q3h1NI=
+github.com/kagent-dev/kagent/go v0.0.0-20261111150159-558e3d761d8e/go.mod h1:NKU6s2dR2gHN4TTLwcr+TvNyhhUmArZ+n/d47FvGyyw=
 github.com/kisielk/errcheck v1.5.0/go.mod h1:pFxgyoBC7bSaBwPgfKdkLd5X25qrDl4LWUI2bnpBCr8=
 github.com/kisielk/gotool v1.0.0/go.mod h1:XhKaO+MFFWcvkIS/tQcRk01m1F5IRFswLeQ+oQHNcck=
 github.com/kr/pretty v0.1.0/go.mod h1:dAy3ld7l9f0ibDNOQOHHMYYIIbhfbHSm3C4ZsoJORNo=
