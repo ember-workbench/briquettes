@@ -187,7 +187,7 @@ bash call starts a fresh shell. The
 agent's built-in local tools access a different filesystem.
 
 File reads use `file_path`, optional one-based `offset` and `limit`, defaulting to
-2,000 lines. Output uses `LINE_NUMBER|CONTENT`, capped at 64 KiB, with long lines
+2,000 lines. Output uses `LINE_NUMBER|CONTENT` without a response byte cap, with long lines
 cut at 2,000 Unicode code points. Directory listings use the installed `ls -lAp`
 and show file metadata and directory suffixes. Search delegates to installed
 `grep -E`, using its extended regular-expression, recursive and case-insensitive

@@ -8,9 +8,9 @@ import (
 	"strings"
 )
 
-// FormatRead returns a bounded readable page from the file-transfer stream.
+// FormatRead returns a readable line range from the file-transfer stream.
 // It owns neither the reader nor its lifetime; callers cancel the transfer when
-// the page completes. Scanner buffers and captured output are bounded.
+// the requested range completes. Scanner buffers remain bounded.
 func FormatRead(ctx context.Context, in io.Reader, request ReadRequest) (string, error) {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(nil, MaxLineBytes)
@@ -34,10 +34,6 @@ func FormatRead(ctx context.Context, in io.Reader, request ReadRequest) (string,
 			line += "..."
 		}
 		value := fmt.Sprintf("%6d|%s\n", number, line)
-		if out.Len()+len(value) > MaxOutputBytes {
-			fmt.Fprintf(&out, "[output truncated; continue with offset=%d]", number)
-			return strings.TrimSuffix(out.String(), "\n"), nil
-		}
 		out.WriteString(value)
 		count++
 		if count == limit {
