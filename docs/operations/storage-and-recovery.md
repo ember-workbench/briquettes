@@ -190,13 +190,15 @@ Applying an edit consumes the recovery action; a later composer remount cannot
 restore that old text after a successful retry or after the operator clears it.
 Canonical acceptance also prevents a pending recovery action from restoring text.
 
-Delivery labels describe submission separately from agent execution:
+The transcript uses the same status divider for submission and agent execution:
 
 - **Sending…**: creation or submission is in flight. One ordinary send is allowed
   at a time; agent-busy and incomplete-history restrictions still apply.
-- **Sent**: the provider accepted the message, or its exact request entry was
-  found in canonical history. Work may still be running.
-- **Not sent**: a definite rejection, with inline explanation, Edit message, and
+- Once the provider accepts the message, or its exact request entry is found in
+  canonical history, the divider shows the reported execution state: **Queued**,
+  **Working**, **Completed**, or another outcome. Acceptance does not imply
+  completion, and no separate Sent receipt remains beneath the message.
+- **Not sent**: a definite rejection, with an explanation below the divider, Edit message, and
   Retry send. Editing/retrying keeps that request's identity. A creation failure
   also shows Not sent because no message submission was attempted; Retry send
   checks the same creation request before submitting.

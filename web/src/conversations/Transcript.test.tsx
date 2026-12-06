@@ -1,8 +1,131 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Transcript } from './Transcript';
 import type { ConversationMessage } from '../api/client';
+
+it('keeps the user boundary while sending status becomes execution status', () => {
+  const message: ConversationMessage = {
+    id: 'turn',
+    conversation_id: 'owner',
+    status: 'unspecified',
+    entries: [{ id: 'request', role: 'user', kind: 'message', text: 'Please finish' }],
+  };
+  const delivery = {
+    requestID: 'request',
+    conversationID: 'owner',
+    workHint: '',
+    text: 'Please finish',
+    createdAt: '',
+    state: 'sending' as const,
+  };
+  const { rerender } = render(
+    <Transcript role="foreman" messages={[message]} deliveries={[delivery]} />,
+  );
+  expect(screen.getByText('Sending…').closest('.turn-state')).toBeInTheDocument();
+  rerender(
+    <Transcript
+      role="foreman"
+      messages={[
+        {
+          ...message,
+          status: 'working',
+          entries: [...message.entries, { id: 'tool', role: 'agent', kind: 'tool', text: '{}' }],
+        },
+      ]}
+      deliveries={[{ ...delivery, state: 'sent' }]}
+    />,
+  );
+  expect(screen.queryByText('Sent')).not.toBeInTheDocument();
+  const user = screen.getByRole('article', { name: 'You message' });
+  expect(user.nextElementSibling).toHaveClass('turn-state');
+  expect(user.nextElementSibling?.querySelector('.turn-line')).toBeInTheDocument();
+  expect(screen.getByText('Working').closest('.turn-state')).toBeInTheDocument();
+});
+
+it('attributes tools and the following answer to the agent before any text arrives', () => {
+  render(
+    <Transcript
+      role="foreman"
+      messages={[
+        {
+          id: 'turn',
+          conversation_id: 'owner',
+          status: 'completed',
+          entries: [
+            { id: 'input', role: 'user', kind: 'message', text: 'Finish' },
+            { id: 'call', role: 'agent', kind: 'tool', text: '{}' },
+            { id: 'result', role: 'agent', kind: 'tool', text: '{}' },
+            { id: 'answer', role: 'agent', kind: 'message', text: 'Done' },
+          ],
+        },
+      ]}
+    />,
+  );
+  const agent = screen.getByRole('article', { name: 'Foreman message' });
+  expect(within(agent).getAllByText('Tool Activity')).toHaveLength(2);
+  expect(
+    within(agent)
+      .getByText('Foreman')
+      .compareDocumentPosition(within(agent).getAllByText('Tool Activity')[0]) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(within(agent).getByText('Done')).toBeInTheDocument();
+});
+
+it('labels system notices separately from operator and agent messages', () => {
+  render(
+    <Transcript
+      role="foreman"
+      messages={[
+        {
+          id: 'notice',
+          conversation_id: 'owner',
+          status: 'completed',
+          entries: [{ id: 'event', role: 'system', kind: 'message', text: 'Sandbox ready' }],
+        },
+      ]}
+    />,
+  );
+  const notice = screen.getByRole('article', { name: 'System message' });
+  expect(within(notice).getByText('System')).toBeInTheDocument();
+  expect(within(notice).queryByText('AGENT')).not.toBeInTheDocument();
+  expect(screen.queryByText('You')).not.toBeInTheDocument();
+});
+
+it('shows the agent byline for a tool-only turn and retains expansion when prose arrives', async () => {
+  const user = userEvent.setup();
+  const message: ConversationMessage = {
+    id: 'tools-first',
+    conversation_id: 'owner',
+    status: 'working',
+    entries: [{ id: 'call', role: 'agent', kind: 'tool', text: '{"args":{"command":"pwd"}}' }],
+  };
+  const { rerender } = render(<Transcript role="implement" messages={[message]} />);
+  const agent = screen.getByRole('article', { name: 'Implementation message' });
+  expect(within(agent).getByText('Implementation')).toBeInTheDocument();
+  await user.click(within(agent).getByText('Tool Activity'));
+  expect(agent.querySelector('details')).toHaveAttribute('open');
+  rerender(
+    <Transcript
+      role="implement"
+      messages={[
+        {
+          ...message,
+          status: 'completed',
+          entries: [
+            ...message.entries,
+            { id: 'answer', role: 'agent', kind: 'artifact', text: 'Finished' },
+          ],
+        },
+      ]}
+    />,
+  );
+  expect(screen.getAllByRole('article', { name: 'Implementation message' })).toHaveLength(1);
+  expect(agent.querySelector('details')).toHaveAttribute('open');
+  expect(within(agent).getByText('Finished')).toBeInTheDocument();
+  expect(screen.getByText('Completed').closest('.turn-state')).toBeInTheDocument();
+});
 it('keeps canonical entry identities stable across a snapshot replacement', () => {
   const message: ConversationMessage = {
     id: 'message-1',

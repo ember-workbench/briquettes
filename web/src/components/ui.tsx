@@ -14,6 +14,9 @@ const labels: Record<string, string> = {
   cancellation_requested: 'Cancellation requested',
   working: 'Working',
   submitted: 'Queued',
+  sending: 'Sending…',
+  'not-sent': 'Not sent',
+  unconfirmed: 'Delivery unconfirmed',
   input_required: 'Needs your input',
   auth_required: 'Authentication required',
   completed: 'Completed',
@@ -31,11 +34,15 @@ export function Status({ value }: { value: string }) {
   const Icon =
     value === 'completed' || value === 'prepared'
       ? Check
-      : value === 'working' || value === 'preparing' || value === 'deleting'
+      : value === 'working' || value === 'preparing' || value === 'deleting' || value === 'sending'
         ? LoaderCircle
         : value === 'input_required' || value === 'auth_required'
           ? Pause
-          : value === 'failed' || value === 'rejected' || value === 'error'
+          : value === 'failed' ||
+              value === 'rejected' ||
+              value === 'error' ||
+              value === 'not-sent' ||
+              value === 'unconfirmed'
             ? AlertCircle
             : value === 'canceled' || value === 'deleted'
               ? Square

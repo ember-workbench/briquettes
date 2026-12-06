@@ -11,11 +11,14 @@ import (
 	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 
 	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/conversations"
 )
 
 const (
 	notAcceptedReason       = "KAGENT_SEND_NOT_ACCEPTED"
 	dispatchConflictMessage = "resource conflict"
+	// conversationSpeakerKey records authorship independently of the A2A input role.
+	conversationSpeakerKey = "briquettes/speaker"
 )
 
 // ConversationNotice supplies factual information to an existing conversation.
@@ -82,6 +85,7 @@ func (c *Client) CreateExpertSession(ctx context.Context, target config.AgentRef
 
 // NotifyConversation submits a message into the supplied existing session, once.
 // It returns after task acceptance, not after the foreman finishes its next turn.
+// Authorship metadata identifies the input as a system notice in transcript reads.
 func (c *Client) NotifyConversation(ctx context.Context, r ConversationNotice) (TaskRef, error) {
 	a, err := c.gateway.A2A.ForSession(ctx, r.SessionID)
 	if err != nil {
@@ -89,6 +93,7 @@ func (c *Client) NotifyConversation(ctx context.Context, r ConversationNotice) (
 	}
 	defer a.Destroy()
 	m := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(r.Message))
+	m.Metadata = map[string]any{conversationSpeakerKey: conversations.SpeakerSystem}
 	m.ID = r.MessageID
 	m.ContextID = r.SessionID
 	v, err := a.SendMessage(ctx, &a2a.SendMessageRequest{Message: m, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})

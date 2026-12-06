@@ -216,6 +216,7 @@ export interface components {
         };
         ConversationEntry: {
             id: string;
+            /** @description Authorship of the entry. user identifies caller input, agent identifies the responding agent, system identifies Briquettes-generated notices, and unknown preserves unattributed content. */
             role: string;
             kind: string;
             text: string;

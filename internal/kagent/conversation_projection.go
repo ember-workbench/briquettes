@@ -155,7 +155,7 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, err
 		if id == "" {
 			id = out.ID + "-message-" + strconv.Itoa(i)
 		}
-		if err := add(id, conversationSpeaker(m.Role), conversations.EntryMessage, m.Parts, m); err != nil {
+		if err := add(id, conversationMessageSpeaker(m), conversations.EntryMessage, m.Parts, m); err != nil {
 			return out, err
 		}
 	}
@@ -176,7 +176,7 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, err
 		if id == "" {
 			id = out.ID + "-status"
 		}
-		if err := add(id, conversationSpeaker(m.Role), conversations.EntryMessage, m.Parts, m); err != nil {
+		if err := add(id, conversationMessageSpeaker(m), conversations.EntryMessage, m.Parts, m); err != nil {
 			return out, err
 		}
 	}
@@ -218,8 +218,11 @@ func conversationStatus(state a2a.TaskState) string {
 	}
 }
 
-func conversationSpeaker(role a2a.MessageRole) string {
-	switch role {
+func conversationMessageSpeaker(message *a2a.Message) string {
+	if message.Role == a2a.MessageRoleUser && message.Metadata[conversationSpeakerKey] == conversations.SpeakerSystem {
+		return conversations.SpeakerSystem
+	}
+	switch message.Role {
 	case a2a.MessageRoleUser:
 		return conversations.SpeakerUser
 	case a2a.MessageRoleAgent:

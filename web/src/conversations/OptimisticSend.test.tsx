@@ -107,6 +107,9 @@ async function submit(text = 'Run the check') {
   await user.keyboard('{Enter}');
   return { user, input };
 }
+const transcript = () => within(screen.getByRole('region', { name: 'Conversation transcript' }));
+// Re-query the region on each attempt: navigation can replace the transcript.
+const findTranscriptStatus = (label: string) => waitFor(() => transcript().getByText(label));
 const visible = (text = 'Run the check') => screen.getAllByText(text, { selector: '.markdown p' });
 
 it('shows a slow send immediately, clears the composer, and blocks a second send', async () => {
@@ -121,11 +124,15 @@ it('shows a slow send immediately, clears the composer, and blocks a second send
   await user.keyboard('{Enter}');
   expect(app.posts).toHaveLength(1);
   await act(async () => ack.resolve(json(task('provider-task', [], 'submitted'))));
-  expect(await screen.findByText('Sent')).toBeInTheDocument();
+  expect(await findTranscriptStatus('Queued')).toBeInTheDocument();
   expect(visible()).toHaveLength(1);
   expect(input).toHaveValue('New draft');
   expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
-  expect(screen.getByText(/Accepted by the provider/)).toHaveAttribute('aria-live', 'polite');
+  expect(transcript().getByText('Queued').closest('[role="status"]')).toHaveAttribute(
+    'aria-live',
+    'polite',
+  );
+  expect(screen.queryByText(/Accepted by the provider/)).not.toBeInTheDocument();
   expect((await axe.run(document.body)).violations).toEqual([]);
 });
 
@@ -133,7 +140,7 @@ it('retains local text across missing acknowledgment content, task omission and 
   const app = setup();
   app.send(async () => json(task('provider-task', [])));
   await submit();
-  await screen.findByText('Sent');
+  await findTranscriptStatus('Completed');
   await app.refresh();
   expect(visible()).toHaveLength(1);
   app.current.messages = [task('provider-task', app.posts)];
@@ -151,7 +158,7 @@ it('keeps equal text as distinct requests and never reconciles by text', async (
   const app = setup();
   app.send(async (input) => json(task('task-' + input.request_id, [])));
   await submit('Same text');
-  await screen.findByText('Sent');
+  await findTranscriptStatus('Completed');
   await submit('Same text');
   await waitFor(() => expect(app.posts).toHaveLength(2));
   expect(app.posts[0].request_id).not.toBe(app.posts[1].request_id);
@@ -178,7 +185,7 @@ it.each(['network', 'server', 'malformed', 'incomplete'] as const)(
     expect(app.posts).toHaveLength(1);
     app.current.messages = [task('recovered-task', app.posts)];
     await user.click(screen.getByRole('button', { name: 'Check again' }));
-    await screen.findByText('Sent');
+    await findTranscriptStatus('Completed');
     expect(visible()).toHaveLength(1);
     expect(app.posts).toHaveLength(1);
   },
@@ -191,9 +198,9 @@ it('uses canonical acceptance that arrives before a lost send response', async (
   await submit();
   app.current.messages = [task('provider-task', app.posts)];
   await app.refresh();
-  await screen.findByText('Sent');
+  await findTranscriptStatus('Completed');
   await act(async () => ack.reject(new TypeError('Lost response')));
-  expect(screen.getByText('Sent')).toBeInTheDocument();
+  expect(transcript().getByText('Completed')).toBeInTheDocument();
   expect(screen.queryByText('Delivery unconfirmed')).not.toBeInTheDocument();
 });
 
@@ -209,7 +216,7 @@ it('offers inline edit/retry for a definite busy rejection and preserves request
   await user.type(input, 'Run the revised check');
   app.send(async (value) => json(task('accepted-task', [value])));
   await user.keyboard('{Enter}');
-  await screen.findByText('Sent');
+  await findTranscriptStatus('Completed');
   expect(app.posts).toHaveLength(2);
   expect(app.posts[1]).toEqual({
     request_id: app.posts[0].request_id,
@@ -267,7 +274,7 @@ it('shows creation failures inline and retries the same creation before sending 
   expect(app.posts).toHaveLength(0);
   app.create(async () => json({ id: 'chat', name: 'Chat', role: 'foreman' }));
   await user.click(screen.getByRole('button', { name: 'Retry send' }));
-  await screen.findByText('Sent');
+  await findTranscriptStatus('Queued');
   expect(app.creates).toHaveLength(2);
   expect(app.creates[0]).toEqual(app.creates[1]);
   expect(app.posts).toHaveLength(1);
@@ -324,7 +331,7 @@ it('retains the first message while the created conversation history is still lo
   app.read(() => history.promise);
   app.send(async () => json(task('provider-task', [])));
   await submit('First message');
-  await screen.findByText('Sent');
+  await findTranscriptStatus('Completed');
   expect(visible('First message')).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
   await act(async () => history.resolve(json(app.current)));
@@ -373,7 +380,8 @@ it('appends an ordinary continuation after the existing entries of its encompass
   app.send(async () => json(task('existing-task', [prior], 'submitted')));
   await app.refresh();
   await submit('Continuation');
-  await screen.findByText('Sent');
+  await waitFor(() => expect(screen.queryByText('Sending…')).not.toBeInTheDocument());
+  await findTranscriptStatus('Needs your input');
   const entries = screen.getAllByRole('article', { name: 'You message' });
   expect(entries).toHaveLength(2);
   expect(within(entries[0]).getByText('Original request')).toBeInTheDocument();
@@ -388,7 +396,7 @@ it('transfers a newer draft to the created conversation and preserves it after l
   const { user, input } = await submit('First message');
   await user.type(input, 'Next draft');
   await act(async () => creation.resolve(json({ id: 'chat', name: 'Chat', role: 'foreman' })));
-  await screen.findByText('Sent');
+  await findTranscriptStatus('Completed');
   expect(screen.getByRole('textbox', { name: 'Message the foreman' })).toHaveValue('Next draft');
   await user.click(screen.getByRole('link', { name: /^Work items/ }));
   await user.click((await screen.findAllByRole('link', { name: 'Chat' }))[0]);
@@ -411,7 +419,7 @@ it('consumes edit recovery after successful retry so a composer remount cannot r
   expect(input).toHaveValue('Run the check');
   app.send(async (value) => json(task('accepted-task', [value])));
   await user.click(screen.getByRole('button', { name: 'Send message' }));
-  await screen.findByText('Sent');
+  await findTranscriptStatus('Completed');
   expect(input).toHaveValue('');
 
   const question = task('accepted-task', [app.posts[1]], 'input_required');
@@ -443,7 +451,7 @@ it('preserves an existing destination draft and keeps an untransferred source dr
   await user.type(input, 'Next draft');
   localStorage.setItem('briquettes:draft:chat', 'Destination draft');
   await act(async () => creation.resolve(json({ id: 'chat', name: 'Chat', role: 'foreman' })));
-  await screen.findByText('Sent');
+  await findTranscriptStatus('Completed');
   expect(screen.getByRole('textbox', { name: 'Message the foreman' })).toHaveValue(
     'Destination draft',
   );
@@ -476,7 +484,7 @@ it('does not restore pending recovery after canonical acceptance makes a rejecti
   app.current.messages = [question];
   await app.refresh();
   await screen.findByRole('button', { name: 'Send answers' });
-  await screen.findByText('Sent');
+  await findTranscriptStatus('Needs your input');
   app.current.messages = [task('accepted-task', [app.posts[0]])];
   await app.refresh();
   expect(await screen.findByRole('textbox', { name: 'Message the foreman' })).toHaveValue('');

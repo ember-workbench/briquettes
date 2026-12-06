@@ -114,6 +114,7 @@ func TestNoticeContinuesExistingConversation(t *testing.T) {
 		calls++
 		require.Equal(t, "team/foreman", r.Tenant)
 		require.Equal(t, "owner", r.Message.ContextID)
+		require.Equal(t, "system", r.Message.Metadata["briquettes/speaker"])
 		require.True(t, r.Config.ReturnImmediately)
 		require.Nil(t, r.Config.PushConfig)
 		return &a2a.Task{ID: "notice", ContextID: r.Message.ContextID}, nil

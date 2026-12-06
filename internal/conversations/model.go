@@ -125,6 +125,8 @@ const (
 	EntryTool = "tool"
 	// SpeakerUser identifies caller-authored transcript content.
 	SpeakerUser = "user"
+	// SpeakerSystem identifies Briquettes-generated conversation notices.
+	SpeakerSystem = "system"
 	// SpeakerAgent identifies agent-authored transcript content.
 	SpeakerAgent = "agent"
 	// SpeakerUnknown preserves an unsupported native sender without attribution.

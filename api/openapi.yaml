@@ -263,7 +263,9 @@ components:
       required: [id, role, kind, text]
       properties:
         id: {type: string}
-        role: {type: string}
+        role:
+          type: string
+          description: Authorship of the entry. user identifies caller input, agent identifies the responding agent, system identifies Briquettes-generated notices, and unknown preserves unattributed content.
         kind: {type: string}
         text: {type: string}
         tool_name:

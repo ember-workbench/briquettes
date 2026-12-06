@@ -805,6 +805,7 @@ svg {
   padding: 5px;
 }
 .transcript-entry:hover .copy-button,
+.speaker-entry:hover > .speaker-heading .copy-button,
 .copy-button:focus-visible {
   opacity: 1;
 }
@@ -909,6 +910,7 @@ svg {
   align-items: center;
   gap: 12px;
   margin: 0 0 8px 43px;
+  min-height: 18px;
 }
 .turn-line {
   height: 1px;
@@ -929,11 +931,13 @@ svg {
   flex-shrink: 0;
 }
 .status-working,
+.status-sending,
 .status-preparing,
 .status-deleting {
   color: #c2b0f0;
 }
 .status-working svg,
+.status-sending svg,
 .status-preparing svg,
 .status-deleting svg {
   animation: spin 3s linear infinite;
@@ -942,6 +946,8 @@ svg {
   color: #c3b4ef;
 }
 .status-input_required,
+.status-not-sent,
+.status-unconfirmed,
 .status-auth_required,
 .status-error {
   color: #e2bd86;
@@ -2466,9 +2472,40 @@ svg {
   padding: 0;
 }
 .delivery-state {
+  margin: 0 0 18px 43px;
   color: var(--muted);
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
+}
+.speaker-entry {
+  padding-bottom: 26px;
+}
+.transcript-entry.speaker-heading {
+  padding-bottom: 0;
+}
+.message-text {
+  margin-left: 43px;
+}
+.message-text + .message-text,
+.message-text + .tool-entry {
+  margin-top: 18px;
+}
+.avatar-system {
+  background: #20282c;
+  color: #acc3cb;
+  border-color: #37454b;
+}
+.entry-system .markdown {
+  color: #b7bdc7;
+}
+@media (max-width: 760px) {
+  .speaker-entry {
+    padding-bottom: 23px;
+  }
+  .message-text,
+  .delivery-state {
+    margin-left: 37px;
+  }
 }
 .delivery-actions {
   display: flex;

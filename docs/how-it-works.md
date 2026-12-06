@@ -291,8 +291,14 @@ Ordinary chat sends insert a local user entry before awaiting session creation o
 provider acceptance. An application-level delivery provider retains these entries
 across route changes independently of refreshed transcript queries. The submitted
 request ID reconciles with canonical user-entry identity; the returned task ID
-tracks the encompassing execution. Inline delivery status is separate from task
-execution status. See [operator workspace recovery](operations/storage-and-recovery.md#operator-workspace-recovery)
+tracks the encompassing execution. A shared transcript divider shows Sending
+before acceptance, then the execution state (Queued, Working, Completed, or the
+reported outcome). Accepted sends leave no separate receipt. User messages retain
+a plain divider when the agent begins; consecutive agent tools and text share an
+agent byline, including turns that begin with tools. Briquettes-generated notices
+carry explicit System authorship independently of the provider's input role.
+Previously stored notices without authorship metadata retain their original labels.
+See [operator workspace recovery](operations/storage-and-recovery.md#operator-workspace-recovery)
 for rejection, uncertainty, and browser-storage limits.
 
 Operator messages map one-to-one to native tasks inside the adapter; the public

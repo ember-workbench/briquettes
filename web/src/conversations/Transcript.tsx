@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { UserRound } from 'lucide-react';
+import { Settings, UserRound } from 'lucide-react';
 import { CopyText } from './CopyText';
-import { deliveryLabels, type Delivery } from './Delivery';
+import type { Delivery } from './Delivery';
 import { ToolActivity } from './ToolActivity';
 import type { ConversationEntry, ConversationMessage } from '../api/client';
 import { relativeTime, roleNames, Status } from '../components/ui';
@@ -28,99 +28,142 @@ type DeliveryActions = {
   checking?: boolean;
 };
 function Entry({
-  entry,
+  entries,
   role,
+  renderTool,
+}: {
+  entries: ConversationEntry[];
+  role: string;
+  renderTool: (entry: ConversationEntry) => ReactNode;
+}) {
+  const first = entries[0];
+  const user = first.role === 'user';
+  const system = first.role === 'system';
+  const agent = first.role === 'agent';
+  const sender = system
+    ? 'System'
+    : user
+      ? role === 'foreman'
+        ? 'You'
+        : 'Foreman'
+      : agent
+        ? (roleNames[role] ?? role)
+        : 'Unknown sender';
+  const text = entries
+    .filter((entry) => entry.kind !== 'tool')
+    .map((entry) => entry.text)
+    .join('\n\n');
+  return (
+    <article
+      className={`speaker-entry ${user ? 'entry-user' : system ? 'entry-system' : 'entry-agent'}`}
+      aria-label={`${sender} message`}
+    >
+      <div className="transcript-entry speaker-heading">
+        <div
+          className={`message-avatar ${system ? 'avatar-system' : user ? 'avatar-user' : `avatar-${role}`}`}
+          aria-hidden="true"
+        >
+          {system ? (
+            <Settings size={15} />
+          ) : user ? (
+            <UserRound size={15} />
+          ) : (
+            (roleNames[role] ?? role).charAt(0)
+          )}
+        </div>
+        <div className="message-content">
+          <div className="message-byline">
+            <strong>{sender}</strong>
+            {agent && <span className="agent-label">AGENT</span>}
+            {first.created_at && (
+              <time dateTime={first.created_at}>{relativeTime(first.created_at)}</time>
+            )}
+            {text && <CopyText text={text} />}
+          </div>
+        </div>
+      </div>
+      {entries.map((entry) =>
+        entry.kind === 'tool' ? (
+          renderTool(entry)
+        ) : (
+          <div className="message-text markdown" key={entry.id}>
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              components={{
+                a: ({ children, href }) => (
+                  <a href={href} target="_blank" rel="noopener noreferrer">
+                    {children}
+                  </a>
+                ),
+              }}
+            >
+              {entry.text}
+            </ReactMarkdown>
+          </div>
+        ),
+      )}
+    </article>
+  );
+}
+
+function TurnState({ value }: { value?: string }) {
+  return (
+    <div className="turn-state">
+      <span className="turn-line" />
+      {value && value !== 'unspecified' && (
+        <span role="status" aria-live="polite" aria-atomic="true">
+          <Status value={value} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+function DeliveryRecovery({
   delivery,
   onEdit,
   onRetry,
   onCheck,
   deliveryBlocked,
   checking,
-}: {
-  entry: ConversationEntry;
-  role: string;
-  delivery?: Delivery;
-} & DeliveryActions) {
-  const user = entry.role === 'user';
-  const sender = user ? (role === 'foreman' ? 'You' : 'Foreman') : (roleNames[role] ?? role);
+}: { delivery: Delivery } & DeliveryActions) {
   return (
-    <article
-      className={`transcript-entry ${user ? 'entry-user' : 'entry-agent'}`}
-      aria-label={`${sender} message`}
-    >
-      <div
-        className={`message-avatar ${user ? 'avatar-user' : `avatar-${role}`}`}
-        aria-hidden="true"
-      >
-        {user ? (
-          <UserRound size={15} />
-        ) : role === 'foreman' ? (
-          'F'
-        ) : role === 'spec' ? (
-          'S'
-        ) : role === 'implement' ? (
-          'I'
-        ) : (
-          'R'
-        )}
-      </div>
-      <div className="message-content">
-        <div className="message-byline">
-          <strong>{sender}</strong>
-          {!user && <span className="agent-label">AGENT</span>}
-          {entry.created_at && (
-            <time dateTime={entry.created_at}>{relativeTime(entry.created_at)}</time>
-          )}
-          <CopyText text={entry.text} />
-        </div>
-        <div className="markdown">
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            components={{
-              a: ({ children, href }) => (
-                <a href={href} target="_blank" rel="noopener noreferrer">
-                  {children}
-                </a>
-              ),
-            }}
+    <div className="delivery-state">
+      {delivery.explanation && <p>{delivery.explanation}</p>}
+      {delivery.state === 'not-sent' && (
+        <div className="delivery-actions">
+          <button className="text-button" onClick={() => onEdit?.(delivery)}>
+            Edit message
+          </button>
+          <button
+            className="text-button"
+            disabled={deliveryBlocked}
+            onClick={() => onRetry?.(delivery)}
           >
-            {entry.text}
-          </ReactMarkdown>
+            Retry send
+          </button>
         </div>
-        {delivery && (
-          <div className="delivery-state">
-            <p role="status" aria-live="polite" aria-atomic="true">
-              <strong>{deliveryLabels[delivery.state]}</strong>
-              {delivery.state === 'sent'
-                ? ' · Accepted by the provider; work may still be running.'
-                : ''}
-              {delivery.explanation ? ` · ${delivery.explanation}` : ''}
-            </p>
-            {delivery.state === 'not-sent' && (
-              <div className="delivery-actions">
-                <button className="text-button" onClick={() => onEdit?.(delivery)}>
-                  Edit message
-                </button>
-                <button
-                  className="text-button"
-                  disabled={deliveryBlocked}
-                  onClick={() => onRetry?.(delivery)}
-                >
-                  Retry send
-                </button>
-              </div>
-            )}
-            {delivery.state === 'unconfirmed' && (
-              <button className="text-button" disabled={checking} onClick={onCheck}>
-                {checking ? 'Checking…' : 'Check again'}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </article>
+      )}
+      {delivery.state === 'unconfirmed' && (
+        <button className="text-button" disabled={checking} onClick={onCheck}>
+          {checking ? 'Checking…' : 'Check again'}
+        </button>
+      )}
+    </div>
   );
 }
+
+// Keep agent tools and prose under one byline. Caller entries keep individual boundaries.
+function speakerGroups(entries: ConversationEntry[]): ConversationEntry[][] {
+  const groups: ConversationEntry[][] = [];
+  for (const entry of entries) {
+    const previous = groups[groups.length - 1];
+    if (entry.role === 'agent' && previous?.[0].role === 'agent') previous.push(entry);
+    else groups.push([entry]);
+  }
+  return groups;
+}
+
 export function Transcript({
   messages,
   role,
@@ -232,37 +275,41 @@ export function Transcript({
                 )}
               </p>
             )}
-            {message.entries.map((entry) => {
-              const key = JSON.stringify([message.id, entry.id]);
-              return entry.kind === 'tool' ? (
-                <ToolActivity
-                  key={entry.id}
-                  entry={entry}
-                  open={toolOverrides[key] ?? toolsExpanded}
-                  onOpenChange={(open) =>
-                    setToolOverrides((previous) => ({ ...previous, [key]: open }))
-                  }
-                />
-              ) : (
-                <Entry
-                  key={entry.id}
-                  entry={entry}
-                  role={role}
-                  delivery={
-                    entry.role === 'user'
-                      ? deliveries.find((d) => d.requestID === entry.id)
-                      : undefined
-                  }
-                  {...actions}
-                />
+            {speakerGroups(message.entries).map((entries, index, groups) => {
+              const last = index === groups.length - 1;
+              const delivery =
+                entries[0].role === 'user'
+                  ? deliveries.find((d) => d.requestID === entries[0].id)
+                  : undefined;
+              const pending = delivery && delivery.state !== 'sent' ? delivery : undefined;
+              const value = pending?.state ?? (last ? message.status : undefined);
+              return (
+                <Fragment key={entries[0].id}>
+                  <Entry
+                    entries={entries}
+                    role={role}
+                    renderTool={(entry) => {
+                      const key = JSON.stringify([message.id, entry.id]);
+                      return (
+                        <ToolActivity
+                          key={entry.id}
+                          entry={entry}
+                          open={toolOverrides[key] ?? toolsExpanded}
+                          onOpenChange={(open) =>
+                            setToolOverrides((previous) => ({ ...previous, [key]: open }))
+                          }
+                        />
+                      );
+                    }}
+                  />
+                  {(entries[0].role !== 'agent' || last) && <TurnState value={value} />}
+                  {pending && pending.state !== 'sending' && (
+                    <DeliveryRecovery delivery={pending} {...actions} />
+                  )}
+                </Fragment>
               );
             })}
-            {message.status !== 'unspecified' && (
-              <div className="turn-state">
-                <span className="turn-line" />
-                <Status value={message.status} />
-              </div>
-            )}
+            {message.entries.length === 0 && <TurnState value={message.status} />}
           </section>
         ))}
         <div className="sr-only" role="status">
