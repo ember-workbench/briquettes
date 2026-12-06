@@ -29,7 +29,7 @@ spec:
     {{- toYaml . | nindent 4 }}
     {{- end }}
   substrate:
-    {{- include "br.substrate" . | nindent 4 }}
+    {{- include "br.substrate" (dict "root" . "group" "sandbox") | nindent 4 }}
   egressPolicyRefs:
     - name: {{ include "br.name" . }}-git
     {{- if .Values.sandbox.egressOrigins }}

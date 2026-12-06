@@ -1,7 +1,7 @@
 # Briquettes chart
 
 Packages Briquettes, foreman/spec/implement/review, their prompts and MCP bindings,
-model configurations, a dedicated worker pool, and a sandbox template.
+model configurations, named agent/sandbox worker pools, and a sandbox template.
 
 Requires existing kagent and Substrate installations compatible with the versions
 in [Chart.yaml](Chart.yaml), an existing Temporal namespace, snapshot storage,
@@ -23,7 +23,7 @@ API-key Secret references or gateway actor-JWT audiences. The three Codex expert
 require the Responses API and do not support `openAI.reasoningEffort`; the foreman
 can use that option. Prompts can be replaced per agent. Foreman compaction uses
 the bundled handoff prompt; `agents.foreman.compaction.prompt` overrides it.
-`replicaCount` and `workerPool.replicas` accept zero for maintenance.
+`briquettes.replicas` and `workerPools.<name>.replicas` accept zero for maintenance.
 
 The GitHub Secret holds both the MCP token (`github.credentials.key`) and a complete
 Git Authorization header (`github.gitAuthorizationKey`): `Basic ` followed by
@@ -39,18 +39,77 @@ receives read tools and PR updates for marking work ready; review has no GitHub
 MCP tools or GitHub egress binding. Repository edits and review use the shared
 workspace, with GitHub MCP used at delivery or explicit investigation boundaries.
 
-The default Go sandbox attaches a development egress policy for public npm,
-Go modules/checksums and storage redirects, and GitHub source/API/release downloads.
-`sandbox.egressOrigins` in [values.yaml](values.yaml) lists the nine HTTPS origins.
-Overrides replace the entire list; `[]` omits that policy and its sandbox binding.
-Repository-origin policies and `egressPolicyRefs.sandbox` remain additive. These
-development grants carry no credentials and allow every path on each origin.
-The repository-origin policy authenticates GitHub Git requests. See the
-[setup guide](../../README.md#run) for download and image boundaries.
+Select a digest-pinned `sandbox.image` with the required tools. The chart does
+not select a language image or grant development download origins by default.
+The [Flux example](../../examples/flux/briquettes.yaml) explicitly selects
+a Go image and npm/Go/GitHub development origins. `sandbox.egressOrigins` replaces
+that entire list; `[]` omits the policy and binding. Repository-origin policies
+and `egressPolicyRefs.sandbox` remain additive. Development grants carry no
+credentials and allow every path on each origin. The repository-origin policy
+authenticates GitHub Git requests. See the [setup guide](../../README.md#run).
+
+## Deployment configuration
+
+`workerPools` is a map of chart-owned pools. `poolAssignments.agents` selects the
+pool for all four Harnesses; `poolAssignments.sandbox` selects the SandboxTemplate
+pool. Assignments must name a defined pool. Both may select the same pool when
+shared capacity is wanted. An unassigned pool is still managed by the chart.
+Pool keys combine with the release name to create `<release>-<key>-pool`.
+No external default pool is selected.
+
+Each pool exposes native `replicas`, `workerImage`, `sandboxClasses`, and
+`template` settings from Substrate 1.0.1. The template supports `labels`,
+`annotations`, `nodeSelector`, `tolerations`, `nodeAffinity`, `priorityClassName`,
+`resources`, and `serviceAccountName`. It does not support full Pod affinity or
+topology-spread constraints; node eligibility does not guarantee distribution.
+The chart creates each pool's ServiceAccount by default. Set
+`serviceAccount.create: false` and `template.serviceAccountName` to reference an
+existing account. Otherwise a supplied name names the account the chart creates.
+Use `serviceAccount.labels` and `serviceAccount.annotations` for identity metadata.
+Keys in `ate.dev` and its subdomains are reserved by Substrate.
+
+Worker `resources.requests` control Kubernetes scheduling reservations;
+`resources.limits` set the shared worker budget Substrate uses to admit actors.
+Individual agent/sandbox CPU and memory limits are configured separately in the
+external kagent installation (`config.runtimeDefaults` and `config.sandboxes`).
+Runtime defaults affect all its applicable agents, not just Briquettes.
+Allow worker overhead when fitting actor limits into a worker's budget. gVisor
+workspace files, temporary files, and processes share the actor memory limit.
+Snapshot storage remains an external prerequisite selected by `snapshotLocation`.
+
+Briquettes's workload controls live under `briquettes`: `image`, `replicas`,
+`imagePullSecrets`, `resources`, `nodeSelector`, `tolerations`, `affinity`,
+`topologySpreadConstraints`, `priorityClassName`, pod/deployment labels and
+annotations, `serviceAccount`, `automountServiceAccountToken`, security contexts,
+probes, strategy, termination grace period, `env`, `envFrom`, `volumes`, and
+`volumeMounts`. Setting an individual probe to `null` omits it. To select
+`strategy.type: Recreate`, also set `strategy.rollingUpdate: null` because Helm
+merges maps. Supply a Briquettes service-account name to reference an existing
+account; `create: true` creates that account instead. No application RBAC is
+created. Connection environment variables, selectors, config checksum, and the
+`config` volume/mount remain chart-owned; extra mounts cannot cover `/app/config`.
+Explicit environment entries take precedence over `envFrom` sources in Kubernetes.
+
+`service` supports type, port, labels, annotations, node port, cluster IP,
+load-balancer class/source ranges, traffic policies, and session affinity.
+`ingress` supports class, host, TLS, labels and annotations. Briquettes stays at the
+root path and its Service selector and named HTTP target remain chart-owned.
+
+This replaces the former root `image`, `replicaCount`, `imagePullSecrets`,
+`nodeSelector`, and `resources` values with the corresponding `briquettes` values
+(`replicaCount` becomes `briquettes.replicas`). Replace `workerPool` with named
+`workerPools` and explicit assignments; old keys are rejected. GitHub integration,
+agent prompts, workflow skills, and the four-role team retain their product behavior.
+
+Publish the updated chart before changing a consumer's values. Coordinate pool
+replacement during maintenance, as generated pool names change. Existing
+sessions/sandboxes can retain old pool references; stop or finish their work
+before retiring the old pool, then start fresh sessions against the new bindings.
+See [storage and recovery](../../docs/operations/storage-and-recovery.md#worker-pool-reconfiguration).
 
 Charts publish to `oci://ghcr.io/ember-workbench/charts/briquettes` after the
 matching image succeeds. Chart version, appVersion, and default image tag share
-one release number. Leave `image.tag` empty to keep them aligned.
+one release number. Leave `briquettes.image.tag` empty to keep them aligned.
 
 Release charts also pin `skills.image` to the matching
 `ghcr.io/example-org/project-22` image digest. Per-agent folders in
@@ -79,7 +138,7 @@ public through its package settings after CI first publishes it.
 This permits pulls without configuring Substrate registry credentials;
 the Briquettes image, repository, and chart package retain their own visibility.
 Substrate workers need registry access and credentials for private images;
-Briquettes's `imagePullSecrets` do not configure worker image pulls. New agent
+`briquettes.imagePullSecrets` does not configure worker image pulls. New agent
 sessions pick up changed skill bindings; existing sessions keep their revision.
 
 

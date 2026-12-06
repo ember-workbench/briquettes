@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
@@ -24,9 +25,10 @@ type resource struct {
 	APIVersion string `yaml:"apiVersion"`
 	Kind       string `yaml:"kind"`
 	Metadata   struct {
-		Name      string            `yaml:"name"`
-		Namespace string            `yaml:"namespace"`
-		Labels    map[string]string `yaml:"labels"`
+		Name        string            `yaml:"name"`
+		Namespace   string            `yaml:"namespace"`
+		Labels      map[string]string `yaml:"labels"`
+		Annotations map[string]string `yaml:"annotations"`
 	} `yaml:"metadata"`
 	Spec map[string]any    `yaml:"spec"`
 	Data map[string]string `yaml:"data"`
@@ -116,7 +118,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 				require.Equal(t, string(source), find(t, resources, "ConfigMap", name).Data["system-prompt"])
 				harness := find(t, resources, "Harness", name)
 				substrate := harness.Spec["substrate"].(map[string]any)
-				require.Equal(t, map[string]any{"name": "briquettes-pool"}, substrate["workerPoolRef"])
+				require.Equal(t, map[string]any{"name": "briquettes-agents-pool"}, substrate["workerPoolRef"])
 				tools := template.Spec["tools"].([]any)[0].(map[string]any)["mcp"].(map[string]any)
 				require.Equal(t, map[string]any{"kind": "RemoteMCPServer", "name": "briquettes"}, tools["server"])
 				if role == "foreman" {
@@ -128,7 +130,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 				}
 			}
 			find(t, resources, "Deployment", "briquettes")
-			find(t, resources, "WorkerPool", "briquettes-pool")
+			find(t, resources, "WorkerPool", "briquettes-agents-pool")
 			github := find(t, resources, "EgressPolicy", "briquettes-github")
 			auth := github.Spec["destinations"].([]any)[0].(map[string]any)["authentication"].(map[string]any)
 			require.Equal(t, map[string]any{"name": "github-credentials", "key": "token"}, auth["secretKeyRef"])
@@ -430,10 +432,25 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 	}
 	for _, row := range []struct{ flag, want string }{
 		{"briquettes.origin=", "/briquettes/origin"},
+		{"poolAssignments.agents=missing", "unknown pool"},
+		{"poolAssignments.sandbox=missing", "unknown pool"},
+		{"sandbox.image=", "/sandbox/image"},
+		{"workerPools.agents.template.affinity.nodeAffinity={}", "affinity"},
+		{"workerPools.agents.template.resources.limits.memory=true", "memory"},
+		{"workerPools.agents.template.tolerations[0].operator=invalid", "operator"},
+		{"workerPools.agents.template.labels.ate\\.dev/reserved=value", "reserves ate.dev"},
+		{"workerPools.agents.template.serviceAccountName=shared,workerPools.sandboxes.template.serviceAccountName=shared", "duplicate managed ServiceAccount"},
+		{"briquettes.env[0].name=TEMPORAL_NAMESPACE,briquettes.env[0].value=other", "chart-owned variable"},
+		{"briquettes.volumes[0].name=config", "reserves config"},
+		{"briquettes.volumeMounts[0].name=other,briquettes.volumeMounts[0].mountPath=/app", "configuration mount"},
+		{"briquettes.securityContext.unknown=true", "unknown"},
+		{"briquettes.strategy.type=Recreate", "rollingUpdate"},
+		{"service.nodePort=30080", "nodePort"},
+		{"replicaCount=2", "replicaCount"},
 		{"agents.spec.model=missing", "unknown model"},
 		{"models.coding.provider=missing", "unknown provider"},
 		{"models.coding.openAI.reasoningEffort=medium", "Codex"},
-		{"workerPool.replicas=-1", "/workerPool/replicas"},
+		{"workerPools.agents.replicas=-1", "/workerPools/agents/replicas"},
 		{"skills.image=ghcr.io/example/skills:latest", "/skills/image"},
 		{"skills.registry=https://service-16.example.invalid", "/skills/registry"},
 		{"skills.registry=service-16.example.invalid/path", "/skills/registry"},
@@ -562,9 +579,9 @@ func TestChartCompactionPrompt(t *testing.T) {
 }
 
 func TestChartZeroReplicas(t *testing.T) {
-	resources := render(t, "briquettes", "briquettes", "--set", "replicaCount=0", "--set", "workerPool.replicas=0")
+	resources := render(t, "briquettes", "briquettes", "--set", "briquettes.replicas=0", "--set", "workerPools.agents.replicas=0")
 	require.Equal(t, 0, find(t, resources, "Deployment", "briquettes").Spec["replicas"])
-	require.Equal(t, 0, find(t, resources, "WorkerPool", "briquettes-pool").Spec["replicas"])
+	require.Equal(t, 0, find(t, resources, "WorkerPool", "briquettes-agents-pool").Spec["replicas"])
 }
 
 func TestChartLabelsAndStableSelectors(t *testing.T) {
@@ -585,8 +602,8 @@ func TestChartLabelsAndStableSelectors(t *testing.T) {
 		require.Equal(t, value, podLabels[key])
 	}
 	require.Equal(t, "Helm", podLabels["app.kubernetes.io/managed-by"])
-	pool := find(t, resources, "WorkerPool", "briquettes-pool")
-	require.Equal(t, "briquettes-pool", pool.Metadata.Labels["kagent.dev/worker-pool-name"])
+	pool := find(t, resources, "WorkerPool", "briquettes-agents-pool")
+	require.Equal(t, "briquettes-agents-pool", pool.Metadata.Labels["kagent.dev/worker-pool-name"])
 	require.Equal(t, "true", find(t, resources, "ConfigMap", "briquettes-foreman").Metadata.Labels["kagent.dev/prompt-library"])
 }
 
@@ -626,4 +643,132 @@ func TestChartGitHubAccess(t *testing.T) {
 		}
 		require.ElementsMatch(t, allTools, advertised)
 	}
+}
+
+func TestChartWorkloadConfiguration(t *testing.T) {
+	resources := render(t, "trial", "other", "-f", "testdata/configurable.yaml")
+	pool := find(t, resources, "WorkerPool", "trial-agents-pool")
+	require.Equal(t, 0, pool.Spec["replicas"])
+	template := pool.Spec["template"].(map[string]any)
+	require.Equal(t, map[string]any{"pool": "builds"}, template["nodeSelector"])
+	require.Equal(t, "builds", template["priorityClassName"])
+	require.Equal(t, "trial-agents-pool", template["serviceAccountName"])
+	require.Equal(t, "6Gi", template["resources"].(map[string]any)["limits"].(map[string]any)["memory"])
+	require.Len(t, template["tolerations"], 1)
+	require.Contains(t, template, "nodeAffinity")
+	require.Equal(t, "build", find(t, resources, "ServiceAccount", "trial-agents-pool").Metadata.Annotations["identity.example.com/role"])
+	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+		substrate := find(t, resources, "Harness", "trial-"+role).Spec["substrate"].(map[string]any)
+		require.Equal(t, map[string]any{"name": "trial-sandboxes-pool"}, substrate["workerPoolRef"])
+	}
+	substrate := find(t, resources, "SandboxTemplate", "trial-sandbox").Spec["substrate"].(map[string]any)
+	require.Equal(t, map[string]any{"name": "trial-agents-pool"}, substrate["workerPoolRef"])
+	require.Equal(t, "existing-worker", find(t, resources, "WorkerPool", "trial-sandboxes-pool").Spec["template"].(map[string]any)["serviceAccountName"])
+	for _, r := range resources {
+		require.False(t, r.Kind == "ServiceAccount" && r.Metadata.Name == "trial-sandboxes-pool")
+	}
+	deployment := find(t, resources, "Deployment", "trial")
+	require.Equal(t, "operations", deployment.Metadata.Annotations["example.com/owner"])
+	require.Equal(t, 2, deployment.Spec["replicas"])
+	require.Equal(t, map[string]any{"type": "Recreate"}, deployment.Spec["strategy"])
+	pod := deployment.Spec["template"].(map[string]any)
+	labels := pod["metadata"].(map[string]any)["labels"].(map[string]any)
+	require.Equal(t, "platform", labels["team"])
+	require.Equal(t, "trial", labels["app.kubernetes.io/instance"])
+	annotations := pod["metadata"].(map[string]any)["annotations"].(map[string]any)
+	require.Equal(t, "true", annotations["example.com/scrape"])
+	require.NotEqual(t, "cannot-replace", annotations["checksum/config"])
+	spec := pod["spec"].(map[string]any)
+	require.Equal(t, "trial", spec["serviceAccountName"])
+	require.Equal(t, true, spec["automountServiceAccountToken"])
+	require.Equal(t, 45, spec["terminationGracePeriodSeconds"])
+	require.Equal(t, map[string]any{"pool": "services", "kubernetes.io/arch": "amd64"}, spec["nodeSelector"])
+	require.Contains(t, spec, "affinity")
+	require.Len(t, spec["topologySpreadConstraints"], 1)
+	require.Equal(t, 1000, spec["securityContext"].(map[string]any)["fsGroup"])
+	container := spec["containers"].([]any)[0].(map[string]any)
+	require.Equal(t, "Always", container["imagePullPolicy"])
+	require.NotContains(t, container, "startupProbe")
+	require.Equal(t, 7, container["readinessProbe"].(map[string]any)["periodSeconds"])
+	require.Equal(t, 30, container["livenessProbe"].(map[string]any)["periodSeconds"])
+	require.Equal(t, 1000, container["securityContext"].(map[string]any)["runAsUser"])
+	require.Contains(t, container["env"], map[string]any{"name": "EXAMPLE_SETTING", "value": "enabled"})
+	require.Len(t, container["envFrom"], 1)
+	require.Len(t, spec["volumes"], 2)
+	require.Len(t, container["volumeMounts"], 2)
+	require.Equal(t, "1Gi", container["resources"].(map[string]any)["limits"].(map[string]any)["memory"])
+	service := find(t, resources, "Service", "trial")
+	require.Equal(t, "NodePort", service.Spec["type"])
+	require.Equal(t, "public", service.Metadata.Annotations["example.com/service"])
+	require.Equal(t, "trial", service.Metadata.Labels["app.kubernetes.io/instance"])
+	port := service.Spec["ports"].([]any)[0].(map[string]any)
+	require.Equal(t, 8080, port["port"])
+	require.Equal(t, 30080, port["nodePort"])
+	require.Equal(t, "public", find(t, resources, "Ingress", "trial").Metadata.Annotations["example.com/ingress"])
+}
+
+func TestChartRenderedNativeSchemas(t *testing.T) {
+	for _, row := range []struct{ kind, file string }{
+		{"WorkerPool", "workerpool-v1.0.1.schema.json"},
+		{"Deployment", "deployment-v1.35.0.schema.json"},
+	} {
+		t.Run(row.kind, func(t *testing.T) {
+			body, err := os.ReadFile(filepath.Join("testdata", row.file))
+			require.NoError(t, err)
+			var document any
+			require.NoError(t, json.Unmarshal(body, &document))
+			compiler := jsonschema.NewCompiler()
+			require.NoError(t, compiler.AddResource("schema.json", document))
+			schema, err := compiler.Compile("schema.json")
+			require.NoError(t, err)
+			for _, flags := range [][]string{nil, {"-f", "testdata/configurable.yaml"}} {
+				output := helm(t, append([]string{"template", "trial", "briquettes", "-f", "testdata/direct.yaml"}, flags...)...)
+				decoder := yaml.NewDecoder(bytes.NewReader(output))
+				for {
+					var resource map[string]any
+					err := decoder.Decode(&resource)
+					if err == io.EOF {
+						break
+					}
+					require.NoError(t, err)
+					if resource["kind"] != row.kind {
+						continue
+					}
+					body, err := json.Marshal(resource)
+					require.NoError(t, err)
+					var value any
+					require.NoError(t, json.Unmarshal(body, &value))
+					require.NoError(t, schema.Validate(value), "%v", resource["metadata"])
+				}
+			}
+		})
+	}
+}
+
+func TestChartPortableSandboxDefaults(t *testing.T) {
+	body, err := os.ReadFile("briquettes/values.yaml")
+	require.NoError(t, err)
+	var values map[string]any
+	require.NoError(t, yaml.Unmarshal(body, &values))
+	sandbox := values["sandbox"].(map[string]any)
+	require.Empty(t, sandbox["image"])
+	require.Empty(t, sandbox["egressOrigins"])
+	resources := render(t, "trial", "other", "--set-json", "sandbox.egressOrigins=[]")
+	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+		substrate := find(t, resources, "Harness", "trial-"+role).Spec["substrate"].(map[string]any)
+		require.Equal(t, map[string]any{"name": "trial-agents-pool"}, substrate["workerPoolRef"])
+	}
+	require.Equal(t, map[string]any{"name": "trial-sandboxes-pool"}, find(t, resources, "SandboxTemplate", "trial-sandbox").Spec["substrate"].(map[string]any)["workerPoolRef"])
+}
+
+func TestChartSharedPoolAssignment(t *testing.T) {
+	resources := render(t, "trial", "other", "--set", "poolAssignments.sandbox=agents")
+	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+		substrate := find(t, resources, "Harness", "trial-"+role).Spec["substrate"].(map[string]any)
+		require.Equal(t, map[string]any{"name": "trial-agents-pool"}, substrate["workerPoolRef"])
+	}
+	substrate := find(t, resources, "SandboxTemplate", "trial-sandbox").Spec["substrate"].(map[string]any)
+	require.Equal(t, map[string]any{"name": "trial-agents-pool"}, substrate["workerPoolRef"])
+	// An unassigned definition still belongs to this release.
+	find(t, resources, "WorkerPool", "trial-sandboxes-pool")
 }

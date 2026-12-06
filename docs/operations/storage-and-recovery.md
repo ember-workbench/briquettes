@@ -190,3 +190,26 @@ Conversation-role associations are also published in Temporal visibility memo.
 They are routing hints, rechecked against the matched workflow state, and expire
 with that workflow. Work-item-scoped links validate membership directly and do not
 need the association memo to read older retained items.
+
+## Worker pool reconfiguration
+
+The chart's named pools replace the former single `<release>-pool` resource.
+Publish the matching chart before migrating consumer values. During a coordinated
+maintenance window, finish or stop existing work and scale the old pool down
+before removing it. Prepared agent sessions and existing standalone sandboxes can
+retain their original pool reference; changing a Harness or SandboxTemplate does
+not move them automatically. Start fresh sessions and sandboxes for the new
+bindings, then verify the generated worker Pods and Substrate's reported capacity.
+Do not treat a successful Helm render as evidence that old work has moved safely.
+
+Worker Pod requests govern Kubernetes scheduling. Its limits establish shared
+actor admission capacity, whereas external kagent runtime/sandbox settings size
+each actor. Keep runtime overhead inside the worker budget. With gVisor, durable
+workspace contents and temporary files consume the actor's memory together with
+processes; `/tmp` is capped at half its memory limit without reserving that half
+in advance. Larger worker limits alone do not enlarge individual sandboxes.
+
+Native WorkerPool node affinity constrains eligibility but does not guarantee
+one worker per node. Check placement and resource pressure after rollout. For
+maintenance, scale every chart-owned pool down; do not scale unrelated kagent
+pools except through their own maintenance procedure.

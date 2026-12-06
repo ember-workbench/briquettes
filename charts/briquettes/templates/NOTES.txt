@@ -1,0 +1,7 @@
+Briquettes origin: {{ .Values.briquettes.origin }}
+Agent pool: {{ .Release.Name }}-{{ .Values.poolAssignments.agents }}-pool
+Sandbox pool: {{ .Release.Name }}-{{ .Values.poolAssignments.sandbox }}-pool
+
+Worker resources are aggregate capacity. Individual runtime limits belong in
+kagent's runtimeDefaults and sandboxes configuration. Verify node eligibility,
+worker capacity and new sessions after a coordinated pool replacement.

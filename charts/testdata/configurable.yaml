@@ -1,0 +1,80 @@
+poolAssignments:
+  agents: sandboxes
+  sandbox: agents
+workerPools:
+  agents:
+    replicas: 0
+    serviceAccount:
+      annotations: {identity.example.com/role: build}
+    template:
+      labels: {workload: builds}
+      annotations: {example.com/owner: operations}
+      nodeSelector: {pool: builds}
+      tolerations: [{key: dedicated, operator: Equal, value: builds, effect: NoSchedule}]
+      priorityClassName: builds
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [builder]}]
+      resources:
+        requests: {cpu: "2", memory: 6Gi}
+        limits: {cpu: "4", memory: 6Gi}
+  sandboxes:
+    serviceAccount: {create: false}
+    template:
+      serviceAccountName: existing-worker
+      resources:
+        requests: {cpu: "1", memory: 4Gi}
+        limits: {cpu: "2", memory: 4Gi}
+briquettes:
+  replicas: 2
+  image: {pullPolicy: Always}
+  imagePullSecrets: [{name: private-registry}]
+  nodeSelector: {pool: services}
+  tolerations: [{key: services, operator: Exists}]
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions: [{key: kubernetes.io/arch, operator: In, values: [amd64]}]
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: ScheduleAnyway
+      labelSelector: {matchLabels: {app.kubernetes.io/name: briquettes}}
+  priorityClassName: services
+  podLabels: {team: platform, app.kubernetes.io/instance: cannot-replace}
+  podAnnotations: {example.com/scrape: "true", checksum/config: cannot-replace}
+  deploymentAnnotations: {example.com/owner: operations}
+  serviceAccount:
+    create: true
+    annotations: {identity.example.com/role: briquettes}
+  automountServiceAccountToken: true
+  podSecurityContext: {fsGroup: 1000}
+  securityContext: {runAsUser: 1000}
+  terminationGracePeriodSeconds: 45
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+  strategy: {type: Recreate, rollingUpdate: null}
+  startupProbe: null
+  readinessProbe: {periodSeconds: 7}
+  livenessProbe: {periodSeconds: 30}
+  env: [{name: EXAMPLE_SETTING, value: enabled}]
+  envFrom: [{secretRef: {name: briquettes-environment}}]
+  volumes: [{name: scratch, emptyDir: {}}]
+  volumeMounts: [{name: scratch, mountPath: /tmp}]
+service:
+  type: NodePort
+  port: 8080
+  nodePort: 30080
+  externalTrafficPolicy: Local
+  annotations: {example.com/service: public}
+  labels: {team: platform, app.kubernetes.io/instance: cannot-replace}
+ingress:
+  enabled: true
+  className: nginx
+  host: briquettes.example.com
+  labels: {team: platform}
+  annotations: {example.com/ingress: public}
+  tls: [{hosts: [briquettes.example.com], secretName: ingress-tls}]

@@ -26,6 +26,16 @@ continue in the same session. Non-PR workflows follow their stated delivery and
 completion criteria. Separate publication approval is unnecessary within the
 assignment; explicit user restrictions apply, and merging belongs to the user.
 
+## Deployment resources
+
+The chart owns named WorkerPools and assigns all agent Harnesses to one selected
+pool and the standalone SandboxTemplate to another. A consumer may assign both
+groups to the same chart-owned pool. Substrate creates the worker Deployments
+and Pods; Briquettes does not create Kubernetes Pods. Briquettes's own Deployment is
+configured independently. GitHub remains part of Briquettes's product
+contract; repository URLs, credentials references, node placement and budgets
+are installation values. See the [chart guide](../charts/briquettes/README.md#deployment-configuration).
+
 ## Operator workspace and client boundary
 
 `web/` is a React/TypeScript application built by Vite. Briquettes serves its built

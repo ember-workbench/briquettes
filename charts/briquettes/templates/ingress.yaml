@@ -9,7 +9,7 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   labels:
-    {{- include "br.labels" . | nindent 4 }}
+    {{- merge (include "br.labels" . | fromYaml) .Values.ingress.labels | toYaml | nindent 4 }}
 spec:
   ingressClassName: {{ .Values.ingress.className | quote }}
   {{- with .Values.ingress.tls }}

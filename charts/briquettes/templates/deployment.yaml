@@ -4,46 +4,48 @@ metadata:
   name: {{ include "br.name" . | quote }}
   namespace: {{ .Release.Namespace | quote }}
   labels:
-    {{- include "br.labels" . | nindent 4 }}
+    {{- merge (include "br.labels" . | fromYaml) .Values.briquettes.deploymentLabels | toYaml | nindent 4 }}
+  {{- with .Values.briquettes.deploymentAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
-  replicas: {{ .Values.replicaCount }}
+  replicas: {{ .Values.briquettes.replicas }}
   selector:
     matchLabels:
       {{- include "br.selectorLabels" . | nindent 6 }}
   strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
+    {{- toYaml .Values.briquettes.strategy | nindent 4 }}
   template:
     metadata:
       labels:
-        {{- include "br.labels" . | nindent 8 }}
+        {{- merge (include "br.labels" . | fromYaml) .Values.briquettes.podLabels | toYaml | nindent 8 }}
       annotations:
-        checksum/config: {{ include "br.config" . | sha256sum }}
+        {{- merge (dict "checksum/config" (include "br.config" . | sha256sum)) .Values.briquettes.podAnnotations | toYaml | nindent 8 }}
     spec:
-      automountServiceAccountToken: false
-      securityContext:
-        runAsNonRoot: true
-        seccompProfile:
-          type: RuntimeDefault
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets:
+      {{- if or .Values.briquettes.serviceAccount.create .Values.briquettes.serviceAccount.name }}
+      serviceAccountName: {{ default (include "br.name" .) .Values.briquettes.serviceAccount.name | quote }}
+      {{- end }}
+      automountServiceAccountToken: {{ .Values.briquettes.automountServiceAccountToken }}
+      terminationGracePeriodSeconds: {{ .Values.briquettes.terminationGracePeriodSeconds }}
+      {{- range $field := list "imagePullSecrets" "nodeSelector" "tolerations" "affinity" "topologySpreadConstraints" "priorityClassName" }}
+      {{- with get $.Values.briquettes $field }}
+      {{ $field }}:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.nodeSelector }}
-      nodeSelector:
+      {{- end }}
+      {{- with .Values.briquettes.podSecurityContext }}
+      securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       containers:
         - name: briquettes
-          image: {{ printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) | quote }}
-          imagePullPolicy: IfNotPresent
+          image: {{ printf "%s:%s" .Values.briquettes.image.repository (.Values.briquettes.image.tag | default .Chart.AppVersion) | quote }}
+          imagePullPolicy: {{ .Values.briquettes.image.pullPolicy }}
+          {{- with .Values.briquettes.securityContext }}
           securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
@@ -58,22 +60,32 @@ spec:
               value: {{ .Values.temporal.address | quote }}
             - name: TEMPORAL_NAMESPACE
               value: {{ .Values.temporal.namespace | quote }}
+            {{- with .Values.briquettes.env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.briquettes.envFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
-          startupProbe:
-            httpGet: {path: /healthz, port: http}
-            periodSeconds: 5
-            failureThreshold: 12
-          readinessProbe:
-            httpGet: {path: /healthz, port: http}
-          livenessProbe:
-            httpGet: {path: /healthz, port: http}
-            periodSeconds: 20
+            {{- toYaml .Values.briquettes.resources | nindent 12 }}
+          {{- range $field := list "startupProbe" "readinessProbe" "livenessProbe" }}
+          {{- with get $.Values.briquettes $field }}
+          {{ $field }}:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- end }}
           volumeMounts:
             - name: config
               mountPath: /app/config
               readOnly: true
+            {{- with .Values.briquettes.volumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: config
           configMap:
             name: {{ include "br.name" . }}-config
+        {{- with .Values.briquettes.volumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}

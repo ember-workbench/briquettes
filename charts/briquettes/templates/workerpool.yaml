@@ -1,19 +1,26 @@
-# Resource shape follows kagent 1.0.1's substrate-workerpool template.
+{{- range $key, $pool := .Values.workerPools }}
+{{- $name := printf "%s-%s-pool" (include "br.name" $) $key }}
+---
 apiVersion: ate.dev/v1
 kind: WorkerPool
 metadata:
-  name: {{ include "br.name" . }}-pool
-  namespace: {{ .Release.Namespace | quote }}
+  name: {{ $name | quote }}
+  namespace: {{ $.Release.Namespace | quote }}
   labels:
-    {{- include "br.labels" . | nindent 4 }}
-    kagent.dev/worker-pool-name: {{ include "br.name" . }}-pool
-    kagent.dev/worker-pool-namespace: {{ .Release.Namespace | quote }}
+    {{- include "br.labels" $ | nindent 4 }}
+    kagent.dev/worker-pool-name: {{ $name | quote }}
+    kagent.dev/worker-pool-namespace: {{ $.Release.Namespace | quote }}
 spec:
-  replicas: {{ .Values.workerPool.replicas }}
-  workerImage: {{ .Values.workerPool.image | quote }}
+  replicas: {{ $pool.replicas }}
+  workerImage: {{ $pool.workerImage | quote }}
   sandboxClasses:
-    - name: {{ .Values.workerPool.sandboxClass | quote }}
-      configRef:
-        name: {{ .Values.workerPool.configRef | quote }}
+    {{- toYaml $pool.sandboxClasses | nindent 4 }}
+  {{- $template := deepCopy ($pool.template | default dict) }}
+  {{- if $pool.serviceAccount.create }}
+  {{- $_ := set $template "serviceAccountName" (default $name $template.serviceAccountName) }}
+  {{- end }}
+  {{- with $template }}
   template:
-    serviceAccountName: {{ include "br.name" . }}-pool
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

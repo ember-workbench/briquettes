@@ -35,9 +35,9 @@ experts:
 {{- end -}}
 {{- define "br.substrate" -}}
 workerPoolRef:
-  name: {{ include "br.name" . }}-pool
+  name: {{ printf "%s-%s-pool" (include "br.name" .root) (get .root.Values.poolAssignments .group) | quote }}
 snapshotPolicy:
-  location: {{ .Values.snapshotLocation | quote }}
+  location: {{ .root.Values.snapshotLocation | quote }}
 {{- end -}}
 {{- define "br.githubForemanTools" -}}
 {{- list "list_pull_requests" "pull_request_read" "update_pull_request" "actions_list" "actions_get" "get_job_logs" | toYaml -}}
@@ -46,6 +46,45 @@ snapshotPolicy:
 {{- append (include "br.githubForemanTools" . | fromYamlArray) "create_pull_request" | toYaml -}}
 {{- end -}}
 {{- define "br.validate" -}}
+{{- range $group, $pool := .Values.poolAssignments -}}
+  {{- if not (hasKey $.Values.workerPools $pool) -}}
+    {{- fail (printf "poolAssignments.%s refers to unknown pool %s" $group $pool) -}}
+  {{- end -}}
+{{- end -}}
+{{- $poolNameMaxLength := 63 -}}
+{{- $accounts := dict -}}
+{{- if $.Values.briquettes.serviceAccount.create -}}
+  {{- $_ := set $accounts (default (include "br.name" .) $.Values.briquettes.serviceAccount.name) true -}}
+{{- end -}}
+{{- range $key, $pool := .Values.workerPools -}}
+  {{- $name := printf "%s-%s-pool" (include "br.name" $) $key -}}
+  {{- if gt (len $name) $poolNameMaxLength -}}{{- fail "release and pool names must produce names of at most 63 characters" -}}{{- end -}}
+  {{- range $field := list "labels" "annotations" -}}
+    {{- range $name, $_ := (get $pool.template $field | default dict) -}}
+      {{- if or (hasPrefix "ate.dev/" $name) (contains ".ate.dev/" $name) -}}
+        {{- fail "worker pool template metadata reserves ate.dev keys for Substrate" -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- if $pool.serviceAccount.create -}}
+    {{- $account := default $name $pool.template.serviceAccountName -}}
+    {{- if hasKey $accounts $account -}}{{- fail (printf "duplicate managed ServiceAccount %s" $account) -}}{{- end -}}
+    {{- $_ := set $accounts $account true -}}
+  {{- end -}}
+{{- end -}}
+{{- range .Values.briquettes.env -}}
+  {{- if has .name (list "KAGENT_URL" "BRIQUETTES_WEBHOOK_BASE_URL" "BRIQUETTES_LISTEN_ADDRESS" "TEMPORAL_ADDRESS" "TEMPORAL_NAMESPACE") -}}
+    {{- fail (printf "briquettes.env cannot override chart-owned variable %s" .name) -}}
+  {{- end -}}
+{{- end -}}
+{{- range .Values.briquettes.volumes -}}
+  {{- if eq .name "config" -}}{{- fail "briquettes.volumes reserves config for Briquettes configuration" -}}{{- end -}}
+{{- end -}}
+{{- range .Values.briquettes.volumeMounts -}}
+  {{- if or (eq .name "config") (eq .mountPath "/app/config") (hasPrefix "/app/config/" .mountPath) (hasPrefix (printf "%s/" (trimSuffix "/" .mountPath)) "/app/config/") -}}
+    {{- fail "briquettes.volumeMounts cannot replace the Briquettes configuration mount" -}}
+  {{- end -}}
+{{- end -}}
 {{- range $key, $model := .Values.models -}}
   {{- if not (hasKey $.Values.providers $model.provider) -}}
     {{- fail (printf "models.%s refers to unknown provider %s" $key $model.provider) -}}

@@ -18,7 +18,7 @@ references; kagent retains execution state, answers, and transcripts.
 - Dedicated agents with the identities and tool allowlists described below.
 
 [The Helm chart](charts/briquettes/README.md) packages Briquettes, its agent team,
-MCP bindings, worker pool, and sandbox template for Flux. Supply repositories,
+MCP bindings, separate agent/sandbox worker pools, and a sandbox template for Flux. Supply repositories,
 provider connections, model selections, and credential references through values.
 [Canonical identities](charts/briquettes/files/agents/) are packaged with the matching release.
 Prepared conversations retain their identities; start fresh conversations when
@@ -42,17 +42,17 @@ egress using a Basic Authorization value derived from the PR token. Provision
 the additional Secret key described in the [chart setup](charts/briquettes/README.md)
 before switching private repositories. The token stays outside the sandbox.
 
-The chart's default Go sandbox allows public npm and Go dependency downloads,
-including Go's storage redirects, plus GitHub repository, API, source archive,
-raw file, and release downloads. Configure `sandbox.egressOrigins` in
-[chart values](charts/briquettes/values.yaml) to replace that destination
-list; Helm list overrides replace the full list, so include every origin you
-want to retain. Set it to `[]` to omit the development policy. Repository-origin
-grants and separately managed `egressPolicyRefs.sandbox` policies remain additive.
-Origins allow all paths, including all buckets at `service-18.example.invalid`.
+Select a digest-pinned `sandbox.image` containing the tools your repositories
+need, and configure `sandbox.egressOrigins` for development downloads. The chart
+has no default development image or additional download grants. The
+[Flux example](examples/flux/briquettes.yaml) explicitly selects a Go image
+and public npm/Go/GitHub download origins. Helm list overrides replace the full
+list; include every origin you want to retain. `[]` omits the development policy.
+Repository-origin grants and `egressPolicyRefs.sandbox` remain additive. Origins
+allow all paths, including all buckets at `service-18.example.invalid`.
 Go's default proxy, direct-fetch fallback, and checksum verification stay enabled;
 direct fetches still require allowed origins. Browser downloads, OS package
-mirrors, and private-registry credentials are outside these defaults. Egress
+mirrors, and private-registry credentials require separate configuration. Egress
 permissions do not install tools in the sandbox image; React work needs an image
 with Node.js and npm.
 
