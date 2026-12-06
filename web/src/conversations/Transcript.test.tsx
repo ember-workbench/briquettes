@@ -89,9 +89,10 @@ it.each([
   expect(summary).toHaveTextContent('Tool Activity - br_sandbox_bashInspect');
   expect(summary).not.toHaveTextContent('private');
   expect(details).not.toHaveAttribute('open');
-  expect(details.querySelector('pre')?.textContent).toBe(text);
+  expect(details.querySelector('pre')).toBeNull();
   await user.click(summary);
   expect(details).toHaveAttribute('open');
+  expect(details.querySelector('pre')?.textContent).toBe(text);
   await user.click(summary);
   expect(details).not.toHaveAttribute('open');
 });
@@ -117,6 +118,158 @@ it.each([undefined, ''])(
     expect(summary).toHaveTextContent('Tool ActivityInspect');
     expect(summary).not.toHaveTextContent('identity');
     expect(summary.closest('details')).not.toHaveAttribute('open');
-    expect(summary.closest('details')?.querySelector('pre')?.textContent).toBe(text);
+    expect(summary.closest('details')?.querySelector('pre')).toBeNull();
   },
 );
+
+it('renders nested MCP command results and file contents with real line breaks', async () => {
+  const user = userEvent.setup();
+  const output = '1\tpackage main\n2\tfunc main() {}\n';
+  const text = JSON.stringify({
+    id: 'call-1',
+    name: 'br_sandbox_read_file',
+    response: { result: { content: [{ type: 'text', text: output }], isError: false } },
+  });
+  render(
+    <Transcript
+      role="implement"
+      messages={[
+        {
+          id: 'message-1',
+          conversation_id: 'owner',
+          status: 'completed',
+          entries: [
+            { id: 'tool-1', role: 'agent', kind: 'tool', tool_name: 'br_sandbox_read_file', text },
+          ],
+        },
+      ]}
+    />,
+  );
+  await user.click(screen.getByText('Tool Activity - br_sandbox_read_file'));
+  expect([...document.querySelectorAll('pre')].some((pre) => pre.textContent === output)).toBe(
+    true,
+  );
+  expect(screen.getByText('Result')).toBeInTheDocument();
+  await user.click(screen.getByText('Raw payload'));
+  expect(screen.getByLabelText('Raw tool payload').textContent).toBe(text);
+});
+
+it.each([
+  {
+    payload: { args: { command: 'printf "first\\nsecond\\n"\npwd' } },
+    expected: 'printf "first\\nsecond\\n"\npwd',
+  },
+  {
+    payload: {
+      response: { result: { content: [{ type: 'text', text: '{\n  "enabled": true\n}\n' }] } },
+    },
+    expected: '{\n  "enabled": true\n}\n',
+  },
+  {
+    payload: {
+      response: {
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                handle: 'cmd-1',
+                status: 'exited',
+                output: 'first\nsecond\n',
+                exit_code: 0,
+                more_output: false,
+              }),
+            },
+          ],
+        },
+      },
+    },
+    expected: 'first\nsecond\n',
+  },
+])(
+  'preserves and copies commands, JSON files, and command receipt output: %j',
+  async ({ payload, expected }) => {
+    const user = userEvent.setup();
+    render(
+      <Transcript
+        role="implement"
+        messages={[
+          {
+            id: 'message-1',
+            conversation_id: 'owner',
+            status: 'completed',
+            entries: [{ id: 'tool-1', role: 'agent', kind: 'tool', text: JSON.stringify(payload) }],
+          },
+        ]}
+      />,
+    );
+    await user.click(screen.getByText('Tool Activity'));
+    const block = [...document.querySelectorAll('.tool-value pre')].find(
+      (pre) => pre.textContent === expected,
+    );
+    expect(block).toBeDefined();
+    await user.click(block!.parentElement!.querySelector('button')!);
+    expect(await navigator.clipboard.readText()).toBe(expected);
+  },
+);
+
+it('expands and collapses all tools, overrides individual panels, and remembers the preference', async () => {
+  const user = userEvent.setup();
+  const messages: ConversationMessage[] = [
+    {
+      id: 'message-1',
+      conversation_id: 'owner',
+      status: 'working',
+      entries: ['one', 'two'].map((id) => ({ id, role: 'agent', kind: 'tool', text: id })),
+    },
+  ];
+  const panels = () => [...document.querySelectorAll('details.tool-entry')];
+  const first = render(<Transcript role="implement" messages={messages} />);
+  expect(panels().every((panel) => !panel.hasAttribute('open'))).toBe(true);
+  await user.click(screen.getByRole('button', { name: 'Expand all tools' }));
+  expect(panels().every((panel) => panel.hasAttribute('open'))).toBe(true);
+  expect(localStorage.getItem('briquettes:tools-expanded')).toBe('true');
+  await user.click(panels()[0].querySelector('summary')!);
+  expect(panels()[0]).not.toHaveAttribute('open');
+  expect(panels()[1]).toHaveAttribute('open');
+  await user.click(screen.getByRole('button', { name: 'Expand all tools' }));
+  expect(panels().every((panel) => panel.hasAttribute('open'))).toBe(true);
+  first.unmount();
+  const second = render(<Transcript role="implement" messages={messages} />);
+  expect(panels().every((panel) => panel.hasAttribute('open'))).toBe(true);
+  await user.click(screen.getByRole('button', { name: 'Collapse all tools' }));
+  expect(panels().every((panel) => !panel.hasAttribute('open'))).toBe(true);
+  expect(localStorage.getItem('briquettes:tools-expanded')).toBe('false');
+  second.unmount();
+  render(<Transcript role="implement" messages={messages} />);
+  expect(panels().every((panel) => !panel.hasAttribute('open'))).toBe(true);
+  localStorage.removeItem('briquettes:tools-expanded');
+});
+
+it('keeps tool controls usable when local storage is blocked', async () => {
+  vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('Storage blocked');
+  });
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('Storage blocked');
+  });
+  const user = userEvent.setup();
+  render(
+    <Transcript
+      role="implement"
+      messages={[
+        {
+          id: 'message-1',
+          conversation_id: 'owner',
+          status: 'completed',
+          entries: [{ id: 'tool-1', role: 'agent', kind: 'tool', text: '{}' }],
+        },
+      ]}
+    />,
+  );
+  await user.click(screen.getByRole('button', { name: 'Expand all tools' }));
+  expect(document.querySelector('details.tool-entry')).toHaveAttribute('open');
+  expect(document.querySelector('.tool-value pre')).toHaveTextContent('{}');
+  await user.click(screen.getByRole('button', { name: 'Collapse all tools' }));
+  expect(document.querySelector('details.tool-entry')).not.toHaveAttribute('open');
+});

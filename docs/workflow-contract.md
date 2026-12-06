@@ -389,3 +389,26 @@ Cancel operations still use the same cleanup. Completion wins only if recorded
 before cancellation intent. Canceled items are idempotent; completed items reject
 cancellation. Canceled state preserves the previously documented provider-cleanup
 limitations and does not guarantee that an unreachable agent has stopped.
+
+### Inspecting tool activity in the web feed
+
+Tool panels display labeled arguments and results. Command output and file text
+preserve line breaks, indentation and tabs; long lines wrap inside scrollable text
+blocks. Text blocks have copy controls. Nested MCP text responses and shell command
+receipts are unpacked for inspection, including output, status, exit code and
+continuation offsets. Original payloads remain available under **Raw payload**;
+incomplete or unrecognized payloads remain inspectable as text.
+
+**Expand all tools** and **Collapse all tools** apply to the loaded transcript and
+save the default for subsequent tool entries and visits in this browser's local
+storage. Individual panels can be opened or closed independently. Raw payloads
+remain a separate disclosure. If local storage is unavailable, the controls still
+work for the current view.
+
+Readable formatting cannot recover omitted content. The native-history request
+retains only the latest 100 messages per turn, and specific-message reads use the
+same history bound. This provider history bound is separate from the 16 MiB display
+limit and does not currently set `content_truncated`. Thought parts are excluded.
+Shell output may require subsequent `br_sandbox_read_command` pages; file reads
+may require offsets or encounter the per-line limit described above. Only results
+actually returned by tools and retained by the provider can appear in the feed.

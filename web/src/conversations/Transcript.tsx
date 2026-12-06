@@ -2,46 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Check, Copy, Terminal, UserRound } from 'lucide-react';
+import { UserRound } from 'lucide-react';
+import { CopyText } from './CopyText';
+import { ToolActivity } from './ToolActivity';
 import type { ConversationEntry, ConversationMessage } from '../api/client';
 import { relativeTime, roleNames, Status } from '../components/ui';
 
-function CopyText({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  return (
-    <button
-      className="icon-button copy-button"
-      aria-label={copied ? 'Copied' : 'Copy message'}
-      onClick={() => {
-        void navigator.clipboard
-          ?.writeText(text)
-          .then(() => {
-            setCopied(true);
-            timer.current = setTimeout(() => setCopied(false), 1800);
-          })
-          .catch(() => {});
-      }}
-    >
-      {copied ? <Check size={14} /> : <Copy size={14} />}
-    </button>
-  );
+const toolExpansionStorageKey = 'briquettes:tools-expanded';
+
+function savedToolExpansion(): boolean {
+  try {
+    return localStorage.getItem(toolExpansionStorageKey) === 'true';
+  } catch {
+    return false;
+  }
 }
+
 function Entry({ entry, role }: { entry: ConversationEntry; role: string }) {
   const user = entry.role === 'user';
   const sender = user ? (role === 'foreman' ? 'You' : 'Foreman') : (roleNames[role] ?? role);
-  if (entry.kind === 'tool')
-    return (
-      <details className="tool-entry">
-        <summary>
-          <Terminal size={15} aria-hidden="true" />
-          Tool Activity{entry.tool_name ? ` - ${entry.tool_name}` : ''}
-          <span>Inspect</span>
-        </summary>
-        <pre>{entry.text}</pre>
-      </details>
-    );
   return (
     <article
       className={`transcript-entry ${user ? 'entry-user' : 'entry-agent'}`}
@@ -104,6 +83,17 @@ export function Transcript({
   const initial = useRef(true);
   const focused = useRef('');
   const [unread, setUnread] = useState(false);
+  const [toolsExpanded, setToolsExpanded] = useState(savedToolExpansion);
+  const [toolOverrides, setToolOverrides] = useState<Record<string, boolean>>({});
+  const setAllTools = (expanded: boolean) => {
+    setToolsExpanded(expanded);
+    setToolOverrides({});
+    try {
+      localStorage.setItem(toolExpansionStorageKey, String(expanded));
+    } catch {
+      // Keep the controls usable when browser storage is unavailable.
+    }
+  };
   const fingerprint = messages
     .map((t) => `${t.id}:${t.status}:${t.entries.map((e) => `${e.id}:${e.text}`).join(',')}`)
     .join('|');
@@ -142,6 +132,16 @@ export function Transcript({
   );
   return (
     <div className="transcript-shell">
+      {messages.some((message) => message.entries.some((entry) => entry.kind === 'tool')) && (
+        <div className="transcript-tools" role="group" aria-label="Tool display">
+          <button className="text-button" onClick={() => setAllTools(true)}>
+            Expand all tools
+          </button>
+          <button className="text-button" onClick={() => setAllTools(false)}>
+            Collapse all tools
+          </button>
+        </div>
+      )}
       <div
         ref={region}
         className="transcript"
@@ -177,9 +177,21 @@ export function Transcript({
                 )}
               </p>
             )}
-            {message.entries.map((entry) => (
-              <Entry key={entry.id} entry={entry} role={role} />
-            ))}
+            {message.entries.map((entry) => {
+              const key = JSON.stringify([message.id, entry.id]);
+              return entry.kind === 'tool' ? (
+                <ToolActivity
+                  key={entry.id}
+                  entry={entry}
+                  open={toolOverrides[key] ?? toolsExpanded}
+                  onOpenChange={(open) =>
+                    setToolOverrides((previous) => ({ ...previous, [key]: open }))
+                  }
+                />
+              ) : (
+                <Entry key={entry.id} entry={entry} role={role} />
+              );
+            })}
             <div className="turn-state">
               <span className="turn-line" />
               <Status value={message.status} />
