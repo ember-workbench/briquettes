@@ -158,6 +158,13 @@ eventually consistent; get by ID is the immediate read-after-create path. REST
 reads return 200, invalid detail IDs 400, missing/expired items 404, and
 unavailable coordination 503. REST creation and callbacks are absent.
 
+`GET /api/github/installations/{installationId}` is an optional read-only App
+connection proof. A positive numeric installation ID returns `id`, `account`,
+and `repository_selection` (`all` or `selected`) from GitHub. Invalid IDs return
+400, installations not found for the App return 404, and missing configuration
+or upstream failures return 503. It lists no repositories and changes no work-item
+configuration. App credentials and GitHub response bodies are never returned.
+
 Message/answer and REST HTTP body limits are 1 MiB. MCP request envelopes are
 bounded to 2 MiB. Tool arguments are also bounded to 2 MiB. Titles and completion summaries
 are bounded to 16 KiB; descriptions to 1 MiB; response handles to 1 KiB.

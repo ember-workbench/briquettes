@@ -73,6 +73,12 @@ go run ./cmd/api
 | `TEMPORAL_NAMESPACE` | Work-item workflow namespace | `briquettes` |
 | `BRIQUETTES_CONFIG` | Repository and expert bindings | `config/briquettes.yaml` |
 | `BRIQUETTES_LISTEN_ADDRESS` | HTTP listener | `:8000` |
+| `GITHUB_APP_ID` | Optional numeric GitHub App ID; requires key file setting | Unset |
+| `GITHUB_APP_PRIVATE_KEY_FILE` | Path to the App's PEM RSA private key; requires App ID | Unset |
+
+GitHub App configuration is optional and separate from Git/MCP credentials. Set
+both App variables together; mount the PEM key from a Secret and restart Briquettes
+after key rotation.
 
 With an installed Temporal CLI, use `temporal server start-dev --namespace
 briquettes`. Alternatively, `docker compose up --build` runs the

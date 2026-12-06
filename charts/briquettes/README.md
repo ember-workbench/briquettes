@@ -34,6 +34,9 @@ Do not put credentials in values. The sandbox sends a GitHub-scoped placeholder
 header for clone, fetch, and push; the egress gateway replaces it with the Secret
 value. The real credential stays outside the sandbox. Each work item still clones
 its configured branch when its sandbox starts.
+Optional GitHub App configuration uses `briquettes.env`, `briquettes.volumes`, and
+`briquettes.volumeMounts` to supply the App ID and mount its PEM key from an existing
+Secret. Mount the App key only into Briquettes; Git/MCP use their own credentials.
 Spec and implement receive GitHub PR creation/update and read tools. Foreman
 receives read tools and PR updates for marking work ready; review has no GitHub
 MCP tools or GitHub egress binding. Repository edits and review use the shared

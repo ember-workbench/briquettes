@@ -18,13 +18,6 @@ type WorkCanceler interface {
 	CancelWorkItem(context.Context, string) error
 }
 
-// Options supplies the operator workspace's separately owned dependencies.
-type Options struct {
-	Conversations *conversations.Service
-	Canceler      WorkCanceler
-	UI            http.Handler
-}
-
 type operatorError struct {
 	status int
 	body   briquettesapi.Error

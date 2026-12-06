@@ -63,6 +63,24 @@ func (e ConversationMessageStatus) Valid() bool {
 	}
 }
 
+// Defines values for GitHubInstallationRepositorySelection.
+const (
+	All      GitHubInstallationRepositorySelection = "all"
+	Selected GitHubInstallationRepositorySelection = "selected"
+)
+
+// Valid indicates whether the value is a known member of the GitHubInstallationRepositorySelection enum.
+func (e GitHubInstallationRepositorySelection) Valid() bool {
+	switch e {
+	case All:
+		return true
+	case Selected:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SandboxStatus.
 const (
 	SandboxStatusDeleted   SandboxStatus = "deleted"
@@ -236,6 +254,16 @@ type Foreman struct {
 	ActorID   string `json:"actor_id"`
 	SessionID string `json:"session_id"`
 }
+
+// GitHubInstallation defines model for GitHubInstallation.
+type GitHubInstallation struct {
+	Account             string                                `json:"account"`
+	ID                  int64                                 `json:"id"`
+	RepositorySelection GitHubInstallationRepositorySelection `json:"repository_selection"`
+}
+
+// GitHubInstallationRepositorySelection defines model for GitHubInstallation.RepositorySelection.
+type GitHubInstallationRepositorySelection string
 
 // QuestionAnswer defines model for QuestionAnswer.
 type QuestionAnswer struct {
@@ -478,6 +506,11 @@ type ClientInterface interface {
 	// Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
 	ObserveConversationMessage(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetGitHubInstallation performs a GET /api/github/installations/{installationId} (the `GetGitHubInstallation` operationId) request.
+	//
+	// Prove the optional GitHub App connection by reading one installation's identity and repository selection mode. Does not change repository configuration or Git/PR credentials.
+	GetGitHubInstallation(ctx context.Context, installationID int64, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	FindWorkItems(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -602,6 +635,21 @@ func (c *Client) GetConversationMessage(ctx context.Context, id ConversationID, 
 // Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
 func (c *Client) ObserveConversationMessage(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewObserveConversationMessageRequest(c.Server, id, messageID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetGitHubInstallation performs a GET /api/github/installations/{installationId} (the `GetGitHubInstallation` operationId) request.
+//
+// Prove the optional GitHub App connection by reading one installation's identity and repository selection mode. Does not change repository configuration or Git/PR credentials.
+func (c *Client) GetGitHubInstallation(ctx context.Context, installationID int64, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetGitHubInstallationRequest(c.Server, installationID)
 	if err != nil {
 		return nil, err
 	}
@@ -1056,6 +1104,40 @@ func NewObserveConversationMessageRequest(server string, id ConversationID, mess
 	return req, nil
 }
 
+// NewGetGitHubInstallationRequest constructs an http.Request for the GetGitHubInstallation method
+func NewGetGitHubInstallationRequest(server string, installationID int64) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "installationId", installationID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/github/installations/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewFindWorkItemsRequest constructs an http.Request for the FindWorkItems method
 func NewFindWorkItemsRequest(server string) (*http.Request, error) {
 	var err error
@@ -1296,6 +1378,13 @@ type ClientWithResponsesInterface interface {
 	//
 	// Returns a wrapper object for the known response body format(s).
 	ObserveConversationMessageWithResponse(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*ObserveConversationMessageResponse, error)
+
+	// GetGitHubInstallationWithResponse performs a GET /api/github/installations/{installationId} (the `GetGitHubInstallation` operationId) request.
+	//
+	// Prove the optional GitHub App connection by reading one installation's identity and repository selection mode. Does not change repository configuration or Git/PR credentials.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetGitHubInstallationWithResponse(ctx context.Context, installationID int64, reqEditors ...RequestEditorFn) (*GetGitHubInstallationResponse, error)
 
 	// FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	//
@@ -1674,6 +1763,68 @@ func (r ObserveConversationMessageResponse) ContentType() string {
 	return ""
 }
 
+type GetGitHubInstallationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *GitHubInstallation
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Error
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetGitHubInstallationResponse) GetJSON200() *GitHubInstallation {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetGitHubInstallationResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetGitHubInstallationResponse) GetJSON404() *Error {
+	return r.JSON404
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetGitHubInstallationResponse) GetJSON503() *Error {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetGitHubInstallationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetGitHubInstallationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetGitHubInstallationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetGitHubInstallationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type FindWorkItemsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -2001,6 +2152,19 @@ func (c *ClientWithResponses) ObserveConversationMessageWithResponse(ctx context
 	return ParseObserveConversationMessageResponse(rsp)
 }
 
+// GetGitHubInstallationWithResponse performs a GET /api/github/installations/{installationId} (the `GetGitHubInstallation` operationId) request.
+//
+// Prove the optional GitHub App connection by reading one installation's identity and repository selection mode. Does not change repository configuration or Git/PR credentials.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetGitHubInstallationWithResponse(ctx context.Context, installationID int64, reqEditors ...RequestEditorFn) (*GetGitHubInstallationResponse, error) {
+	rsp, err := c.GetGitHubInstallation(ctx, installationID, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetGitHubInstallationResponse(rsp)
+}
+
 // FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -2317,6 +2481,53 @@ func ParseObserveConversationMessageResponse(rsp *http.Response) (*ObserveConver
 	return response, nil
 }
 
+// ParseGetGitHubInstallationResponse parses an HTTP response from a GetGitHubInstallationWithResponse call
+func ParseGetGitHubInstallationResponse(rsp *http.Response) (*GetGitHubInstallationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetGitHubInstallationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest GitHubInstallation
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseFindWorkItemsResponse parses an HTTP response from a FindWorkItemsWithResponse call
 func ParseFindWorkItemsResponse(rsp *http.Response) (*FindWorkItemsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -2509,6 +2720,9 @@ type ServerInterface interface {
 
 	// (GET /api/conversations/{id}/messages/{messageId}/events)
 	ObserveConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, messageID string, params ObserveConversationMessageParams)
+
+	// (GET /api/github/installations/{installationId})
+	GetGitHubInstallation(w http.ResponseWriter, r *http.Request, installationID int64)
 
 	// (GET /api/work-items)
 	FindWorkItems(w http.ResponseWriter, r *http.Request)
@@ -2778,6 +2992,32 @@ func (siw *ServerInterfaceWrapper) ObserveConversationMessage(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
+// GetGitHubInstallation operation middleware
+func (siw *ServerInterfaceWrapper) GetGitHubInstallation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "installationId" -------------
+	var installationID int64
+
+	err = runtime.BindStyledParameterWithOptions("simple", "installationId", r.PathValue("installationId"), &installationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "installationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetGitHubInstallation(w, r, installationID)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // FindWorkItems operation middleware
 func (siw *ServerInterfaceWrapper) FindWorkItems(w http.ResponseWriter, r *http.Request) {
 
@@ -2999,6 +3239,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github/installations/{installationId}", wrapper.GetGitHubInstallation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations", wrapper.ListConversations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/conversations", wrapper.CreateConversation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}", wrapper.GetConversation)
@@ -3411,6 +3652,70 @@ func (response ObserveConversationMessage503JSONResponse) VisitObserveConversati
 	return err
 }
 
+type GetGitHubInstallationRequestObject struct {
+	InstallationID int64 `json:"installationId"`
+}
+
+type GetGitHubInstallationResponseObject interface {
+	VisitGetGitHubInstallationResponse(w http.ResponseWriter) error
+}
+
+type GetGitHubInstallation200JSONResponse GitHubInstallation
+
+func (response GetGitHubInstallation200JSONResponse) VisitGetGitHubInstallationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGitHubInstallation400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetGitHubInstallation400JSONResponse) VisitGetGitHubInstallationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGitHubInstallation404JSONResponse Error
+
+func (response GetGitHubInstallation404JSONResponse) VisitGetGitHubInstallationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGitHubInstallation503JSONResponse Error
+
+func (response GetGitHubInstallation503JSONResponse) VisitGetGitHubInstallationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type FindWorkItemsRequestObject struct {
 }
 
@@ -3657,6 +3962,9 @@ type StrictServerInterface interface {
 	// (GET /api/conversations/{id}/messages/{messageId}/events)
 	ObserveConversationMessage(ctx context.Context, request ObserveConversationMessageRequestObject) (ObserveConversationMessageResponseObject, error)
 
+	// (GET /api/github/installations/{installationId})
+	GetGitHubInstallation(ctx context.Context, request GetGitHubInstallationRequestObject) (GetGitHubInstallationResponseObject, error)
+
 	// (GET /api/work-items)
 	FindWorkItems(ctx context.Context, request FindWorkItemsRequestObject) (FindWorkItemsResponseObject, error)
 
@@ -3883,6 +4191,32 @@ func (sh *strictHandler) ObserveConversationMessage(w http.ResponseWriter, r *ht
 	}
 }
 
+// GetGitHubInstallation operation middleware
+func (sh *strictHandler) GetGitHubInstallation(w http.ResponseWriter, r *http.Request, installationID int64) {
+	var request GetGitHubInstallationRequestObject
+
+	request.InstallationID = installationID
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetGitHubInstallation(ctx, request.(GetGitHubInstallationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetGitHubInstallation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetGitHubInstallationResponseObject); ok {
+		if err := validResponse.VisitGetGitHubInstallationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // FindWorkItems operation middleware
 func (sh *strictHandler) FindWorkItems(w http.ResponseWriter, r *http.Request) {
 	var request FindWorkItemsRequestObject
@@ -3998,51 +4332,55 @@ func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"7Ft7bxu5Ef8qg+0BBYq15MSOmzh/+ZzkzsU1SeNcC/TgCtRyJPHCJTck17bO0HcvhtynREmWz0ouRf/b",
+	"1fIxr9/McIa6SzKdF1qhcjY5vUsKZliODo1/O9fqGo1lTmh18Yp+ESo5TQrmZkmaKJZjcpoInqSJwc+l",
+	"MMiTU2dKTBObzTBnNCNntz+hmrpZcvrk6fM0yYVq3lNayqGhRf/zCzv47ezg34cHL67ax9HB1V++S9LE",
+	"zQvayzoj1DRZLNLkPZviR/0JVUPW5xLNvKWrYFMcOT+iSw9HmxlREEvJaXLmINfWwfHhixP4+eObg+cw",
+	"nju0gyTtUk6fY0T8S5tPFw7zH4Vyq4u/8w9Mgr5RQk3hRptPB8JhDhevYKINcGEwc8Cs1ZnwUoZrJgX3",
+	"j0RCjC9aZUSrjATvcbYfSS9IubbQyqK3ie8Z/4CfS7Se4Uwrh4F3VhRSZJ704a9We720xH1ncJKcJn8a",
+	"tvY2DF/t8LUx2oSt+gK8UF4c0FkaTNh8kCzS5K12b3Sp+P4pIUWDV502NQmgtIMJ7e+J+VmxayYkG0vc",
+	"Pz3nWhsuVBBJ2e488GZZTafVz5wzYlyGaXcJ41wEo3xvdIHGCdLqhEmLaVJ0frpLWOa0IRs7vVs2irT6",
+	"GCwy8llYW6KJfrJordBq3cK2HP+KmYt8W3S9zC9dCtKW1qvGgHVYZ5Em5zovJNYS6DOZMSnRbFNDV4ie",
+	"xjxnZr6dxnpgWu8TJ691shECDTKHfMS8SCba5PSUcObwwAnP/Kr046Jdqy2jZfxDWfCdN++5p60S8i6s",
+	"UqInY5uEzrWUmMVlRbv2HzYptSf3RbMtM4bN6V3hrRt1gkhUcjgxaGebhy2z7InbxucrdExIj0Mp302S",
+	"01924uZuFcziGkdCZQEMXX2PtZbIVAVrGpajtWyKD5Pl38PkmEj3te6+VNXQu6qtqyV9vVYueIS9wfeT",
+	"UHw3+Dq8dfEPWsvGefcDy0etJQiOygk390kKDQZUzgi0KTgj8hw56AnY0hiKfj61mQmHtmAZDuBdLpxD",
+	"Djcz7MWml0AEgcGcCWXBzRCEsgVmjr5CweZSMz5I0i1aCQknMV0JpeJ0G6QuVFG6XYOgsjfb48M/SrS0",
+	"4FkYTTpUI4OFnI+c3ltqFqSC1lWedk+b1FbUt5O3Wo0lU5+CTvUEWJVJPzk8fv7sr5uS6WrEMoGbld5h",
+	"9Z7qrv3FKiZDZjZCn1zF8FGPcKZUGeE37i2zzm7r8pmHOIAKbA/yksEPRXzkGvoEgWJUKlsWhTZrWf1c",
+	"Wfh9kVAfEShbcsyVngdUZR7SonFwEUlIF4iUmpJG52nCSjfrvtehyz8zlaH0jxMmwoNBMgP/WHq/IiYC",
+	"uynhJn+yrMuG7lYdMYN7XdvQsonxuEvOW6PcTJRfoR0f3fuWduwcxh4hte17lD7kvzfic4nOoT3QNwo5",
+	"1OdCmDHFJYZoMRMW0FPWHtV2AveGVDlwfBlOEKscV8vcHzh9CUZAs/GwssREZ2zakhJj442mGBhhYOOR",
+	"axdamoV602K0/CDcj+X4QlnHpFxzBmFZpksVTyUE7/k1odzJcatvoRxOQ0Q0WGgrnDbzkcVOCl87BSal",
+	"p1YGDN8PtTVla5aPMbwUqx+SDqw5bGwMZz7aXYShTyKZMbutPh493TK0dsVRjO5Uz9ol/nZ3TRs5bBLw",
+	"Wse0xr7rHfpC7U/NZlpkS5FxZaEV2ZbSiUKuOfKsSZKX2Pej0mb/zqIxEfQpiBluy2xs/ofGmFdFMGYW",
+	"R2PDVDbb7ZRfGrmdz+ooTmPT3lYxMi+Z4mN9u0pjk1ltK6GmCd4WwqDdKT9azSgKgwUzIY8Izz4N4CjR",
+	"hV/9o/8xELfVv1SbxPiuq76PFHNDLhOc76gKHBjB9qvS+IMSbcicNtCdCMKnrC8hI8MuC8jZHKwTUsIY",
+	"waJzUqhpJxT38thugWxzptmMXC5J3kV1i8bZ9T72PtG5jvaLiCImbSDdtFAdb9dnwaYHuE1rdaBJltgi",
+	"YNOkGihR29UFqnXZ7VXM+tdWH9PECSfxnlW3ylZbKdbT+4rtCaebFVfK3QSQxyvW1Stu965rqmsLf9aZ",
+	"6EjInKJyIoNLPXE3zCC8YVnFbCXOTuabpAkdE8LMJ4PDwSFRRCpkhUhOk6PB4eAo8aftmWdqyAox7B4u",
+	"/K9T9O4uIJlKEzw5TX4S1p33Rqa9ftyaCmA7ZNj2xBZXS22bp4eHj9aVWFOPjbQp3imEMdWIqBwkFNc3",
+	"VCqgyo9kDq2DyvagJ6EUhMpk6QtLbqYtwo1wM106uKnbMNa3XI4PD9fR2jA/7DSsFmny7PBo+5RuK8dz",
+	"VWgbUdi5P9t3pdFm/t9rPt9J4DtkofHKXZ36PTk5en7czf1gjCTmULqrgkC3HEPjv05xadMx0DMZx3G/",
+	"2bxYsfQne7H0mH2/iZgvVCWfl4CfSyabbuHFKwtMcSDGLBjM9DUajwXLcoTqnPYl7XqRRtzT8E7wxVof",
+	"9QO6JXvfzUP1GuaLdOv4pRsIi/SP6AOrXk3EPi4zXSDvmwfZACP9o3Idp9gUxaDuOviRbobCNJUWO4DX",
+	"LJvVQyo/SUOb6uthvbQzTAVa6ur9AD7OdDmdOahEAMKCDrs+1O6OD4+3T2n69I9uqMNuS6n20ksdjRkC",
+	"qkxTDPrb5bu3MNZ8TpxLkQuSt9NwcvTs5MWLp5W/FIpjgYqjcnJOuuEYpk8ESh7meWEKCwUaeoOc3Yq8",
+	"zA+s+A1DTRyvUfnABVbcHtDKYXu0GSvQQiFLCyfPnh2dVNtS+WxiGLlor3rtZmjCnnYAzWWS6uzth7Rt",
+	"F7Azyl3InXj+xiWfoi+99QF8iYrHquRfGshXD4+U94Vl6PfcK2I83QsBTcdy1TGcZRkWZHykdLzFzJ8G",
+	"U3+lpDkJDOAtUoxgpdM5c4Iy9jkYdGYOpcrQOCYUWFTcfuvwHd5VTxe94NMX2gdkHLRCsMGt1l6QkEAY",
+	"bOvRwlIGvwrkniMu2LS6QbMKk6U497VQkkZv3DWi+goX775UTN2AnXOmtCIwNAZgHXPBDK6FFVQjWTaF",
+	"/yV8DCmyOLsWJpXoQIoJZvNMIuUWzYABvPbTwYophZNsRZrZjKkp2pdg8MAQ5HqoqbHltM9hVSYkDuCV",
+	"sJlWCjMH1unCgh5bNNdhilZyPoBLZ5DlvjkkDAKbOB/drhFyoUpX5TtUthpjWFr5VsAAfJMNAtdQGXyH",
+	"7iqVJs/IuF3F8jtPCv4fzw/DMyUzweQOrFdhH9CR+6JLOfDl61p3xC+v7CsFVDyl65Rh1QNflx3Auf8K",
+	"nDkGM2ZrqxzRNVDFgS58vKSptSHYxgxF5cu/AaRPhZuV46HotN0I8J3XTXHwvdHXIdXTdVIY2nhwVhRQ",
+	"AYeANw6YoISSwmZ3/T/b9pYP89Ksi3zQ9M8g15ywrdGGxCSopjM002oipqWpcG6IjuH7D3QE9oszaaOx",
+	"NdJ1XIFi7Kp5T0Ab0bLSkcyFogS92+pqupN7jWoRXqNXndvvnftX6LIZZYlG57WOS0v6JE3TBQkamD2G",
+	"4e/7JneHvebedHtj4KwoBh1Q7ZeYJZSIyrorW0ZeGTIJO9Ol5L2s3OOuvYTeYrq53b++wvtGKF6HEJvs",
+	"0eYiBfiYHCQFTzpEIO+WVuGflEUJSRYobHDepT97ZFpZYYm+we91ga24tlacam7u5yO2RNGNPe+rL6CT",
+	"aEpbGoPKhT8XVArJpLaVXsKfRnyW+02EtyXdDkM/q1uiWSqk++/r1fyQ2sLvON/3q+2rHbs1DduHt5Sj",
+	"Z5xmC2i2GIA/Avcw27EN7069GzN5CAlAqYLgaOJtYTob++TAAN2i+yZtqxKOHd5VTxd80a6y3uY+YIbi",
+	"Gj9UI/fvW+K5f0P07/Vaj9l1Cts/oPNyHLso7MSk/fNWpg0PEZZJyk3nIIxBiddMuT+2/S0W/x0A",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

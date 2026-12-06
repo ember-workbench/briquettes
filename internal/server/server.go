@@ -56,6 +56,15 @@ type Service interface {
 	GetWorkItem(context.Context, string) (workitems.WorkItem, error)
 }
 
+// Options supplies the HTTP server's separately owned application services and UI.
+// Callers retain ownership of these dependencies and their lifetimes.
+type Options struct {
+	Conversations *conversations.Service
+	Canceler      WorkCanceler
+	UI            http.Handler
+	GitHub        GitHubReader
+}
+
 type handlers struct {
 	service Service
 	options Options

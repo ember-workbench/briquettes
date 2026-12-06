@@ -57,6 +57,10 @@ func main() {
 }
 
 func run(ctx context.Context) error {
+	github, err := githubConnection()
+	if err != nil {
+		return err
+	}
 	file, err := os.Open(setting(envConfig, defaultConfigPath))
 	if err != nil {
 		return err
@@ -88,7 +92,19 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer w.Stop()
-	handler, err := server.New(service, mcpserver.New(service, &sandboxes.Service{Runtime: remote, Resolver: service}), server.Options{Conversations: &conversations.Service{Provider: &kagent.ConversationProvider{Client: remote, Foreman: cfg.Foreman}, Items: service}, Canceler: service, UI: webui.New(os.DirFS(webui.DefaultDirectory))})
+	handler, err := server.New(
+		service,
+		mcpserver.New(service, &sandboxes.Service{Runtime: remote, Resolver: service}),
+		server.Options{
+			Conversations: &conversations.Service{
+				Provider: &kagent.ConversationProvider{Client: remote, Foreman: cfg.Foreman},
+				Items:    service,
+			},
+			Canceler: service,
+			UI:       webui.New(os.DirFS(webui.DefaultDirectory)),
+			GitHub:   github,
+		},
+	)
 	if err != nil {
 		return err
 	}
