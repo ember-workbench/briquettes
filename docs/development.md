@@ -175,8 +175,12 @@ npm --prefix web run build
 `generate` derives frontend transport types from the same OpenAPI contract as the
 Go generator. Commit both generated outputs with contract edits; CI checks their
 reproducibility. Frontend tests substitute network I/O and cover expert navigation,
-read-only expert transcripts, draft retention after uncertain sends, stream
-reconciliation/reconnection, work-lane navigation, cancellation confirmation, and
+read-only expert transcripts, immediate ordinary sends, inline rejection and
+uncertain-delivery recovery, first-message creation/navigation, identity
+reconciliation across omitted transcript content, newer-draft ownership across
+creation and leaving/reopening a conversation, consumed edit recovery across
+composer remounts, destination-draft conflicts, stream reconciliation/reconnection,
+work-lane navigation, cancellation confirmation, and
 structural accessibility through axe. Automated DOM checks do not establish visual
 contrast, screen-reader behavior, or real mobile-browser layout.
 

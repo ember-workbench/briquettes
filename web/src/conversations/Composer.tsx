@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CornerDownLeft, LoaderCircle, Send } from 'lucide-react';
 const DRAFT_PREFIX = 'briquettes:draft:';
-const DELIVERY_ERROR =
-  'Delivery could not be confirmed. Check the conversation before sending again. Your draft is saved.';
 function readDraft(id: string) {
   try {
     return localStorage.getItem(DRAFT_PREFIX + id) ?? '';
@@ -10,65 +8,88 @@ function readDraft(id: string) {
     return '';
   }
 }
+/** Preserve destination conflicts and clear only the source copy being transferred. */
+export function transferDraft(sourceId: string, destinationId: string, text: string) {
+  try {
+    const destination = localStorage.getItem(DRAFT_PREFIX + destinationId);
+    if (destination && destination !== text) return destination;
+    localStorage.setItem(DRAFT_PREFIX + destinationId, text);
+    if (localStorage.getItem(DRAFT_PREFIX + sourceId) === text) {
+      localStorage.removeItem(DRAFT_PREFIX + sourceId);
+    }
+  } catch {
+    // Navigation can still carry the draft when browser storage is unavailable.
+  }
+  return text;
+}
 export function Composer({
   conversationId,
   onSend,
   disabled,
   autoFocus = false,
+  recovery,
   initialDraft = '',
-  deliveryUnconfirmed = false,
+  onDraftChange,
+  onRecoveryApplied,
 }: {
   conversationId: string;
   onSend: (text: string) => Promise<void>;
   disabled: boolean;
   autoFocus?: boolean;
+  recovery?: { requestID: string; text: string };
   initialDraft?: string;
-  deliveryUnconfirmed?: boolean;
+  onDraftChange?: (text: string) => void;
+  onRecoveryApplied?: () => void;
 }) {
   const [text, setText] = useState(() => readDraft(conversationId) || initialDraft);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState(deliveryUnconfirmed ? DELIVERY_ERROR : '');
+  const [notice, setNotice] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
+  const lock = useRef(false);
   useEffect(() => {
-    setText(readDraft(conversationId) || initialDraft);
-    setError(deliveryUnconfirmed ? DELIVERY_ERROR : '');
     if (autoFocus) input.current?.focus({ preventScroll: true });
-    if (initialDraft) {
-      try {
-        localStorage.setItem(DRAFT_PREFIX + conversationId, initialDraft);
-      } catch {
-        /* The navigation state retains the draft when storage is blocked. */
-      }
-    }
-  }, [conversationId, initialDraft, deliveryUnconfirmed, autoFocus]);
+  }, [autoFocus]);
   const update = (value: string) => {
     setText(value);
+    onDraftChange?.(value);
     try {
       localStorage.setItem(DRAFT_PREFIX + conversationId, value);
     } catch {
       /* A draft still lives in React state if browser storage is unavailable. */
     }
   };
-  const submit = async () => {
-    if (!text.trim() || sending || disabled) return;
-    setSending(true);
-    setError('');
-    try {
-      await onSend(text);
-      update('');
+  useEffect(() => {
+    if (!recovery) return;
+    if (text) {
+      setNotice('A newer draft is already open. Copy the message above to keep both drafts.');
       input.current?.focus({ preventScroll: true });
-    } catch {
-      setError(DELIVERY_ERROR);
+      return;
+    }
+    update(recovery.text);
+    onRecoveryApplied?.();
+    setNotice('');
+    input.current?.focus({ preventScroll: true });
+  }, [recovery]);
+  const submit = async () => {
+    if (!text.trim() || lock.current || disabled) return;
+    lock.current = true;
+    setSending(true);
+    setNotice('');
+    const submitted = text;
+    update('');
+    try {
+      await onSend(submitted);
     } finally {
+      lock.current = false;
       setSending(false);
     }
   };
   return (
     <div className="composer-wrap">
-      {error && (
-        <div className="composer-error" role="alert">
-          {error}
-        </div>
+      {notice && (
+        <p className="composer-error" role="status">
+          {notice}
+        </p>
       )}
       <form
         className={`composer ${sending ? 'is-sending' : ''}`}
@@ -87,7 +108,6 @@ export function Composer({
           onChange={(e) => update(e.target.value)}
           placeholder="Talk to your foreman…"
           rows={3}
-          readOnly={sending}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -110,7 +130,11 @@ export function Composer({
             aria-label="Send message"
             disabled={disabled || sending || !text.trim()}
           >
-            {sending ? <LoaderCircle size={17} className="spin" /> : <Send size={17} />}
+            {sending ? (
+              <LoaderCircle size={17} className="spin" aria-hidden="true" />
+            ) : (
+              <Send size={17} aria-hidden="true" />
+            )}
           </button>
         </div>
       </form>

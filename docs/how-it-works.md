@@ -287,6 +287,14 @@ instructions own observation and command cleanup before handoff. Work-item closu
 now deletes the whole environment; it adds no separate command drain, handoff lock
 or command completion notifications.
 
+Ordinary chat sends insert a local user entry before awaiting session creation or
+provider acceptance. An application-level delivery provider retains these entries
+across route changes independently of refreshed transcript queries. The submitted
+request ID reconciles with canonical user-entry identity; the returned task ID
+tracks the encompassing execution. Inline delivery status is separate from task
+execution status. See [operator workspace recovery](operations/storage-and-recovery.md#operator-workspace-recovery)
+for rejection, uncertainty, and browser-storage limits.
+
 Operator messages map one-to-one to native tasks inside the adapter; the public
 API stays conversation/message based. Briquettes resolves plain replies and typed
 question answers to the pending native execution. Lightweight conversation-role

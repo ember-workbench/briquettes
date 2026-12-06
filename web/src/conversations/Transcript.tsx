@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { UserRound } from 'lucide-react';
 import { CopyText } from './CopyText';
+import { deliveryLabels, type Delivery } from './Delivery';
 import { ToolActivity } from './ToolActivity';
 import type { ConversationEntry, ConversationMessage } from '../api/client';
 import { relativeTime, roleNames, Status } from '../components/ui';
@@ -18,7 +19,28 @@ function savedToolExpansion(): boolean {
   }
 }
 
-function Entry({ entry, role }: { entry: ConversationEntry; role: string }) {
+type DeliveryActions = {
+  deliveries?: Delivery[];
+  onEdit?: (delivery: Delivery) => void;
+  onRetry?: (delivery: Delivery) => void;
+  onCheck?: () => void;
+  deliveryBlocked?: boolean;
+  checking?: boolean;
+};
+function Entry({
+  entry,
+  role,
+  delivery,
+  onEdit,
+  onRetry,
+  onCheck,
+  deliveryBlocked,
+  checking,
+}: {
+  entry: ConversationEntry;
+  role: string;
+  delivery?: Delivery;
+} & DeliveryActions) {
   const user = entry.role === 'user';
   const sender = user ? (role === 'foreman' ? 'You' : 'Foreman') : (roleNames[role] ?? role);
   return (
@@ -65,6 +87,36 @@ function Entry({ entry, role }: { entry: ConversationEntry; role: string }) {
             {entry.text}
           </ReactMarkdown>
         </div>
+        {delivery && (
+          <div className="delivery-state">
+            <p role="status" aria-live="polite" aria-atomic="true">
+              <strong>{deliveryLabels[delivery.state]}</strong>
+              {delivery.state === 'sent'
+                ? ' · Accepted by the provider; work may still be running.'
+                : ''}
+              {delivery.explanation ? ` · ${delivery.explanation}` : ''}
+            </p>
+            {delivery.state === 'not-sent' && (
+              <div className="delivery-actions">
+                <button className="text-button" onClick={() => onEdit?.(delivery)}>
+                  Edit message
+                </button>
+                <button
+                  className="text-button"
+                  disabled={deliveryBlocked}
+                  onClick={() => onRetry?.(delivery)}
+                >
+                  Retry send
+                </button>
+              </div>
+            )}
+            {delivery.state === 'unconfirmed' && (
+              <button className="text-button" disabled={checking} onClick={onCheck}>
+                {checking ? 'Checking…' : 'Check again'}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </article>
   );
@@ -73,11 +125,13 @@ export function Transcript({
   messages,
   role,
   focusTask = '',
+  deliveries = [],
+  ...actions
 }: {
   messages: ConversationMessage[];
   role: string;
   focusTask?: string;
-}) {
+} & DeliveryActions) {
   const region = useRef<HTMLDivElement>(null);
   const nearEnd = useRef(true);
   const initial = useRef(true);
@@ -94,9 +148,10 @@ export function Transcript({
       // Keep the controls usable when browser storage is unavailable.
     }
   };
-  const fingerprint = messages
-    .map((t) => `${t.id}:${t.status}:${t.entries.map((e) => `${e.id}:${e.text}`).join(',')}`)
-    .join('|');
+  const fingerprint =
+    messages
+      .map((t) => `${t.id}:${t.status}:${t.entries.map((e) => `${e.id}:${e.text}`).join(',')}`)
+      .join('|') + deliveries.map((d) => `${d.requestID}:${d.state}`).join('|');
   const toEnd = () => {
     const el = region.current;
     if (el) {
@@ -189,13 +244,25 @@ export function Transcript({
                   }
                 />
               ) : (
-                <Entry key={entry.id} entry={entry} role={role} />
+                <Entry
+                  key={entry.id}
+                  entry={entry}
+                  role={role}
+                  delivery={
+                    entry.role === 'user'
+                      ? deliveries.find((d) => d.requestID === entry.id)
+                      : undefined
+                  }
+                  {...actions}
+                />
               );
             })}
-            <div className="turn-state">
-              <span className="turn-line" />
-              <Status value={message.status} />
-            </div>
+            {message.status !== 'unspecified' && (
+              <div className="turn-state">
+                <span className="turn-line" />
+                <Status value={message.status} />
+              </div>
+            )}
           </section>
         ))}
         <div className="sr-only" role="status">

@@ -4,20 +4,28 @@ import { describe, expect, it, vi } from 'vitest';
 import { Composer } from './Composer';
 
 describe('foreman composer', () => {
-  it('retains a draft after an uncertain send and clears only on acceptance', async () => {
+  it('clears immediately and preserves a newer draft while acceptance is pending', async () => {
+    localStorage.clear();
     const user = userEvent.setup();
-    const send = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('Connection lost'))
-      .mockResolvedValueOnce(undefined);
+    let accept!: () => void;
+    const send = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          accept = resolve;
+        }),
+    );
     render(<Composer conversationId="owner" onSend={send} disabled={false} />);
     const input = screen.getByRole('textbox', { name: 'Message the foreman' });
     await user.type(input, 'Investigate the failing build');
     await user.click(screen.getByRole('button', { name: 'Send message' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Check the conversation');
-    expect(input).toHaveValue('Investigate the failing build');
-    await user.click(screen.getByRole('button', { name: 'Send message' }));
-    await waitFor(() => expect(input).toHaveValue(''));
+    expect(input).toHaveValue('');
+    await user.type(input, 'A newer draft');
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    accept();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled());
+    expect(input).toHaveValue('A newer draft');
+    expect(localStorage.getItem('briquettes:draft:owner')).toBe('A newer draft');
+    expect(send).toHaveBeenCalledExactlyOnceWith('Investigate the failing build');
   });
   it('does not submit blank input or expose an expert message composer', () => {
     render(<Composer conversationId="expert" onSend={vi.fn()} disabled={true} />);

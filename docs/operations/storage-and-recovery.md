@@ -175,10 +175,48 @@ still applies independently. An expired work item can make its expert scope
 unavailable even when the provider retains the session.
 
 The browser stores composer drafts locally by conversation ID. Drafts remain on
-that browser/device; no draft synchronization is provided. An accepted send clears
-its draft. Failed or uncertain sends retain it and instruct the operator to check
-canonical history before another submission. Live reconnects re-read state and
-re-subscribe rather than repeating messages.
+that browser/device; no draft synchronization is provided. Ordinary Send clears
+the composer immediately and retains a separate local recovery copy in the
+transcript, including while the first conversation is being created. You can
+write a newer draft while awaiting acceptance; recovery never overwrites it.
+When first-session creation succeeds, that newer draft moves to the created
+conversation before navigation, and the matching source copy is cleared. A
+different destination draft is preserved; the untransferred source remains
+available in New conversation. Browser storage failures retain the existing
+best-effort navigation fallback.
+
+Edit message restores text only while that delivery is still definitely Not sent.
+Applying an edit consumes the recovery action; a later composer remount cannot
+restore that old text after a successful retry or after the operator clears it.
+Canonical acceptance also prevents a pending recovery action from restoring text.
+
+Delivery labels describe submission separately from agent execution:
+
+- **Sending…**: creation or submission is in flight. One ordinary send is allowed
+  at a time; agent-busy and incomplete-history restrictions still apply.
+- **Sent**: the provider accepted the message, or its exact request entry was
+  found in canonical history. Work may still be running.
+- **Not sent**: a definite rejection, with inline explanation, Edit message, and
+  Retry send. Editing/retrying keeps that request's identity. A creation failure
+  also shows Not sent because no message submission was attempted; Retry send
+  checks the same creation request before submitting.
+- **Delivery unconfirmed**: a transport, server, or malformed-response failure
+  leaves acceptance unknown. Check again reads current conversation history.
+  Neither it nor live reconnects automatically resend the message.
+
+Reconciliation uses the submitted request ID as the user-entry ID, separately
+from the returned encompassing task ID. Equal text never proves identity.
+Acknowledgments without text and refreshes that omit a task cannot erase the local
+copy. Missing provider entry IDs and bounded history can prevent exact
+reconciliation indefinitely: absence is not evidence of failure, and there is no
+request-ID lookup endpoint.
+
+Unreconciled recovery records use browser session storage on a best-effort basis.
+Reloaded in-flight records become unconfirmed, never automatic retries. If a
+reload interrupted first-session creation before its ID was saved, Check again
+opens the conversation list for inspection. Drafts and recovery are not guaranteed
+across reloads, storage denial/quota limits, or device changes. Structured question
+forms retain their existing submission behavior.
 
 `POST /api/work-items/{id}/cancel` durably updates the owning workflow with
 `cancellation_requested` before acknowledging. The workflow itself drives the

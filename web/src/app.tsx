@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Shell } from './components/Shell';
+import { DeliveryProvider } from './conversations/Delivery';
 const ConversationIndex = lazy(() =>
   import('./conversations/Workspace').then((m) => ({ default: m.ConversationIndex })),
 );
@@ -15,52 +16,54 @@ import { Loading } from './components/ui';
 const WorkDetail = lazy(() => import('./work/WorkDetail').then((m) => ({ default: m.WorkDetail })));
 export function App() {
   return (
-    <Routes>
-      <Route element={<Shell />}>
-        <Route index element={<Navigate to="/conversations" replace />} />
-        <Route
-          path="conversations"
-          element={
-            <Suspense fallback={<Loading />}>
-              <ConversationIndex />
-            </Suspense>
-          }
-        />
-        <Route
-          path="conversations/new"
-          element={
-            <Suspense fallback={<Loading />}>
-              <NewConversation />
-            </Suspense>
-          }
-        />
-        <Route
-          path="conversations/:id"
-          element={
-            <Suspense fallback={<Loading />}>
-              <ConversationPage />
-            </Suspense>
-          }
-        />
-        <Route path="work" element={<WorkPage />} />
-        <Route
-          path="work/:id"
-          element={
-            <Suspense fallback={<Loading />}>
-              <WorkDetail />
-            </Suspense>
-          }
-        />
-        <Route
-          path="*"
-          element={
-            <div className="empty">
-              <h1>Page not found</h1>
-              <a href="/conversations">Return to conversations</a>
-            </div>
-          }
-        />
-      </Route>
-    </Routes>
+    <DeliveryProvider>
+      <Routes>
+        <Route element={<Shell />}>
+          <Route index element={<Navigate to="/conversations" replace />} />
+          <Route
+            path="conversations"
+            element={
+              <Suspense fallback={<Loading />}>
+                <ConversationIndex />
+              </Suspense>
+            }
+          />
+          <Route
+            path="conversations/new"
+            element={
+              <Suspense fallback={<Loading />}>
+                <NewConversation />
+              </Suspense>
+            }
+          />
+          <Route
+            path="conversations/:id"
+            element={
+              <Suspense fallback={<Loading />}>
+                <ConversationPage />
+              </Suspense>
+            }
+          />
+          <Route path="work" element={<WorkPage />} />
+          <Route
+            path="work/:id"
+            element={
+              <Suspense fallback={<Loading />}>
+                <WorkDetail />
+              </Suspense>
+            }
+          />
+          <Route
+            path="*"
+            element={
+              <div className="empty">
+                <h1>Page not found</h1>
+                <a href="/conversations">Return to conversations</a>
+              </div>
+            }
+          />
+        </Route>
+      </Routes>
+    </DeliveryProvider>
   );
 }

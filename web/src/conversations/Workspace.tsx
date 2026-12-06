@@ -24,6 +24,7 @@ import {
 } from '../components/ui';
 import { useWorkspace } from '../components/Shell';
 import { Composer } from './Composer';
+import { useDelivery, withDeliveries, type Delivery } from './Delivery';
 import { Transcript } from './Transcript';
 import { Team } from './Team';
 import { QuestionForm } from './QuestionForm';
@@ -137,6 +138,10 @@ export function ConversationPage() {
   const query = useConversation(id, workHint);
   const client = useQueryClient();
   const [contextOpen, setContextOpen] = useState(false);
+  const delivery = useDelivery();
+  const [recovery, setRecovery] = useState<Delivery>();
+  const [editing, setEditing] = useState<Delivery>();
+  const local = delivery.deliveries.filter((d) => d.conversationID === id);
   useEffect(() => setContextOpen(false), [id]);
   const detail = query.data?.pages[0];
 
@@ -149,12 +154,24 @@ export function ConversationPage() {
     /* Malformed fragments do not prevent conversation access. */
   }
   const selected = useConversationMessage(id, selectedID, workHint);
-  const messages = loadedMessages(query.data?.pages);
+  const canonicalMessages = loadedMessages(query.data?.pages);
   if (selected.data) {
-    const index = messages.findIndex((t) => t.id === selected.data.id);
-    if (index >= 0) messages[index] = selected.data;
-    else messages.push(selected.data);
+    const index = canonicalMessages.findIndex((t) => t.id === selected.data.id);
+    if (index >= 0) canonicalMessages[index] = selected.data;
+    else canonicalMessages.push(selected.data);
   }
+  const recoverable = local.find(
+    (d) =>
+      d.requestID === recovery?.requestID &&
+      d.state === 'not-sent' &&
+      !canonicalMessages.some((message) =>
+        message.entries.some((entry) => entry.role === 'user' && entry.id === d.requestID),
+      ),
+  );
+  useEffect(() => {
+    delivery.observe(id, canonicalMessages);
+  }, [id, query.data, selected.data, delivery.observe]);
+  const messages = withDeliveries(canonicalMessages, local);
   const live = useMessageEvents(id, messages, workHint);
   const itemQuery = useItem(detail?.work_item_id ?? '');
   const item = itemQuery.data;
@@ -164,6 +181,8 @@ export function ConversationPage() {
     .reverse()
     .find((t) => t.status === 'input_required' || t.status === 'auth_required');
   const busy =
+    !detail ||
+    delivery.inFlight ||
     !!detail?.active_incomplete ||
     messages.some((t) => t.status === 'working' || t.status === 'submitted');
   useEffect(() => {
@@ -194,8 +213,18 @@ export function ConversationPage() {
     void client.invalidateQueries({ queryKey: keys.conversations });
   };
   const send = async (text: string) => {
-    const message = await api.send(id, { request_id: crypto.randomUUID(), text }, workHint);
-    accepted(message);
+    const pending =
+      editing?.conversationID === id &&
+      local.some((d) => d.requestID === editing.requestID && d.state === 'not-sent')
+        ? delivery.retry(editing, undefined, text)
+        : delivery.send(id, text, workHint);
+    setEditing(undefined);
+    setRecovery(undefined);
+    navigate(
+      { pathname: location.pathname, search: location.search },
+      { replace: true, state: null },
+    );
+    await pending;
   };
   const answer = async (value: components['schemas']['QuestionAnswer']) => {
     if (!waiting?.question) return;
@@ -209,12 +238,12 @@ export function ConversationPage() {
     );
     accepted(message);
   };
-  if (query.isPending) return <Loading label="Loading conversation" />;
-  if (query.isError && !detail)
+  if (query.isPending && !local.length) return <Loading label="Loading conversation" />;
+  if (query.isError && !detail && !local.length)
     return (
       <Failure onRetry={() => void query.refetch()}>This conversation could not be loaded</Failure>
     );
-  if (!detail) return null;
+  const display = detail ?? { id, name: 'New conversation', role: 'foreman', messages: [] };
   return (
     <div className="conversation-workspace">
       <section className="conversation-main" aria-label="Conversation workspace">
@@ -227,7 +256,7 @@ export function ConversationPage() {
           <div className="workspace-title-row">
             <h1>
               {isForeman
-                ? detail.name || 'Untitled conversation'
+                ? display.name || 'Untitled conversation'
                 : roleNames[role] + ' conversation'}
             </h1>
             <button
@@ -251,15 +280,15 @@ export function ConversationPage() {
                       ? 'Your point of contact'
                       : 'Connected expert'}
             </span>
-            {detail.work_item_id && (
-              <Link to={`/work/${detail.work_item_id}`}>
+            {display.work_item_id && (
+              <Link to={`/work/${display.work_item_id}`}>
                 View work
                 <ChevronRight size={13} aria-hidden="true" />
               </Link>
             )}
           </div>
         </header>
-        {detail.active_incomplete && (
+        {display.active_incomplete && (
           <p className="inline-warning">
             There are more active requests than this view can load. New messages are paused until
             the active work is resolved.
@@ -280,7 +309,18 @@ export function ConversationPage() {
           </button>
         )}
         {messages.length ? (
-          <Transcript key={id} messages={messages} role={role} focusTask={selectedID} />
+          <Transcript
+            key={id}
+            messages={messages}
+            role={role}
+            focusTask={selectedID}
+            deliveries={local}
+            onEdit={(d) => setRecovery({ ...d })}
+            onRetry={(d) => void delivery.retry(d)}
+            deliveryBlocked={busy || !!waiting?.question || !!waiting?.input_unsupported}
+            onCheck={() => void query.refetch()}
+            checking={query.isFetching}
+          />
         ) : (
           <Empty icon={<span className="foreman-emblem">F</span>} title="Your foreman is ready">
             Describe what you want to accomplish. Start with a question, an idea, or a concrete
@@ -321,8 +361,12 @@ export function ConversationPage() {
                 conversationId={id}
                 onSend={send}
                 disabled={busy}
+                recovery={recoverable ? recovery : undefined}
+                onRecoveryApplied={() => {
+                  setEditing(recoverable);
+                  setRecovery(undefined);
+                }}
                 initialDraft={location.state?.initialDraft}
-                deliveryUnconfirmed={location.state?.deliveryUnconfirmed}
                 autoFocus
               />
             )}

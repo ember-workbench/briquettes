@@ -2,10 +2,15 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import axe from 'axe-core';
 import { App } from './app';
 import type { ConversationDetail, WorkItem } from './api/client';
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
 
 const item: WorkItem = {
   id: 'work-1',
@@ -309,13 +314,12 @@ it('keeps the first draft in the created conversation when delivery is uncertain
   );
   await user.click(screen.getByRole('button', { name: 'Send message' }));
   await screen.findByRole('heading', { name: 'Investigate the recovery path', level: 1 });
-  expect(screen.getByRole('alert')).toHaveTextContent('Delivery could not be confirmed');
-  expect(screen.getByRole('textbox', { name: 'Message the foreman' })).toHaveValue(
-    'Investigate the recovery path',
-  );
-  expect(localStorage.getItem('briquettes:draft:owner-1')).toBe(
-    'Investigate the recovery path',
-  );
+  expect(await screen.findByText('Delivery unconfirmed')).toBeInTheDocument();
+  expect(screen.getByRole('textbox', { name: 'Message the foreman' })).toHaveValue('');
+  expect(
+    screen.getByText('Investigate the recovery path', { selector: '.markdown p' }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
   expect(calls.filter((c) => c.path.endsWith('/messages') && c.body)).toHaveLength(1);
 });
 it('preserves a draft and recovers the same session after uncertain creation', async () => {
@@ -325,10 +329,10 @@ it('preserves a draft and recovers the same session after uncertain creation', a
   const composer = await screen.findByRole('textbox', { name: 'Message the foreman' });
   await user.type(composer, 'Recover without duplicate sessions');
   await user.click(screen.getByRole('button', { name: 'Send message' }));
-  await screen.findByRole('alert');
-  expect(composer).toHaveValue('Recover without duplicate sessions');
+  await screen.findByText('Not sent');
+  expect(composer).toHaveValue('');
   expect(calls.filter((c) => c.path.endsWith('/messages') && c.body)).toHaveLength(0);
-  await user.click(screen.getByRole('button', { name: 'Send message' }));
+  await user.click(screen.getByRole('button', { name: 'Retry send' }));
   await screen.findByRole('heading', { name: 'Recover without duplicate sessions', level: 1 });
   const creations = calls.filter((c) => c.path === '/api/conversations' && c.body);
   expect(creations).toHaveLength(2);

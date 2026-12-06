@@ -2461,6 +2461,20 @@ svg {
   justify-content: safe center;
   padding: 40px 0;
 }
+.new-conversation-body.has-messages {
+  flex: 0 0 auto;
+  padding: 0;
+}
+.delivery-state {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.delivery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
 .new-conversation-intro {
   width: 100%;
   max-width: 948px;
