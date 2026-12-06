@@ -62,7 +62,6 @@ type Options struct {
 	Conversations *conversations.Service
 	Canceler      WorkCanceler
 	UI            http.Handler
-	GitHub        GitHubReader
 }
 
 type handlers struct {

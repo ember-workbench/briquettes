@@ -57,10 +57,6 @@ func main() {
 }
 
 func run(ctx context.Context) error {
-	github, err := githubConnection()
-	if err != nil {
-		return err
-	}
 	file, err := os.Open(setting(envConfig, defaultConfigPath))
 	if err != nil {
 		return err
@@ -102,7 +98,6 @@ func run(ctx context.Context) error {
 			},
 			Canceler: service,
 			UI:       webui.New(os.DirFS(webui.DefaultDirectory)),
-			GitHub:   github,
 		},
 	)
 	if err != nil {

@@ -38,14 +38,13 @@ are installation values. See the [chart guide](../charts/briquettes/README.md#de
 
 ## Operator workspace and client boundary
 
-Briquettes optionally holds a GitHub App ID and RSA key for a read-only
-installation proof at `GET /api/github/installations/{installationId}`. The
-GitHub integration uses ghinstallation for JWT authentication and go-github for
-the installation lookup, calling GitHub directly from
-the API process, with bounded response reads and a request timeout. The handler
-returns only the installation ID, account login, and repository selection mode.
-This connection is independent of the AI-user credentials injected by agent and
-sandbox egress policies; it adds no repository registry, database, or event flow.
+Briquettes holds no GitHub App private key and makes no direct GitHub installation
+lookup. An external issuer such as External Secrets Operator can mint and refresh
+installation tokens in the egress Secret. The gateway injects the raw token for
+GitHub MCP and the derived Basic Authorization header for sandbox Git. Neither
+Briquettes nor the agent or sandbox runtime receives these credentials. Repository
+bindings remain deployment configuration; repository discovery and GitHub webhook
+ingestion are not implemented.
 
 `web/` is a React/TypeScript application built by Vite. Briquettes serves its built
 assets and known application deep links at the same origin as `/api`. Vite’s

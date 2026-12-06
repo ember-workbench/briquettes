@@ -34,9 +34,11 @@ Do not put credentials in values. The sandbox sends a GitHub-scoped placeholder
 header for clone, fetch, and push; the egress gateway replaces it with the Secret
 value. The real credential stays outside the sandbox. Each work item still clones
 its configured branch when its sandbox starts.
-Optional GitHub App configuration uses `briquettes.env`, `briquettes.volumes`, and
-`briquettes.volumeMounts` to supply the App ID and mount its PEM key from an existing
-Secret. Mount the App key only into Briquettes; Git/MCP use their own credentials.
+GitHub App installation tokens can be issued and refreshed by External Secrets
+Operator into these same Secret keys. Keep the App private key with the issuer;
+Briquettes does not need the App ID or a private-key mount. For Git, derive the Basic
+Authorization value from `x-access-token:<installation-token>`; MCP uses the raw
+installation token.
 Spec and implement receive GitHub PR creation/update and read tools. Foreman
 receives read tools and PR updates for marking work ready; review has no GitHub
 MCP tools or GitHub egress binding. Repository edits and review use the shared
