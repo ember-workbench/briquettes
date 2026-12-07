@@ -46,6 +46,7 @@ spec:
           name: {{ $base | quote }}
         tools:
           {{- if eq $role "foreman" }}
+          - br_list_repositories
           - br_create_work_item
           - br_find_work_items
           - br_get_work_item

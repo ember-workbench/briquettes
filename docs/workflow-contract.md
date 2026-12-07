@@ -8,6 +8,7 @@ domain models remain independent of generated transports.
 
 | Tool | Input | Output | Exposure |
 | --- | --- | --- | --- |
+| `br_list_repositories` | Empty object | `repositories` array of `name`/`url` only, sorted by name (empty: `[]`) | Foreman |
 | `br_create_work_item` | `title`, `description`, `repository` | `work_item_id` | Foreman |
 | `br_find_work_items` | None | All retained `items` | Foreman |
 | `br_get_work_item` | None | Current conversation's current/retained item | Foreman |

@@ -2,6 +2,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
@@ -22,6 +24,7 @@ const (
 
 // Service is the application boundary consumed by the MCP transport.
 type Service interface {
+	ListRepositories(context.Context) ([]repositories.Repository, error)
 	RequestSandbox(context.Context, workitems.Attribution) (sandboxes.RequestResponse, error)
 	SendExpertMessage(context.Context, experts.Role, experts.MessageRequest, workitems.Attribution) (experts.MessageResponse, error)
 	GetExpertResponse(context.Context, experts.Role, experts.ResponseRequest, workitems.Attribution) (experts.Response, error)
@@ -43,6 +46,11 @@ func New(service Service, boxes *sandboxes.Service) http.Handler {
 func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(context.Context, In, workitems.Attribution) (Out, error)) {
 	mcp.AddTool(server, tool, func(ctx context.Context, r *mcp.CallToolRequest, input In) (*mcp.CallToolResult, Out, error) {
 		var output Out
+		// The SDK treats explicit null like omitted arguments during schema validation.
+		// Repository discovery permits omission but requires any supplied value to be an object.
+		if tool.Name == toolListRepositories && bytes.Equal(bytes.TrimSpace(r.Params.Arguments), []byte("null")) {
+			return nil, output, workitems.ErrInvalid
+		}
 		ctx, caller, err := attributedContext(ctx, tool.Name, r)
 		if err != nil {
 			return nil, output, err

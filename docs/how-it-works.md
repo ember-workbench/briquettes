@@ -43,7 +43,7 @@ lookup. An external issuer such as External Secrets Operator can mint and refres
 installation tokens in the egress Secret. The gateway injects the raw token for
 GitHub MCP and the derived Basic Authorization header for sandbox Git. Neither
 Briquettes nor the agent or sandbox runtime receives these credentials. Repository
-bindings remain deployment configuration; repository discovery and GitHub webhook
+bindings remain deployment configuration; GitHub repository discovery and webhook
 ingestion are not implemented.
 
 `web/` is a React/TypeScript application built by Vite. Briquettes serves its built

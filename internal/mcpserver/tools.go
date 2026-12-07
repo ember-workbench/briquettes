@@ -8,6 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ember-workbench/briquettes/internal/experts"
+	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
 )
@@ -20,6 +21,7 @@ const (
 	toolSendReviewMessage    = "br_send_review_message"
 	toolGetReviewResponse    = "br_get_review_response"
 
+	toolListRepositories = "br_list_repositories"
 	toolFindWorkItems    = "br_find_work_items"
 	toolGetWorkItem      = "br_get_work_item"
 	toolCreateWorkItem   = "br_create_work_item"
@@ -27,11 +29,26 @@ const (
 )
 
 type empty struct{}
+type repositoryCollection struct {
+	Repositories []repositories.Repository `json:"repositories"`
+}
 type createdItem struct {
 	WorkItemID string `json:"work_item_id"`
 }
 
 func registerTools(server *mcp.Server, service Service) {
+	addTool(server, &mcp.Tool{
+		Name:        toolListRepositories,
+		Description: "Discover repositories configured for work in this Briquettes deployment. Use the returned exact name with br_create_work_item.repository; url identifies the repository. Results are sorted by name and do not perform a live GitHub access or connectivity check. Clone failures retain their existing behavior. No work item or sandbox is required.",
+		InputSchema: toolSchema(toolListRepositories),
+	}, func(ctx context.Context, _ empty, _ workitems.Attribution) (repositoryCollection, error) {
+		items, err := service.ListRepositories(ctx)
+		if items == nil {
+			items = []repositories.Repository{}
+		}
+		return repositoryCollection{Repositories: items}, err
+	})
+
 	for _, tool := range expertTools {
 		registerExpertTools(server, service, tool)
 	}

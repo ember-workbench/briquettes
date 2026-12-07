@@ -19,16 +19,18 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
 type fakeService struct {
-	item   workitems.WorkItem
-	calls  int
-	caller workitems.Attribution
-	role   experts.Role
-	err    error
+	repositories []repositories.Repository
+	item         workitems.WorkItem
+	calls        int
+	caller       workitems.Attribution
+	role         experts.Role
+	err          error
 }
 
 func (s *fakeService) SendExpertMessage(_ context.Context, role experts.Role, _ experts.MessageRequest, a workitems.Attribution) (experts.MessageResponse, error) {
@@ -42,6 +44,10 @@ func (s *fakeService) GetExpertResponse(_ context.Context, role experts.Role, _ 
 	s.caller = a
 	s.role = role
 	return experts.Response{Status: "completed", Response: "An ordinary answer"}, s.err
+}
+func (s *fakeService) ListRepositories(context.Context) ([]repositories.Repository, error) {
+	s.calls++
+	return s.repositories, s.err
 }
 func (s *fakeService) FindWorkItems(context.Context) ([]workitems.WorkItem, error) {
 	s.calls++
@@ -103,7 +109,7 @@ func TestMCPMessageToolsAndStrictSchemas(t *testing.T) {
 		require.Contains(t, string(b), `"additionalProperties":false`)
 	}
 	sort.Strings(names)
-	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_implement_response", "br_get_review_response", "br_get_sandbox", "br_get_spec_response", "br_get_work_item", "br_request_sandbox", "br_sandbox_bash", "br_sandbox_cancel_command", "br_sandbox_edit_file", "br_sandbox_grep_file", "br_sandbox_list_files", "br_sandbox_read_command", "br_sandbox_read_file", "br_sandbox_write_file", "br_send_implement_message", "br_send_review_message", "br_send_spec_message"}, names)
+	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_implement_response", "br_get_review_response", "br_get_sandbox", "br_get_spec_response", "br_get_work_item", "br_list_repositories", "br_request_sandbox", "br_sandbox_bash", "br_sandbox_cancel_command", "br_sandbox_edit_file", "br_sandbox_grep_file", "br_sandbox_list_files", "br_sandbox_read_command", "br_sandbox_read_file", "br_sandbox_write_file", "br_send_implement_message", "br_send_review_message", "br_send_spec_message"}, names)
 	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_spec_message", Arguments: map[string]any{"message": "Question"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
@@ -129,7 +135,7 @@ func TestMCPRequiredIdentityBeforeService(t *testing.T) {
 	for _, header := range []string{"", "Bearer broken", token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d"}}`)} {
 		s := &fakeService{}
 		ctx, c := session(t, s, header)
-		for _, call := range []*mcp.CallToolParams{{Name: "br_send_spec_message", Arguments: map[string]any{"message": "hello"}}, {Name: "br_get_spec_response", Arguments: map[string]any{"request_id": "response-1"}}, {Name: "br_create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "br_complete_work_item", Arguments: map[string]any{"summary": "Done"}}, {Name: "br_find_work_items", Arguments: map[string]any{}}, {Name: "br_get_work_item", Arguments: map[string]any{}}} {
+		for _, call := range []*mcp.CallToolParams{{Name: "br_send_spec_message", Arguments: map[string]any{"message": "hello"}}, {Name: "br_get_spec_response", Arguments: map[string]any{"request_id": "response-1"}}, {Name: "br_create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "br_complete_work_item", Arguments: map[string]any{"summary": "Done"}}, {Name: "br_list_repositories", Arguments: map[string]any{}}, {Name: "br_find_work_items", Arguments: map[string]any{}}, {Name: "br_get_work_item", Arguments: map[string]any{}}} {
 			result, err := c.CallTool(ctx, call)
 			require.NoError(t, err)
 			require.True(t, result.IsError)
@@ -315,4 +321,101 @@ func TestWorkItemToolsRetainSandboxLifecycle(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMCPListRepositories(t *testing.T) {
+	for _, row := range []struct {
+		name         string
+		repositories []repositories.Repository
+		want         string
+	}{
+		{name: "configured", repositories: []repositories.Repository{
+			{Name: "alpha", URL: "https://github.com/example/a.git"},
+			{Name: "zebra", URL: "https://github.com/example/z.git"},
+		}, want: `{"repositories":[{"name":"alpha","url":"https://github.com/example/a.git"},{"name":"zebra","url":"https://github.com/example/z.git"}]}`},
+		{name: "empty", want: `{"repositories":[]}`},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s := &fakeService{repositories: row.repositories}
+			ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
+			result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_list_repositories", Arguments: map[string]any{}})
+			require.NoError(t, err)
+			require.False(t, result.IsError)
+			body, err := json.Marshal(result.StructuredContent)
+			require.NoError(t, err)
+			require.JSONEq(t, row.want, string(body))
+			require.Len(t, result.Content, 1)
+			require.JSONEq(t, row.want, result.Content[0].(*mcp.TextContent).Text)
+			require.Equal(t, 1, s.calls)
+			for _, args := range []any{map[string]any{"repository": "alpha"}, map[string]any{"work_item_id": "item"}, []any{}, "invalid"} {
+				result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_list_repositories", Arguments: args})
+				require.True(t, err != nil || result.IsError)
+			}
+			require.Equal(t, 1, s.calls)
+		})
+	}
+}
+
+func TestMCPListRepositoriesArgumentPresence(t *testing.T) {
+	for _, row := range []struct {
+		name      string
+		arguments any
+		rejected  bool
+	}{
+		{name: "explicit null", arguments: json.RawMessage("null"), rejected: true},
+		{name: "whitespace null", arguments: json.RawMessage(" \n null \t "), rejected: true},
+		{name: "empty object", arguments: json.RawMessage("{}")},
+		{name: "omitted"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			s := &fakeService{}
+			ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
+			result, err := c.CallTool(ctx, &mcp.CallToolParams{
+				Name:      "br_list_repositories",
+				Arguments: row.arguments,
+			})
+			require.NoError(t, err)
+			require.Equal(t, row.rejected, result.IsError)
+			if row.rejected {
+				require.Zero(t, s.calls)
+				return
+			}
+			require.Equal(t, 1, s.calls)
+		})
+	}
+}
+
+func TestMCPListRepositoriesSchemas(t *testing.T) {
+	ctx, c := session(t, &fakeService{}, "")
+	list, err := c.ListTools(ctx, nil)
+	require.NoError(t, err)
+	for _, tool := range list.Tools {
+		if tool.Name != "br_list_repositories" {
+			continue
+		}
+		input, err := json.Marshal(tool.InputSchema)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"type":"object","properties":{},"additionalProperties":false}`, string(input))
+		output, err := json.Marshal(tool.OutputSchema)
+		require.NoError(t, err)
+		var schema map[string]any
+		require.NoError(t, json.Unmarshal(output, &schema))
+		require.Equal(t, "object", schema["type"])
+		require.Equal(t, []any{"repositories"}, schema["required"])
+		properties := schema["properties"].(map[string]any)
+		require.Len(t, properties, 1)
+		collection := properties["repositories"].(map[string]any)
+		// The SDK infers nullable slices; runtime results must still always be arrays.
+		require.ElementsMatch(t, []any{"null", "array"}, collection["type"])
+		item := collection["items"].(map[string]any)
+		require.Equal(t, "object", item["type"])
+		require.ElementsMatch(t, []any{"name", "url"}, item["required"])
+		require.Equal(t, map[string]any{"name": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}}, item["properties"])
+		require.Contains(t, tool.Description, "br_create_work_item")
+		require.Contains(t, tool.Description, "exact name")
+		require.Contains(t, tool.Description, "url")
+		require.Contains(t, tool.Description, "live")
+		return
+	}
+	t.Fatal("br_list_repositories missing")
 }
