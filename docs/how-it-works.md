@@ -211,6 +211,11 @@ Creation retries reuse one request identity; uncertain process starts do not
 retry. After recording readiness/failure, a notification activity sends
 into the existing foreman session using A2A.
 
+The private lifecycle policy in `internal/coordination/sandbox_lifecycle.go`
+owns sandbox status/error transitions and their guarded no-ops, using the existing
+optional sandbox summary as its only state. Workflow orchestration owns activity
+scheduling, retries, cancellation, identity/expiry observations and notices.
+
 The work-item lifecycle owns sandbox cleanup on completion and cancellation.
 Closure stops preparation retries and notifications while each active bounded
 attempt settles in a disconnected scope, preserving late creation identities.

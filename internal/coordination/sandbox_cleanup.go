@@ -11,7 +11,6 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -46,41 +45,25 @@ func (a *SandboxCleanupActivities) Delete(ctx context.Context, workItemID, id st
 	return err
 }
 
-func markSandboxDeleting(item *workitems.WorkItem) {
-	if item.Sandbox == nil {
-		return
-	}
-	switch item.Sandbox.Status {
-	case sandboxes.StatusPreparing, sandboxes.StatusPrepared, sandboxes.StatusError:
-		item.Sandbox.Status = sandboxes.StatusDeleting
-		item.Sandbox.Error = ""
-	}
-}
-
 func cleanupSandbox(ctx workflow.Context, item *workitems.WorkItem, state *sandboxPreparation) {
-	if item.Sandbox == nil || item.Sandbox.Status == sandboxes.StatusDeleted {
+	if !beginSandboxCleanup(item) {
 		return
 	}
-	markSandboxDeleting(item)
 	cleanupCtx, cancel := workflow.NewDisconnectedContext(ctx)
 	defer cancel()
 	logger := workflow.GetLogger(cleanupCtx)
 	defer func() {
 		logger.Info("sandbox cleanup finished", "work_item_id", item.ID, "status", item.Sandbox.Status)
 	}()
-	unconfirmed := func(message string) {
-		item.Sandbox.Status = sandboxes.StatusError
-		item.Sandbox.Error = message
-	}
 	// Preparation activities already have bounded schedule-to-close timeouts.
 	// Wait for their final acknowledgments instead of racing deletion against them.
 	err := workflow.Await(cleanupCtx, func() bool { return !state.Running })
 	if err != nil {
-		unconfirmed("Sandbox preparation did not settle; deletion was not attempted. Recorded expiration still applies.")
+		settleSandboxCleanup(item, sandboxPreparationUnsettled)
 		return
 	}
 	if state.ID == "" {
-		unconfirmed("Sandbox creation returned no identity; deletion was not attempted. Recorded expiration still applies.")
+		settleSandboxCleanup(item, sandboxIdentityMissing)
 		return
 	}
 	// Schedule-to-close is recorded once in history, so retries and worker restarts
@@ -89,10 +72,10 @@ func cleanupSandbox(ctx workflow.Context, item *workitems.WorkItem, state *sandb
 	err = workflow.ExecuteActivity(cleanupCtx, deleteSandboxActivity, item.ID, state.ID).Get(cleanupCtx, nil)
 	if err != nil {
 		logger.Warn("sandbox deletion unconfirmed", "work_item_id", item.ID, "error", err)
-		unconfirmed("Sandbox deletion could not be confirmed within the cleanup policy. Recorded expiration still applies.")
+		settleSandboxCleanup(item, sandboxDeletionUnconfirmed)
 		return
 	}
-	item.Sandbox.Status = sandboxes.StatusDeleted
+	settleSandboxCleanup(item, sandboxDeletionConfirmed)
 }
 
 func registerSandboxCleanup(reg Registry, runtime SandboxDeleter) {

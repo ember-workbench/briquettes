@@ -75,8 +75,7 @@ func registerSandbox(ctx workflow.Context, item *workitems.WorkItem, binding *co
 		if binding == nil {
 			return sandboxes.RequestResponse{}, invalid("repository has no sandbox template")
 		}
-		if item.Sandbox == nil {
-			item.Sandbox = &workitems.Sandbox{Status: sandboxes.StatusPreparing}
+		if acceptSandboxRequest(item) {
 			state.Running = true
 			preparationCtx, cancel := workflow.WithCancel(ctx)
 			state.Cancel = cancel
@@ -176,25 +175,21 @@ func prepareSandbox(ctx, preparationCtx workflow.Context, item *workitems.WorkIt
 		failure = "Sandbox expired before repository preparation completed."
 		err = fmt.Errorf("sandbox expired")
 	}
-	// Closure owns the lifecycle once deletion starts. Late activity results only
-	// supply identity and expiry for cleanup; they must not restore preparation state.
-	if !preparationActive() || item.Sandbox.Status != sandboxes.StatusPreparing {
+	if !settleSandboxPreparation(
+		item,
+		preparationActive(),
+		err,
+		failure,
+	) {
 		return
 	}
-	if err == nil {
-		item.Sandbox.Status = sandboxes.StatusPrepared
-	} else {
-		item.Sandbox.Status = sandboxes.StatusError
-		item.Sandbox.Error = failure
+	if err != nil {
 		workflow.GetLogger(ctx).Warn("sandbox preparation failed", "work_item_id", item.ID, "error", err)
 	}
 	workflow.GetLogger(ctx).Info("sandbox preparation finished", "work_item_id", item.ID, "status", item.Sandbox.Status)
 	retryDelay := retryInitialInterval
 	for item.Status == workitems.StatusOpen && !item.CancellationRequested && preparationCtx.Err() == nil {
-		if item.Sandbox.Status == sandboxes.StatusPrepared && !box.ExpiresAt.After(workflow.Now(ctx)) {
-			item.Sandbox.Status = sandboxes.StatusError
-			item.Sandbox.Error = "Sandbox expired before its readiness message could be delivered."
-		}
+		expireSandboxReadiness(item, box.ExpiresAt, workflow.Now(ctx))
 		message, renderErr := sandboxNotice(item)
 		if renderErr != nil {
 			state.NotificationError = boundedError(renderErr)
