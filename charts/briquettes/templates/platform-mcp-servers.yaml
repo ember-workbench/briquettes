@@ -8,6 +8,7 @@ metadata:
   labels:
     {{- include "br.labels" $ | nindent 4 }}
 spec:
+  description: {{ printf "%s tools for the Briquettes Platform expert" ($key | title) | quote }}
   protocol: STREAMABLE_HTTP
   url: {{ $server.url | quote }}
   {{- with $server.actorJwt }}
