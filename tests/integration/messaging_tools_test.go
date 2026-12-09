@@ -172,7 +172,7 @@ func agentGateway(t *testing.T, agent *toolAgent, register ...func(*grpc.Server)
 }
 func testConfig() *config.Config {
 	bindings := map[experts.Role]config.AgentRef{}
-	for _, role := range []experts.Role{"spec", "implement", "review"} {
+	for _, role := range []experts.Role{"spec", "implement", "review", "platform"} {
 		bindings[role] = config.AgentRef{Namespace: "briquettes", Name: string(role)}
 	}
 	return &config.Config{Experts: bindings, Repositories: map[string]config.RepositoryConfig{"demo": {URL: "https://github.com/example/demo.git"}}}

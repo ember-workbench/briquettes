@@ -1,10 +1,10 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Braces, ChevronRight, Diamond, Orbit, ScanEye } from 'lucide-react';
+import { Braces, ChevronRight, Diamond, Orbit, ScanEye, Server } from 'lucide-react';
 import { withWorkScope, type WorkItem } from '../api/client';
 import { loadedMessages, useConversation } from '../api/query';
 import { roleNames, roles, Status } from '../components/ui';
 import { SandboxState } from '../components/SandboxState';
-const icons = { foreman: Orbit, spec: Diamond, implement: Braces, review: ScanEye };
+const icons = { foreman: Orbit, spec: Diamond, implement: Braces, review: ScanEye, platform: Server };
 function AgentLink({
   role,
   id,

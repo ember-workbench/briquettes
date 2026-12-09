@@ -20,6 +20,10 @@ const (
 	toolGetImplementResponse = "br_get_implement_response"
 	toolSendReviewMessage    = "br_send_review_message"
 	toolGetReviewResponse    = "br_get_review_response"
+	toolSendPlatformMessage  = "br_send_platform_message"
+	toolGetPlatformResponse  = "br_get_platform_response"
+	expertMessageSchema      = "send_expert_message"
+	expertResponseSchema     = "get_expert_response"
 
 	toolListRepositories = "br_list_repositories"
 	toolFindWorkItems    = "br_find_work_items"
@@ -115,18 +119,22 @@ var expertTools = []expertTool{
 	{experts.Spec, toolSendSpecMessage, toolGetSpecResponse, "Investigate requirements and develop a specification, including repository inspection or document authoring in a prepared sandbox."},
 	{experts.Implement, toolSendImplementMessage, toolGetImplementResponse, "Make and verify requested repository changes in a prepared sandbox."},
 	{experts.Review, toolSendReviewMessage, toolGetReviewResponse, "Independently inspect changes or proposals and report findings, using a prepared sandbox when needed."},
+	{
+		role: experts.Platform, send: toolSendPlatformMessage, read: toolGetPlatformResponse,
+		purpose: "Investigate infrastructure and observability questions. Include the relevant environment, symptoms, time range, and known evidence in the message.",
+	},
 }
 
 func registerExpertTools(server *mcp.Server, service Service, tool expertTool) {
 	sendDescription := fmt.Sprintf("%s Message %s for your existing open work item; create the item first. Each expert retains its own conversation across requests. Returns request_id after Briquettes durably queues the message, without waiting for the expert's answer. Continuing a request returns its original handle. Briquettes posts a response-ready notice or dispatch error with the same ID; use %s to read the outcome. If the tool call is interrupted, check br_get_work_item for the recorded request before sending again.", tool.purpose, tool.role, tool.read)
 	readDescription := fmt.Sprintf("Read the status and available free-form response for request_id returned by %s. Use after the matching response-ready notice. An explicit user request for current status permits a single read, not a polling loop. Status pending means queued or working: wait for the notice rather than repeatedly reading. Status completed means an answer is available; failed means dispatch or execution failed; canceled and rejected mean the request stopped without completion. Status dispatch_unconfirmed means the expert may already have started: do not blindly resend. Status needs_input or needs_authentication means the expert requires input or authentication; inspect response and continue that request with the matching send tool when ready. Optional error describes Briquettes dispatch failure, independently of expert response content. Reads start no work and do not complete the work item.", tool.send)
-	addTool(server, &mcp.Tool{Name: tool.send, Description: sendDescription, InputSchema: toolSchema(tool.send)}, func(ctx context.Context, r experts.MessageRequest, a workitems.Attribution) (experts.MessageResponse, error) {
+	addTool(server, &mcp.Tool{Name: tool.send, Description: sendDescription, InputSchema: toolSchema(expertMessageSchema)}, func(ctx context.Context, r experts.MessageRequest, a workitems.Attribution) (experts.MessageResponse, error) {
 		if err := experts.ValidateMessage(r); err != nil {
 			return experts.MessageResponse{}, err
 		}
 		return service.SendExpertMessage(ctx, tool.role, r, a)
 	})
-	addTool(server, &mcp.Tool{Name: tool.read, Description: readDescription, InputSchema: toolSchema(tool.read)}, func(ctx context.Context, r experts.ResponseRequest, a workitems.Attribution) (experts.Response, error) {
+	addTool(server, &mcp.Tool{Name: tool.read, Description: readDescription, InputSchema: toolSchema(expertResponseSchema)}, func(ctx context.Context, r experts.ResponseRequest, a workitems.Attribution) (experts.Response, error) {
 		if err := experts.ValidateResponse(r); err != nil {
 			return experts.Response{}, err
 		}

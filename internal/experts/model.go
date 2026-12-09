@@ -1,6 +1,8 @@
 // Package experts defines the foreman's message and response tool contracts.
 package experts
 
+import "slices"
+
 const (
 	// MessageLimit bounds one message in bytes.
 	MessageLimit   = 1024 * 1024
@@ -58,17 +60,13 @@ const (
 	Implement Role = "implement"
 	// Review evaluates supplied changes and reports findings.
 	Review Role = "review"
+	// Platform investigates infrastructure and observability questions.
+	Platform Role = "platform"
 )
 
 // Roles returns all supported expert roles in stable registration order.
 // The caller owns the returned slice.
-func Roles() []Role { return []Role{Spec, Implement, Review} }
+func Roles() []Role { return []Role{Spec, Implement, Review, Platform} }
 
 // ValidRole reports whether role is a supported expert responsibility.
-func ValidRole(role Role) bool {
-	switch role {
-	case Spec, Implement, Review:
-		return true
-	}
-	return false
-}
+func ValidRole(role Role) bool { return slices.Contains(Roles(), role) }

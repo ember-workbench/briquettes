@@ -2,12 +2,13 @@ import { useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, Check, Circle, LoaderCircle, Pause, Square, X } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
-export const roles = ['foreman', 'spec', 'implement', 'review'] as const;
+export const roles = ['foreman', 'spec', 'implement', 'review', 'platform'] as const;
 export const roleNames: Record<string, string> = {
   foreman: 'Foreman',
   spec: 'Specification',
   implement: 'Implementation',
   review: 'Review',
+  platform: 'Platform',
 };
 const labels: Record<string, string> = {
   open: 'Open',

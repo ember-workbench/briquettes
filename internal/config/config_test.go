@@ -23,6 +23,9 @@ experts:
   review:
     namespace: briquettes
     name: review
+  platform:
+    namespace: briquettes
+    name: platform
 `
 
 func TestResolveFreezesRepositoryBinding(t *testing.T) {
@@ -62,7 +65,7 @@ func TestLoadRequiresEveryExpertBinding(t *testing.T) {
 	if _, err := Load(strings.NewReader(exampleConfig)); err != nil {
 		t.Fatal(err)
 	}
-	for _, role := range []string{"spec", "implement", "review"} {
+	for _, role := range []string{"spec", "implement", "review", "platform"} {
 		t.Run(role, func(t *testing.T) {
 			block := "  " + role + ":\n    namespace: briquettes\n    name: " + role + "\n"
 			for _, source := range []string{

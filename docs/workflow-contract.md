@@ -18,17 +18,19 @@ domain models remain independent of generated transports.
 | `br_get_implement_response` | `request_id` | `status`, available `response` | Foreman |
 | `br_send_review_message` | `message`, optional `request_id` | `request_id` | Foreman |
 | `br_get_review_response` | `request_id` | `status`, available `response` | Foreman |
+| `br_send_platform_message` | `message`, optional `request_id` | `request_id` | Foreman |
+| `br_get_platform_response` | `request_id` | `status`, available `response` | Foreman |
 | `br_complete_work_item` | `summary` | Full completed item | Foreman |
 | `br_request_sandbox` | None | `status`, optional `error` | Foreman |
-| `br_get_sandbox` | None | `status`, optional `expires_at`, `error` | Experts |
-| `br_sandbox_read_file` | `file_path`, optional `offset`, `limit` | Readable numbered source | Foreman, experts |
-| `br_sandbox_write_file` | `file_path`, `content` | Readable completion/error | Experts |
-| `br_sandbox_edit_file` | `file_path`, `old_string`, `new_string`, optional `replace_all` | Readable completion/error | Experts |
-| `br_sandbox_list_files` | Optional `path` | Directory entries and sizes | Foreman, experts |
-| `br_sandbox_grep_file` | `pattern`, `path`, optional `recursive`, `ignore_case` | Matching paths, line numbers and text | Foreman, experts |
-| `br_sandbox_bash` | `command` string, optional `description`, `wait_seconds` | Completed output/error or running command handle | Experts |
-| `br_sandbox_read_command` | `handle`, optional output offsets and `wait_seconds` | Status, incremental output, offsets, exit code | Experts |
-| `br_sandbox_cancel_command` | `handle` | Observed status after process-group termination | Experts |
+| `br_get_sandbox` | None | `status`, optional `expires_at`, `error` | Foreman and all experts |
+| `br_sandbox_read_file` | `file_path`, optional `offset`, `limit` | Readable numbered source | Foreman and all experts |
+| `br_sandbox_write_file` | `file_path`, `content` | Readable completion/error | Spec, Implement, Review |
+| `br_sandbox_edit_file` | `file_path`, `old_string`, `new_string`, optional `replace_all` | Readable completion/error | Spec, Implement, Review |
+| `br_sandbox_list_files` | Optional `path` | Directory entries and sizes | Foreman and all experts |
+| `br_sandbox_grep_file` | `pattern`, `path`, optional `recursive`, `ignore_case` | Matching paths, line numbers and text | Foreman and all experts |
+| `br_sandbox_bash` | `command` string, optional `description`, `wait_seconds` | Completed output/error or running command handle | Spec, Implement, Review |
+| `br_sandbox_read_command` | `handle`, optional output offsets and `wait_seconds` | Status, incremental output, offsets, exit code | Spec, Implement, Review |
+| `br_sandbox_cancel_command` | `handle` | Observed status after process-group termination | Spec, Implement, Review |
 
 No expert has work-item or peer-messaging tools. Experts receive the context the
 foreman chooses to send, without automatic ticket, repository, or result-schema
@@ -41,10 +43,9 @@ structured JSON output schema; other tool output schemas are SDK-generated. Expe
 answers have no business-result JSON Schema: only explicit work-item commands
 validate changes to application state.
 
-The three expert roles are spec, implement, and review. Their sandbox tools permit repository inspection, file changes and command
-execution after preparation; session-specific external integrations remain
-separate. There is no
-required stage sequence, artifact lifecycle, or approval gate in this milestone.
+Spec, Implement, and Review can inspect or change the repository after sandbox
+preparation. Platform can use its infrastructure tools as soon as the work item
+is open and read repository files once the foreman prepares the sandbox.
 
 ## Creation and ownership
 
@@ -176,9 +177,10 @@ the same preparation, including failures, rather than replacing the sandbox.
 
 The optional public `sandbox` summary has `status`, optional `expires_at`, and
 optional bounded `error`. Raw sandbox/request/clone identifiers remain private.
-`br_get_sandbox` reports status for an associated foreman or expert conversation;
-it reports `error` with an explanation when live state is expired or unavailable.
-File and process operations require a prepared unexpired sandbox and an open item. Every recorded expert on the item shares its files and processes.
+`br_get_sandbox` reports status for an associated foreman or expert conversation.
+It reports `error` with an explanation when live state is
+expired or unavailable. File and process operations require a prepared unexpired
+sandbox and an open item. Spec, Implement, and Review share its files and processes.
 No process ownership registry or writer lock restricts their coordination.
 
 Completing or canceling a work item stops new preparation steps and notifications,
@@ -290,7 +292,12 @@ kagent allowlists, then use fresh conversations after rollout.
 
 Expert send tools accept optional `request_id`. Omit it to create a new task; supply a previously returned handle to continue that request on its original A2A task and conversation. Continuations return the original handle. Unknown or wrong-expert handles are rejected. Briquettes checks native state before sending and never reopens terminal tasks. An INPUT_REQUIRED question comes from the current status message; it is not replaced by an earlier artifact. Results remain free-form.
 
-Sandbox tools resolve the caller through the owning foreman conversation or a recorded expert conversation on a unique open work item. Owner calls also require the recorded foreman actor identity. Unrelated, ambiguous, and completed-item associations are rejected. Foreman tool bindings include sandbox status, file reading, listing and search; writes, edits and bash execution remain delegated to experts.
+Sandbox tools resolve the caller through the owning foreman conversation or a
+recorded expert conversation on a unique open work item.
+Owner calls also require the recorded foreman actor identity. Unrelated,
+ambiguous, and completed-item associations are rejected. Foreman and Platform
+tool bindings include sandbox status, file reading, listing and search. Spec, Implement, and
+Review can also write, edit, and run commands.
 
 If busy rejections exhaust expert-send retries, the read tool returns `status: "failed"` with an `error` explaining that the destination conversation is busy and this message was not accepted. The dispatch-failure notice includes the same explanation. `error` describes Briquettes dispatch, while `response` remains the expert's free-form content. This does not change retry counts or timing.
 

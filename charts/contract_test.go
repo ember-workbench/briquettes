@@ -94,7 +94,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 			resources := render(t, "briquettes", "briquettes", flags...)
 			cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "briquettes-config").Data["briquettes.yaml"]))
 			require.NoError(t, err)
-			require.Len(t, cfg.Experts, 3)
+			require.Len(t, cfg.Experts, 4)
 			require.Equal(t, "briquettes-sandbox", cfg.Repositories["demo"].Sandbox.Template)
 			require.Equal(t, "briquettes", cfg.Repositories["demo"].Sandbox.Namespace)
 			agents := 0
@@ -104,8 +104,8 @@ func TestChartTeamAndBindings(t *testing.T) {
 				}
 				require.NotEqual(t, "CustomResourceDefinition", r.Kind)
 			}
-			require.Equal(t, 4, agents)
-			for _, role := range []string{"foreman", "spec", "implement", "review"} {
+			require.Equal(t, 5, agents)
+			for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 				name := "briquettes-" + role
 				agent := find(t, resources, "Agent", name)
 				require.Equal(t, map[string]any{"name": name}, agent.Spec["harnessRef"])
@@ -119,10 +119,14 @@ func TestChartTeamAndBindings(t *testing.T) {
 				harness := find(t, resources, "Harness", name)
 				substrate := harness.Spec["substrate"].(map[string]any)
 				require.Equal(t, map[string]any{"name": "briquettes-agents-pool"}, substrate["workerPoolRef"])
+				if role == "platform" {
+					require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: name}, cfg.Experts["platform"])
+					continue
+				}
 				tools := template.Spec["tools"].([]any)[0].(map[string]any)["mcp"].(map[string]any)
 				require.Equal(t, map[string]any{"kind": "RemoteMCPServer", "name": "briquettes"}, tools["server"])
 				if role == "foreman" {
-					require.Equal(t, []any{"br_list_repositories", "br_create_work_item", "br_find_work_items", "br_get_work_item", "br_send_spec_message", "br_get_spec_response", "br_send_implement_message", "br_get_implement_response", "br_send_review_message", "br_get_review_response", "br_complete_work_item", "br_request_sandbox", "br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file"}, tools["tools"])
+					require.Equal(t, []any{"br_list_repositories", "br_create_work_item", "br_find_work_items", "br_get_work_item", "br_send_spec_message", "br_get_spec_response", "br_send_implement_message", "br_get_implement_response", "br_send_review_message", "br_get_review_response", "br_send_platform_message", "br_get_platform_response", "br_complete_work_item", "br_request_sandbox", "br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file"}, tools["tools"])
 				} else {
 					require.Equal(t, []any{"br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file", "br_sandbox_write_file", "br_sandbox_edit_file", "br_sandbox_bash", "br_sandbox_read_command", "br_sandbox_cancel_command"}, tools["tools"])
 					require.Contains(t, harness.Spec, "codex")
@@ -160,6 +164,74 @@ func TestSandboxGitAuthentication(t *testing.T) {
 	require.Contains(t, env, map[string]any{"name": "GIT_CONFIG_KEY_0", "value": "http.https://github.com/.extraHeader"})
 	require.Contains(t, env, map[string]any{"name": "GIT_CONFIG_VALUE_0", "value": "Authorization: Basic kagent-credential-injected"})
 	require.Contains(t, sandbox.Spec["egressPolicyRefs"], map[string]any{"name": "trial-git"})
+}
+
+func TestPlatformAgentUsesOllamaAndReadOnlyPlatformTools(t *testing.T) {
+	resources := render(t, "trial", "other", "-f", "testdata/gateway.yaml")
+	agent := find(t, resources, "Agent", "trial-platform")
+	require.ElementsMatch(t, []any{
+		map[string]any{"name": "trial-briquettes"},
+		map[string]any{"name": "trial-provider-ollama"},
+		map[string]any{"name": "trial-provider-primary"},
+	}, agent.Spec["egressPolicyRefs"])
+
+	template := find(t, resources, "AgentTemplate", "trial-platform")
+	require.Equal(t, map[string]any{"name": "trial-glm-5-3-flash"}, template.Spec["modelConfig"])
+	model := find(t, resources, "ModelConfig", "trial-glm-5-3-flash")
+	require.Equal(t, map[string]any{
+		"model":          "glm-5.3-flash",
+		"provider":       "Ollama",
+		"defaultHeaders": map[string]any{"Authorization": "Bearer kagent-credential-injected"},
+		"ollama":         map[string]any{"host": "https://gateway.example.com/llm/ollama"},
+	}, model.Spec)
+	providerPolicy := find(t, resources, "EgressPolicy", "trial-provider-ollama")
+	require.Equal(t, []any{map[string]any{
+		"origin": "https://gateway.example.com",
+		"authentication": map[string]any{
+			"header": "Authorization", "prefix": "Bearer ",
+			"actorJwt": map[string]any{"audiences": []any{"example-gateway"}},
+		},
+	}}, providerPolicy.Spec["destinations"])
+
+	harness := find(t, resources, "Harness", "trial-platform")
+	require.NotContains(t, harness.Spec, "codex")
+	require.NotContains(t, harness.Spec, "workload")
+	require.Equal(t, map[string]any{"compaction": map[string]any{
+		"compactionInterval": 4, "overlapSize": 1, "tokenThreshold": 108000, "eventRetentionSize": 24,
+		"summarizer": map[string]any{"modelConfigRef": map[string]any{"name": "trial-gpt-6-luna"}},
+	}}, harness.Spec["kagent"])
+
+	bindings := template.Spec["tools"].([]any)
+	require.Len(t, bindings, 3)
+	allowlist := map[string][]any{
+		"trial": {"br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file"},
+		"trial-platform-kubernetes": {
+			"k8s_get_resources", "k8s_get_resource_yaml", "k8s_describe_resource",
+			"k8s_get_events", "k8s_get_pod_logs", "k8s_get_available_api_resources",
+			"helm_list_releases", "helm_get_release", "prometheus_query_tool",
+			"prometheus_query_range_tool", "prometheus_targets_tool",
+		},
+		"trial-platform-grafana": {
+			"search_dashboards", "get_dashboard_summary", "get_dashboard_panel_queries",
+			"list_datasources", "query_prometheus", "query_loki_logs", "query_loki_stats",
+			"tempo_get-trace", "tempo_traceql-search",
+		},
+	}
+	for _, binding := range bindings {
+		mcp := binding.(map[string]any)["mcp"].(map[string]any)
+		server := mcp["server"].(map[string]any)
+		require.Equal(t, "RemoteMCPServer", server["kind"])
+		name := server["name"].(string)
+		require.Equal(t, allowlist[name], mcp["tools"])
+		require.Equal(t, "other", find(t, resources, "RemoteMCPServer", name).Metadata.Namespace)
+		delete(allowlist, name)
+	}
+	require.Empty(t, allowlist)
+	kubernetes := find(t, resources, "RemoteMCPServer", "trial-platform-kubernetes")
+	require.Equal(t, "http://kagent-tools.kagent.svc.cluster.local:8084/mcp", kubernetes.Spec["url"])
+	grafana := find(t, resources, "RemoteMCPServer", "trial-platform-grafana")
+	require.Equal(t, "https://gateway.example.com/mcp/grafana", grafana.Spec["url"])
+	require.Equal(t, map[string]any{"audiences": []any{"example-gateway"}}, grafana.Spec["actorJwt"])
 }
 
 func TestChartOverrides(t *testing.T) {
@@ -245,7 +317,7 @@ func TestChartSandboxEgress(t *testing.T) {
 					"secretKeyRef": map[string]any{"name": "github-credentials", "key": "git-authorization"},
 				},
 			}}, find(t, resources, "EgressPolicy", "trial-git").Spec["destinations"])
-			for _, role := range []string{"foreman", "spec", "implement", "review"} {
+			for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 				require.NotContains(t, find(t, resources, "Agent", "trial-"+role).Spec["egressPolicyRefs"], map[string]any{"name": "trial-sandbox-egress"})
 			}
 		})
@@ -299,7 +371,7 @@ func TestChartSkills(t *testing.T) {
 				flags = []string{"--set-string", "skills.image=" + tc.image}
 			}
 			resources := render(t, "trial", "other", flags...)
-			for _, role := range []string{"foreman", "spec", "implement", "review"} {
+			for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 				t.Run(role, func(t *testing.T) {
 					template := find(t, resources, "AgentTemplate", "trial-"+role)
 					if tc.image == "" {
@@ -352,12 +424,14 @@ agents:
   spec: {model: coding}
   implement: {model: coding}
   review: {model: coding}
+  platform: {model: coding}
 `), 0o644))
 			template, err := os.ReadFile(filepath.Join("briquettes", "templates", "agent-templates.yaml"))
 			require.NoError(t, err)
 			require.NoError(t, os.WriteFile(filepath.Join(chart, "templates", "agents.yaml"), template, 0o644))
 			helpers := `{{- define "br.name" -}}test{{- end -}}
 {{- define "br.kagentAPI" -}}kagent.dev/v1alpha3{{- end -}}
+{{- define "br.agentRoles" -}}{{ list "foreman" "spec" "implement" "review" "platform" | toYaml -}}{{- end -}}
 {{- define "br.labels" -}}{}{{- end -}}
 {{- define "br.githubForemanTools" -}}[]{{- end -}}
 {{- define "br.githubTools" -}}[]{{- end -}}
@@ -376,7 +450,7 @@ agents:
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					resources := decodeResources(t, helm(t, "template", "test", tc.path))
-					for _, role := range []string{"foreman", "spec", "implement", "review"} {
+					for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 						t.Run(role, func(t *testing.T) {
 							template := find(t, resources, "AgentTemplate", "test-"+role)
 							if role != "implement" || selection.remove {
@@ -406,7 +480,7 @@ func TestChartSkillsRegistryOverride(t *testing.T) {
 		{"mirror.example/custom/skills@sha256:" + strings.Repeat("c", 64), "localhost:5001", "localhost:5001/custom/skills@sha256:" + strings.Repeat("c", 64)},
 	} {
 		resources := render(t, "trial", "other", "--set-string", "skills.image="+row.image, "--set-string", "skills.registry="+row.registry)
-		for _, role := range []string{"foreman", "spec", "implement", "review"} {
+		for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 			template := find(t, resources, "AgentTemplate", "trial-"+role)
 			bindings, exists := template.Spec["skills"]
 			if !exists {
@@ -494,7 +568,7 @@ func TestPackagedChartRelease(t *testing.T) {
 	}
 	require.Contains(t, files, "briquettes/files/agents/LICENSE.warp")
 	require.Contains(t, files, "briquettes/files/agents/compaction.md")
-	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+	for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 		require.Contains(t, files, "briquettes/files/agents/"+role+".md")
 	}
 	var metadata map[string]any
@@ -506,7 +580,7 @@ func TestPackagedChartRelease(t *testing.T) {
 	image := "ghcr.io/example/skills@sha256:" + strings.Repeat("a", 64)
 	packaged := decodeResources(t, helm(t, "template", "trial", archive, "-f", "testdata/direct.yaml", "--set-string", "skills.image="+image))
 	source := render(t, "trial", "default", "--set-string", "skills.image="+image)
-	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+	for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 		t.Run(role, func(t *testing.T) {
 			expected := find(t, source, "AgentTemplate", "trial-"+role)
 			actual := find(t, packaged, "AgentTemplate", "trial-"+role)
@@ -613,11 +687,15 @@ func TestChartGitHubAccess(t *testing.T) {
 		readTools := []any{"list_pull_requests", "pull_request_read", "actions_list", "actions_get", "get_job_logs"}
 		writeTools := []any{"create_pull_request", "update_pull_request"}
 		allTools := append(append([]any{}, readTools...), writeTools...)
-		for _, role := range []string{"foreman", "spec", "implement", "review"} {
+		for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 			template := find(t, resources, "AgentTemplate", "trial-"+role)
 			bindings := template.Spec["tools"].([]any)
 			policies := find(t, resources, "Agent", "trial-"+role).Spec["egressPolicyRefs"].([]any)
 			githubPolicy := map[string]any{"name": "trial-github"}
+			if role == "platform" {
+				require.NotContains(t, policies, githubPolicy)
+				continue
+			}
 			if role == "review" {
 				require.Len(t, bindings, 1)
 				require.NotContains(t, policies, githubPolicy)
@@ -657,7 +735,7 @@ func TestChartWorkloadConfiguration(t *testing.T) {
 	require.Len(t, template["tolerations"], 1)
 	require.Contains(t, template, "nodeAffinity")
 	require.Equal(t, "build", find(t, resources, "ServiceAccount", "trial-agents-pool").Metadata.Annotations["identity.example.com/role"])
-	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+	for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 		substrate := find(t, resources, "Harness", "trial-"+role).Spec["substrate"].(map[string]any)
 		require.Equal(t, map[string]any{"name": "trial-sandboxes-pool"}, substrate["workerPoolRef"])
 	}
@@ -754,7 +832,7 @@ func TestChartPortableSandboxDefaults(t *testing.T) {
 	require.Empty(t, sandbox["image"])
 	require.Empty(t, sandbox["egressOrigins"])
 	resources := render(t, "trial", "other", "--set-json", "sandbox.egressOrigins=[]")
-	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+	for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 		substrate := find(t, resources, "Harness", "trial-"+role).Spec["substrate"].(map[string]any)
 		require.Equal(t, map[string]any{"name": "trial-agents-pool"}, substrate["workerPoolRef"])
 	}
@@ -763,7 +841,7 @@ func TestChartPortableSandboxDefaults(t *testing.T) {
 
 func TestChartSharedPoolAssignment(t *testing.T) {
 	resources := render(t, "trial", "other", "--set", "poolAssignments.sandbox=agents")
-	for _, role := range []string{"foreman", "spec", "implement", "review"} {
+	for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 		substrate := find(t, resources, "Harness", "trial-"+role).Spec["substrate"].(map[string]any)
 		require.Equal(t, map[string]any{"name": "trial-agents-pool"}, substrate["workerPoolRef"])
 	}

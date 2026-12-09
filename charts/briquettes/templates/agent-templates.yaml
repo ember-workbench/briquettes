@@ -11,7 +11,7 @@
 {{- end }}
 {{- $skillCatalog = mustFromJson $index }}
 {{- end }}
-{{- range $role := list "foreman" "spec" "implement" "review" }}
+{{- range $role := include "br.agentRoles" . | fromYamlArray }}
 {{- $agent := get $.Values.agents $role }}
 {{- $name := printf "%s-%s" $base $role }}
 ---
@@ -56,24 +56,23 @@ spec:
           - br_get_implement_response
           - br_send_review_message
           - br_get_review_response
+          - br_send_platform_message
+          - br_get_platform_response
           - br_complete_work_item
           - br_request_sandbox
+          {{- end }}
           - br_get_sandbox
           - br_sandbox_read_file
           - br_sandbox_list_files
           - br_sandbox_grep_file
-          {{- else }}
-          - br_get_sandbox
-          - br_sandbox_read_file
-          - br_sandbox_list_files
-          - br_sandbox_grep_file
+          {{- if has $role (list "spec" "implement" "review") }}
           - br_sandbox_write_file
           - br_sandbox_edit_file
           - br_sandbox_bash
           - br_sandbox_read_command
           - br_sandbox_cancel_command
           {{- end }}
-    {{- if ne $role "review" }}
+    {{- if has $role (list "foreman" "spec" "implement") }}
     - mcp:
         server:
           kind: RemoteMCPServer
@@ -84,5 +83,15 @@ spec:
           {{- else }}
           {{- include "br.githubTools" $ | nindent 10 }}
           {{- end }}
+    {{- end }}
+    {{- if eq $role "platform" }}
+    {{- range $toolServer, $tools := $.Files.Get "files/agents/platform-tools.yaml" | fromYaml }}
+    - mcp:
+        server:
+          kind: RemoteMCPServer
+          name: {{ printf "%s-platform-%s" $base $toolServer | quote }}
+        tools:
+          {{- toYaml $tools | nindent 10 }}
+    {{- end }}
     {{- end }}
 {{- end }}

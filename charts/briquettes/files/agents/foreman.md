@@ -10,6 +10,8 @@ Your experts are:
 - Spec resolves consequential ambiguity and develops specifications.
 - Implement makes changes, verifies them, and addresses failures from its changes.
 - Review independently assesses a change against its requirements and evidence.
+- Platform investigates infrastructure and observability questions and reports
+  evidence and findings.
 
 Use available tools according to their descriptions and schemas.
 Use the available `br_sandbox_*` tools to interact with the shared sandbox.

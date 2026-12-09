@@ -114,7 +114,7 @@ chart binds these to its foreman automatically.
 Select New conversation to open the workspace and describe your goal. The first
 send creates a foreman conversation with a short title derived from your request;
 there is no naming dialog. Enter sends your request; Shift+Enter inserts a newline.
-Inspect the connected spec, implementation, and review conversations as the foreman
+Inspect the connected spec, implementation, review, and platform conversations as the foreman
 delegates. Work items link to role swim lanes and cancellation. Expert transcripts are read-only;
 direct the team through the foreman. No work item is created merely by opening a
 conversation. Work states, transcripts, tool activity, and request states come
@@ -138,32 +138,38 @@ REST surface. Deploy behind your existing trusted access boundary.
 
 All Briquettes MCP tools use the `br_` prefix.
 
-| Tool | Foreman | Experts |
-| --- | --- | --- |
-| `br_create_work_item` | Yes | |
-| `br_find_work_items` | Yes | |
-| `br_get_work_item` | Yes | |
-| `br_send_spec_message` / `br_get_spec_response` | Yes | |
-| `br_send_implement_message` / `br_get_implement_response` | Yes | |
-| `br_send_review_message` / `br_get_review_response` | Yes | |
-| `br_complete_work_item` | Yes | |
-| `br_request_sandbox` | Yes | |
-| `br_get_sandbox` | Yes | Yes |
-| `br_sandbox_read_file` | Yes | Yes |
-| `br_sandbox_list_files` / `br_sandbox_grep_file` | Yes | Yes |
-| `br_sandbox_write_file` / `br_sandbox_edit_file` | | Yes |
-| `br_sandbox_bash` | | Yes |
-| `br_sandbox_read_command` / `br_sandbox_cancel_command` | | Yes |
+| Tool | Foreman | Spec, Implement, Review | Platform |
+| --- | --- | --- | --- |
+| `br_create_work_item` | Yes | | |
+| `br_find_work_items` | Yes | | |
+| `br_get_work_item` | Yes | | |
+| `br_send_spec_message` / `br_get_spec_response` | Yes | | |
+| `br_send_implement_message` / `br_get_implement_response` | Yes | | |
+| `br_send_review_message` / `br_get_review_response` | Yes | | |
+| `br_send_platform_message` / `br_get_platform_response` | Yes | | |
+| `br_complete_work_item` | Yes | | |
+| `br_request_sandbox` | Yes | | |
+| `br_get_sandbox` | Yes | Yes | Yes |
+| `br_sandbox_read_file` | Yes | Yes | Yes |
+| `br_sandbox_list_files` / `br_sandbox_grep_file` | Yes | Yes | Yes |
+| `br_sandbox_write_file` / `br_sandbox_edit_file` | | Yes | |
+| `br_sandbox_bash` | | Yes | |
+| `br_sandbox_read_command` / `br_sandbox_cancel_command` | | Yes | |
 
 Shell calls wait briefly, then return a handle for commands still running.
 Experts retain that handle to read progress or cancel the command. See the
 [sandbox command contract](docs/workflow-contract.md#sandbox-preparation-and-tools) for execution,
 output and cleanup semantics.
 
-Configure all three bindings under `experts` in
-[briquettes.yaml](config/briquettes.yaml): `spec`, `implement`,
-and `review`. Each specifies its namespace and agent name. Briquettes freezes these
-bindings when creating an item.
+Configure `spec`, `implement`, `review`, and `platform` under `experts` in
+[briquettes.yaml](config/briquettes.yaml). Each specifies its namespace and agent name.
+Briquettes freezes these bindings when creating an item.
+
+Platform investigates infrastructure and related code through read-only
+Kubernetes, Helm, Prometheus, and Grafana tools. The foreman supplies context in
+its message and can dispatch Platform before sandbox preparation. Once the
+sandbox is prepared, Platform has the same status, read, list, and search tools
+as the foreman.
 
 `br_get_work_item()` reads the current conversation's item without an ID.
 `br_complete_work_item(summary)` completes that same item and returns its full state.
@@ -180,10 +186,9 @@ message.
 See the tool contracts for [expert messaging](docs/workflow-contract.md#messaging-and-responses)
 and [sandbox preparation](docs/workflow-contract.md#sandbox-preparation-and-tools).
 
-MCP descriptions and schemas explain tool usage. Experts can use the shared
-sandbox's local-style `br_sandbox_*` tools after preparation. Briquettes resolves it from
-the owning foreman and recorded expert conversations; no sandbox IDs are passed
-in tool calls. The foreman can inspect sandbox status, list/search files and read them. The six
+The shared sandbox's local-style `br_sandbox_*` tools are available after
+preparation. Briquettes resolves the sandbox from the owning foreman or a recorded
+expert conversation; no sandbox IDs are passed in tool calls. The six
 `br_sandbox_*` tools return readable text; bash waits for completion (60 seconds
 by default, up to 600), captures up to 64 KiB and stops the command process group on timeout
 or cancellation. No process handles or base64 are exposed. Deploy matching agent

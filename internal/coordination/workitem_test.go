@@ -150,7 +150,7 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 	env := suite.NewTestWorkflowEnvironment()
 	registerExpertCreation(env)
 	bindings := map[experts.Role]config.AgentRef{}
-	for _, role := range []experts.Role{"spec", "implement", "review"} {
+	for _, role := range []experts.Role{"spec", "implement", "review", "platform"} {
 		bindings[role] = config.AgentRef{Namespace: "briquettes", Name: string(role)}
 	}
 	requests := map[string][]kagent.SendRequest{}
@@ -158,8 +158,8 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 		requests[r.Target.Name] = append(requests[r.Target.Name], r)
 		return kagent.TaskRef{TaskID: fmt.Sprintf("%s-task-%d", r.Target.Name, len(requests[r.Target.Name])), SessionID: r.Target.Name + "-session"}, nil
 	}, activity.RegisterOptions{Name: "Send"})
-	results := make([]updateResult, 6)
-	roles := []experts.Role{"spec", "implement", "review"}
+	roles := []experts.Role{"spec", "implement", "review", "platform"}
+	results := make([]updateResult, len(roles)*2)
 	var unknown, done updateResult
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow("send_expert_message", "unknown", &unknown, experts.Role("unknown"), experts.MessageRequest{Message: "Hello"}, caller(), "unknown")
@@ -202,14 +202,14 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 		require.NoError(t, result.rejected)
 		require.Equal(t, experts.MessageResponse{RequestID: fmt.Sprint(i)}, result.value)
 	}
-	require.Len(t, requests, 3)
+	require.Len(t, requests, len(roles))
 	for i, role := range roles {
 		r := requests[string(role)]
 		require.Len(t, r, 2)
 		require.Equal(t, string(role)+"-session", r[0].SessionID)
 		require.Equal(t, string(role)+"-session", r[1].SessionID)
 		require.Equal(t, fmt.Sprintf("Question %d", i), r[0].Message)
-		require.Equal(t, fmt.Sprintf("Question %d", i+3), r[1].Message)
+		require.Equal(t, fmt.Sprintf("Question %d", i+len(roles)), r[1].Message)
 	}
 }
 

@@ -1,5 +1,7 @@
 {{- define "br.name" -}}{{ .Release.Name }}{{- end -}}
 {{- define "br.kagentAPI" -}}api.kagent.dev/v1alpha3{{- end -}}
+{{- define "br.expertRoles" -}}{{ list "spec" "implement" "review" "platform" | toYaml -}}{{- end -}}
+{{- define "br.agentRoles" -}}{{ prepend (include "br.expertRoles" . | fromYamlArray) "foreman" | toYaml -}}{{- end -}}
 {{- define "br.selectorLabels" -}}
 app.kubernetes.io/name: briquettes
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
@@ -27,7 +29,7 @@ repositories:
       template: {{ printf "%s-sandbox" (include "br.name" $) | quote }}
 {{- end }}
 experts:
-{{- range $role := list "spec" "implement" "review" }}
+{{- range $role := include "br.expertRoles" . | fromYamlArray }}
   {{ $role }}:
     namespace: {{ $.Release.Namespace | quote }}
     name: {{ printf "%s-%s" (include "br.name" $) $role | quote }}
@@ -89,20 +91,32 @@ snapshotPolicy:
   {{- if not (hasKey $.Values.providers $model.provider) -}}
     {{- fail (printf "models.%s refers to unknown provider %s" $key $model.provider) -}}
   {{- end -}}
+  {{- if hasKey $model "ollama" -}}
+    {{- if not (get $.Values.providers $model.provider).actorJwt -}}
+      {{- fail (printf "Ollama model %s requires a provider with actorJwt" $key) -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
 {{- range $role, $agent := .Values.agents -}}
   {{- if not (hasKey $.Values.models $agent.model) -}}
     {{- fail (printf "agents.%s refers to unknown model %s" $role $agent.model) -}}
   {{- end -}}
-  {{- if ne $role "foreman" -}}
+  {{- $usesOllama := hasKey (get $.Values.models $agent.model) "ollama" -}}
+  {{- $usesADK := or (eq $role "foreman") (eq $role "platform") -}}
+  {{- if and (eq $role "platform") (not $usesOllama) -}}
+    {{- fail "agents.platform requires an Ollama model" -}}
+  {{- end -}}
+  {{- if not $usesADK -}}
     {{- $options := (get $.Values.models $agent.model).openAI | default dict -}}
-    {{- if or (ne (default "responses" $options.apiFormat) "responses") (gt (len (omit $options "apiFormat")) 0) -}}
+    {{- if or $usesOllama (ne (default "responses" $options.apiFormat) "responses") (gt (len (omit $options "apiFormat")) 0) -}}
       {{- fail (printf "Codex agent %s requires Responses API and does not support additional OpenAI options" $role) -}}
     {{- end -}}
   {{- end -}}
-{{- end -}}
-{{- $summary := .Values.agents.foreman.compaction.model -}}
-{{- if and $summary (not (hasKey .Values.models $summary)) -}}
-  {{- fail (printf "foreman compaction refers to unknown model %s" $summary) -}}
+  {{- if $usesADK -}}
+    {{- $summary := $agent.compaction.model -}}
+    {{- if and $summary (not (hasKey $.Values.models $summary)) -}}
+      {{- fail (printf "%s compaction refers to unknown model %s" $role $summary) -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
 {{- end -}}

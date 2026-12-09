@@ -109,7 +109,7 @@ func TestMCPMessageToolsAndStrictSchemas(t *testing.T) {
 		require.Contains(t, string(b), `"additionalProperties":false`)
 	}
 	sort.Strings(names)
-	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_implement_response", "br_get_review_response", "br_get_sandbox", "br_get_spec_response", "br_get_work_item", "br_list_repositories", "br_request_sandbox", "br_sandbox_bash", "br_sandbox_cancel_command", "br_sandbox_edit_file", "br_sandbox_grep_file", "br_sandbox_list_files", "br_sandbox_read_command", "br_sandbox_read_file", "br_sandbox_write_file", "br_send_implement_message", "br_send_review_message", "br_send_spec_message"}, names)
+	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_implement_response", "br_get_platform_response", "br_get_review_response", "br_get_sandbox", "br_get_spec_response", "br_get_work_item", "br_list_repositories", "br_request_sandbox", "br_sandbox_bash", "br_sandbox_cancel_command", "br_sandbox_edit_file", "br_sandbox_grep_file", "br_sandbox_list_files", "br_sandbox_read_command", "br_sandbox_read_file", "br_sandbox_write_file", "br_send_implement_message", "br_send_platform_message", "br_send_review_message", "br_send_spec_message"}, names)
 	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_spec_message", Arguments: map[string]any{"message": "Question"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
@@ -171,6 +171,7 @@ func TestDedicatedExpertToolRouting(t *testing.T) {
 		{"spec", "br_send_spec_message", "br_get_spec_response"},
 		{"implement", "br_send_implement_message", "br_get_implement_response"},
 		{"review", "br_send_review_message", "br_get_review_response"},
+		{"platform", "br_send_platform_message", "br_get_platform_response"},
 	} {
 		t.Run(string(row.role), func(t *testing.T) {
 			s := &fakeService{}

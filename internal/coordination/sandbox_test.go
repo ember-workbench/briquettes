@@ -166,20 +166,25 @@ func TestSandboxWithoutBindingOrRequestDoesNotCreate(t *testing.T) {
 }
 
 func TestExpertSandboxRoutingRequiresUniqueRecordedSession(t *testing.T) {
-	for _, scenario := range []string{"shared", "unrelated", "ambiguous", "closed", "preparing", "foreman", "wrong-actor"} {
+	for _, scenario := range []string{"shared", "unrelated", "ambiguous", "closed", "preparing", "foreman", "wrong-actor", "platform"} {
 		t.Run(scenario, func(t *testing.T) {
 			tc := &mocks.Client{}
 			s := &Service{Client: tc}
 			item := openItem()
 			item.Sandbox = &workitems.Sandbox{Status: "prepared"}
-			item.Experts = map[string]workitems.ExpertSession{"spec": {SessionID: "expert-one"}, "review": {SessionID: "expert-two"}}
+			item.Experts = map[string]workitems.ExpertSession{
+				"spec": {SessionID: "expert-one"}, "review": {SessionID: "expert-two"},
+				"platform": {SessionID: "platform-expert"},
+			}
 			if scenario == "closed" {
 				item.Status = "completed"
 			}
 			if scenario == "preparing" {
 				item.Sandbox.Status = "preparing"
 			}
-			rows := []*workflowpb.WorkflowExecutionInfo{conversationExecution(t, "item-1", item.Foreman.SessionID, "expert-one", "expert-two")}
+			rows := []*workflowpb.WorkflowExecutionInfo{
+				conversationExecution(t, "item-1", item.Foreman.SessionID, "expert-one", "expert-two", "platform-expert"),
+			}
 			tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "work_item").Return(encoded{item}, nil)
 			if scenario == "ambiguous" {
 				rows = append(rows, conversationExecution(t, "item-2", "expert-one"))
@@ -197,11 +202,15 @@ func TestExpertSandboxRoutingRequiresUniqueRecordedSession(t *testing.T) {
 			if scenario == "unrelated" {
 				who.SessionID = "other"
 			}
-			if scenario == "shared" || scenario == "preparing" || scenario == "foreman" {
+			if scenario == "platform" {
+				who.SessionID = "platform-expert"
+			}
+			canResolve := scenario == "shared" || scenario == "preparing" || scenario == "foreman" || scenario == "platform"
+			if canResolve {
 				tc.On("QueryWorkflow", mock.Anything, "briquettes-work-item-item-1", "", "sandbox_binding", mock.Anything).Return(encoded{sandboxes.Binding{SandboxID: "box", CheckoutPath: "/data/workspace/repository", Status: item.Sandbox.Status}}, nil)
 			}
 			binding, err := s.ResolveSandbox(t.Context(), who)
-			if scenario == "shared" || scenario == "preparing" || scenario == "foreman" {
+			if canResolve {
 				require.NoError(t, err)
 				require.Equal(t, "box", binding.SandboxID)
 				require.Equal(t, item.Sandbox.Status, binding.Status)

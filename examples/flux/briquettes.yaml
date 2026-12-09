@@ -41,6 +41,10 @@ spec:
         credentials:
           existingSecret: model-credentials
           key: api-key
+      ollama:
+        baseURL: https://gateway.example.com/llm/ollama
+        actorJwt:
+          audiences: [example-gateway]
     models:
       coordinator:
         provider: primary
@@ -53,6 +57,13 @@ spec:
         model: coding-model
         openAI:
           apiFormat: responses
+      glm-5-3-flash:
+        provider: ollama
+        model: glm-5.3-flash
+        ollama: {}
+      gpt-6-luna:
+        provider: primary
+        model: gpt-6-luna
     agents:
       foreman:
         model: coordinator
@@ -62,6 +73,17 @@ spec:
         model: coding
       review:
         model: coding
+      platform:
+        model: glm-5-3-flash
+        compaction:
+          model: gpt-6-luna
+        tools:
+          kubernetes:
+            url: http://kagent-tools.kagent.svc.cluster.local:8084/mcp
+          grafana:
+            url: https://gateway.example.com/mcp/grafana
+            actorJwt:
+              audiences: [example-gateway]
     github:
       credentials:
         existingSecret: github-credentials

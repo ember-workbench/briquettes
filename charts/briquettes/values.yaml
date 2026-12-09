@@ -99,13 +99,15 @@ temporal:
 
 # Logical repository names and HTTPS URLs. The chart supplies sandbox bindings.
 repositories: {}
-# Reusable OpenAI-compatible connections. Supply credentials OR actorJwt:
+# Reusable model connections. Supply credentials OR actorJwt:
 # primary:
 #   baseURL: https://api.openai.com/v1
 #   credentials: {existingSecret: model-credentials, key: api-key}
 # A gateway may instead use actorJwt: {audiences: [your-gateway]}.
 providers: {}
 # Named models: {provider: primary, model: model-id, openAI: {apiFormat: responses}}.
+# For native Ollama, set ollama: {} and select a provider with actorJwt.
+# The provider baseURL is the native Ollama host, including a gateway path if used.
 # Foreman may set openAI.reasoningEffort. Codex experts accept only apiFormat.
 models: {}
 agents:
@@ -131,6 +133,25 @@ agents:
   review:
     model: ""
     prompt: ""
+  platform:
+    model: ""
+    prompt: ""
+    compaction:
+      compactionInterval: 4
+      overlapSize: 1
+      tokenThreshold: 108000
+      eventRetentionSize: 24
+      # Select the named summarizer model.
+      model: ""
+      # Empty uses the ADK summarization prompt.
+      prompt: ""
+    # Existing platform MCP service endpoints. Gateway-backed endpoints may
+    # specify actorJwt: {audiences: [your-gateway]}.
+    tools:
+      kubernetes:
+        url: ""
+      grafana:
+        url: ""
 
 github:
   endpoint: https://api.githubcopilot.com/mcp/

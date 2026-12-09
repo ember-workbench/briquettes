@@ -17,3 +17,6 @@ experts:
   review:
     namespace: briquettes
     name: review
+  platform:
+    namespace: briquettes
+    name: platform

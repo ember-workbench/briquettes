@@ -1,13 +1,13 @@
 {{- $base := include "br.name" . }}
-{{- range $role := list "foreman" "spec" "implement" "review" }}
+{{- range $role := include "br.agentRoles" . | fromYamlArray }}
 {{- $agent := get $.Values.agents $role }}
 {{- $name := printf "%s-%s" $base $role }}
 {{- $model := get $.Values.models $agent.model }}
 {{- $policies := list (printf "%s-briquettes" $base) (printf "%s-provider-%s" $base $model.provider) }}
-{{- if ne $role "review" }}
+{{- if has $role (list "foreman" "spec" "implement") }}
   {{- $policies = append $policies (printf "%s-github" $base) }}
 {{- end }}
-{{- if eq $role "foreman" }}
+{{- if $agent.compaction }}
   {{- with $agent.compaction.model }}
     {{- $policies = append $policies (printf "%s-provider-%s" $base (get $.Values.models .).provider) }}
   {{- end }}

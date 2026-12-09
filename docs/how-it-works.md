@@ -75,7 +75,7 @@ Bounded canonical reads reconcile subscription changes. Disconnecting a
 subscription stops observation, not agent execution. Browser state keeps drafts,
 filters, and cached reads; it is not an application store.
 
-Role swim lanes visualize parallel requests in foreman/spec/implement/review
+Role swim lanes visualize parallel requests across the foreman and expert
 conversations, without adding stage ordering to the work-item model. Work
 cancellation records durable intent in the workflow, then uses its existing
 provider cleanup and cancellation result. External Temporal Cancel remains
@@ -90,18 +90,23 @@ task queue.
 
 The `workitems` package owns ticket fields, ownership, conversation references,
 attribution, and completion. `experts` owns shared message/response contracts
-and the three role identifiers. The kagent adapter owns A2A conversion and
+and the expert role identifiers. The kagent adapter owns A2A conversion and
 final-answer extraction. Provider protocol types stay outside application
 contracts.
 
 The foreman has creation, discovery, read, messaging, response retrieval,
-sandbox request, and completion tools. Experts receive the foreman's message
-and can inspect or change a prepared sandbox using local-style `br_sandbox_*` tools. Briquettes
-resolves the sandbox from their recorded expert sessions. The foreman directs
-work and coordination; concurrent access is permitted without writer locks.
+sandbox request, and completion tools. Experts receive the foreman's message.
+The foreman and Platform can check sandbox status and read, list, or search
+files. Spec, Implement, and Review can also change files and run commands.
+Briquettes resolves the sandbox from the recorded conversation. Concurrent access
+is permitted without writer locks.
 Repository context remains attached to the item; preparation clones it when
 requested, rather than injecting its contents into every message. There is no
 mandatory expert stage order, automatic PR creation, or merge operation.
+
+Platform uses the default kagent ADK harness with native Ollama. It receives
+investigation context from the foreman and gathers read-only infrastructure
+and observability evidence through Kubernetes, Helm, Prometheus, and Grafana.
 
 Canonical identities live in [the chart’s prompt files](../charts/briquettes/files/agents/). The
 [chart](../charts/briquettes/README.md) packages them with agents, tool
@@ -118,7 +123,10 @@ foreman receives reads and
 PR updates for readiness; review receives no GitHub MCP access. Core prompts
 require workflow selection from the runtime's skill catalog without naming skill
 files. Foreman uses kagent's
-skill tools; experts use the Codex runtime's skill discovery and loading mechanism.
+skill tools. Platform uses the same skill mechanism for the shared developer
+skills, Pocock's `diagnosing-bugs`, and Grafana's `promql`.
+Spec, Implement, and Review use the Codex runtime's skill discovery and loading
+mechanism.
 Skills run in the agent runtime; the Briquettes API pod and shared coding sandbox do
 not receive the skill files.
 Expert responsibilities and guidance selection are defined in the
@@ -161,7 +169,7 @@ rather than skipped.
 
 Creation derives the caller's session from the incoming JWT actor name inside
 the identity adapter. Briquettes records the foreman's actor/session
-binding and freezes the configured repository and all three expert bindings. The
+binding and freezes the configured repository and all expert bindings. The
 item ID derives from the owning session, so equal creation retries resolve the
 same item. Conflicting fields fail. A new foreman conversation is needed for a
 different work item.
@@ -242,8 +250,8 @@ history remain available.
 
 Sandbox routing scans retained visibility memos and queries only conversation
 candidates, matching the owning foreman
-(with its recorded actor identity) or a recorded expert conversation on a unique
-retained work item. It fails closed on absent/ambiguous membership or a
+(with its recorded actor identity) or a recorded expert conversation on a
+unique retained work item. It fails closed on absent/ambiguous membership or a
 completed item. Authoritative state rechecks memo membership, and all visibility
 pages are scanned before accepting a unique match. Unrelated workflow histories
 are not queried. This prototype inherits eventual

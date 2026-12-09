@@ -1,5 +1,5 @@
 {{- $base := include "br.name" . }}
-{{- range $role := list "foreman" "spec" "implement" "review" }}
+{{- range $role := include "br.agentRoles" . | fromYamlArray }}
 {{- $agent := get $.Values.agents $role }}
 {{- $name := printf "%s-%s" $base $role }}
 ---

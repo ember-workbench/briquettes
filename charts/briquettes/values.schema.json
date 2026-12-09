@@ -5122,12 +5122,30 @@
               }
             },
             "required": []
+          },
+          "ollama": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "options": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "required": [
           "provider",
           "model"
-        ]
+        ],
+        "not": {
+          "required": [
+            "openAI",
+            "ollama"
+          ]
+        }
       }
     },
     "agents": {
@@ -5146,47 +5164,7 @@
               "type": "string"
             },
             "compaction": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "compactionInterval": {
-                  "type": "integer",
-                  "minimum": 1
-                },
-                "overlapSize": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "tokenThreshold": {
-                  "type": "integer",
-                  "minimum": 1
-                },
-                "eventRetentionSize": {
-                  "type": "integer",
-                  "minimum": 1
-                },
-                "model": {
-                  "type": "string"
-                },
-                "prompt": {
-                  "type": "string",
-                  "anyOf": [
-                    {
-                      "maxLength": 0
-                    },
-                    {
-                      "pattern": "\\{conversation_history\\}"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "compactionInterval",
-                "overlapSize",
-                "tokenThreshold",
-                "eventRetentionSize",
-                "model"
-              ]
+              "$ref": "#/definitions/adkCompaction"
             }
           },
           "required": [
@@ -5245,13 +5223,63 @@
             "model",
             "prompt"
           ]
+        },
+        "platform": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "compaction": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/adkCompaction"
+                },
+                {
+                  "properties": {
+                    "model": {
+                      "minLength": 1
+                    }
+                  }
+                }
+              ]
+            },
+            "tools": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kubernetes": {
+                  "$ref": "#/definitions/platformMCPServer"
+                },
+                "grafana": {
+                  "$ref": "#/definitions/platformMCPServer"
+                }
+              },
+              "required": [
+                "kubernetes",
+                "grafana"
+              ]
+            }
+          },
+          "required": [
+            "model",
+            "prompt",
+            "compaction",
+            "tools"
+          ]
         }
       },
       "required": [
         "foreman",
         "spec",
         "implement",
-        "review"
+        "review",
+        "platform"
       ]
     },
     "github": {
@@ -5817,6 +5845,65 @@
       },
       "required": [
         "audiences"
+      ]
+    },
+    "adkCompaction": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "compactionInterval": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "overlapSize": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tokenThreshold": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "eventRetentionSize": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "model": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string",
+          "anyOf": [
+            {
+              "maxLength": 0
+            },
+            {
+              "pattern": "\\{conversation_history\\}"
+            }
+          ]
+        }
+      },
+      "required": [
+        "compactionInterval",
+        "overlapSize",
+        "tokenThreshold",
+        "eventRetentionSize",
+        "model"
+      ]
+    },
+    "platformMCPServer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https?://[^\\s]+$"
+        },
+        "actorJwt": {
+          "$ref": "#/definitions/actorJwt"
+        }
+      },
+      "required": [
+        "url"
       ]
     }
   }

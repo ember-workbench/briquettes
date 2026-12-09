@@ -9,8 +9,20 @@ metadata:
   labels:
     {{- include "br.labels" $ | nindent 4 }}
 spec:
-  provider: OpenAI
   model: {{ $model.model | quote }}
+  {{- if hasKey $model "ollama" }}
+  provider: Ollama
+  defaultHeaders:
+    # The provider EgressPolicy replaces this placeholder with the Actor JWT.
+    Authorization: Bearer kagent-credential-injected
+  ollama:
+    host: {{ $provider.baseURL | quote }}
+    {{- with $model.ollama.options }}
+    options:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+  {{- else }}
+  provider: OpenAI
   {{- with $provider.actorJwt }}
   actorJwt:
     {{- toYaml . | nindent 4 }}
@@ -22,4 +34,5 @@ spec:
   openAI:
     baseUrl: {{ $provider.baseURL | quote }}
     {{- merge (deepCopy ($model.openAI | default dict)) (dict "apiFormat" "responses") | toYaml | nindent 4 }}
+  {{- end }}
 {{- end }}

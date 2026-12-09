@@ -41,10 +41,18 @@ cross-role workflow calls with generic handoffs. Shared guidance and supporting
 files remain unchanged; role names, routing, and execution tools stay in the
 agent prompts.
 
+## Grafana collection
+
+[promql](grafana-skills/promql/SKILL.md) is vendored from
+[grafana/skills](https://github.com/grafana/skills/tree/8fb72a527961f05e708f53d2a0500709e12d7970/skills/grafana-core/promql)
+at revision `8fb72a527961f05e708f53d2a0500709e12d7970`. The copy includes the
+upstream reference file and Apache-2.0 license.
+
 ## Shared Go metadata
 
 The cc-skills-golang instructions and supporting files are preserved. Their
 frontmatter omits the upstream user-invocable and paths extensions and nested
 metadata.openclaw block: the foreman's Google ADK parser rejects those fields.
 Keep supported author, version, license, compatibility, and allowed-tools metadata.
-The chart tests validate every bound foreman skill with that runtime's parser.
+The chart tests validate every skill bound to Foreman or Platform with that
+runtime's parser.

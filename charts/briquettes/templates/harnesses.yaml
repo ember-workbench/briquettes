@@ -1,5 +1,5 @@
 {{- $base := include "br.name" . }}
-{{- range $role := list "foreman" "spec" "implement" "review" }}
+{{- range $role := include "br.agentRoles" . | fromYamlArray }}
 {{- $agent := get $.Values.agents $role }}
 {{- $name := printf "%s-%s" $base $role }}
 ---
@@ -11,16 +11,24 @@ metadata:
   labels:
     {{- include "br.labels" $ | nindent 4 }}
 spec:
-  {{- if eq $role "foreman" }}
+  {{- if $agent.compaction }}
   kagent:
     compaction:
       {{- omit $agent.compaction "model" "prompt" | toYaml | nindent 6 }}
+      {{- $prompt := $agent.compaction.prompt }}
+      {{- if eq $role "foreman" }}
+        {{- $prompt = default ($.Files.Get "files/agents/compaction.md") $prompt }}
+      {{- end }}
+      {{- if or $agent.compaction.model $prompt }}
       summarizer:
         {{- with $agent.compaction.model }}
         modelConfigRef:
           name: {{ printf "%s-%s" $base . | quote }}
         {{- end }}
-        promptTemplate: {{ default ($.Files.Get "files/agents/compaction.md") $agent.compaction.prompt | quote }}
+        {{- with $prompt }}
+        promptTemplate: {{ . | quote }}
+        {{- end }}
+      {{- end }}
   {{- else }}
   codex: {}
   {{- end }}

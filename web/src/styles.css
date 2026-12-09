@@ -36,6 +36,7 @@
   --spec: #8fc9ef;
   --implement: #b1d99b;
   --review: #e7bd8c;
+  --platform: #86d4cb;
   --radius: 12px;
   color-scheme: dark;
 }
@@ -767,6 +768,10 @@ svg {
 .avatar-review {
   background: #3c3024;
   color: var(--review);
+}
+.avatar-platform {
+  background: #203b3a;
+  color: var(--platform);
 }
 .message-content {
   min-width: 0;
@@ -1630,6 +1635,9 @@ svg {
 .lane-review .lane-label {
   background: #242019;
 }
+.lane-platform .lane-label {
+  background: #172323;
+}
 .request-card {
   flex-shrink: 0;
   width: 270px;
@@ -1660,6 +1668,10 @@ svg {
 .lane-review .request-card {
   border-color: #584936;
   background: #2c251c;
+}
+.lane-platform .request-card {
+  border-color: #345651;
+  background: #1b2c2b;
 }
 .request-card-heading {
   display: flex;

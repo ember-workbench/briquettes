@@ -1,6 +1,6 @@
 # Briquettes chart
 
-Packages Briquettes, foreman/spec/implement/review, their prompts and MCP bindings,
+Packages Briquettes, its foreman and four experts, their prompts and MCP bindings,
 model configurations, named agent/sandbox worker pools, and a sandbox template.
 
 Requires existing kagent and Substrate installations compatible with the versions
@@ -24,6 +24,25 @@ require the Responses API and do not support `openAI.reasoningEffort`; the forem
 can use that option. Prompts can be replaced per agent. Foreman compaction uses
 the bundled handoff prompt; `agents.foreman.compaction.prompt` overrides it.
 `briquettes.replicas` and `workerPools.<name>.replicas` accept zero for maintenance.
+
+Platform uses the default kagent ADK harness. Its named model uses native Ollama,
+and the chart's provider egress policy supplies the gateway Actor JWT. Select the
+main model with `agents.platform.model` and the summarizer with
+`agents.platform.compaction.model`. Compaction defaults to four invocations with
+one overlap, or 108,000 prompt tokens with 24 events retained.
+
+Set `agents.platform.tools.kubernetes.url` to the read-only kagent tool server
+with Secret access disabled, and `agents.platform.tools.grafana.url` to the
+existing Grafana MCP endpoint. The chart registers those services in its release
+namespace and exposes an explicit tool list. When Ollama, the summarizer, and
+Grafana share a gateway origin, use matching Actor JWT audiences for that origin.
+The [Flux example](../../examples/flux/briquettes.yaml) configures
+GLM-5.3-Flash with GPT-6-Luna summaries.
+
+Helm release reads use the tool server's Kubernetes permissions. With Secret
+access disabled, release records stored in Kubernetes Secrets are outside those
+permissions. For Flux-managed releases, Platform can inspect the `HelmRelease`
+status and events through the Kubernetes tools.
 
 The GitHub Secret holds both the MCP token (`github.credentials.key`) and a complete
 Git Authorization header (`github.gitAuthorizationKey`): `Basic ` followed by
@@ -56,7 +75,7 @@ authenticates GitHub Git requests. See the [setup guide](../../README.md#run).
 ## Deployment configuration
 
 `workerPools` is a map of chart-owned pools. `poolAssignments.agents` selects the
-pool for all four Harnesses; `poolAssignments.sandbox` selects the SandboxTemplate
+pool for all agent Harnesses; `poolAssignments.sandbox` selects the SandboxTemplate
 pool. Assignments must name a defined pool. Both may select the same pool when
 shared capacity is wanted. An unassigned pool is still managed by the chart.
 Pool keys combine with the release name to create `<release>-<key>-pool`.
@@ -104,7 +123,7 @@ This replaces the former root `image`, `replicaCount`, `imagePullSecrets`,
 `nodeSelector`, and `resources` values with the corresponding `briquettes` values
 (`replicaCount` becomes `briquettes.replicas`). Replace `workerPool` with named
 `workerPools` and explicit assignments; old keys are rejected. GitHub integration,
-agent prompts, workflow skills, and the four-role team retain their product behavior.
+agent prompts and workflow skills remain chart-owned.
 
 Publish the updated chart before changing a consumer's values. Coordinate pool
 replacement during maintenance, as generated pool names change. Existing

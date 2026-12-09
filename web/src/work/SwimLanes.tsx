@@ -1,9 +1,9 @@
 import { Link } from 'react-router-dom';
-import { Braces, Diamond, MessageSquare, Orbit, ScanEye } from 'lucide-react';
+import { Braces, Diamond, MessageSquare, Orbit, ScanEye, Server } from 'lucide-react';
 import { withWorkScope, type WorkItem } from '../api/client';
 import { loadedMessages, useConversation } from '../api/query';
 import { relativeTime, roleNames, roles, Status } from '../components/ui';
-const icons = { foreman: Orbit, spec: Diamond, implement: Braces, review: ScanEye };
+const icons = { foreman: Orbit, spec: Diamond, implement: Braces, review: ScanEye, platform: Server };
 function Lane({
   role,
   id,
