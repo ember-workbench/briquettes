@@ -1,19 +1,18 @@
-{{- $base := include "br.name" . }}
-{{- range $role := include "br.agentRoles" . | fromYamlArray }}
-{{- $agent := get $.Values.agents $role }}
-{{- $name := printf "%s-%s" $base $role }}
+{{- range $key, $entry := .Values.agentTemplates }}
+{{- if and (not $entry.existingRef) $entry.promptFile (not (or $entry.spec.systemPrompt $entry.spec.systemPromptFrom)) }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ $name | quote }}
+  name: {{ printf "%s-%s" (include "br.name" $) $key | quote }}
   namespace: {{ $.Release.Namespace | quote }}
   labels:
     {{- include "br.labels" $ | nindent 4 }}
     kagent.dev/prompt-library: "true"
   annotations:
-    briquettes.dev/prompt-source-path: {{ printf "charts/briquettes/files/agents/%s.md" $role | quote }}
+    briquettes.dev/prompt-source-path: {{ printf "charts/briquettes/files/agents/%s.md" $entry.promptFile | quote }}
     briquettes.dev/app-version: {{ $.Chart.AppVersion | quote }}
 data:
-  {{- dict "system-prompt" (default ($.Files.Get (printf "files/agents/%s.md" $role)) $agent.prompt) | toYaml | nindent 2 }}
+  {{- dict "system-prompt" (include "br.promptFile" (dict "root" $ "file" $entry.promptFile)) | toYaml | nindent 2 }}
+{{- end }}
 {{- end }}

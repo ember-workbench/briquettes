@@ -17,51 +17,234 @@ configure Ingress in values when needed for your Briquettes origin. Use a truste
 network or access-controlled ingress: operator REST APIs are unauthenticated and MCP
 caller identity is not cryptographically verified by Briquettes.
 
-[Commented values](values.yaml) describe the supported settings. Define provider
-connections once and choose a named model for each agent. Providers support
-API-key Secret references or gateway actor-JWT audiences. The three Codex experts
-require the Responses API and do not support `openAI.reasoningEffort`; the foreman
-can use that option. Prompts can be replaced per agent. Foreman compaction uses
-the bundled handoff prompt; `agents.foreman.compaction.prompt` overrides it.
-`briquettes.replicas` and `workerPools.<name>.replicas` accept zero for maintenance.
+## Agent resources and composition
 
-Platform uses the default kagent ADK harness. Its named model uses native Ollama,
-and the chart's provider egress policy supplies the gateway Actor JWT. Select the
-main model with `agents.platform.model` and the summarizer with
-`agents.platform.compaction.model`. Compaction defaults to four invocations with
-one overlap, or 108,000 prompt tokens with 24 events retained.
+[Commented values](values.yaml) expose the existing kagent resource specs in this
+single chart. Each map entry creates one resource named `<release>-<key>`:
 
-Set `agents.platform.tools.kubernetes.url` to the read-only kagent tool server
-with Secret access disabled, and `agents.platform.tools.grafana.url` to the
-existing Grafana MCP endpoint. The chart registers those services in its release
-namespace and exposes an explicit tool list. When Ollama, the summarizer, and
-Grafana share a gateway origin, use matching Actor JWT audiences for that origin.
-The [Flux example](../../examples/flux/briquettes.yaml) configures
-GLM-5.3-Flash with GPT-6-Luna summaries.
+| Values | Kubernetes resource |
+| --- | --- |
+| `models` | ModelConfig |
+| `harnesses` | Harness |
+| `mcpServers` | RemoteMCPServer |
+| `egressPolicies` | EgressPolicy |
+| `agentTemplates` | AgentTemplate |
+| `agents` | Agent |
 
-Helm release reads use the tool server's Kubernetes permissions. With Secret
-access disabled, release records stored in Kubernetes Secrets are outside those
-permissions. For Flux-managed releases, Platform can inspect the `HelmRelease`
-status and events through the Kubernetes tools.
+Entries have a native `spec` or an `existingRef`, plus the chart conveniences
+explained below. Managed entries also accept `labels` and `annotations` for their
+resource metadata; chart-owned labels take precedence. `agents` entries are the
+Agent spec itself. References inside
+specs use **map keys**, including `modelConfig.name`, `harnessRef.name`,
+`template.ref.name`, MCP `server.name`, subagent `templateRef.name`, and Harness
+summarizer/memory `modelConfigRef.name`. The chart resolves their release names.
+Use an `existingRef` entry to supply a literal external name; do not put literal
+external names directly into key references. Harness, AgentTemplate and
+EgressPolicy references are namespace-local. Existing ModelConfig and
+RemoteMCPServer references may include `namespace`; the external resource must
+permit access from the release namespace.
 
-The GitHub Secret holds both the MCP token (`github.credentials.key`) and a complete
-Git Authorization header (`github.gitAuthorizationKey`): `Basic ` followed by
-base64 of `username:token`, using the same token. Provision both keys before
-switching private repositories to GitHub HTTPS URLs. The token needs repository
-contents read access to clone and write access to push, as well as PR permissions.
-Do not put credentials in values. The sandbox sends a GitHub-scoped placeholder
-header for clone, fetch, and push; the egress gateway replaces it with the Secret
-value. The real credential stays outside the sandbox. Each work item still clones
-its configured branch when its sandbox starts.
-GitHub App installation tokens can be issued and refreshed by External Secrets
-Operator into these same Secret keys. Keep the App private key with the issuer;
-Briquettes does not need the App ID or a private-key mount. For Git, derive the Basic
-Authorization value from `x-access-token:<installation-token>`; MCP uses the raw
-installation token.
-Spec and implement receive GitHub PR creation/update and read tools. Foreman
-receives read tools and PR updates for marking work ready; review has no GitHub
-MCP tools or GitHub egress binding. Repository edits and review use the shared
-workspace, with GitHub MCP used at delivery or explicit investigation boundaries.
+The five canonical Agents remain Briquettes's role bindings. Extra named resources
+and Agents may be defined without adding application roles. An Agent can select
+any compatible Harness and AgentTemplate, and multiple Agents can share them.
+The defaults share one `codex` Harness for spec/implement/review and use separate
+kagent Harnesses for foreman/platform because their compaction settings differ.
+Compaction never selects a runtime, and no role selects a provider. Native
+ModelConfig provider options and credentials are explicit:
+
+```yaml
+models:
+  primary:
+    spec:
+      provider: OpenAI
+      model: your-model
+      apiKeySecret: model-credentials
+      apiKeySecretKey: api-key
+      openAI:
+        baseUrl: https://api.openai.com/v1
+        apiFormat: responses
+harnesses:
+  general:
+    spec:
+      kagent: {}
+agentTemplates:
+  platform:
+    spec:
+      modelConfig: {name: primary}
+agents:
+  platform:
+    harnessRef: {name: general}
+    template:
+      ref: {name: platform}
+```
+
+Native runtime restrictions still apply. In particular, a Codex/OpenAI pairing
+requires Responses API configuration and accepts only `baseUrl` and `apiFormat`
+OpenAI options. The chart checks known managed pairings; kagent validates the
+complete capability contract and existing resources during compilation. Provider
+authentication, TLS, cross-namespace permissions, and other Kubernetes CEL rules
+are validated by kagent admission. JSON Schema catches field/type mistakes but
+does not execute CEL. This chart's schemas are pinned to the kagent revision
+recorded in [testdata](../testdata/README.md).
+
+### MCP registrations and tools
+
+Add any remote MCP endpoint and select its tools from any AgentTemplate. This
+creates a registration, not a Deployment for the server process. Deploy the
+server separately. Protocol, headers, JWT authentication, timeout and TLS settings
+use the native RemoteMCPServer spec.
+
+Add tools to each template that needs them. Role defaults remain inherited:
+
+```yaml
+mcpServers:
+  docs:
+    spec:
+      description: Library documentation
+      url: https://docs.example/mcp
+  tickets:
+    spec:
+      description: Ticket investigation
+      url: https://tickets.example/mcp
+agentTemplates:
+  review:
+    additionalTools:
+      - mcp:
+          server: {kind: RemoteMCPServer, name: docs}
+          tools: [resolve-library-id, query-docs]
+      - mcp:
+          server: {kind: RemoteMCPServer, name: tickets}
+          tools: [get_issue, search_issues]
+```
+
+Review keeps its bundled bindings and receives the documentation and ticket tools.
+Other templates keep their defaults without receiving these additions. Prompts,
+skills, harness assignments and default compaction need no duplication in the
+consumer. To give the same tools to several templates, list the additions under
+each template. The [Flux example](../../examples/flux/briquettes.yaml)
+demonstrates Context7 additions for each role alongside deployment-specific models
+and endpoints.
+
+Secret-backed MCP header values contain the **complete header value**, including
+`Bearer ` when needed. Secrets remain outside values and runtime files. Actor-JWT
+servers instead set `spec.actorJwt.audiences`. Kagent infers endpoint access and
+native credential injection from the selected models/tools. Use supplemental
+EgressPolicies for additional runtime access or special authentication, as in the
+Ollama gateway example. Do not combine conflicting credentials on the same origin;
+kagent checks the effective grants. A server can also be configured with native
+server-side filter headers when that endpoint supports them; agent tool allowlists
+are configured separately in `AgentTemplate.spec.tools`.
+
+When changing a model or MCP endpoint, review any supplemental EgressPolicies
+attached to it. Endpoint URLs and policy destinations are configured independently;
+changing the URL does not rewrite a policy's `destinations[].origin` or credentials.
+For example, changing `mcpServers.github.spec.url` may also require updating
+`egressPolicies.github.spec.destinations` for the new endpoint.
+
+MCP registrations use service names such as `kubernetes`, `grafana` and `github`;
+any AgentTemplate can reference them. Their names do not assign them to a role.
+
+The default `mcpServers.briquettes.briquettesEndpoint: true` derives the URL and actor JWT
+from `briquettes.origin` and `briquettes.actorJwt`. To supply a normal endpoint on that
+entry, set `briquettesEndpoint: false` and configure its native spec. Do not also set
+`spec.url` or `spec.actorJwt` while `briquettesEndpoint` is enabled.
+
+Tool composition follows this order:
+
+1. The template's inherited `spec.tools` role defaults.
+2. `agentTemplates.<key>.additionalTools` additions for that template.
+
+Each addition uses a native kagent binding. Native subagent bindings are also
+supported; their supplemental policy dependencies are included. Additions apply
+only to the named template, including new managed template keys. A subagent's
+own tools are configured on its template; it does not inherit its parent's
+additions. Existing external AgentTemplates cannot be modified by this chart.
+
+MCP bindings to the same resolved server (group/kind/namespace/name) are combined,
+with explicit tool names deduplicated in first-seen order. All inputs are copied;
+a local addition cannot change another template's permissions. Aliases keep all
+of their supplemental policy dependencies even when they resolve to one server.
+Conflicting binding options, such as different `requireApproval` values, fail
+rendering. Mixing an explicit tool list with all-tools access also fails. Identical
+subagent bindings are deduplicated by subagent name; conflicting definitions fail.
+Combined bindings and allowlists must fit the pinned kagent limits.
+
+`spec.tools` remains the deliberate full-replacement escape hatch: setting it
+replaces that role's base list, then that template's additions still apply.
+`spec.tools: []` clears just the base list. The addition lists themselves follow
+normal Helm replacement rules across values files; they do not append between
+values layers. `additionalTools: []` adds nothing and removes no inherited tools.
+
+Omitting `mcp.tools` intentionally exposes all tools from that server. An explicit
+empty `mcp.tools: []` list is rejected, since upstream treats it as all-tools
+access. Default bindings preserve Briquettes's role permissions: foreman/platform
+have sandbox reads; spec/implement/review also have writes and commands. Foreman
+gets GitHub reads and PR updates; spec/implement also get PR creation;
+review/platform have no GitHub binding. Overrides must retain the tools required
+by their prompts and workflow. Tool registration does not change Briquettes's
+server-side authorization.
+
+### Prompts, skills, policies and existing resources
+
+`agentTemplates.<key>.promptFile` selects a packaged `files/agents/<name>.md` prompt;
+`spec.systemPrompt` or `spec.systemPromptFrom` takes precedence. `skillSet` selects
+the packaged skills for a canonical role independently of the template key.
+Additional native `spec.skills` entries are supported. A duplicate skill name is
+rejected. `harnesses.<key>.compactionPromptFile` supplies a bundled summarizer prompt;
+an explicit `spec.kagent.compaction.summarizer.promptTemplate` takes precedence.
+The default foreman uses `compaction`; custom summary prompts must contain
+`{conversation_history}`. Disable compaction by setting both the native compaction
+field and `compactionPromptFile` to `null`; the Harness remains kagent.
+
+A Harness without `spec.substrate` uses `poolAssignments.agents` and
+`snapshotLocation`. Supply native `spec.substrate` to choose a different worker
+pool or snapshot location for that Harness; its native worker-pool name is literal.
+
+Supplemental `egressPolicyRefs` on a model, MCP server, Harness or AgentTemplate
+entry, or in an Agent spec, refer to `egressPolicies` keys. The chart collects and
+deduplicates these across the selected dependency tree, including shared subagents,
+compaction and memory models. An unselected resource contributes no grants.
+The existing global `egressPolicyRefs.agents` / `.sandbox` lists are literal
+external policy names. Supplemental policies can accompany existing references;
+the chart cannot inspect external definitions for additional dependencies.
+
+```yaml
+mcpServers:
+  shared:
+    existingRef: {name: shared-tools, namespace: platform}
+    egressPolicyRefs: [{name: extra-access}]
+egressPolicies:
+  extra-access:
+    existingRef: {name: platform-access}
+harnesses:
+  shared:
+    existingRef: {name: platform-runtime}
+```
+
+Set `spec: null` when replacing a default managed entry with `existingRef`, and
+remove its chart-only prompt/skill/endpoint settings with `null` as applicable.
+Define a new key to avoid merging with a default entry. Resource maps merge by
+key; lists replace. Set default entries to `null` to remove them, and first remove
+all references to those keys. Optional native fields can be removed with `null`;
+the chart omits those fields from rendered specs.
+
+### Git authentication
+
+Git credentials are independent of GitHub MCP. Set
+`git.githubCredentials.existingSecret` and `.key` to a complete Git Authorization
+header: `Basic ` followed by base64 of `username:token`. The sandbox's
+GitHub-scoped placeholder is replaced by the egress gateway for clone/fetch/push.
+Removing GitHub MCP access does not remove Git authentication. Set
+`git.githubCredentials: null` for anonymous Git; no GitHub placeholder header or
+credential grant is then emitted. The default GitHub
+MCP registration uses a separate `egressPolicies.github` Secret reference with a
+`Bearer ` prefix, so that Secret key contains the raw token. The two keys may be
+in the same externally provisioned Secret.
+
+GitHub App installation tokens can be refreshed into these keys with External
+Secrets Operator. Derive Git Basic auth from `x-access-token:<installation-token>`;
+Briquettes does not need the App private key. Use repository contents permissions for
+clone/push and the relevant PR permissions for MCP tools.
 
 Select a digest-pinned `sandbox.image` with the required tools. The chart does
 not select a language image or grant development download origins by default.
@@ -75,7 +258,7 @@ authenticates GitHub Git requests. See the [setup guide](../../README.md#run).
 ## Deployment configuration
 
 `workerPools` is a map of chart-owned pools. `poolAssignments.agents` selects the
-pool for all agent Harnesses; `poolAssignments.sandbox` selects the SandboxTemplate
+default pool for Harnesses without an explicit `spec.substrate`; `poolAssignments.sandbox` selects the SandboxTemplate
 pool. Assignments must name a defined pool. Both may select the same pool when
 shared capacity is wanted. An unassigned pool is still managed by the chart.
 Pool keys combine with the release name to create `<release>-<key>-pool`.
@@ -119,17 +302,23 @@ load-balancer class/source ranges, traffic policies, and session affinity.
 `ingress` supports class, host, TLS, labels and annotations. Briquettes stays at the
 root path and its Service selector and named HTTP target remain chart-owned.
 
-This replaces the former root `image`, `replicaCount`, `imagePullSecrets`,
-`nodeSelector`, and `resources` values with the corresponding `briquettes` values
-(`replicaCount` becomes `briquettes.replicas`). Replace `workerPool` with named
-`workerPools` and explicit assignments; old keys are rejected. GitHub integration,
-agent prompts and workflow skills remain chart-owned.
+This version replaces the role-specific agent values and provider connection
+shorthand with the native resource maps above. Move `agents.<role>.model` and
+prompts/tools into `agentTemplates.<role>`, compaction into a selected Harness,
+and provider settings into native ModelConfigs. Move Platform endpoints into
+`mcpServers`, MCP authentication into native specs or supplemental policies, and
+Git credentials into `git.githubCredentials`. Old keys are rejected. Use the
+updated [Flux example](../../examples/flux/briquettes.yaml) as a complete
+reference. No compatibility values mode is provided.
 
-Publish the updated chart before changing a consumer's values. Coordinate pool
-replacement during maintenance, as generated pool names change. Existing
-sessions/sandboxes can retain old pool references; stop or finish their work
-before retiring the old pool, then start fresh sessions against the new bindings.
-See [storage and recovery](../../docs/operations/storage-and-recovery.md#worker-pool-reconfiguration).
+Publish the chart before updating consumers. Use fresh conversations when changing
+templates, tool permissions, models or runtime selection: existing sessions retain
+prepared revisions. The default coding Harnesses are consolidated into one named
+`<release>-codex` Harness, and Briquettes's MCP registration becomes `<release>-briquettes`. The infrastructure MCP
+registrations use `<release>-kubernetes` and `<release>-grafana`.
+Finish or stop existing work before retiring previous resources. Coordinate worker
+pool changes during maintenance; see
+[storage and recovery](../../docs/operations/storage-and-recovery.md#worker-pool-reconfiguration).
 
 Charts publish to `oci://ghcr.io/ember-workbench/charts/briquettes` after the
 matching image succeeds. Chart version, appVersion, and default image tag share

@@ -8,11 +8,9 @@ spec:
   interval: 5m
   url: oci://ghcr.io/ember-workbench/charts/briquettes
   ref:
-    # Set to a published chart release; the image version follows it.
-    tag: "0.1.0"
-  # For private GHCR packages, reference a registry credential in this namespace.
-  # secretRef:
-  #   name: ghcr-pull
+    # Placeholder: select a published chart release supporting these native values.
+    # Older role/provider-based chart versions cannot consume this configuration.
+    tag: 0.1.0
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -35,70 +33,147 @@ spec:
     repositories:
       demo:
         url: https://github.com/example/demo.git
-    providers:
-      primary:
-        baseURL: https://api.openai.com/v1
-        credentials:
-          existingSecret: model-credentials
-          key: api-key
-      ollama:
-        baseURL: https://gateway.example.com/llm/ollama
-        actorJwt:
-          audiences: [example-gateway]
-    models:
-      coordinator:
-        provider: primary
-        model: coordination-model
-        openAI:
-          apiFormat: responses
-          reasoningEffort: medium
-      coding:
-        provider: primary
-        model: coding-model
-        openAI:
-          apiFormat: responses
-      glm-5-3-flash:
-        provider: ollama
-        model: glm-5.3-flash
-        ollama: {}
-      gpt-6-luna:
-        provider: primary
-        model: gpt-6-luna
-    agents:
-      foreman:
-        model: coordinator
-      spec:
-        model: coding
-      implement:
-        model: coding
-      review:
-        model: coding
-      platform:
-        model: glm-5-3-flash
-        compaction:
-          model: gpt-6-luna
-        tools:
-          kubernetes:
-            url: http://kagent-tools.kagent.svc.cluster.local:8084/mcp
-          grafana:
-            url: https://gateway.example.com/mcp/grafana
-            actorJwt:
-              audiences: [example-gateway]
-    github:
-      credentials:
-        existingSecret: github-credentials
-        key: token
     snapshotLocation: s3://example-snapshots/briquettes
-
     sandbox:
       image: docker.io/library/golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0
       egressOrigins:
-        - https://registry.npmjs.org
-        - https://service-13.example.invalid
-        - https://service-19.example.invalid
-        - https://service-18.example.invalid
-        - https://github.com
-        - https://api.github.com
-        - https://codeload.github.com
-        - https://raw.githubusercontent.com
-        - https://release-assets.githubusercontent.com
+      - https://registry.npmjs.org
+      - https://service-13.example.invalid
+      - https://service-19.example.invalid
+      - https://service-18.example.invalid
+      - https://github.com
+      - https://api.github.com
+      - https://codeload.github.com
+      - https://raw.githubusercontent.com
+      - https://release-assets.githubusercontent.com
+    models:
+      coordinator:
+        spec:
+          provider: OpenAI
+          model: coordination-model
+          openAI:
+            baseUrl: https://api.openai.com/v1
+            apiFormat: responses
+            reasoningEffort: medium
+          apiKeySecret: model-credentials
+          apiKeySecretKey: api-key
+      coding:
+        spec:
+          provider: OpenAI
+          model: coding-model
+          openAI:
+            baseUrl: https://api.openai.com/v1
+            apiFormat: responses
+          apiKeySecret: model-credentials
+          apiKeySecretKey: api-key
+      glm-5-3-flash:
+        spec:
+          provider: Ollama
+          model: glm-5.3-flash
+          defaultHeaders:
+            Authorization: Bearer kagent-credential-injected
+          ollama:
+            host: https://gateway.example.com/llm/ollama
+        egressPolicyRefs:
+        - name: ollama
+      gpt-6-luna:
+        spec:
+          provider: OpenAI
+          model: gpt-6-luna
+          openAI:
+            baseUrl: https://api.openai.com/v1
+            apiFormat: responses
+          apiKeySecret: model-credentials
+          apiKeySecretKey: api-key
+    egressPolicies:
+      ollama:
+        spec:
+          destinations:
+          - origin: https://gateway.example.com
+            authentication:
+              header: Authorization
+              prefix: 'Bearer '
+              actorJwt:
+                audiences:
+                - example-gateway
+      github:
+        spec:
+          destinations:
+          - origin: https://api.githubcopilot.com
+            authentication:
+              header: Authorization
+              prefix: 'Bearer '
+              secretKeyRef:
+                name: github-credentials
+                key: token
+    # Extend each role without repeating its default tools.
+    agentTemplates:
+      foreman:
+        additionalTools:
+          - mcp:
+              server: {kind: RemoteMCPServer, name: context7}
+              tools: [resolve-library-id, query-docs]
+        spec:
+          modelConfig:
+            name: coordinator
+      spec:
+        additionalTools:
+          - mcp:
+              server: {kind: RemoteMCPServer, name: context7}
+              tools: [resolve-library-id, query-docs]
+        spec:
+          modelConfig:
+            name: coding
+      implement:
+        additionalTools:
+          - mcp:
+              server: {kind: RemoteMCPServer, name: context7}
+              tools: [resolve-library-id, query-docs]
+        spec:
+          modelConfig:
+            name: coding
+      review:
+        additionalTools:
+          - mcp:
+              server: {kind: RemoteMCPServer, name: context7}
+              tools: [resolve-library-id, query-docs]
+        spec:
+          modelConfig:
+            name: coding
+      platform:
+        additionalTools:
+          - mcp:
+              server: {kind: RemoteMCPServer, name: context7}
+              tools: [resolve-library-id, query-docs]
+        spec:
+          modelConfig:
+            name: glm-5-3-flash
+    harnesses:
+      platform:
+        spec:
+          kagent:
+            compaction:
+              summarizer:
+                modelConfigRef:
+                  name: gpt-6-luna
+    mcpServers:
+      context7:
+        spec:
+          description: Current library documentation
+          protocol: STREAMABLE_HTTP
+          url: https://gateway.example.com/mcp/context7
+          actorJwt:
+            audiences: [example-gateway]
+      kubernetes:
+        spec:
+          url: http://kagent-tools.kagent.svc.cluster.local:8084/mcp
+      grafana:
+        spec:
+          url: https://gateway.example.com/mcp/grafana
+          actorJwt:
+            audiences:
+            - example-gateway
+    git:
+      githubCredentials:
+        existingSecret: github-credentials
+        key: git-authorization

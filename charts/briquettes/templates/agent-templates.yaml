@@ -1,97 +1,49 @@
-{{- $base := include "br.name" . }}
 {{- $skillsImage := .Values.skills.image }}
 {{- if .Values.skills.registry }}
 {{- $skillsImage = regexReplaceAll "^[^/]+/" $skillsImage (printf "%s/" .Values.skills.registry) }}
 {{- end }}
 {{- $skillCatalog := dict }}
-{{- if .Values.skills.image }}
-{{- $index := .Files.Get "files/skill-bindings.json" }}
-{{- if not $index }}
-{{- fail "skill bindings are missing; run bash scripts/prepare-chart.sh before rendering or packaging the source chart" }}
+{{- if $skillsImage }}
+  {{- $index := .Files.Get "files/skill-bindings.json" }}
+  {{- if not $index }}{{- fail "skill bindings are missing; run bash scripts/prepare-chart.sh before rendering or packaging the source chart" }}{{- end }}
+  {{- $skillCatalog = mustFromJson $index }}
 {{- end }}
-{{- $skillCatalog = mustFromJson $index }}
+{{- range $key, $entry := .Values.agentTemplates }}
+{{- if not $entry.existingRef }}
+{{- $spec := deepCopy $entry.spec }}
+{{- $_ := include "br.prune" $spec }}
+{{- with $spec.modelConfig }}
+  {{- $_ := set $spec "modelConfig" (include "br.ref" (dict "root" $ "map" "models" "ref" .) | fromYaml) }}
 {{- end }}
-{{- range $role := include "br.agentRoles" . | fromYamlArray }}
-{{- $agent := get $.Values.agents $role }}
-{{- $name := printf "%s-%s" $base $role }}
+{{- if and $entry.promptFile (not (or $spec.systemPrompt $spec.systemPromptFrom)) }}
+  {{- $_ := set $spec "systemPromptFrom" (dict "name" (printf "%s-%s" (include "br.name" $) $key) "key" "system-prompt") }}
+{{- end }}
+{{- if and $skillsImage $entry.skillSet }}
+  {{- $skills := $spec.skills | default list }}
+  {{- range $skill := get $skillCatalog $entry.skillSet | default list }}
+    {{- $skills = append $skills (dict "name" $skill "source" (dict "oci" $skillsImage "path" (printf "agents/%s/%s" $entry.skillSet $skill))) }}
+  {{- end }}
+  {{- if $skills }}{{- $_ := set $spec "skills" $skills }}{{- end }}
+{{- end }}
+{{- $skillNames := dict }}
+{{- range $skill := $spec.skills | default list }}
+  {{- if hasKey $skillNames $skill.name }}{{- fail (printf "agentTemplates.%s has duplicate skill %s" $key $skill.name) }}{{- end }}
+  {{- $_ := set $skillNames $skill.name true }}
+{{- end }}
+{{- $effective := include "br.templateTools" (dict "root" $ "entry" $entry) | fromJson }}
+{{- if $effective.tools }}
+  {{- $_ := set $spec "tools" $effective.tools }}
+{{- else }}
+  {{- $_ := unset $spec "tools" }}
+{{- end }}
 ---
 apiVersion: {{ include "br.kagentAPI" $ }}
 kind: AgentTemplate
 metadata:
-  name: {{ $name | quote }}
+  name: {{ printf "%s-%s" (include "br.name" $) $key | quote }}
   namespace: {{ $.Release.Namespace | quote }}
-  labels:
-    {{- include "br.labels" $ | nindent 4 }}
+  {{- include "br.resourceMetadata" (dict "root" $ "entry" $entry) | nindent 2 }}
 spec:
-  description: {{ printf "Briquettes %s" $role | quote }}
-  {{- $skills := get $skillCatalog $role | default list }}
-  {{- if and $.Values.skills.image $skills }}
-  skills:
-    {{- range $skill := $skills }}
-    - name: {{ $skill | quote }}
-      source:
-        oci: {{ $skillsImage | quote }}
-        path: {{ printf "agents/%s/%s" $role $skill | quote }}
-    {{- end }}
-  {{- end }}
-  modelConfig:
-    name: {{ printf "%s-%s" $base $agent.model | quote }}
-  systemPromptFrom:
-    name: {{ $name | quote }}
-    key: system-prompt
-  tools:
-    - mcp:
-        server:
-          kind: RemoteMCPServer
-          name: {{ $base | quote }}
-        tools:
-          {{- if eq $role "foreman" }}
-          - br_list_repositories
-          - br_create_work_item
-          - br_find_work_items
-          - br_get_work_item
-          - br_send_spec_message
-          - br_get_spec_response
-          - br_send_implement_message
-          - br_get_implement_response
-          - br_send_review_message
-          - br_get_review_response
-          - br_send_platform_message
-          - br_get_platform_response
-          - br_complete_work_item
-          - br_request_sandbox
-          {{- end }}
-          - br_get_sandbox
-          - br_sandbox_read_file
-          - br_sandbox_list_files
-          - br_sandbox_grep_file
-          {{- if has $role (list "spec" "implement" "review") }}
-          - br_sandbox_write_file
-          - br_sandbox_edit_file
-          - br_sandbox_bash
-          - br_sandbox_read_command
-          - br_sandbox_cancel_command
-          {{- end }}
-    {{- if has $role (list "foreman" "spec" "implement") }}
-    - mcp:
-        server:
-          kind: RemoteMCPServer
-          name: {{ printf "%s-github" $base | quote }}
-        tools:
-          {{- if eq $role "foreman" }}
-          {{- include "br.githubForemanTools" $ | nindent 10 }}
-          {{- else }}
-          {{- include "br.githubTools" $ | nindent 10 }}
-          {{- end }}
-    {{- end }}
-    {{- if eq $role "platform" }}
-    {{- range $toolServer, $tools := $.Files.Get "files/agents/platform-tools.yaml" | fromYaml }}
-    - mcp:
-        server:
-          kind: RemoteMCPServer
-          name: {{ printf "%s-platform-%s" $base $toolServer | quote }}
-        tools:
-          {{- toYaml $tools | nindent 10 }}
-    {{- end }}
-    {{- end }}
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
 {{- end }}

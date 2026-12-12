@@ -9,6 +9,7 @@ spec:
   workload:
     image: {{ .Values.sandbox.image | quote }}
   env:
+    {{- if .Values.git.githubCredentials }}
     # Git sends an inert header; the egress gateway replaces it with the Secret.
     # Scope it to GitHub so other remotes never receive this placeholder.
     - name: GIT_CONFIG_COUNT
@@ -17,6 +18,7 @@ spec:
       value: http.https://github.com/.extraHeader
     - name: GIT_CONFIG_VALUE_0
       value: "Authorization: Basic kagent-credential-injected"
+    {{- end }}
     - name: GIT_AUTHOR_NAME
       value: {{ .Values.sandbox.gitAuthorName | quote }}
     - name: GIT_AUTHOR_EMAIL

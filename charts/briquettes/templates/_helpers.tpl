@@ -41,13 +41,27 @@ workerPoolRef:
 snapshotPolicy:
   location: {{ .root.Values.snapshotLocation | quote }}
 {{- end -}}
-{{- define "br.githubForemanTools" -}}
-{{- list "list_pull_requests" "pull_request_read" "update_pull_request" "actions_list" "actions_get" "get_job_logs" | toYaml -}}
-{{- end -}}
-{{- define "br.githubTools" -}}
-{{- append (include "br.githubForemanTools" . | fromYamlArray) "create_pull_request" | toYaml -}}
-{{- end -}}
 {{- define "br.validate" -}}
+{{- range $map := list "models" "harnesses" "mcpServers" "agentTemplates" "egressPolicies" -}}
+  {{- range $key, $entry := get $.Values $map -}}
+    {{- if and (eq $map "egressPolicies") (has $key (list "git" "sandbox-egress")) (not $entry.existingRef) -}}
+      {{- fail (printf "egressPolicies.%s conflicts with a chart-owned policy name" $key) -}}
+    {{- end -}}
+    {{- if and (eq $map "agentTemplates") (eq $key "config") $entry.promptFile (not $entry.existingRef) (not (or $entry.spec.systemPrompt $entry.spec.systemPromptFrom)) -}}
+      {{- fail "agentTemplates.config prompt ConfigMap conflicts with Briquettes configuration" -}}
+    {{- end -}}
+    {{- if and (eq $map "mcpServers") $entry.briquettesEndpoint (not $entry.existingRef) -}}
+      {{- if or $entry.spec.url $entry.spec.actorJwt -}}{{- fail "briquettesEndpoint derives url and actorJwt; configure them under briquettes or disable briquettesEndpoint" -}}{{- end -}}
+    {{- end -}}
+    {{- if and (eq $map "harnesses") $entry.compactionPromptFile (not $entry.existingRef) -}}
+      {{- if not (($entry.spec.kagent | default dict).compaction) -}}{{- fail "compactionPromptFile requires kagent.compaction" -}}{{- end -}}
+    {{- end -}}
+    {{- if ne $map "egressPolicies" -}}
+      {{- $_ := include "br.collectPolicies" (dict "root" $ "map" $map "key" $key "seen" (dict) "policies" (dict)) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+
 {{- range $group, $pool := .Values.poolAssignments -}}
   {{- if not (hasKey $.Values.workerPools $pool) -}}
     {{- fail (printf "poolAssignments.%s refers to unknown pool %s" $group $pool) -}}
@@ -87,36 +101,127 @@ snapshotPolicy:
     {{- fail "briquettes.volumeMounts cannot replace the Briquettes configuration mount" -}}
   {{- end -}}
 {{- end -}}
-{{- range $key, $model := .Values.models -}}
-  {{- if not (hasKey $.Values.providers $model.provider) -}}
-    {{- fail (printf "models.%s refers to unknown provider %s" $key $model.provider) -}}
-  {{- end -}}
-  {{- if hasKey $model "ollama" -}}
-    {{- if not (get $.Values.providers $model.provider).actorJwt -}}
-      {{- fail (printf "Ollama model %s requires a provider with actorJwt" $key) -}}
+{{- range $key, $agent := .Values.agents -}}
+  {{- $_ := include "br.ref" (dict "root" $ "map" "harnesses" "ref" $agent.harnessRef) -}}
+  {{- $_ := include "br.ref" (dict "root" $ "map" "agentTemplates" "ref" $agent.template.ref) -}}
+  {{- $_ := include "br.agentPolicies" (dict "root" $ "agent" $agent) -}}
+  {{- $harness := get $.Values.harnesses $agent.harnessRef.name -}}
+  {{- $template := get $.Values.agentTemplates $agent.template.ref.name -}}
+  {{- if and (not $harness.existingRef) (not $template.existingRef) -}}
+    {{- if and (not (kindIs "map" $harness.spec.byo)) (not $template.spec.modelConfig) -}}
+      {{- fail (printf "agent %s requires a modelConfig for its managed harness" $key) -}}
+    {{- end -}}
+    {{- if and (kindIs "map" $harness.spec.codex) $template.spec.modelConfig -}}
+      {{- $model := get $.Values.models $template.spec.modelConfig.name -}}
+      {{- if and (not $model.existingRef) (eq (default "OpenAI" $model.spec.provider) "OpenAI") -}}
+        {{- $options := deepCopy ($model.spec.openAI | default dict) -}}
+        {{- $_ := include "br.prune" $options -}}
+        {{- if or (ne (default "" $options.apiFormat) "responses") (gt (len (omit $options "apiFormat" "baseUrl")) 0) -}}
+          {{- fail (printf "Codex agent %s requires Responses API and does not support additional OpenAI options" $key) -}}
+        {{- end -}}
+      {{- end -}}
+      {{- if and (not $model.existingRef) (not (has (default "OpenAI" $model.spec.provider) (list "OpenAI" "Bedrock"))) -}}
+        {{- fail (printf "Codex agent %s requires an OpenAI or Bedrock model" $key) -}}
+      {{- end -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
-{{- range $role, $agent := .Values.agents -}}
-  {{- if not (hasKey $.Values.models $agent.model) -}}
-    {{- fail (printf "agents.%s refers to unknown model %s" $role $agent.model) -}}
-  {{- end -}}
-  {{- $usesOllama := hasKey (get $.Values.models $agent.model) "ollama" -}}
-  {{- $usesADK := or (eq $role "foreman") (eq $role "platform") -}}
-  {{- if and (eq $role "platform") (not $usesOllama) -}}
-    {{- fail "agents.platform requires an Ollama model" -}}
-  {{- end -}}
-  {{- if not $usesADK -}}
-    {{- $options := (get $.Values.models $agent.model).openAI | default dict -}}
-    {{- if or $usesOllama (ne (default "responses" $options.apiFormat) "responses") (gt (len (omit $options "apiFormat")) 0) -}}
-      {{- fail (printf "Codex agent %s requires Responses API and does not support additional OpenAI options" $role) -}}
+{{- end -}}
+
+{{/* Resource refs in values contain local keys; existingRef is the literal upstream ref. */}}
+{{- define "br.ref" -}}
+{{- if .ref.namespace -}}{{- fail "key references cannot set namespace; configure namespace in an existingRef entry" -}}{{- end -}}
+{{- $entries := get .root.Values .map -}}
+{{- $key := .ref.name -}}
+{{- if or (not (hasKey $entries $key)) (not (get $entries $key)) -}}{{- fail (printf "unknown %s reference %s" .map $key) -}}{{- end -}}
+{{- $entry := get $entries $key -}}
+{{- if $entry.existingRef -}}
+  {{- toYaml (mergeOverwrite (deepCopy .ref) $entry.existingRef) -}}
+{{- else -}}
+  {{- toYaml (mergeOverwrite (deepCopy .ref) (dict "name" (printf "%s-%s" (include "br.name" .root) $key))) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "br.promptFile" -}}
+{{- $prompt := .root.Files.Get (printf "files/agents/%s.md" .file) -}}
+{{- if not $prompt -}}{{- fail (printf "unknown packaged prompt %s" .file) -}}{{- end -}}
+{{- $prompt -}}
+{{- end -}}
+
+{{/* Collect chart-declared supplemental policies across the selected dependency tree.
+     Kagent itself infers model/MCP endpoint access and native credential injection. */}}
+{{- define "br.collectPolicies" -}}
+{{- $id := printf "%s/%s" .map .key -}}
+{{- if not (hasKey .seen $id) -}}
+{{- $_ := set .seen $id true -}}
+{{- $ref := include "br.ref" (dict "root" .root "map" .map "ref" (dict "name" .key)) -}}
+{{- $entry := get (get .root.Values .map) .key -}}
+{{- range $policy := $entry.egressPolicyRefs | default list -}}
+  {{- $resolved := include "br.ref" (dict "root" $.root "map" "egressPolicies" "ref" $policy) | fromYaml -}}
+  {{- $_ := set $.policies $resolved.name true -}}
+{{- end -}}
+{{- if not $entry.existingRef -}}
+  {{- if eq .map "agentTemplates" -}}
+    {{- with $entry.spec.modelConfig -}}
+      {{- $_ := include "br.collectPolicies" (dict "root" $.root "map" "models" "key" .name "seen" $.seen "policies" $.policies) -}}
     {{- end -}}
-  {{- end -}}
-  {{- if $usesADK -}}
-    {{- $summary := $agent.compaction.model -}}
-    {{- if and $summary (not (hasKey $.Values.models $summary)) -}}
-      {{- fail (printf "%s compaction refers to unknown model %s" $role $summary) -}}
+    {{- $effective := include "br.templateTools" (dict "root" .root "entry" $entry) | fromJson -}}
+    {{- range $server := $effective.mcpServers -}}
+      {{- $_ := include "br.collectPolicies" (dict "root" $.root "map" "mcpServers" "key" $server "seen" $.seen "policies" $.policies) -}}
+    {{- end -}}
+    {{- range $child := $effective.subAgents -}}
+      {{- $_ := include "br.collectPolicies" (dict "root" $.root "map" "agentTemplates" "key" $child "seen" $.seen "policies" $.policies) -}}
+    {{- end -}}
+  {{- else if eq .map "harnesses" -}}
+    {{- with $entry.spec.kagent -}}
+      {{- with .compaction -}}{{- with .summarizer -}}{{- with .modelConfigRef -}}
+        {{- $_ := include "br.collectPolicies" (dict "root" $.root "map" "models" "key" .name "seen" $.seen "policies" $.policies) -}}
+      {{- end -}}{{- end -}}{{- end -}}
+      {{- with .memory -}}{{- with .modelConfigRef -}}
+        {{- $_ := include "br.collectPolicies" (dict "root" $.root "map" "models" "key" .name "seen" $.seen "policies" $.policies) -}}
+      {{- end -}}{{- end -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "br.agentPolicies" -}}
+{{- $policies := dict -}}
+{{- range .root.Values.egressPolicyRefs.agents -}}{{- $_ := set $policies . true -}}{{- end -}}
+{{- range .agent.egressPolicyRefs | default list -}}
+  {{- $resolved := include "br.ref" (dict "root" $.root "map" "egressPolicies" "ref" .) | fromYaml -}}
+  {{- $_ := set $policies $resolved.name true -}}
+{{- end -}}
+{{- $seen := dict -}}
+{{- $_ := include "br.collectPolicies" (dict "root" .root "map" "harnesses" "key" .agent.harnessRef.name "seen" $seen "policies" $policies) -}}
+{{- $_ := include "br.collectPolicies" (dict "root" .root "map" "agentTemplates" "key" .agent.template.ref.name "seen" $seen "policies" $policies) -}}
+{{- $refs := list -}}
+{{- range $name := keys $policies | sortAlpha -}}{{- $refs = append $refs (dict "name" $name) -}}{{- end -}}
+{{- $maxEgressPolicyRefs := 16 -}}
+{{- if gt (len $refs) $maxEgressPolicyRefs -}}{{- fail "combined agent egressPolicyRefs exceed the kagent limit of 16" -}}{{- end -}}
+{{- toYaml $refs -}}
+{{- end -}}
+
+{{/* Drop null fields used to remove optional native settings in Helm overlays. */}}
+{{- define "br.prune" -}}
+{{- if kindIs "map" . -}}
+  {{- range $key, $value := . -}}
+    {{- if kindIs "invalid" $value -}}{{- $_ := unset $ $key -}}
+    {{- else -}}{{- $_ := include "br.prune" $value -}}{{- end -}}
+  {{- end -}}
+{{- else if kindIs "slice" . -}}
+  {{- range . -}}{{- $_ := include "br.prune" . -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+
+
+{{/* Native resource metadata, retaining chart-owned labels. */}}
+{{- define "br.resourceMetadata" -}}
+labels:
+  {{- mergeOverwrite (deepCopy (.entry.labels | default dict)) (include "br.labels" .root | fromYaml) | toYaml | nindent 2 }}
+{{- with .entry.annotations }}
+annotations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
 {{- end -}}

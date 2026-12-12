@@ -1,11 +1,34 @@
-providers:
-  primary:
-    baseURL: https://gateway.example.com/models/v1
-    credentials: null
-    actorJwt:
-      audiences: [example-gateway]
+models:
+  coordinator:
+    spec:
+      apiKeySecret: null
+      apiKeySecretKey: null
+      actorJwt:
+        audiences:
+        - example-gateway
+      openAI:
+        baseUrl: https://gateway.example.com/models/v1
+  coding:
+    spec:
+      apiKeySecret: null
+      apiKeySecretKey: null
+      actorJwt:
+        audiences:
+        - example-gateway
+      openAI:
+        baseUrl: https://gateway.example.com/models/v1
+  gpt-6-luna:
+    spec:
+      apiKeySecret: null
+      apiKeySecretKey: null
+      actorJwt:
+        audiences:
+        - example-gateway
+      openAI:
+        baseUrl: https://gateway.example.com/models/v1
 repositories:
   demo:
     url: https://gateway.example.com/git/example/demo.git
 egressPolicyRefs:
-  sandbox: [git-proxy]
+  sandbox:
+  - git-proxy

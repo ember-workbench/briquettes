@@ -420,3 +420,16 @@ limit and does not currently set `content_truncated`. Thought parts are excluded
 Shell output may require subsequent `br_sandbox_read_command` pages; file reads
 may require offsets or encounter the per-line limit described above. Only results
 actually returned by tools and retained by the provider can appear in the feed.
+
+## Chart tool configuration
+
+The chart supplies the role tool bindings described here. Shared
+`agentTemplateDefaults.additionalTools` and per-template
+`agentTemplates.<key>.additionalTools` extend those defaults with native MCP or
+subagent bindings. Duplicate MCP server bindings union their explicit tool names;
+conflicting options or all-tools/allowlist combinations fail rendering.
+`agentTemplates.<key>.spec.tools` is an explicit replacement of the base list;
+shared and local additions still apply. Preserve the tools required by the
+selected prompt and workflow. Chart configuration does not expand Briquettes's caller
+authorization rules. See the
+[chart guide](../charts/briquettes/README.md#mcp-registrations-and-tools).

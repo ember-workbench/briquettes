@@ -183,6 +183,11 @@ messaging fails until that work item exists. The repository is not automatically
 sent to experts; the foreman supplies the context each expert needs in the
 message.
 
+The [Helm chart](charts/briquettes/README.md#agent-resources-and-composition)
+exposes native kagent resource specs. Configure models and MCP servers once, select
+tool bindings in AgentTemplates, and pair each Agent with an explicit Harness.
+Agent roles do not determine the runtime or model provider.
+
 See the tool contracts for [expert messaging](docs/workflow-contract.md#messaging-and-responses)
 and [sandbox preparation](docs/workflow-contract.md#sandbox-preparation-and-tools).
 

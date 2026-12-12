@@ -1,37 +1,41 @@
-{{- $base := include "br.name" . }}
-{{- range $role := include "br.agentRoles" . | fromYamlArray }}
-{{- $agent := get $.Values.agents $role }}
-{{- $name := printf "%s-%s" $base $role }}
+{{- range $key, $entry := .Values.harnesses }}
+{{- if not $entry.existingRef }}
+{{- $spec := deepCopy $entry.spec }}
+{{- $_ := include "br.prune" $spec }}
+{{- if not $spec.substrate }}
+  {{- $_ := set $spec "substrate" (include "br.substrate" (dict "root" $ "group" "agents") | fromYaml) }}
+{{- end }}
+{{- with $spec.kagent }}
+  {{- range $config := list .compaction .memory }}
+    {{- if $config }}
+      {{- $ref := $config.modelConfigRef }}
+      {{- if $config.summarizer }}{{- $ref = $config.summarizer.modelConfigRef }}{{- end }}
+      {{- if $ref }}
+        {{- $resolved := include "br.ref" (dict "root" $ "map" "models" "ref" $ref) | fromYaml }}
+        {{- if $config.summarizer }}
+          {{- $_ := set $config.summarizer "modelConfigRef" $resolved }}
+        {{- else }}
+          {{- $_ := set $config "modelConfigRef" $resolved }}
+        {{- end }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- with $entry.compactionPromptFile }}
+  {{- $prompt := include "br.promptFile" (dict "root" $ "file" .) }}
+  {{- $compaction := $spec.kagent.compaction }}
+  {{- $summary := $compaction.summarizer | default dict }}
+  {{- if not $summary.promptTemplate }}{{- $_ := set $summary "promptTemplate" $prompt }}{{- end }}
+  {{- $_ := set $compaction "summarizer" $summary }}
+{{- end }}
 ---
 apiVersion: {{ include "br.kagentAPI" $ }}
 kind: Harness
 metadata:
-  name: {{ $name | quote }}
+  name: {{ printf "%s-%s" (include "br.name" $) $key | quote }}
   namespace: {{ $.Release.Namespace | quote }}
-  labels:
-    {{- include "br.labels" $ | nindent 4 }}
+  {{- include "br.resourceMetadata" (dict "root" $ "entry" $entry) | nindent 2 }}
 spec:
-  {{- if $agent.compaction }}
-  kagent:
-    compaction:
-      {{- omit $agent.compaction "model" "prompt" | toYaml | nindent 6 }}
-      {{- $prompt := $agent.compaction.prompt }}
-      {{- if eq $role "foreman" }}
-        {{- $prompt = default ($.Files.Get "files/agents/compaction.md") $prompt }}
-      {{- end }}
-      {{- if or $agent.compaction.model $prompt }}
-      summarizer:
-        {{- with $agent.compaction.model }}
-        modelConfigRef:
-          name: {{ printf "%s-%s" $base . | quote }}
-        {{- end }}
-        {{- with $prompt }}
-        promptTemplate: {{ . | quote }}
-        {{- end }}
-      {{- end }}
-  {{- else }}
-  codex: {}
-  {{- end }}
-  substrate:
-    {{- include "br.substrate" (dict "root" $ "group" "agents") | nindent 4 }}
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
 {{- end }}

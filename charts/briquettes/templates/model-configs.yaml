@@ -1,38 +1,15 @@
-{{- range $key, $model := .Values.models }}
-{{- $provider := get $.Values.providers $model.provider }}
+{{- range $key, $entry := .Values.models }}
+{{- if not $entry.existingRef }}
+{{- $spec := deepCopy $entry.spec }}
+{{- $_ := include "br.prune" $spec }}
 ---
 apiVersion: {{ include "br.kagentAPI" $ }}
 kind: ModelConfig
 metadata:
-  name: {{ include "br.name" $ }}-{{ $key }}
+  name: {{ printf "%s-%s" (include "br.name" $) $key | quote }}
   namespace: {{ $.Release.Namespace | quote }}
-  labels:
-    {{- include "br.labels" $ | nindent 4 }}
+  {{- include "br.resourceMetadata" (dict "root" $ "entry" $entry) | nindent 2 }}
 spec:
-  model: {{ $model.model | quote }}
-  {{- if hasKey $model "ollama" }}
-  provider: Ollama
-  defaultHeaders:
-    # The provider EgressPolicy replaces this placeholder with the Actor JWT.
-    Authorization: Bearer kagent-credential-injected
-  ollama:
-    host: {{ $provider.baseURL | quote }}
-    {{- with $model.ollama.options }}
-    options:
-      {{- toYaml . | nindent 6 }}
-    {{- end }}
-  {{- else }}
-  provider: OpenAI
-  {{- with $provider.actorJwt }}
-  actorJwt:
-    {{- toYaml . | nindent 4 }}
-  {{- end }}
-  {{- with $provider.credentials }}
-  apiKeySecret: {{ .existingSecret | quote }}
-  apiKeySecretKey: {{ .key | quote }}
-  {{- end }}
-  openAI:
-    baseUrl: {{ $provider.baseURL | quote }}
-    {{- merge (deepCopy ($model.openAI | default dict)) (dict "apiFormat" "responses") | toYaml | nindent 4 }}
-  {{- end }}
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
 {{- end }}

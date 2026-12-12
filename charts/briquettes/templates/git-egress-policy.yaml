@@ -13,11 +13,11 @@ spec:
     {{- end }}
     {{- range uniq $origins }}
     - origin: {{ . | quote }}
-      {{- if eq . "https://github.com" }}
+      {{- if and (eq . "https://github.com") $.Values.git.githubCredentials }}
       authentication:
         header: Authorization
         secretKeyRef:
-          name: {{ $.Values.github.credentials.existingSecret | quote }}
-          key: {{ $.Values.github.gitAuthorizationKey | quote }}
+          name: {{ $.Values.git.githubCredentials.existingSecret | quote }}
+          key: {{ $.Values.git.githubCredentials.key | quote }}
       {{- end }}
     {{- end }}

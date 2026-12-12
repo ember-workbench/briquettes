@@ -99,69 +99,296 @@ temporal:
 
 # Logical repository names and HTTPS URLs. The chart supplies sandbox bindings.
 repositories: {}
-# Reusable model connections. Supply credentials OR actorJwt:
-# primary:
-#   baseURL: https://api.openai.com/v1
-#   credentials: {existingSecret: model-credentials, key: api-key}
-# A gateway may instead use actorJwt: {audiences: [your-gateway]}.
-providers: {}
-# Named models: {provider: primary, model: model-id, openAI: {apiFormat: responses}}.
-# For native Ollama, set ollama: {} and select a provider with actorJwt.
-# The provider baseURL is the native Ollama host, including a gateway path if used.
-# Foreman may set openAI.reasoningEffort. Codex experts accept only apiFormat.
+# Native kagent resource specs. Map keys become <release>-<key> resource names.
+# References inside specs use keys in the corresponding map. existingRef entries
+# select resources managed elsewhere; their names are literal Kubernetes names.
+# See README.md for shared resources, authentication and existing-resource examples.
+# models: {primary: {spec: {provider: OpenAI, model: model-id, ...}}}
+# Native MCP specs register existing endpoints; this chart does not deploy servers.
+# briquettesEndpoint derives URL and actorJwt from briquettes settings.
+# promptFile and compactionPromptFile select bundled files/agents/<name>.md.
+# skillSet selects the packaged skills/agents/<name> directory.
+# spec.tools replaces role defaults; agentTemplates.<key>.additionalTools extends
+# only that template. Omit mcp.tools to expose all server tools; an explicit empty
+# list is rejected to prevent accidental all-tools access. Addition lists replace
+# across values layers and are composed with that template's inherited tools.
 models: {}
+harnesses:
+  foreman:
+    spec:
+      kagent:
+        compaction:
+          compactionInterval: 4
+          overlapSize: 1
+          tokenThreshold: 590000
+          eventRetentionSize: 32
+    compactionPromptFile: compaction
+  platform:
+    spec:
+      kagent:
+        compaction:
+          compactionInterval: 4
+          overlapSize: 1
+          tokenThreshold: 108000
+          eventRetentionSize: 24
+  codex:
+    spec:
+      codex: {}
+mcpServers:
+  briquettes:
+    spec:
+      description: Briquettes work items and sandbox tools
+      protocol: STREAMABLE_HTTP
+    briquettesEndpoint: true
+  github:
+    spec:
+      description: GitHub pull requests and Actions
+      protocol: STREAMABLE_HTTP
+      url: https://api.githubcopilot.com/mcp/
+      headersFrom:
+      - name: Authorization
+        value: Bearer kagent-credential-injected
+      - name: X-MCP-Features
+        value: mcp_apps_disable_form_deferral
+    egressPolicyRefs:
+    - name: github
+  kubernetes:
+    spec:
+      description: Kubernetes investigation tools
+      protocol: STREAMABLE_HTTP
+      url: ''
+  grafana:
+    spec:
+      description: Grafana investigation tools
+      protocol: STREAMABLE_HTTP
+      url: ''
+egressPolicies:
+  github:
+    spec:
+      destinations:
+      - origin: https://api.githubcopilot.com
+        authentication:
+          header: Authorization
+          prefix: 'Bearer '
+          secretKeyRef:
+            name: ''
+            key: token
+agentTemplates:
+  foreman:
+    spec:
+      description: Briquettes foreman
+      modelConfig:
+        name: ''
+      tools:
+      - mcp:
+          server:
+            kind: RemoteMCPServer
+            name: briquettes
+          tools:
+          - br_list_repositories
+          - br_create_work_item
+          - br_find_work_items
+          - br_get_work_item
+          - br_send_spec_message
+          - br_get_spec_response
+          - br_send_implement_message
+          - br_get_implement_response
+          - br_send_review_message
+          - br_get_review_response
+          - br_send_platform_message
+          - br_get_platform_response
+          - br_complete_work_item
+          - br_request_sandbox
+          - br_get_sandbox
+          - br_sandbox_read_file
+          - br_sandbox_list_files
+          - br_sandbox_grep_file
+      - mcp:
+          server:
+            kind: RemoteMCPServer
+            name: github
+          tools:
+          - list_pull_requests
+          - pull_request_read
+          - update_pull_request
+          - actions_list
+          - actions_get
+          - get_job_logs
+    promptFile: foreman
+    skillSet: foreman
+  spec:
+    spec:
+      description: Briquettes spec
+      modelConfig:
+        name: ''
+      tools:
+      - mcp:
+          server:
+            kind: RemoteMCPServer
+            name: briquettes
+          tools:
+          - br_get_sandbox
+          - br_sandbox_read_file
+          - br_sandbox_list_files
+          - br_sandbox_grep_file
+          - br_sandbox_write_file
+          - br_sandbox_edit_file
+          - br_sandbox_bash
+          - br_sandbox_read_command
+          - br_sandbox_cancel_command
+      - mcp:
+          server:
+            kind: RemoteMCPServer
+            name: github
+          tools:
+          - list_pull_requests
+          - pull_request_read
+          - update_pull_request
+          - actions_list
+          - actions_get
+          - get_job_logs
+          - create_pull_request
+    promptFile: spec
+    skillSet: spec
+  implement:
+    spec:
+      description: Briquettes implement
+      modelConfig:
+        name: ''
+      tools:
+      - mcp:
+          server:
+            kind: RemoteMCPServer
+            name: briquettes
+          tools:
+          - br_get_sandbox
+          - br_sandbox_read_file
+          - br_sandbox_list_files
+          - br_sandbox_grep_file
+          - br_sandbox_write_file
+          - br_sandbox_edit_file
+          - br_sandbox_bash
+          - br_sandbox_read_command
+          - br_sandbox_cancel_command
+      - mcp:
+          server:
+            kind: RemoteMCPServer
+            name: github
+          tools:
+          - list_pull_requests
+          - pull_request_read
+          - update_pull_request
+          - actions_list
+          - actions_get
+          - get_job_logs
+          - create_pull_request
+    promptFile: implement
+    skillSet: implement
+  review:
+    spec:
+      description: Briquettes review
+      modelConfig:
+        name: ''
+      tools:
+      - mcp:
+          server:
+            kind: RemoteMCPServer
+            name: briquettes
+          tools:
+          - br_get_sandbox
+          - br_sandbox_read_file
+          - br_sandbox_list_files
+          - br_sandbox_grep_file
+          - br_sandbox_write_file
+          - br_sandbox_edit_file
+          - br_sandbox_bash
+          - br_sandbox_read_command
+          - br_sandbox_cancel_command
+    promptFile: review
+    skillSet: review
+  platform:
+    spec:
+      description: Briquettes platform
+      modelConfig:
+        name: ''
+      tools:
+      - mcp:
+          server:
+            kind: RemoteMCPServer
+            name: briquettes
+          tools:
+          - br_get_sandbox
+          - br_sandbox_read_file
+          - br_sandbox_list_files
+          - br_sandbox_grep_file
+      - mcp:
+          server:
+            kind: RemoteMCPServer
+            name: kubernetes
+          tools:
+          - k8s_get_resources
+          - k8s_get_resource_yaml
+          - k8s_describe_resource
+          - k8s_get_events
+          - k8s_get_pod_logs
+          - k8s_get_available_api_resources
+          - helm_list_releases
+          - helm_get_release
+          - prometheus_query_tool
+          - prometheus_query_range_tool
+          - prometheus_targets_tool
+      - mcp:
+          server:
+            kind: RemoteMCPServer
+            name: grafana
+          tools:
+          - search_dashboards
+          - get_dashboard_summary
+          - get_dashboard_panel_queries
+          - list_datasources
+          - query_prometheus
+          - query_loki_logs
+          - query_loki_stats
+          - tempo_get-trace
+          - tempo_traceql-search
+    promptFile: platform
+    skillSet: platform
 agents:
   foreman:
-    model: ""
-    # Empty uses the packaged canonical prompt. Overrides are literal text.
-    prompt: ""
-    compaction:
-      # Empty uses the bundled handoff prompt. Overrides must contain {conversation_history}.
-      prompt: ""
-      compactionInterval: 4
-      overlapSize: 1
-      tokenThreshold: 590000
-      eventRetentionSize: 32
-      # Empty uses the foreman's model; otherwise select a named model above.
-      model: ""
+    harnessRef:
+      name: foreman
+    template:
+      ref:
+        name: foreman
   spec:
-    model: ""
-    prompt: ""
+    harnessRef:
+      name: codex
+    template:
+      ref:
+        name: spec
   implement:
-    model: ""
-    prompt: ""
+    harnessRef:
+      name: codex
+    template:
+      ref:
+        name: implement
   review:
-    model: ""
-    prompt: ""
+    harnessRef:
+      name: codex
+    template:
+      ref:
+        name: review
   platform:
-    model: ""
-    prompt: ""
-    compaction:
-      compactionInterval: 4
-      overlapSize: 1
-      tokenThreshold: 108000
-      eventRetentionSize: 24
-      # Select the named summarizer model.
-      model: ""
-      # Empty uses the ADK summarization prompt.
-      prompt: ""
-    # Existing platform MCP service endpoints. Gateway-backed endpoints may
-    # specify actorJwt: {audiences: [your-gateway]}.
-    tools:
-      kubernetes:
-        url: ""
-      grafana:
-        url: ""
-
-github:
-  endpoint: https://api.githubcopilot.com/mcp/
-  # Existing Secret in the release namespace containing the MCP token and the
-  # Git Authorization value derived from that same token. Never put tokens here.
-  credentials:
-    existingSecret: ""
-    key: token
-  # Complete header value: Basic <base64(username:token)>.
-  gitAuthorizationKey: git-authorization
+    harnessRef:
+      name: platform
+    template:
+      ref:
+        name: platform
+# Set githubCredentials to null for anonymous Git without a GitHub auth header.
+git:
+  githubCredentials:
+    existingSecret: ''
+    key: git-authorization
 
 # Pool keys are release-local names, not external Kubernetes resource names.
 # Every definition creates a WorkerPool and, by default, its ServiceAccount.

@@ -28,7 +28,7 @@ assignment; explicit user restrictions apply, and merging belongs to the user.
 
 ## Deployment resources
 
-The chart owns named WorkerPools and assigns all agent Harnesses to one selected
+The chart owns named WorkerPools and assigns agent Harnesses without explicit Substrate settings to one selected
 pool and the standalone SandboxTemplate to another. A consumer may assign both
 groups to the same chart-owned pool. Substrate creates the worker Deployments
 and Pods; Briquettes does not create Kubernetes Pods. Briquettes's own Deployment is
@@ -104,15 +104,21 @@ Repository context remains attached to the item; preparation clones it when
 requested, rather than injecting its contents into every message. There is no
 mandatory expert stage order, automatic PR creation, or merge operation.
 
-Platform uses the default kagent ADK harness with native Ollama. It receives
+The default Platform configuration selects a kagent Harness and native Ollama.
+These are installation choices; the role does not require that runtime or provider. It receives
 investigation context from the foreman and gathers read-only infrastructure
 and observability evidence through Kubernetes, Helm, Prometheus, and Grafana.
 
 Canonical identities live in [the chart’s prompt files](../charts/briquettes/files/agents/). The
 [chart](../charts/briquettes/README.md) packages them with agents, tool
 bindings, harnesses, model configurations, and the dedicated pool and sandbox
-template. Installation values select repositories, providers, models, and
-credentials. Resources use the release namespace, conventionally briquettes.
+template. Installation values configure native Harness, ModelConfig, RemoteMCPServer,
+AgentTemplate and EgressPolicy specs. Shared and per-template tool additions
+extend bundled role permissions without copying their tool lists. Agents
+explicitly pair reusable Harnesses
+and templates; model/provider choice and MCP bindings are independent of role.
+Kagent infers integration access, and the chart attaches selected supplemental
+policies. Git credentials remain independent of GitHub MCP bindings. Resources use the release namespace, conventionally briquettes.
 Kagent pins the prepared identity for a conversation; incompatible tool changes
 require fresh conversations.
 
@@ -125,8 +131,8 @@ require workflow selection from the runtime's skill catalog without naming skill
 files. Foreman uses kagent's
 skill tools. Platform uses the same skill mechanism for the shared developer
 skills, Pocock's `diagnosing-bugs`, and Grafana's `promql`.
-Spec, Implement, and Review use the Codex runtime's skill discovery and loading
-mechanism.
+The default Spec, Implement, and Review configuration uses the Codex runtime's
+skill discovery and loading mechanism.
 Skills run in the agent runtime; the Briquettes API pod and shared coding sandbox do
 not receive the skill files.
 Expert responsibilities and guidance selection are defined in the

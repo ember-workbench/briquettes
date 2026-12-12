@@ -253,3 +253,14 @@ Native WorkerPool node affinity constrains eligibility but does not guarantee
 one worker per node. Check placement and resource pressure after rollout. For
 maintenance, scale every chart-owned pool down; do not scale unrelated kagent
 pools except through their own maintenance procedure.
+
+### Agent resource reconfiguration
+
+The chart's native resource maps replace role-specific model, tool and compaction
+values. Review the rendered resource references before upgrading. The default
+spec/implement/review Agents now share `<release>-codex`; Briquettes MCP is registered
+as `<release>-briquettes`; infrastructure MCP registrations become `<release>-kubernetes`
+and `<release>-grafana`. Finish or stop active work before retiring old resources,
+and start fresh conversations to use the new Harness/template/model/tool bindings.
+Existing sessions retain their prepared revisions. Changing GitHub MCP access does
+not change sandbox Git credentials under `git.githubCredentials`.

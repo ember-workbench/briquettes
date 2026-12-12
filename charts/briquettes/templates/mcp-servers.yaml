@@ -1,0 +1,19 @@
+{{- range $key, $entry := .Values.mcpServers }}
+{{- if not $entry.existingRef }}
+{{- $spec := deepCopy $entry.spec }}
+{{- $_ := include "br.prune" $spec }}
+{{- if $entry.briquettesEndpoint }}
+  {{- $_ := set $spec "url" (printf "%s/mcp" $.Values.briquettes.origin) }}
+  {{- $_ := set $spec "actorJwt" $.Values.briquettes.actorJwt }}
+{{- end }}
+---
+apiVersion: {{ include "br.kagentAPI" $ }}
+kind: RemoteMCPServer
+metadata:
+  name: {{ printf "%s-%s" (include "br.name" $) $key | quote }}
+  namespace: {{ $.Release.Namespace | quote }}
+  {{- include "br.resourceMetadata" (dict "root" $ "entry" $entry) | nindent 2 }}
+spec:
+  {{- toYaml $spec | nindent 2 }}
+{{- end }}
+{{- end }}
