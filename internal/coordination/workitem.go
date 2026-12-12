@@ -39,11 +39,11 @@ func invalid(message string) error {
 	return temporal.NewNonRetryableApplicationError(message, invalidRequestType, nil)
 }
 
-// WorkItemWorkflow retains the ticket, its owner, and expert requests.
-// Message updates record requests before returning. Background activities dispatch
-// requests and deliver notices. Explicit completion stops both operations.
+// WorkItemWorkflow retains the ticket, its owner, and expert tasks.
+// Message updates record tasks before returning. Background activities dispatch
+// tasks and deliver notices. Explicit completion stops both operations.
 // Sandbox cleanup is bounded and independent of the recorded item outcome.
-// Cancellation retains canceled item state and attempts to stop active requests in all
+// Cancellation retains canceled item state and attempts to stop active tasks in all
 // retained conversations before returning the cancellation error.
 func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.WorkItem, error) {
 	item := input.Item
@@ -59,9 +59,9 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	if err := publishConversations(ctx, item); err != nil {
 		return item, err
 	}
-	requests := make(map[string]*expertRequest)
+	tasks := make(map[string]*expertTask)
 	if err := workflow.SetQueryHandler(ctx, expertResponseQuery, func(role experts.Role, responseID string) (expertResponse, error) {
-		request := requests[responseID]
+		request := tasks[responseID]
 		if request == nil || request.role != role {
 			return expertResponse{}, nil
 		}
@@ -76,11 +76,11 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 	dispatchLock := workflow.NewMutex(ctx)
 	noticeLock := workflow.NewMutex(ctx)
 	operationsCtx, cancelOperations := workflow.WithCancel(ctx)
-	activeRequests := 0
+	activeTasks := 0
 	noticesStopped := false
 	workflow.Go(operationsCtx, func(ctx workflow.Context) {
 		defer func() { noticesStopped = true }()
-		runResponseNotices(ctx, &item, noticeLock, requests)
+		runResponseNotices(ctx, &item, noticeLock, tasks)
 	})
 	if err := workflow.SetUpdateHandler(ctx, messageExpertUpdate, func(_ workflow.Context, role experts.Role, r experts.MessageRequest, caller workitems.Attribution, responseID string) (experts.MessageResponse, error) {
 		target, ok := input.Experts[role]
@@ -96,39 +96,39 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		if item.Status != workitems.StatusOpen || item.CancellationRequested {
 			return experts.MessageResponse{}, invalid("work item is not open")
 		}
-		if !workitems.ValidID(responseID) || requests[responseID] != nil {
+		if !workitems.ValidID(responseID) || tasks[responseID] != nil {
 			return experts.MessageResponse{}, invalid("invalid or duplicate response ID")
 		}
-		if r.RequestID != "" {
-			original := requests[r.RequestID]
+		if r.TaskID != "" {
+			original := tasks[r.TaskID]
 			if original == nil || original.role != role || original.outcome.Ref.TaskID == "" {
-				return experts.MessageResponse{}, invalid("unknown or unaccepted expert request")
+				return experts.MessageResponse{}, invalid("unknown or unaccepted expert task")
 			}
-			activeRequests++
+			activeTasks++
 			workflow.Go(operationsCtx, func(ctx workflow.Context) {
-				defer func() { activeRequests-- }()
-				continuation := &expertRequest{role: role, outcome: original.outcome}
-				dispatchExpertRequest(ctx, &item, dispatchLock, continuation, r.RequestID, r.Message, responseID)
+				defer func() { activeTasks-- }()
+				continuation := &expertTask{role: role, outcome: original.outcome}
+				dispatchExpertTask(ctx, &item, dispatchLock, continuation, r.TaskID, r.Message, responseID)
 				if continuation.outcome.Status != experts.StatusPending {
-					deliverResponseNotice(ctx, item, noticeLock, role, r.RequestID, continuation.outcome, responseID)
+					deliverResponseNotice(ctx, item, noticeLock, role, r.TaskID, continuation.outcome, responseID)
 				}
 			})
-			return experts.MessageResponse{RequestID: r.RequestID}, nil
+			return experts.MessageResponse{TaskID: r.TaskID}, nil
 		}
-		request := &expertRequest{role: role, outcome: expertResponse{Status: experts.StatusPending, Target: target}}
-		requests[responseID] = request
+		request := &expertTask{role: role, outcome: expertResponse{Status: experts.StatusPending, Target: target}}
+		tasks[responseID] = request
 		session := item.Experts[string(role)]
-		session.Requests = append(session.Requests, workitems.ExpertRequest{RequestID: responseID, Caller: caller})
+		session.Tasks = append(session.Tasks, workitems.ExpertTask{TaskID: responseID, Caller: caller})
 		item.Experts[string(role)] = session
-		activeRequests++
+		activeTasks++
 		workflow.Go(operationsCtx, func(ctx workflow.Context) {
-			defer func() { activeRequests-- }()
-			dispatchExpertRequest(ctx, &item, dispatchLock, request, responseID, r.Message)
+			defer func() { activeTasks-- }()
+			dispatchExpertTask(ctx, &item, dispatchLock, request, responseID, r.Message)
 			if ctx.Err() == nil && request.outcome.Status != experts.StatusPending {
 				deliverResponseNotice(ctx, item, noticeLock, request.role, responseID, request.outcome)
 			}
 		})
-		return experts.MessageResponse{RequestID: responseID}, nil
+		return experts.MessageResponse{TaskID: responseID}, nil
 	}); err != nil {
 		return item, err
 	}
@@ -172,7 +172,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		return item, err
 	}
 	err = workflow.Await(ctx, func() bool {
-		return workflow.AllHandlersFinished(ctx) && (item.CancellationRequested || item.Status == workitems.StatusCompleted && noticesStopped && activeRequests == 0)
+		return workflow.AllHandlersFinished(ctx) && (item.CancellationRequested || item.Status == workitems.StatusCompleted && noticesStopped && activeTasks == 0)
 	})
 	if err == nil && item.CancellationRequested {
 		err = temporal.NewCanceledError()
@@ -185,7 +185,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 			if sandboxState.Cancel != nil {
 				sandboxState.Cancel()
 			}
-			cancelWorkItemRequests(ctx, &item, func() bool { return activeRequests == 0 && noticesStopped && !sandboxState.Running })
+			cancelWorkItemRequests(ctx, &item, func() bool { return activeTasks == 0 && noticesStopped && !sandboxState.Running })
 			cleanupSandbox(ctx, &item, sandboxState)
 			workflow.GetLogger(ctx).Info("work item canceled", "work_item_id", item.ID)
 		}

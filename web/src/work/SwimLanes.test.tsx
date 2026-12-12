@@ -9,7 +9,7 @@ it('shows a retained request before its expert conversation exists', () => {
     'fetch',
     vi.fn(
       async () =>
-        new Response(JSON.stringify({ id: 'owner', name: 'Work', role: 'foreman', messages: [] })),
+        new Response(JSON.stringify({ id: 'owner', name: 'Work', role: 'foreman', tasks: [] })),
     ),
   );
   const item: WorkItem = {
@@ -23,8 +23,8 @@ it('shows a retained request before its expert conversation exists', () => {
     experts: {
       review: {
         session_id: '',
-        requests: [
-          { request_id: 'review-request-1', caller: { actor_id: 'owner', actor_name: 'owner' } },
+        tasks: [
+          { task_id: 'review-request-1', caller: { actor_id: 'owner', actor_name: 'owner' } },
         ],
       },
     },

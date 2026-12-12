@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	"github.com/ember-workbench/briquettes/internal/conversations"
+	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -67,9 +68,9 @@ func TestConversationHistoryActiveContentFallbackRespectsCancellation(t *testing
 				require.ErrorIs(t, err, context.Canceled)
 			} else {
 				require.NoError(t, err)
-				require.Len(t, page.ActiveMessages, 1)
-				require.Equal(t, "pending", page.ActiveMessages[0].ID)
-				require.Equal(t, "auth_required", page.ActiveMessages[0].Status)
+				require.Len(t, page.ActiveTasks, 1)
+				require.Equal(t, "pending", page.ActiveTasks[0].ID)
+				require.Equal(t, "auth_required", page.ActiveTasks[0].Status)
 			}
 		})
 	}
@@ -88,7 +89,7 @@ func TestConversationTaskProjectionExcludesThoughtAndPreservesIdentity(t *testin
 	got, err := conversationTask(raw)
 	require.NoError(t, err)
 	require.Equal(t, "task-1", got.ID)
-	require.Equal(t, "conversation-1", got.ConversationID)
+	require.Equal(t, "conversation-1", got.ContextID)
 	require.Equal(t, "input_required", got.Status)
 	require.Len(t, got.Entries, 2)
 	require.Equal(t, "message-1", got.Entries[0].ID)
@@ -139,22 +140,22 @@ func TestConversationHistoryStartsAtLatestDespiteAscendingProvider(t *testing.T)
 	provider := ConversationProvider{Client: client}
 	page, err := provider.History(t.Context(), "session-1", "")
 	require.NoError(t, err)
-	require.Len(t, page.Messages, 30)
-	require.Equal(t, "task-2", page.Messages[0].ID)
-	require.Equal(t, "task-31", page.Messages[29].ID)
+	require.Len(t, page.Tasks, 30)
+	require.Equal(t, "task-2", page.Tasks[0].ID)
+	require.Equal(t, "task-31", page.Tasks[29].ID)
 	require.NotEmpty(t, page.NextPageToken)
 	require.NotEmpty(t, page.RefreshPageToken)
-	require.Len(t, page.ActiveMessages, 1)
-	require.Equal(t, "task-1", page.ActiveMessages[0].ID)
-	require.False(t, page.Messages[0].ContentTruncated)
-	require.Len(t, page.Messages[0].Entries[0].Text, 40<<10)
-	require.False(t, page.ActiveMessages[0].ContentTruncated)
-	require.Len(t, page.ActiveMessages[0].Entries[0].Text, 40<<10)
+	require.Len(t, page.ActiveTasks, 1)
+	require.Equal(t, "task-1", page.ActiveTasks[0].ID)
+	require.False(t, page.Tasks[0].ContentTruncated)
+	require.Len(t, page.Tasks[0].Entries[0].Text, 40<<10)
+	require.False(t, page.ActiveTasks[0].ContentTruncated)
+	require.Len(t, page.ActiveTasks[0].Entries[0].Text, 40<<10)
 	older, err := provider.History(t.Context(), "session-1", page.NextPageToken)
 	require.NoError(t, err)
-	require.Len(t, older.Messages, 1)
-	require.Equal(t, "task-1", older.Messages[0].ID)
-	task, err := provider.Message(t.Context(), "session-1", "task-31")
+	require.Len(t, older.Tasks, 1)
+	require.Equal(t, "task-1", older.Tasks[0].ID)
+	task, err := provider.TaskView(t.Context(), "session-1", "task-31")
 	require.NoError(t, err)
 	require.False(t, task.ContentTruncated)
 	require.Len(t, task.Entries[0].Text, 40<<10)
@@ -171,29 +172,47 @@ func TestConversationSeparatesToolActivityFromVisibleAnswer(t *testing.T) {
 	require.Equal(t, "The work is open.", task.Entries[1].Text)
 }
 
+type contextAuthorization func(context.Context, string, bool) error
+
+func (f contextAuthorization) AuthorizeContext(ctx context.Context, id string, write bool) error {
+	return f(ctx, id, write)
+}
+
 func TestConversationObservationUsesNativeSubscriptionAndReleasesIt(t *testing.T) {
 	stopped := make(chan struct{})
-	stub := &wireAgent{observe: func(ctx context.Context, r *a2a.SubscribeToTaskRequest) iter.Seq2[a2a.Event, error] {
-		require.Equal(t, "task-1", string(r.ID))
+	thought := a2a.NewTextPart("private reasoning")
+	thought.Metadata = map[string]any{ka.ThoughtMetadataKey: true}
+	visible := a2a.NewMessage(a2a.MessageRoleAgent, thought, a2a.NewTextPart("Visible history"))
+	notice := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart("Sandbox ready"))
+	notice.Metadata = map[string]any{conversationSpeakerKey: "system"}
+	stub := &wireAgent{task: &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}, History: []*a2a.Message{notice, visible}}, observe: func(ctx context.Context, r *a2a.SubscribeToTaskRequest) iter.Seq2[a2a.Event, error] {
+		require.Equal(t, a2a.TaskID("task-1"), r.ID)
 		return func(yield func(a2a.Event, error) bool) {
 			defer close(stopped)
-			yield(&a2a.TaskStatusUpdateEvent{TaskID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, nil)
+			yield(&a2a.TaskArtifactUpdateEvent{TaskID: r.ID, ContextID: "session-1", Artifact: &a2a.Artifact{ID: "answer", Parts: []*a2a.Part{thought, a2a.NewTextPart("Native payload")}}}, nil)
 			<-ctx.Done()
 		}
 	}}
 	client, err := New(wireServer(t, stub))
 	require.NoError(t, err)
 	defer client.Close()
-	provider := ConversationProvider{Client: client}
+	gateway := TaskGateway{Client: client, Foreman: config.AgentRef{Namespace: "briquettes", Name: "review"}, Scope: contextAuthorization(func(context.Context, string, bool) error { return nil })}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	err = provider.Observe(ctx, "session-1", "task-1", func(event conversations.Event) error {
-		require.Equal(t, "task-1", event.MessageID)
-		require.Equal(t, "status", event.Kind)
-		cancel()
-		return context.Canceled
-	})
-	require.Error(t, err)
+	for event, err := range gateway.SubscribeToTask(ctx, &a2a.SubscribeToTaskRequest{ID: "task-1"}) {
+		require.NoError(t, err)
+		if snapshot, ok := event.(*a2a.Task); ok {
+			require.Len(t, snapshot.History, 1)
+			require.Len(t, snapshot.History[0].Parts, 1)
+			require.Equal(t, "Visible history", snapshot.History[0].Parts[0].Text())
+		}
+		if artifact, ok := event.(*a2a.TaskArtifactUpdateEvent); ok {
+			require.Len(t, artifact.Artifact.Parts, 1)
+			require.Equal(t, "Native payload", artifact.Artifact.Parts[0].Text())
+			cancel()
+			break
+		}
+	}
 	select {
 	case <-stopped:
 	case <-time.After(time.Second):
@@ -234,9 +253,99 @@ func TestNativeQuestionReplyUsesCorrelatedHITLExtension(t *testing.T) {
 	require.NoError(t, err)
 	defer client.Close()
 	provider := ConversationProvider{Client: client}
-	projected, err := provider.Message(t.Context(), "session-1", "task-1")
+	projected, err := provider.TaskView(t.Context(), "session-1", "task-1")
 	require.NoError(t, err)
 	require.Equal(t, "question-1", projected.Question.ID)
-	_, err = provider.Send(t.Context(), "session-1", conversations.SendRequest{RequestID: "answer-message", ReplyTo: "task-1", Text: "Yes", Answer: &conversations.QuestionAnswer{QuestionID: "question-1", Answers: [][]string{{"Yes"}}}})
+	gateway := TaskGateway{Client: client, Foreman: config.AgentRef{Namespace: "briquettes", Name: "review"}, Scope: contextAuthorization(func(context.Context, string, bool) error { return nil })}
+	reply := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart("Yes"))
+	reply.ID = "answer-message"
+	reply.TaskID = "task-1"
+	require.NoError(t, ka.AttachHITL(reply, ka.AskUserResponse{Type: ka.HITLTypeAskUserResponse, ID: "question-1", Answers: []ka.AskUserAnswer{{Answer: []string{"Yes"}}}}))
+	_, err = gateway.SendMessage(t.Context(), &a2a.SendMessageRequest{Message: reply, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
 	require.NoError(t, err)
+}
+
+func TestTaskGatewayHonorsReturnModeAndKeepsCancellationSeparate(t *testing.T) {
+	for _, endState := range []a2a.TaskState{a2a.TaskStateCompleted, a2a.TaskStateInputRequired, a2a.TaskStateAuthRequired} {
+		for _, immediate := range []bool{true, false} {
+			t.Run(string(endState)+fmt.Sprint(immediate), func(t *testing.T) {
+				var completed atomic.Bool
+				var subscriptions atomic.Int32
+				var sends atomic.Int32
+				stub := &wireAgent{
+					send: func(_ context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+						sends.Add(1)
+						require.True(t, r.Config.ReturnImmediately)
+						return &a2a.Task{ID: "accepted-task", ContextID: "context-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, nil
+					},
+					readTask: func(r *a2a.GetTaskRequest) (*a2a.Task, error) {
+						state := a2a.TaskStateWorking
+						if completed.Load() {
+							state = endState
+						}
+						return &a2a.Task{ID: r.ID, ContextID: "context-1", Status: a2a.TaskStatus{State: state}}, nil
+					},
+					observe: func(context.Context, *a2a.SubscribeToTaskRequest) iter.Seq2[a2a.Event, error] {
+						return func(yield func(a2a.Event, error) bool) {
+							subscriptions.Add(1)
+							completed.Store(true)
+							yield(&a2a.TaskStatusUpdateEvent{TaskID: "accepted-task", ContextID: "context-1", Status: a2a.TaskStatus{State: endState}}, nil)
+						}
+					},
+					cancel: func(_ context.Context, r *a2a.CancelTaskRequest) (*a2a.Task, error) {
+						return &a2a.Task{ID: r.ID, ContextID: "context-1", Status: a2a.TaskStatus{State: a2a.TaskStateCanceled}}, nil
+					},
+				}
+				client, err := New(wireServer(t, stub))
+				require.NoError(t, err)
+				defer client.Close()
+				gateway := TaskGateway{Client: client, Foreman: config.AgentRef{Namespace: "briquettes", Name: "review"}, Scope: contextAuthorization(func(context.Context, string, bool) error { return nil })}
+				message := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart("Start without a session helper"))
+				message.ID = "input-1"
+				result, err := gateway.SendMessage(t.Context(), &a2a.SendMessageRequest{Message: message, Config: &a2a.SendMessageConfig{ReturnImmediately: immediate}})
+				require.NoError(t, err)
+				require.Equal(t, a2a.TaskID("accepted-task"), result.(*a2a.Task).ID)
+				require.Equal(t, int32(1), sends.Load())
+				if immediate {
+					require.Equal(t, a2a.TaskStateWorking, result.(*a2a.Task).Status.State)
+					require.Zero(t, subscriptions.Load())
+				} else {
+					require.Equal(t, endState, result.(*a2a.Task).Status.State)
+					require.Equal(t, int32(1), subscriptions.Load())
+				}
+				canceled, err := gateway.CancelTask(t.Context(), &a2a.CancelTaskRequest{ID: "accepted-task"})
+				require.NoError(t, err)
+				require.Equal(t, a2a.TaskStateCanceled, canceled.Status.State)
+				gateway.Scope = contextAuthorization(func(_ context.Context, _ string, write bool) error {
+					if write {
+						return workitems.ErrInvalid
+					}
+					return nil
+				})
+				message.ContextID = "context-1"
+				_, err = gateway.SendMessage(t.Context(), &a2a.SendMessageRequest{Message: message, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
+				require.ErrorIs(t, err, a2a.ErrUnauthorized)
+				_, err = gateway.CancelTask(t.Context(), &a2a.CancelTaskRequest{ID: "accepted-task"})
+				require.ErrorIs(t, err, a2a.ErrUnauthorized)
+				require.Equal(t, int32(1), sends.Load())
+			})
+		}
+	}
+
+}
+
+func TestTaskGatewayValidatesDecodedInputBeforeDispatch(t *testing.T) {
+	gateway := TaskGateway{}
+	for _, value := range []string{"", " ", strings.Repeat("é", 524289)} {
+		message := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(value))
+		message.ID = "message-1"
+		_, err := gateway.prepare(t.Context(), nil, &a2a.SendMessageRequest{Message: message})
+		require.ErrorIs(t, err, a2a.ErrInvalidParams)
+	}
+	for _, value := range []string{strings.Repeat("x", 1048576), strings.Repeat("é", 524288)} {
+		message := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(value))
+		message.ID = "message-1"
+		_, err := gateway.prepare(t.Context(), nil, &a2a.SendMessageRequest{Message: message})
+		require.NoError(t, err)
+	}
 }

@@ -207,20 +207,20 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NoError(t, callTool(ctx, foreman, "br_create_work_item", args, &created))
 	require.NotEmpty(t, created.ID)
 	require.NoError(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Say hello in ordinary prose"}, &sent))
-	first := sent.RequestID
+	first := sent.TaskID
 	require.NotEmpty(t, first)
 	var item workitems.WorkItem
 	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, foremanSession, item.Foreman.SessionID)
 	require.Equal(t, "foreman-actor", item.Foreman.ActorID)
-	require.Equal(t, first, item.Experts["spec"].Requests[0].RequestID)
+	require.Equal(t, first, item.Experts["spec"].Tasks[0].TaskID)
 	require.Equal(t, "demo", item.Repository.Name)
 	var response experts.Response
-	require.NoError(t, callTool(ctx, foreman, "br_get_spec_response", map[string]any{"request_id": first}, &response))
+	require.NoError(t, callTool(ctx, foreman, "br_get_spec_response", map[string]any{"task_id": first}, &response))
 	require.Equal(t, "pending", response.Status)
 	require.Empty(t, response.Response)
 	agent.finishFor(t, "spec", first, "Hello foreman. This answer is not JSON.")
-	require.NoError(t, callTool(ctx, foreman, "br_get_spec_response", map[string]any{"request_id": first}, &response))
+	require.NoError(t, callTool(ctx, foreman, "br_get_spec_response", map[string]any{"task_id": first}, &response))
 	require.Equal(t, "completed", response.Status)
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
 	// A fresh application/MCP transport uses the same durable references.
@@ -235,15 +235,15 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NoError(t, err)
 	defer resumed.Close()
 	require.NoError(t, callTool(ctx, resumed, "br_send_spec_message", map[string]any{"message": "Now say goodbye"}, &sent))
-	second := sent.RequestID
+	second := sent.TaskID
 	require.NotEqual(t, first, second)
 	agent.finishFor(t, "spec", second, "Goodbye.")
-	require.NoError(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"request_id": first}, &response))
+	require.NoError(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"task_id": first}, &response))
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
-	require.Error(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"request_id": "unknown"}, &response))
+	require.Error(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"task_id": "unknown"}, &response))
 	require.NoError(t, callTool(ctx, resumed, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "open", item.Status)
-	require.Len(t, item.Experts["spec"].Requests, 2)
+	require.Len(t, item.Experts["spec"].Tasks, 2)
 	agent.mu.Lock()
 	require.Len(t, agent.requests, 2)
 	require.Equal(t, item.Experts["spec"].SessionID, agent.requests[0].Message.ContextID)
@@ -256,7 +256,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.Equal(t, "completed", item.Status)
 	require.NoError(t, callTool(ctx, resumed, "br_complete_work_item", complete, &item))
 	require.Error(t, callTool(ctx, resumed, "br_send_spec_message", map[string]any{"message": "After completion"}, &sent))
-	require.NoError(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"request_id": second}, &response))
+	require.NoError(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"task_id": second}, &response))
 	require.Equal(t, "Goodbye.", response.Response)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, app.URL+"/api/work-items/"+created.ID, nil)
 	require.NoError(t, err)
@@ -318,7 +318,7 @@ func (a *toolAgent) CancelTask(_ context.Context, r *a2a.CancelTaskRequest) (*a2
 	return &copy, nil
 }
 
-func TestTemporalCancellationStopsForemanAndExpertRequests(t *testing.T) {
+func TestTemporalCancellationStopsForemanAndExpertTasks(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	agent := &toolAgent{}
@@ -334,7 +334,7 @@ func TestTemporalCancellationStopsForemanAndExpertRequests(t *testing.T) {
 	for _, role := range []experts.Role{experts.Spec, experts.Review} {
 		sent, err := service.SendExpertMessage(ctx, role, experts.MessageRequest{Message: "Work"}, owner)
 		require.NoError(t, err)
-		agent.waitForAcceptance(t, sent.RequestID)
+		agent.waitForAcceptance(t, sent.TaskID)
 	}
 	// The sweep includes a foreman task without a saved per-task reference.
 	_, err = remote.NotifyConversation(ctx, kagent.ConversationNotice{WorkItemID: id, SessionID: foremanSession, MessageID: "notice", Message: "Update"})

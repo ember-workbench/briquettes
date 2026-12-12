@@ -24,39 +24,51 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for ConversationMessageStatus.
+// Defines values for AgentRequestJsonrpc.
 const (
-	ConversationMessageStatusAuthRequired  ConversationMessageStatus = "auth_required"
-	ConversationMessageStatusCanceled      ConversationMessageStatus = "canceled"
-	ConversationMessageStatusCompleted     ConversationMessageStatus = "completed"
-	ConversationMessageStatusFailed        ConversationMessageStatus = "failed"
-	ConversationMessageStatusInputRequired ConversationMessageStatus = "input_required"
-	ConversationMessageStatusRejected      ConversationMessageStatus = "rejected"
-	ConversationMessageStatusSubmitted     ConversationMessageStatus = "submitted"
-	ConversationMessageStatusUnspecified   ConversationMessageStatus = "unspecified"
-	ConversationMessageStatusWorking       ConversationMessageStatus = "working"
+	AgentRequestJsonrpcN20 AgentRequestJsonrpc = "2.0"
 )
 
-// Valid indicates whether the value is a known member of the ConversationMessageStatus enum.
-func (e ConversationMessageStatus) Valid() bool {
+// Valid indicates whether the value is a known member of the AgentRequestJsonrpc enum.
+func (e AgentRequestJsonrpc) Valid() bool {
 	switch e {
-	case ConversationMessageStatusAuthRequired:
+	case AgentRequestJsonrpcN20:
 		return true
-	case ConversationMessageStatusCanceled:
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentResponseJsonrpc.
+const (
+	AgentResponseJsonrpcN20 AgentResponseJsonrpc = "2.0"
+)
+
+// Valid indicates whether the value is a known member of the AgentResponseJsonrpc enum.
+func (e AgentResponseJsonrpc) Valid() bool {
+	switch e {
+	case AgentResponseJsonrpcN20:
 		return true
-	case ConversationMessageStatusCompleted:
+	default:
+		return false
+	}
+}
+
+// Defines values for MessageRole.
+const (
+	ROLEAGENT       MessageRole = "ROLE_AGENT"
+	ROLEUNSPECIFIED MessageRole = "ROLE_UNSPECIFIED"
+	ROLEUSER        MessageRole = "ROLE_USER"
+)
+
+// Valid indicates whether the value is a known member of the MessageRole enum.
+func (e MessageRole) Valid() bool {
+	switch e {
+	case ROLEAGENT:
 		return true
-	case ConversationMessageStatusFailed:
+	case ROLEUNSPECIFIED:
 		return true
-	case ConversationMessageStatusInputRequired:
-		return true
-	case ConversationMessageStatusRejected:
-		return true
-	case ConversationMessageStatusSubmitted:
-		return true
-	case ConversationMessageStatusUnspecified:
-		return true
-	case ConversationMessageStatusWorking:
+	case ROLEUSER:
 		return true
 	default:
 		return false
@@ -84,6 +96,84 @@ func (e SandboxStatus) Valid() bool {
 	case SandboxStatusPrepared:
 		return true
 	case SandboxStatusPreparing:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskStatusState.
+const (
+	TASKSTATEAUTHREQUIRED  TaskStatusState = "TASK_STATE_AUTH_REQUIRED"
+	TASKSTATECANCELED      TaskStatusState = "TASK_STATE_CANCELED"
+	TASKSTATECOMPLETED     TaskStatusState = "TASK_STATE_COMPLETED"
+	TASKSTATEFAILED        TaskStatusState = "TASK_STATE_FAILED"
+	TASKSTATEINPUTREQUIRED TaskStatusState = "TASK_STATE_INPUT_REQUIRED"
+	TASKSTATEREJECTED      TaskStatusState = "TASK_STATE_REJECTED"
+	TASKSTATESUBMITTED     TaskStatusState = "TASK_STATE_SUBMITTED"
+	TASKSTATEUNSPECIFIED   TaskStatusState = "TASK_STATE_UNSPECIFIED"
+	TASKSTATEWORKING       TaskStatusState = "TASK_STATE_WORKING"
+)
+
+// Valid indicates whether the value is a known member of the TaskStatusState enum.
+func (e TaskStatusState) Valid() bool {
+	switch e {
+	case TASKSTATEAUTHREQUIRED:
+		return true
+	case TASKSTATECANCELED:
+		return true
+	case TASKSTATECOMPLETED:
+		return true
+	case TASKSTATEFAILED:
+		return true
+	case TASKSTATEINPUTREQUIRED:
+		return true
+	case TASKSTATEREJECTED:
+		return true
+	case TASKSTATESUBMITTED:
+		return true
+	case TASKSTATEUNSPECIFIED:
+		return true
+	case TASKSTATEWORKING:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskViewStatus.
+const (
+	TaskViewStatusAuthRequired  TaskViewStatus = "auth_required"
+	TaskViewStatusCanceled      TaskViewStatus = "canceled"
+	TaskViewStatusCompleted     TaskViewStatus = "completed"
+	TaskViewStatusFailed        TaskViewStatus = "failed"
+	TaskViewStatusInputRequired TaskViewStatus = "input_required"
+	TaskViewStatusRejected      TaskViewStatus = "rejected"
+	TaskViewStatusSubmitted     TaskViewStatus = "submitted"
+	TaskViewStatusUnspecified   TaskViewStatus = "unspecified"
+	TaskViewStatusWorking       TaskViewStatus = "working"
+)
+
+// Valid indicates whether the value is a known member of the TaskViewStatus enum.
+func (e TaskViewStatus) Valid() bool {
+	switch e {
+	case TaskViewStatusAuthRequired:
+		return true
+	case TaskViewStatusCanceled:
+		return true
+	case TaskViewStatusCompleted:
+		return true
+	case TaskViewStatusFailed:
+		return true
+	case TaskViewStatusInputRequired:
+		return true
+	case TaskViewStatusRejected:
+		return true
+	case TaskViewStatusSubmitted:
+		return true
+	case TaskViewStatusUnspecified:
+		return true
+	case TaskViewStatusWorking:
 		return true
 	default:
 		return false
@@ -126,6 +216,42 @@ func (e CancelWorkItem202JSONResponseBodyStatus) Valid() bool {
 	}
 }
 
+// AgentRequest defines model for AgentRequest.
+type AgentRequest struct {
+	ID      json.RawMessage     `json:"id"`
+	Jsonrpc AgentRequestJsonrpc `json:"jsonrpc"`
+	Method  string              `json:"method"`
+	Params  *json.RawMessage    `json:"params,omitempty"`
+}
+
+// AgentRequestJsonrpc defines model for AgentRequest.Jsonrpc.
+type AgentRequestJsonrpc string
+
+// AgentResponse defines model for AgentResponse.
+type AgentResponse struct {
+	Error *struct {
+		Code    int         `json:"code"`
+		Data    interface{} `json:"data,omitempty"`
+		Message string      `json:"message"`
+	} `json:"error,omitempty"`
+	ID      interface{}          `json:"id"`
+	Jsonrpc AgentResponseJsonrpc `json:"jsonrpc"`
+	Result  interface{}          `json:"result,omitempty"`
+}
+
+// AgentResponseJsonrpc defines model for AgentResponse.Jsonrpc.
+type AgentResponseJsonrpc string
+
+// Artifact defines model for Artifact.
+type Artifact struct {
+	ArtifactID  string                  `json:"artifactId"`
+	Description *string                 `json:"description,omitempty"`
+	Extensions  *[]string               `json:"extensions,omitempty"`
+	Metadata    *map[string]interface{} `json:"metadata,omitempty"`
+	Name        *string                 `json:"name,omitempty"`
+	Parts       []Part                  `json:"parts"`
+}
+
 // Attribution defines model for Attribution.
 type Attribution struct {
 	ActorID   string  `json:"actor_id"`
@@ -160,58 +286,18 @@ type ConversationCollection struct {
 
 // ConversationDetail defines model for ConversationDetail.
 type ConversationDetail struct {
-	ActiveIncomplete *bool                  `json:"active_incomplete,omitempty"`
-	ActiveMessages   *[]ConversationMessage `json:"active_messages,omitempty"`
-	CreatedAt        *time.Time             `json:"created_at,omitempty"`
-	ID               string                 `json:"id"`
-	Messages         []ConversationMessage  `json:"messages"`
-	Name             string                 `json:"name"`
-	NextPageToken    *string                `json:"next_page_token,omitempty"`
-	RefreshPageToken *string                `json:"refresh_page_token,omitempty"`
-	Role             string                 `json:"role"`
-	UpdatedAt        *time.Time             `json:"updated_at,omitempty"`
-	WorkItemID       *string                `json:"work_item_id,omitempty"`
+	ActiveIncomplete *bool       `json:"active_incomplete,omitempty"`
+	ActiveTasks      *[]TaskView `json:"active_tasks,omitempty"`
+	CreatedAt        *time.Time  `json:"created_at,omitempty"`
+	ID               string      `json:"id"`
+	Name             string      `json:"name"`
+	NextPageToken    *string     `json:"next_page_token,omitempty"`
+	RefreshPageToken *string     `json:"refresh_page_token,omitempty"`
+	Role             string      `json:"role"`
+	Tasks            []TaskView  `json:"tasks"`
+	UpdatedAt        *time.Time  `json:"updated_at,omitempty"`
+	WorkItemID       *string     `json:"work_item_id,omitempty"`
 }
-
-// ConversationEntry defines model for ConversationEntry.
-type ConversationEntry struct {
-	CreatedAt *time.Time `json:"created_at,omitempty"`
-	ID        string     `json:"id"`
-	Kind      string     `json:"kind"`
-
-	// Role Authorship of the entry. user identifies caller input, agent identifies the responding agent, system identifies Briquettes-generated notices, and unknown preserves unattributed content.
-	Role string `json:"role"`
-	Text string `json:"text"`
-
-	// ToolName Tool identity for tool entries, trimmed of surrounding whitespace. Omitted when unavailable; text remains the inspectable payload.
-	ToolName *string `json:"tool_name,omitempty"`
-}
-
-// ConversationInput defines model for ConversationInput.
-type ConversationInput struct {
-	Answer    *QuestionAnswer `json:"answer,omitempty"`
-	InReplyTo *string         `json:"in_reply_to,omitempty"`
-	RequestID string          `json:"request_id"`
-
-	// Text Nonblank text of at most 1048576 UTF-8 bytes.
-	Text string `json:"text"`
-}
-
-// ConversationMessage defines model for ConversationMessage.
-type ConversationMessage struct {
-	ContentError     *string                   `json:"content_error,omitempty"`
-	ContentTruncated *bool                     `json:"content_truncated,omitempty"`
-	ConversationID   string                    `json:"conversation_id"`
-	CreatedAt        *time.Time                `json:"created_at,omitempty"`
-	Entries          []ConversationEntry       `json:"entries"`
-	ID               string                    `json:"id"`
-	InputUnsupported *bool                     `json:"input_unsupported,omitempty"`
-	Question         *QuestionRequest          `json:"question,omitempty"`
-	Status           ConversationMessageStatus `json:"status"`
-}
-
-// ConversationMessageStatus defines model for ConversationMessage.Status.
-type ConversationMessageStatus string
 
 // Error defines model for Error.
 type Error struct {
@@ -219,24 +305,52 @@ type Error struct {
 	Message string `json:"message"`
 }
 
-// ExpertRequest defines model for ExpertRequest.
-type ExpertRequest struct {
-	Caller Attribution `json:"caller"`
-
-	// RequestID Briquettes-owned response handle for this expert request.
-	RequestID string `json:"request_id"`
-}
-
 // ExpertSession defines model for ExpertSession.
 type ExpertSession struct {
-	Requests  []ExpertRequest `json:"requests"`
-	SessionID string          `json:"session_id"`
+	SessionID string       `json:"session_id"`
+	Tasks     []ExpertTask `json:"tasks"`
+}
+
+// ExpertTask defines model for ExpertTask.
+type ExpertTask struct {
+	Caller Attribution `json:"caller"`
+
+	// TaskID Briquettes-owned task ID; dispatch is durable and asynchronous.
+	TaskID string `json:"task_id"`
 }
 
 // Foreman defines model for Foreman.
 type Foreman struct {
 	ActorID   string `json:"actor_id"`
 	SessionID string `json:"session_id"`
+}
+
+// Message defines model for Message.
+type Message struct {
+	ContextID  *string   `json:"contextId,omitempty"`
+	Extensions *[]string `json:"extensions,omitempty"`
+
+	// MessageID Opaque sender-assigned message identity.
+	MessageID        string                  `json:"messageId"`
+	Metadata         *map[string]interface{} `json:"metadata,omitempty"`
+	Parts            []Part                  `json:"parts"`
+	ReferenceTaskIds *[]string               `json:"referenceTaskIds,omitempty"`
+	Role             MessageRole             `json:"role"`
+	TaskID           *string                 `json:"taskId,omitempty"`
+}
+
+// MessageRole defines model for Message.Role.
+type MessageRole string
+
+// Part defines model for Part.
+type Part struct {
+	Data      interface{}             `json:"data,omitempty"`
+	Filename  *string                 `json:"filename,omitempty"`
+	MediaType *string                 `json:"mediaType,omitempty"`
+	Metadata  *map[string]interface{} `json:"metadata,omitempty"`
+	Raw       *string                 `json:"raw,omitempty"`
+	Text      *string                 `json:"text,omitempty"`
+	URL       *string                 `json:"url,omitempty"`
 }
 
 // QuestionAnswer defines model for QuestionAnswer.
@@ -273,6 +387,76 @@ type Sandbox struct {
 
 // SandboxStatus defines model for Sandbox.Status.
 type SandboxStatus string
+
+// Task defines model for Task.
+type Task struct {
+	Artifacts *[]Artifact             `json:"artifacts,omitempty"`
+	ContextID string                  `json:"contextId"`
+	History   *[]Message              `json:"history,omitempty"`
+	ID        string                  `json:"id"`
+	Metadata  *map[string]interface{} `json:"metadata,omitempty"`
+	Status    TaskStatus              `json:"status"`
+}
+
+// TaskEvent defines model for TaskEvent.
+type TaskEvent struct {
+	ArtifactUpdate *struct {
+		Append    *bool                   `json:"append,omitempty"`
+		Artifact  Artifact                `json:"artifact"`
+		ContextID string                  `json:"contextId"`
+		LastChunk *bool                   `json:"lastChunk,omitempty"`
+		Metadata  *map[string]interface{} `json:"metadata,omitempty"`
+		TaskID    string                  `json:"taskId"`
+	} `json:"artifactUpdate,omitempty"`
+	Message      *Message `json:"message,omitempty"`
+	StatusUpdate *struct {
+		ContextID string                  `json:"contextId"`
+		Metadata  *map[string]interface{} `json:"metadata,omitempty"`
+		Status    TaskStatus              `json:"status"`
+		TaskID    string                  `json:"taskId"`
+	} `json:"statusUpdate,omitempty"`
+	Task *Task `json:"task,omitempty"`
+}
+
+// TaskStatus defines model for TaskStatus.
+type TaskStatus struct {
+	Message   *Message        `json:"message,omitempty"`
+	State     TaskStatusState `json:"state"`
+	Timestamp *time.Time      `json:"timestamp,omitempty"`
+}
+
+// TaskStatusState defines model for TaskStatus.State.
+type TaskStatusState string
+
+// TaskView defines model for TaskView.
+type TaskView struct {
+	ContentError     *string           `json:"content_error,omitempty"`
+	ContentTruncated *bool             `json:"content_truncated,omitempty"`
+	ContextID        string            `json:"context_id"`
+	CreatedAt        *time.Time        `json:"created_at,omitempty"`
+	Entries          []TranscriptEntry `json:"entries"`
+	ID               string            `json:"id"`
+	InputUnsupported *bool             `json:"input_unsupported,omitempty"`
+	Question         *QuestionRequest  `json:"question,omitempty"`
+	Status           TaskViewStatus    `json:"status"`
+}
+
+// TaskViewStatus defines model for TaskView.Status.
+type TaskViewStatus string
+
+// TranscriptEntry defines model for TranscriptEntry.
+type TranscriptEntry struct {
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	ID        string     `json:"id"`
+	Kind      string     `json:"kind"`
+
+	// Role Authorship of the entry. user identifies caller input, agent identifies the responding agent, system identifies Briquettes-generated notices, and unknown preserves unattributed content.
+	Role string `json:"role"`
+	Text string `json:"text"`
+
+	// ToolName Tool identity for tool entries, trimmed of surrounding whitespace. Omitted when unavailable; text remains the inspectable payload.
+	ToolName *string `json:"tool_name,omitempty"`
+}
 
 // WorkItem defines model for WorkItem.
 type WorkItem struct {
@@ -318,6 +502,15 @@ type NotFound = Error
 // Unavailable defines model for Unavailable.
 type Unavailable = Error
 
+// CallAgentParams defines parameters for CallAgent.
+type CallAgentParams struct {
+	A2AVersion    *string `json:"A2A-Version,omitempty"`
+	A2AExtensions *string `json:"A2A-Extensions,omitempty"`
+
+	// XBriquettesContextID Optional routing hint for retained expert reads; membership is still verified.
+	XBriquettesContextID *string `json:"X-Briquettes-Context-ID,omitempty"`
+}
+
 // ListConversationsParams defines parameters for ListConversations.
 type ListConversationsParams struct {
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
@@ -337,20 +530,8 @@ type GetConversationParams struct {
 	PageToken  *PageToken    `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
-// SendConversationMessageParams defines parameters for SendConversationMessage.
-type SendConversationMessageParams struct {
-	// WorkItemID Optional owning work-item ID for direct association validation.
-	WorkItemID *WorkItemHint `form:"work_item_id,omitempty" json:"work_item_id,omitempty"`
-}
-
-// GetConversationMessageParams defines parameters for GetConversationMessage.
-type GetConversationMessageParams struct {
-	// WorkItemID Optional owning work-item ID for direct association validation.
-	WorkItemID *WorkItemHint `form:"work_item_id,omitempty" json:"work_item_id,omitempty"`
-}
-
-// ObserveConversationMessageParams defines parameters for ObserveConversationMessage.
-type ObserveConversationMessageParams struct {
+// GetTaskViewParams defines parameters for GetTaskView.
+type GetTaskViewParams struct {
 	// WorkItemID Optional owning work-item ID for direct association validation.
 	WorkItemID *WorkItemHint `form:"work_item_id,omitempty" json:"work_item_id,omitempty"`
 }
@@ -361,11 +542,11 @@ type CancelWorkItem202JSONResponseBodyStatus string
 // ReceiveResponseJSONBody defines parameters for ReceiveResponse.
 type ReceiveResponseJSONBody map[string]interface{}
 
+// CallAgentJSONRequestBody defines body for CallAgent for application/json ContentType.
+type CallAgentJSONRequestBody = AgentRequest
+
 // CreateConversationJSONRequestBody defines body for CreateConversation for application/json ContentType.
 type CreateConversationJSONRequestBody CreateConversationJSONBody
-
-// SendConversationMessageJSONRequestBody defines body for SendConversationMessage for application/json ContentType.
-type SendConversationMessageJSONRequestBody = ConversationInput
 
 // ReceiveResponseJSONRequestBody defines body for ReceiveResponse for application/json ContentType.
 type ReceiveResponseJSONRequestBody ReceiveResponseJSONBody
@@ -444,6 +625,21 @@ func WithRequestEditorFn(fn RequestEditorFn) ClientOption {
 // The interface specification for the client above.
 type ClientInterface interface {
 
+	// GetAgentCard performs a GET /.well-known/agent-card.json (the `GetAgentCard` operationId) request.
+	GetAgentCard(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CallAgentWithBody performs a POST /api/a2a (the `CallAgent` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
+	CallAgentWithBody(ctx context.Context, params *CallAgentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CallAgent performs a POST /api/a2a (the `CallAgent` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
+	CallAgent(ctx context.Context, params *CallAgentParams, body CallAgentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListConversations performs a GET /api/conversations (the `ListConversations` operationId) request.
 	ListConversations(ctx context.Context, params *ListConversationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -458,27 +654,10 @@ type ClientInterface interface {
 	// GetConversation performs a GET /api/conversations/{id} (the `GetConversation` operationId) request.
 	GetConversation(ctx context.Context, id ConversationID, params *GetConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// SendConversationMessageWithBody performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
-	// with any type of body and a specified content type.
+	// GetTaskView performs a GET /api/conversations/{id}/tasks/{taskId}/view (the `GetTaskView` operationId) request.
 	//
-	// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
-	SendConversationMessageWithBody(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// SendConversationMessage performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
-	// Takes a body of the `application/json` content type.
-	//
-	// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
-	SendConversationMessage(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetConversationMessage performs a GET /api/conversations/{id}/messages/{messageId} (the `GetConversationMessage` operationId) request.
-	//
-	// Read one scoped message and its response history independently of conversation pagination.
-	GetConversationMessage(ctx context.Context, id ConversationID, messageID string, params *GetConversationMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// ObserveConversationMessage performs a GET /api/conversations/{id}/messages/{messageId}/events (the `ObserveConversationMessage` operationId) request.
-	//
-	// Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
-	ObserveConversationMessage(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// Optional bounded transcript projection for a task in an authorized context.
+	GetTaskView(ctx context.Context, id ConversationID, taskID string, params *GetTaskViewParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	FindWorkItems(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -489,13 +668,58 @@ type ClientInterface interface {
 	// CancelWorkItem performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
 	CancelWorkItem(ctx context.Context, id ConversationID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ReceiveResponseWithBody performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
+	// ReceiveResponseWithBody performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request,
 	// with any type of body and a specified content type.
-	ReceiveResponseWithBody(ctx context.Context, id string, requestID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ReceiveResponseWithBody(ctx context.Context, id string, taskID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ReceiveResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request.
+	// ReceiveResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request.
 	// Takes a body of the `application/json` content type.
-	ReceiveResponse(ctx context.Context, id string, requestID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ReceiveResponse(ctx context.Context, id string, taskID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+}
+
+// GetAgentCard performs a GET /.well-known/agent-card.json (the `GetAgentCard` operationId) request.
+func (c *Client) GetAgentCard(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentCardRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CallAgentWithBody performs a POST /api/a2a (the `CallAgent` operationId) request,
+// with any type of body and a specified content type.
+//
+// A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
+func (c *Client) CallAgentWithBody(ctx context.Context, params *CallAgentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCallAgentRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CallAgent performs a POST /api/a2a (the `CallAgent` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
+func (c *Client) CallAgent(ctx context.Context, params *CallAgentParams, body CallAgentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCallAgentRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
 }
 
 // ListConversations performs a GET /api/conversations (the `ListConversations` operationId) request.
@@ -552,58 +776,11 @@ func (c *Client) GetConversation(ctx context.Context, id ConversationID, params 
 	return c.Client.Do(req)
 }
 
-// SendConversationMessageWithBody performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
-// with any type of body and a specified content type.
+// GetTaskView performs a GET /api/conversations/{id}/tasks/{taskId}/view (the `GetTaskView` operationId) request.
 //
-// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
-func (c *Client) SendConversationMessageWithBody(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSendConversationMessageRequestWithBody(c.Server, id, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// SendConversationMessage performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
-// Takes a body of the `application/json` content type.
-//
-// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
-func (c *Client) SendConversationMessage(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSendConversationMessageRequest(c.Server, id, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// GetConversationMessage performs a GET /api/conversations/{id}/messages/{messageId} (the `GetConversationMessage` operationId) request.
-//
-// Read one scoped message and its response history independently of conversation pagination.
-func (c *Client) GetConversationMessage(ctx context.Context, id ConversationID, messageID string, params *GetConversationMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetConversationMessageRequest(c.Server, id, messageID, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// ObserveConversationMessage performs a GET /api/conversations/{id}/messages/{messageId}/events (the `ObserveConversationMessage` operationId) request.
-//
-// Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
-func (c *Client) ObserveConversationMessage(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewObserveConversationMessageRequest(c.Server, id, messageID, params)
+// Optional bounded transcript projection for a task in an authorized context.
+func (c *Client) GetTaskView(ctx context.Context, id ConversationID, taskID string, params *GetTaskViewParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTaskViewRequest(c.Server, id, taskID, params)
 	if err != nil {
 		return nil, err
 	}
@@ -653,10 +830,10 @@ func (c *Client) CancelWorkItem(ctx context.Context, id ConversationID, reqEdito
 	return c.Client.Do(req)
 }
 
-// ReceiveResponseWithBody performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
+// ReceiveResponseWithBody performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request,
 // with any type of body and a specified content type.
-func (c *Client) ReceiveResponseWithBody(ctx context.Context, id string, requestID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReceiveResponseRequestWithBody(c.Server, id, requestID, contentType, body)
+func (c *Client) ReceiveResponseWithBody(ctx context.Context, id string, taskID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReceiveResponseRequestWithBody(c.Server, id, taskID, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -667,10 +844,10 @@ func (c *Client) ReceiveResponseWithBody(ctx context.Context, id string, request
 	return c.Client.Do(req)
 }
 
-// ReceiveResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request.
+// ReceiveResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request.
 // Takes a body of the `application/json` content type.
-func (c *Client) ReceiveResponse(ctx context.Context, id string, requestID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReceiveResponseRequest(c.Server, id, requestID, body)
+func (c *Client) ReceiveResponse(ctx context.Context, id string, taskID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReceiveResponseRequest(c.Server, id, taskID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -679,6 +856,110 @@ func (c *Client) ReceiveResponse(ctx context.Context, id string, requestID strin
 		return nil, err
 	}
 	return c.Client.Do(req)
+}
+
+// NewGetAgentCardRequest constructs an http.Request for the GetAgentCard method
+func NewGetAgentCardRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/.well-known/agent-card.json")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCallAgentRequest calls the generic CallAgent builder with application/json body
+func NewCallAgentRequest(server string, params *CallAgentParams, body CallAgentJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCallAgentRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewCallAgentRequestWithBody constructs an http.Request for the CallAgent method, with any body, and a specified content type
+func NewCallAgentRequestWithBody(server string, params *CallAgentParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/a2a")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.A2AVersion != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "A2A-Version", *params.A2AVersion, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("A2A-Version", headerParam0)
+		}
+
+		if params.A2AExtensions != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "A2A-Extensions", *params.A2AExtensions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("A2A-Extensions", headerParam1)
+		}
+
+		if params.XBriquettesContextID != nil {
+			var headerParam2 string
+
+			headerParam2, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Context-ID", *params.XBriquettesContextID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-Context-ID", headerParam2)
+		}
+
+	}
+
+	return req, nil
 }
 
 // NewListConversationsRequest constructs an http.Request for the ListConversations method
@@ -848,82 +1129,8 @@ func NewGetConversationRequest(server string, id ConversationID, params *GetConv
 	return req, nil
 }
 
-// NewSendConversationMessageRequest calls the generic SendConversationMessage builder with application/json body
-func NewSendConversationMessageRequest(server string, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewSendConversationMessageRequestWithBody(server, id, params, "application/json", bodyReader)
-}
-
-// NewSendConversationMessageRequestWithBody constructs an http.Request for the SendConversationMessage method, with any body, and a specified content type
-func NewSendConversationMessageRequestWithBody(server string, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/conversations/%s/messages", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.WorkItemID != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "work_item_id", *params.WorkItemID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	return req, nil
-}
-
-// NewGetConversationMessageRequest constructs an http.Request for the GetConversationMessage method
-func NewGetConversationMessageRequest(server string, id ConversationID, messageID string, params *GetConversationMessageParams) (*http.Request, error) {
+// NewGetTaskViewRequest constructs an http.Request for the GetTaskView method
+func NewGetTaskViewRequest(server string, id ConversationID, taskID string, params *GetTaskViewParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -935,7 +1142,7 @@ func NewGetConversationMessageRequest(server string, id ConversationID, messageI
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "messageId", messageID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskId", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -945,75 +1152,7 @@ func NewGetConversationMessageRequest(server string, id ConversationID, messageI
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/conversations/%s/messages/%s", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.WorkItemID != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "work_item_id", *params.WorkItemID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewObserveConversationMessageRequest constructs an http.Request for the ObserveConversationMessage method
-func NewObserveConversationMessageRequest(server string, id ConversationID, messageID string, params *ObserveConversationMessageParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "messageId", messageID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/conversations/%s/messages/%s/events", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/api/conversations/%s/tasks/%s/view", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1154,18 +1293,18 @@ func NewCancelWorkItemRequest(server string, id ConversationID) (*http.Request, 
 }
 
 // NewReceiveResponseRequest calls the generic ReceiveResponse builder with application/json body
-func NewReceiveResponseRequest(server string, id string, requestID string, body ReceiveResponseJSONRequestBody) (*http.Request, error) {
+func NewReceiveResponseRequest(server string, id string, taskID string, body ReceiveResponseJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewReceiveResponseRequestWithBody(server, id, requestID, "application/json", bodyReader)
+	return NewReceiveResponseRequestWithBody(server, id, taskID, "application/json", bodyReader)
 }
 
 // NewReceiveResponseRequestWithBody constructs an http.Request for the ReceiveResponse method, with any body, and a specified content type
-func NewReceiveResponseRequestWithBody(server string, id string, requestID string, contentType string, body io.Reader) (*http.Request, error) {
+func NewReceiveResponseRequestWithBody(server string, id string, taskID string, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -1177,7 +1316,7 @@ func NewReceiveResponseRequestWithBody(server string, id string, requestID strin
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "requestId", requestID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskId", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -1187,7 +1326,7 @@ func NewReceiveResponseRequestWithBody(server string, id string, requestID strin
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/work-items/%s/requests/%s/responses", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/api/work-items/%s/tasks/%s/responses", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1251,6 +1390,25 @@ func WithBaseURL(baseURL string) ClientOption {
 // ClientWithResponsesInterface is the interface specification for the client with responses above.
 type ClientWithResponsesInterface interface {
 
+	// GetAgentCardWithResponse performs a GET /.well-known/agent-card.json (the `GetAgentCard` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAgentCardWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentCardResponse, error)
+
+	// CallAgentWithBodyWithResponse performs a POST /api/a2a (the `CallAgent` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CallAgentWithBodyWithResponse(ctx context.Context, params *CallAgentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CallAgentResponse, error)
+
+	// CallAgentWithResponse performs a POST /api/a2a (the `CallAgent` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
+	CallAgentWithResponse(ctx context.Context, params *CallAgentParams, body CallAgentJSONRequestBody, reqEditors ...RequestEditorFn) (*CallAgentResponse, error)
+
 	// ListConversationsWithResponse performs a GET /api/conversations (the `ListConversations` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -1271,33 +1429,12 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetConversationWithResponse(ctx context.Context, id ConversationID, params *GetConversationParams, reqEditors ...RequestEditorFn) (*GetConversationResponse, error)
 
-	// SendConversationMessageWithBodyWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
-	// with any type of body and a specified content type.
+	// GetTaskViewWithResponse performs a GET /api/conversations/{id}/tasks/{taskId}/view (the `GetTaskView` operationId) request.
 	//
-	// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	SendConversationMessageWithBodyWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error)
-
-	// SendConversationMessageWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	//
-	// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
-	SendConversationMessageWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error)
-
-	// GetConversationMessageWithResponse performs a GET /api/conversations/{id}/messages/{messageId} (the `GetConversationMessage` operationId) request.
-	//
-	// Read one scoped message and its response history independently of conversation pagination.
+	// Optional bounded transcript projection for a task in an authorized context.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetConversationMessageWithResponse(ctx context.Context, id ConversationID, messageID string, params *GetConversationMessageParams, reqEditors ...RequestEditorFn) (*GetConversationMessageResponse, error)
-
-	// ObserveConversationMessageWithResponse performs a GET /api/conversations/{id}/messages/{messageId}/events (the `ObserveConversationMessage` operationId) request.
-	//
-	// Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	ObserveConversationMessageWithResponse(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*ObserveConversationMessageResponse, error)
+	GetTaskViewWithResponse(ctx context.Context, id ConversationID, taskID string, params *GetTaskViewParams, reqEditors ...RequestEditorFn) (*GetTaskViewResponse, error)
 
 	// FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	//
@@ -1314,15 +1451,97 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	CancelWorkItemWithResponse(ctx context.Context, id ConversationID, reqEditors ...RequestEditorFn) (*CancelWorkItemResponse, error)
 
-	// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
+	// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request,
 	// with any type of body and a specified content type.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	ReceiveResponseWithBodyWithResponse(ctx context.Context, id string, requestID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
+	ReceiveResponseWithBodyWithResponse(ctx context.Context, id string, taskID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
 
-	// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request.
+	// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	ReceiveResponseWithResponse(ctx context.Context, id string, requestID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
+	ReceiveResponseWithResponse(ctx context.Context, id string, taskID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
+}
+
+type GetAgentCardResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *map[string]interface{}
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAgentCardResponse) GetJSON200() *map[string]interface{} {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAgentCardResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentCardResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentCardResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAgentCardResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CallAgentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AgentResponse
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CallAgentResponse) GetJSON200() *AgentResponse {
+	return r.JSON200
+}
+
+// GetBody returns the raw response body bytes
+func (r CallAgentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CallAgentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CallAgentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CallAgentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
 }
 
 type ListConversationsResponse struct {
@@ -1497,73 +1716,11 @@ func (r GetConversationResponse) ContentType() string {
 	return ""
 }
 
-type SendConversationMessageResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON202 the response for an HTTP 202 `application/json` response
-	JSON202 *ConversationMessage
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *BadRequest
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *NotFound
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Unavailable
-}
-
-// GetJSON202 returns the response for an HTTP 202 `application/json` response
-func (r SendConversationMessageResponse) GetJSON202() *ConversationMessage {
-	return r.JSON202
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r SendConversationMessageResponse) GetJSON400() *BadRequest {
-	return r.JSON400
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r SendConversationMessageResponse) GetJSON404() *NotFound {
-	return r.JSON404
-}
-
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r SendConversationMessageResponse) GetJSON503() *Unavailable {
-	return r.JSON503
-}
-
-// GetBody returns the raw response body bytes
-func (r SendConversationMessageResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r SendConversationMessageResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r SendConversationMessageResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r SendConversationMessageResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type GetConversationMessageResponse struct {
+type GetTaskViewResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *ConversationMessage
+	JSON200 *TaskView
 	// JSON400 the response for an HTTP 400 `application/json` response
 	JSON400 *BadRequest
 	// JSON404 the response for an HTTP 404 `application/json` response
@@ -1573,32 +1730,32 @@ type GetConversationMessageResponse struct {
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetConversationMessageResponse) GetJSON200() *ConversationMessage {
+func (r GetTaskViewResponse) GetJSON200() *TaskView {
 	return r.JSON200
 }
 
 // GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetConversationMessageResponse) GetJSON400() *BadRequest {
+func (r GetTaskViewResponse) GetJSON400() *BadRequest {
 	return r.JSON400
 }
 
 // GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetConversationMessageResponse) GetJSON404() *NotFound {
+func (r GetTaskViewResponse) GetJSON404() *NotFound {
 	return r.JSON404
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r GetConversationMessageResponse) GetJSON503() *Unavailable {
+func (r GetTaskViewResponse) GetJSON503() *Unavailable {
 	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
-func (r GetConversationMessageResponse) GetBody() []byte {
+func (r GetTaskViewResponse) GetBody() []byte {
 	return r.Body
 }
 
 // Status returns HTTPResponse.Status
-func (r GetConversationMessageResponse) Status() string {
+func (r GetTaskViewResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -1606,7 +1763,7 @@ func (r GetConversationMessageResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r GetConversationMessageResponse) StatusCode() int {
+func (r GetTaskViewResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -1614,62 +1771,7 @@ func (r GetConversationMessageResponse) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetConversationMessageResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-type ObserveConversationMessageResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *BadRequest
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *NotFound
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Unavailable
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r ObserveConversationMessageResponse) GetJSON400() *BadRequest {
-	return r.JSON400
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r ObserveConversationMessageResponse) GetJSON404() *NotFound {
-	return r.JSON404
-}
-
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r ObserveConversationMessageResponse) GetJSON503() *Unavailable {
-	return r.JSON503
-}
-
-// GetBody returns the raw response body bytes
-func (r ObserveConversationMessageResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r ObserveConversationMessageResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r ObserveConversationMessageResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ObserveConversationMessageResponse) ContentType() string {
+func (r GetTaskViewResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -1907,6 +2009,43 @@ func (r ReceiveResponseResponse) ContentType() string {
 	return ""
 }
 
+// GetAgentCardWithResponse performs a GET /.well-known/agent-card.json (the `GetAgentCard` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAgentCardWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentCardResponse, error) {
+	rsp, err := c.GetAgentCard(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentCardResponse(rsp)
+}
+
+// CallAgentWithBodyWithResponse performs a POST /api/a2a (the `CallAgent` operationId) request,
+// with any type of body and a specified content type.
+//
+// A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CallAgentWithBodyWithResponse(ctx context.Context, params *CallAgentParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CallAgentResponse, error) {
+	rsp, err := c.CallAgentWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCallAgentResponse(rsp)
+}
+
+// CallAgentWithResponse performs a POST /api/a2a (the `CallAgent` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
+func (c *ClientWithResponses) CallAgentWithResponse(ctx context.Context, params *CallAgentParams, body CallAgentJSONRequestBody, reqEditors ...RequestEditorFn) (*CallAgentResponse, error) {
+	rsp, err := c.CallAgent(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCallAgentResponse(rsp)
+}
+
 // ListConversationsWithResponse performs a GET /api/conversations (the `ListConversations` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1951,56 +2090,17 @@ func (c *ClientWithResponses) GetConversationWithResponse(ctx context.Context, i
 	return ParseGetConversationResponse(rsp)
 }
 
-// SendConversationMessageWithBodyWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request,
-// with any type of body and a specified content type.
+// GetTaskViewWithResponse performs a GET /api/conversations/{id}/tasks/{taskId}/view (the `GetTaskView` operationId) request.
 //
-// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) SendConversationMessageWithBodyWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error) {
-	rsp, err := c.SendConversationMessageWithBody(ctx, id, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseSendConversationMessageResponse(rsp)
-}
-
-// SendConversationMessageWithResponse performs a POST /api/conversations/{id}/messages (the `SendConversationMessage` operationId) request.
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-//
-// The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
-func (c *ClientWithResponses) SendConversationMessageWithResponse(ctx context.Context, id ConversationID, params *SendConversationMessageParams, body SendConversationMessageJSONRequestBody, reqEditors ...RequestEditorFn) (*SendConversationMessageResponse, error) {
-	rsp, err := c.SendConversationMessage(ctx, id, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseSendConversationMessageResponse(rsp)
-}
-
-// GetConversationMessageWithResponse performs a GET /api/conversations/{id}/messages/{messageId} (the `GetConversationMessage` operationId) request.
-//
-// Read one scoped message and its response history independently of conversation pagination.
+// Optional bounded transcript projection for a task in an authorized context.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetConversationMessageWithResponse(ctx context.Context, id ConversationID, messageID string, params *GetConversationMessageParams, reqEditors ...RequestEditorFn) (*GetConversationMessageResponse, error) {
-	rsp, err := c.GetConversationMessage(ctx, id, messageID, params, reqEditors...)
+func (c *ClientWithResponses) GetTaskViewWithResponse(ctx context.Context, id ConversationID, taskID string, params *GetTaskViewParams, reqEditors ...RequestEditorFn) (*GetTaskViewResponse, error) {
+	rsp, err := c.GetTaskView(ctx, id, taskID, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseGetConversationMessageResponse(rsp)
-}
-
-// ObserveConversationMessageWithResponse performs a GET /api/conversations/{id}/messages/{messageId}/events (the `ObserveConversationMessage` operationId) request.
-//
-// Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ObserveConversationMessageWithResponse(ctx context.Context, id ConversationID, messageID string, params *ObserveConversationMessageParams, reqEditors ...RequestEditorFn) (*ObserveConversationMessageResponse, error) {
-	rsp, err := c.ObserveConversationMessage(ctx, id, messageID, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseObserveConversationMessageResponse(rsp)
+	return ParseGetTaskViewResponse(rsp)
 }
 
 // FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
@@ -2036,26 +2136,84 @@ func (c *ClientWithResponses) CancelWorkItemWithResponse(ctx context.Context, id
 	return ParseCancelWorkItemResponse(rsp)
 }
 
-// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request,
+// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request,
 // with any type of body and a specified content type.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ReceiveResponseWithBodyWithResponse(ctx context.Context, id string, requestID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error) {
-	rsp, err := c.ReceiveResponseWithBody(ctx, id, requestID, contentType, body, reqEditors...)
+func (c *ClientWithResponses) ReceiveResponseWithBodyWithResponse(ctx context.Context, id string, taskID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error) {
+	rsp, err := c.ReceiveResponseWithBody(ctx, id, taskID, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseReceiveResponseResponse(rsp)
 }
 
-// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/requests/{requestId}/responses (the `ReceiveResponse` operationId) request.
+// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ReceiveResponseWithResponse(ctx context.Context, id string, requestID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error) {
-	rsp, err := c.ReceiveResponse(ctx, id, requestID, body, reqEditors...)
+func (c *ClientWithResponses) ReceiveResponseWithResponse(ctx context.Context, id string, taskID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error) {
+	rsp, err := c.ReceiveResponse(ctx, id, taskID, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseReceiveResponseResponse(rsp)
+}
+
+// ParseGetAgentCardResponse parses an HTTP response from a GetAgentCardWithResponse call
+func ParseGetAgentCardResponse(rsp *http.Response) (*GetAgentCardResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentCardResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCallAgentResponse parses an HTTP response from a CallAgentWithResponse call
+func ParseCallAgentResponse(rsp *http.Response) (*CallAgentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CallAgentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case rsp.StatusCode == 413:
+		break // No content-type
+
+	case rsp.StatusCode == 200:
+		// Content-type (text/event-stream) unsupported
+
+	}
+
+	return response, nil
 }
 
 // ParseListConversationsResponse parses an HTTP response from a ListConversationsWithResponse call
@@ -2185,114 +2343,27 @@ func ParseGetConversationResponse(rsp *http.Response) (*GetConversationResponse,
 	return response, nil
 }
 
-// ParseSendConversationMessageResponse parses an HTTP response from a SendConversationMessageWithResponse call
-func ParseSendConversationMessageResponse(rsp *http.Response) (*SendConversationMessageResponse, error) {
+// ParseGetTaskViewResponse parses an HTTP response from a GetTaskViewWithResponse call
+func ParseGetTaskViewResponse(rsp *http.Response) (*GetTaskViewResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &SendConversationMessageResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
-		var dest ConversationMessage
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON202 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest Unavailable
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseGetConversationMessageResponse parses an HTTP response from a GetConversationMessageWithResponse call
-func ParseGetConversationMessageResponse(rsp *http.Response) (*GetConversationMessageResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetConversationMessageResponse{
+	response := &GetTaskViewResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ConversationMessage
+		var dest TaskView
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest Unavailable
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseObserveConversationMessageResponse parses an HTTP response from a ObserveConversationMessageWithResponse call
-func ParseObserveConversationMessageResponse(rsp *http.Response) (*ObserveConversationMessageResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &ObserveConversationMessageResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
 		var dest BadRequest
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -2494,6 +2565,12 @@ func ParseReceiveResponseResponse(rsp *http.Response) (*ReceiveResponseResponse,
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
+	// (GET /.well-known/agent-card.json)
+	GetAgentCard(w http.ResponseWriter, r *http.Request)
+
+	// (POST /api/a2a)
+	CallAgent(w http.ResponseWriter, r *http.Request, params CallAgentParams)
+
 	// (GET /api/conversations)
 	ListConversations(w http.ResponseWriter, r *http.Request, params ListConversationsParams)
 
@@ -2503,14 +2580,8 @@ type ServerInterface interface {
 	// (GET /api/conversations/{id})
 	GetConversation(w http.ResponseWriter, r *http.Request, id ConversationID, params GetConversationParams)
 
-	// (POST /api/conversations/{id}/messages)
-	SendConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, params SendConversationMessageParams)
-
-	// (GET /api/conversations/{id}/messages/{messageId})
-	GetConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, messageID string, params GetConversationMessageParams)
-
-	// (GET /api/conversations/{id}/messages/{messageId}/events)
-	ObserveConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, messageID string, params ObserveConversationMessageParams)
+	// (GET /api/conversations/{id}/tasks/{taskId}/view)
+	GetTaskView(w http.ResponseWriter, r *http.Request, id ConversationID, taskID string, params GetTaskViewParams)
 
 	// (GET /api/work-items)
 	FindWorkItems(w http.ResponseWriter, r *http.Request)
@@ -2521,8 +2592,8 @@ type ServerInterface interface {
 	// (POST /api/work-items/{id}/cancel)
 	CancelWorkItem(w http.ResponseWriter, r *http.Request, id ConversationID)
 
-	// (POST /api/work-items/{id}/requests/{requestId}/responses)
-	ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, requestID string)
+	// (POST /api/work-items/{id}/tasks/{taskId}/responses)
+	ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, taskID string)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -2533,6 +2604,99 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetAgentCard operation middleware
+func (siw *ServerInterfaceWrapper) GetAgentCard(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAgentCard(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CallAgent operation middleware
+func (siw *ServerInterfaceWrapper) CallAgent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CallAgentParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "A2A-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("A2A-Version")]; found {
+		var A2AVersion string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "A2A-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "A2A-Version", valueList[0], &A2AVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "A2A-Version", Err: err})
+			return
+		}
+
+		params.A2AVersion = &A2AVersion
+
+	}
+
+	// ------------- Optional header parameter "A2A-Extensions" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("A2A-Extensions")]; found {
+		var A2AExtensions string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "A2A-Extensions", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "A2A-Extensions", valueList[0], &A2AExtensions, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "A2A-Extensions", Err: err})
+			return
+		}
+
+		params.A2AExtensions = &A2AExtensions
+
+	}
+
+	// ------------- Optional header parameter "X-Briquettes-Context-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Context-ID")]; found {
+		var XBriquettesContextID string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Context-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Context-ID", valueList[0], &XBriquettesContextID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Context-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesContextID = &XBriquettesContextID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CallAgent(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListConversations operation middleware
 func (siw *ServerInterfaceWrapper) ListConversations(w http.ResponseWriter, r *http.Request) {
@@ -2636,8 +2800,8 @@ func (siw *ServerInterfaceWrapper) GetConversation(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
-// SendConversationMessage operation middleware
-func (siw *ServerInterfaceWrapper) SendConversationMessage(w http.ResponseWriter, r *http.Request) {
+// GetTaskView operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskView(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -2651,8 +2815,17 @@ func (siw *ServerInterfaceWrapper) SendConversationMessage(w http.ResponseWriter
 		return
 	}
 
+	// ------------- Path parameter "taskId" -------------
+	var taskID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", r.PathValue("taskId"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
+		return
+	}
+
 	// Parameter object where we will unmarshal all parameters from the context
-	var params SendConversationMessageParams
+	var params GetTaskViewParams
 
 	// ------------- Optional query parameter "work_item_id" -------------
 
@@ -2668,109 +2841,7 @@ func (siw *ServerInterfaceWrapper) SendConversationMessage(w http.ResponseWriter
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SendConversationMessage(w, r, id, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetConversationMessage operation middleware
-func (siw *ServerInterfaceWrapper) GetConversationMessage(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ConversationID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "messageId" -------------
-	var messageID string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetConversationMessageParams
-
-	// ------------- Optional query parameter "work_item_id" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "work_item_id", r.URL.Query(), &params.WorkItemID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "work_item_id"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "work_item_id", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetConversationMessage(w, r, id, messageID, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ObserveConversationMessage operation middleware
-func (siw *ServerInterfaceWrapper) ObserveConversationMessage(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ConversationID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "messageId" -------------
-	var messageID string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ObserveConversationMessageParams
-
-	// ------------- Optional query parameter "work_item_id" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "work_item_id", r.URL.Query(), &params.WorkItemID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "work_item_id"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "work_item_id", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ObserveConversationMessage(w, r, id, messageID, params)
+		siw.Handler.GetTaskView(w, r, id, taskID, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2861,17 +2932,17 @@ func (siw *ServerInterfaceWrapper) ReceiveResponse(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// ------------- Path parameter "requestId" -------------
-	var requestID string
+	// ------------- Path parameter "taskId" -------------
+	var taskID string
 
-	err = runtime.BindStyledParameterWithOptions("simple", "requestId", r.PathValue("requestId"), &requestID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", r.PathValue("taskId"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "requestId", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReceiveResponse(w, r, id, requestID)
+		siw.Handler.ReceiveResponse(w, r, id, taskID)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3004,13 +3075,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations", wrapper.ListConversations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/conversations", wrapper.CreateConversation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}", wrapper.GetConversation)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/conversations/{id}/messages", wrapper.SendConversationMessage)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}/messages/{messageId}", wrapper.GetConversationMessage)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}/messages/{messageId}/events", wrapper.ObserveConversationMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}/tasks/{taskId}/view", wrapper.GetTaskView)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/a2a", wrapper.CallAgent)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/.well-known/agent-card.json", wrapper.GetAgentCard)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/cancel", wrapper.CancelWorkItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items", wrapper.FindWorkItems)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}", wrapper.GetWorkItem)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/requests/{requestId}/responses", wrapper.ReceiveResponse)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/tasks/{taskId}/responses", wrapper.ReceiveResponse)
 
 	return m
 }
@@ -3020,6 +3091,101 @@ type BadRequestJSONResponse Error
 type NotFoundJSONResponse Error
 
 type UnavailableJSONResponse Error
+
+type GetAgentCardRequestObject struct {
+}
+
+type GetAgentCardResponseObject interface {
+	VisitGetAgentCardResponse(w http.ResponseWriter) error
+}
+
+type GetAgentCard200JSONResponse map[string]interface{}
+
+func (response GetAgentCard200JSONResponse) VisitGetAgentCardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CallAgentRequestObject struct {
+	Params CallAgentParams
+	Body   *CallAgentJSONRequestBody
+}
+
+type CallAgentResponseObject interface {
+	VisitCallAgentResponse(w http.ResponseWriter) error
+}
+
+type CallAgent200JSONResponse AgentResponse
+
+func (response CallAgent200JSONResponse) VisitCallAgentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CallAgent200TextEventStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response CallAgent200TextEventStreamResponse) VisitCallAgentResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		// If w doesn't support flushing, fall back to io.Copy.
+		_, err := io.Copy(w, response.Body)
+		return err
+	}
+	// text/event-stream messages are typically small; use a
+	// modest buffer and flush after each chunk so clients see
+	// events immediately instead of waiting on OS buffering.
+	buf := make([]byte, 4096)
+	for {
+		n, err := response.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return writeErr
+			}
+			flusher.Flush()
+		}
+		if err != nil {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
+	}
+}
+
+type CallAgent413Response struct {
+}
+
+func (response CallAgent413Response) VisitCallAgentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(413)
+	return nil
+}
 
 type ListConversationsRequestObject struct {
 	Params ListConversationsParams
@@ -3186,85 +3352,19 @@ func (response GetConversation503JSONResponse) VisitGetConversationResponse(w ht
 	return err
 }
 
-type SendConversationMessageRequestObject struct {
+type GetTaskViewRequestObject struct {
 	ID     ConversationID `json:"id"`
-	Params SendConversationMessageParams
-	Body   *SendConversationMessageJSONRequestBody
+	TaskID string         `json:"taskId"`
+	Params GetTaskViewParams
 }
 
-type SendConversationMessageResponseObject interface {
-	VisitSendConversationMessageResponse(w http.ResponseWriter) error
+type GetTaskViewResponseObject interface {
+	VisitGetTaskViewResponse(w http.ResponseWriter) error
 }
 
-type SendConversationMessage202JSONResponse ConversationMessage
+type GetTaskView200JSONResponse TaskView
 
-func (response SendConversationMessage202JSONResponse) VisitSendConversationMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(202)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SendConversationMessage400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response SendConversationMessage400JSONResponse) VisitSendConversationMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SendConversationMessage404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response SendConversationMessage404JSONResponse) VisitSendConversationMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SendConversationMessage503JSONResponse struct{ UnavailableJSONResponse }
-
-func (response SendConversationMessage503JSONResponse) VisitSendConversationMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(503)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConversationMessageRequestObject struct {
-	ID        ConversationID `json:"id"`
-	MessageID string         `json:"messageId"`
-	Params    GetConversationMessageParams
-}
-
-type GetConversationMessageResponseObject interface {
-	VisitGetConversationMessageResponse(w http.ResponseWriter) error
-}
-
-type GetConversationMessage200JSONResponse ConversationMessage
-
-func (response GetConversationMessage200JSONResponse) VisitGetConversationMessageResponse(w http.ResponseWriter) error {
+func (response GetTaskView200JSONResponse) VisitGetTaskViewResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -3276,104 +3376,9 @@ func (response GetConversationMessage200JSONResponse) VisitGetConversationMessag
 	return err
 }
 
-type GetConversationMessage400JSONResponse struct{ BadRequestJSONResponse }
+type GetTaskView400JSONResponse struct{ BadRequestJSONResponse }
 
-func (response GetConversationMessage400JSONResponse) VisitGetConversationMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConversationMessage404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response GetConversationMessage404JSONResponse) VisitGetConversationMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConversationMessage503JSONResponse struct{ UnavailableJSONResponse }
-
-func (response GetConversationMessage503JSONResponse) VisitGetConversationMessageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(503)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ObserveConversationMessageRequestObject struct {
-	ID        ConversationID `json:"id"`
-	MessageID string         `json:"messageId"`
-	Params    ObserveConversationMessageParams
-}
-
-type ObserveConversationMessageResponseObject interface {
-	VisitObserveConversationMessageResponse(w http.ResponseWriter) error
-}
-
-type ObserveConversationMessage200TextEventStreamResponse struct {
-	Body          io.Reader
-	ContentLength int64
-}
-
-func (response ObserveConversationMessage200TextEventStreamResponse) VisitObserveConversationMessageResponse(w http.ResponseWriter) error {
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	if response.ContentLength != 0 {
-		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
-	}
-	w.WriteHeader(200)
-
-	if closer, ok := response.Body.(io.ReadCloser); ok {
-		defer closer.Close()
-	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		// If w doesn't support flushing, fall back to io.Copy.
-		_, err := io.Copy(w, response.Body)
-		return err
-	}
-	// text/event-stream messages are typically small; use a
-	// modest buffer and flush after each chunk so clients see
-	// events immediately instead of waiting on OS buffering.
-	buf := make([]byte, 4096)
-	for {
-		n, err := response.Body.Read(buf)
-		if n > 0 {
-			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
-				return writeErr
-			}
-			flusher.Flush()
-		}
-		if err != nil {
-			if err == io.EOF {
-				return nil
-			}
-			return err
-		}
-	}
-}
-
-type ObserveConversationMessage400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response ObserveConversationMessage400JSONResponse) VisitObserveConversationMessageResponse(w http.ResponseWriter) error {
+func (response GetTaskView400JSONResponse) VisitGetTaskViewResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -3385,9 +3390,9 @@ func (response ObserveConversationMessage400JSONResponse) VisitObserveConversati
 	return err
 }
 
-type ObserveConversationMessage404JSONResponse struct{ NotFoundJSONResponse }
+type GetTaskView404JSONResponse struct{ NotFoundJSONResponse }
 
-func (response ObserveConversationMessage404JSONResponse) VisitObserveConversationMessageResponse(w http.ResponseWriter) error {
+func (response GetTaskView404JSONResponse) VisitGetTaskViewResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -3399,9 +3404,9 @@ func (response ObserveConversationMessage404JSONResponse) VisitObserveConversati
 	return err
 }
 
-type ObserveConversationMessage503JSONResponse struct{ UnavailableJSONResponse }
+type GetTaskView503JSONResponse struct{ UnavailableJSONResponse }
 
-func (response ObserveConversationMessage503JSONResponse) VisitObserveConversationMessageResponse(w http.ResponseWriter) error {
+func (response GetTaskView503JSONResponse) VisitGetTaskViewResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -3579,9 +3584,9 @@ func (response CancelWorkItem503JSONResponse) VisitCancelWorkItemResponse(w http
 }
 
 type ReceiveResponseRequestObject struct {
-	ID        string `json:"id"`
-	RequestID string `json:"requestId"`
-	Body      *ReceiveResponseJSONRequestBody
+	ID     string `json:"id"`
+	TaskID string `json:"taskId"`
+	Body   *ReceiveResponseJSONRequestBody
 }
 
 type ReceiveResponseResponseObject interface {
@@ -3641,6 +3646,12 @@ func (response ReceiveResponse503JSONResponse) VisitReceiveResponseResponse(w ht
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 
+	// (GET /.well-known/agent-card.json)
+	GetAgentCard(ctx context.Context, request GetAgentCardRequestObject) (GetAgentCardResponseObject, error)
+
+	// (POST /api/a2a)
+	CallAgent(ctx context.Context, request CallAgentRequestObject) (CallAgentResponseObject, error)
+
 	// (GET /api/conversations)
 	ListConversations(ctx context.Context, request ListConversationsRequestObject) (ListConversationsResponseObject, error)
 
@@ -3650,14 +3661,8 @@ type StrictServerInterface interface {
 	// (GET /api/conversations/{id})
 	GetConversation(ctx context.Context, request GetConversationRequestObject) (GetConversationResponseObject, error)
 
-	// (POST /api/conversations/{id}/messages)
-	SendConversationMessage(ctx context.Context, request SendConversationMessageRequestObject) (SendConversationMessageResponseObject, error)
-
-	// (GET /api/conversations/{id}/messages/{messageId})
-	GetConversationMessage(ctx context.Context, request GetConversationMessageRequestObject) (GetConversationMessageResponseObject, error)
-
-	// (GET /api/conversations/{id}/messages/{messageId}/events)
-	ObserveConversationMessage(ctx context.Context, request ObserveConversationMessageRequestObject) (ObserveConversationMessageResponseObject, error)
+	// (GET /api/conversations/{id}/tasks/{taskId}/view)
+	GetTaskView(ctx context.Context, request GetTaskViewRequestObject) (GetTaskViewResponseObject, error)
 
 	// (GET /api/work-items)
 	FindWorkItems(ctx context.Context, request FindWorkItemsRequestObject) (FindWorkItemsResponseObject, error)
@@ -3668,7 +3673,7 @@ type StrictServerInterface interface {
 	// (POST /api/work-items/{id}/cancel)
 	CancelWorkItem(ctx context.Context, request CancelWorkItemRequestObject) (CancelWorkItemResponseObject, error)
 
-	// (POST /api/work-items/{id}/requests/{requestId}/responses)
+	// (POST /api/work-items/{id}/tasks/{taskId}/responses)
 	ReceiveResponse(ctx context.Context, request ReceiveResponseRequestObject) (ReceiveResponseResponseObject, error)
 }
 
@@ -3709,6 +3714,63 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetAgentCard operation middleware
+func (sh *strictHandler) GetAgentCard(w http.ResponseWriter, r *http.Request) {
+	var request GetAgentCardRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAgentCard(ctx, request.(GetAgentCardRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAgentCard")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAgentCardResponseObject); ok {
+		if err := validResponse.VisitGetAgentCardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CallAgent operation middleware
+func (sh *strictHandler) CallAgent(w http.ResponseWriter, r *http.Request, params CallAgentParams) {
+	var request CallAgentRequestObject
+
+	request.Params = params
+
+	var body CallAgentJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CallAgent(ctx, request.(CallAgentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CallAgent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CallAgentResponseObject); ok {
+		if err := validResponse.VisitCallAgentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListConversations operation middleware
@@ -3795,89 +3857,27 @@ func (sh *strictHandler) GetConversation(w http.ResponseWriter, r *http.Request,
 	}
 }
 
-// SendConversationMessage operation middleware
-func (sh *strictHandler) SendConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, params SendConversationMessageParams) {
-	var request SendConversationMessageRequestObject
+// GetTaskView operation middleware
+func (sh *strictHandler) GetTaskView(w http.ResponseWriter, r *http.Request, id ConversationID, taskID string, params GetTaskViewParams) {
+	var request GetTaskViewRequestObject
 
 	request.ID = id
+	request.TaskID = taskID
 	request.Params = params
 
-	var body SendConversationMessageJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SendConversationMessage(ctx, request.(SendConversationMessageRequestObject))
+		return sh.ssi.GetTaskView(ctx, request.(GetTaskViewRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SendConversationMessage")
+		handler = middleware(handler, "GetTaskView")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SendConversationMessageResponseObject); ok {
-		if err := validResponse.VisitSendConversationMessageResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetConversationMessage operation middleware
-func (sh *strictHandler) GetConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, messageID string, params GetConversationMessageParams) {
-	var request GetConversationMessageRequestObject
-
-	request.ID = id
-	request.MessageID = messageID
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetConversationMessage(ctx, request.(GetConversationMessageRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetConversationMessage")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetConversationMessageResponseObject); ok {
-		if err := validResponse.VisitGetConversationMessageResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ObserveConversationMessage operation middleware
-func (sh *strictHandler) ObserveConversationMessage(w http.ResponseWriter, r *http.Request, id ConversationID, messageID string, params ObserveConversationMessageParams) {
-	var request ObserveConversationMessageRequestObject
-
-	request.ID = id
-	request.MessageID = messageID
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ObserveConversationMessage(ctx, request.(ObserveConversationMessageRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ObserveConversationMessage")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ObserveConversationMessageResponseObject); ok {
-		if err := validResponse.VisitObserveConversationMessageResponse(w); err != nil {
+	} else if validResponse, ok := response.(GetTaskViewResponseObject); ok {
+		if err := validResponse.VisitGetTaskViewResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3962,11 +3962,11 @@ func (sh *strictHandler) CancelWorkItem(w http.ResponseWriter, r *http.Request, 
 }
 
 // ReceiveResponse operation middleware
-func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, requestID string) {
+func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, taskID string) {
 	var request ReceiveResponseRequestObject
 
 	request.ID = id
-	request.RequestID = requestID
+	request.TaskID = taskID
 
 	var body ReceiveResponseJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -4000,52 +4000,60 @@ func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

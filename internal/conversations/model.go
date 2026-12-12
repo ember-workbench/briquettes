@@ -4,7 +4,7 @@ package conversations
 import "time"
 
 const (
-	// PageSize bounds each normalized conversation/message window and provider page.
+	// PageSize bounds each conversation/task-view window and provider page.
 	PageSize = 30
 	// HistoryLength bounds messages returned per task.
 	HistoryLength = 100
@@ -50,12 +50,12 @@ type Entry struct {
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
-// Message retains a request's actual state and inspectable transcript entries.
-type Message struct {
+// TaskView is an optional bounded presentation of task state and transcript entries.
+type TaskView struct {
 	Question         *QuestionRequest `json:"question,omitempty"`
 	InputUnsupported bool             `json:"input_unsupported,omitempty"`
 	ID               string           `json:"id"`
-	ConversationID   string           `json:"conversation_id"`
+	ContextID        string           `json:"context_id"`
 	Status           string           `json:"status"`
 	Entries          []Entry          `json:"entries"`
 	ContentTruncated bool             `json:"content_truncated,omitempty"`
@@ -63,34 +63,19 @@ type Message struct {
 	CreatedAt        *time.Time       `json:"created_at,omitempty"`
 }
 
-// History contains one page of requests, including a continuation cursor.
+// History contains one page of task views, including a continuation cursor.
 type History struct {
-	ActiveMessages   []Message `json:"active_messages,omitempty"`
-	ActiveIncomplete bool      `json:"active_incomplete,omitempty"`
-	Messages         []Message `json:"messages"`
-	NextPageToken    string    `json:"next_page_token,omitempty"`
-	RefreshPageToken string    `json:"refresh_page_token,omitempty"`
+	ActiveTasks      []TaskView `json:"active_tasks,omitempty"`
+	ActiveIncomplete bool       `json:"active_incomplete,omitempty"`
+	Tasks            []TaskView `json:"tasks"`
+	NextPageToken    string     `json:"next_page_token,omitempty"`
+	RefreshPageToken string     `json:"refresh_page_token,omitempty"`
 }
 
-// Detail joins conversation identity to one bounded page of message history.
+// Detail joins conversation identity to one bounded page of task history.
 type Detail struct {
 	Conversation
 	History
-}
-
-// SendRequest supplies a stable client request ID and optional reply target.
-type SendRequest struct {
-	Answer    *QuestionAnswer `json:"answer,omitempty"`
-	RequestID string          `json:"request_id"`
-	Text      string          `json:"text"`
-	ReplyTo   string          `json:"in_reply_to,omitempty"`
-}
-
-// Event signals a canonical message change. Clients re-read history to reconcile it.
-// Observation never owns or cancels the agent's execution.
-type Event struct {
-	MessageID string `json:"message_id"`
-	Kind      string `json:"kind"`
 }
 
 const (
@@ -131,14 +116,6 @@ const (
 	SpeakerAgent = "agent"
 	// SpeakerUnknown preserves an unsupported native sender without attribution.
 	SpeakerUnknown = "unknown"
-	// EventSnapshot requests a canonical snapshot after observation opens.
-	EventSnapshot = "snapshot"
-	// EventMessage reports a native task snapshot change.
-	EventMessage = "message"
-	// EventStatus reports a native task status change.
-	EventStatus = "status"
-	// EventArtifact reports a native artifact change.
-	EventArtifact = "artifact"
 )
 
 // QuestionRequest carries an agent's correlated request for operator input.

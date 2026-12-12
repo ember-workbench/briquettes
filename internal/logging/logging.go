@@ -20,8 +20,8 @@ const (
 	RequestID = "request_id"
 	// WorkItemID correlates operations for one application work item.
 	WorkItemID = "work_item_id"
-	// ConversationID correlates operator reads and agent conversation operations.
-	ConversationID = "conversation_id"
+	// ContextID correlates operator reads and agent conversation operations.
+	ContextID = "context_id"
 	// InvocationID correlates one dispatched agent turn across lifecycle boundaries.
 	InvocationID = "invocation_id"
 )

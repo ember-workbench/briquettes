@@ -1,18 +1,14 @@
 import type { components } from './schema';
+import { ApiError } from './errors';
+import { agentCall } from './agent';
+import { HITL, taskView, type TaskEvent } from './tasks';
 export type Conversation = components['schemas']['Conversation'];
 export type ConversationDetail = components['schemas']['ConversationDetail'];
-export type ConversationMessage = components['schemas']['ConversationMessage'];
-export type ConversationEntry = components['schemas']['ConversationEntry'];
+export type TaskView = components['schemas']['TaskView'];
+export type TranscriptEntry = components['schemas']['TranscriptEntry'];
 export type WorkItem = components['schemas']['WorkItem'];
 export type ConversationCollection = components['schemas']['ConversationCollection'];
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { ApiError } from './errors';
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...options,
@@ -45,19 +41,45 @@ export const api = {
         signal,
       },
     ),
-  message: (id: string, message: string, signal?: AbortSignal, workItemID = '') =>
-    request<ConversationMessage>(
-      withWorkScope(`/conversations/${encoded(id)}/messages/${encoded(message)}`, workItemID),
+  taskView: (id: string, task: string, signal?: AbortSignal, workItemID = '') =>
+    request<TaskView>(
+      withWorkScope(`/conversations/${encoded(id)}/tasks/${encoded(task)}/view`, workItemID),
       { signal },
     ),
-  send: (id: string, input: components['schemas']['ConversationInput'], workItemID = '') =>
-    request<ConversationMessage>(
-      withWorkScope(`/conversations/${encoded(id)}/messages`, workItemID),
-      {
-        method: 'POST',
-        body: JSON.stringify(input),
-      },
-    ),
+  send: async (
+    contextId: string,
+    input: {
+      messageId: string;
+      text: string;
+      taskId?: string;
+      answer?: components['schemas']['QuestionAnswer'];
+    },
+  ) => {
+    const message: components['schemas']['Message'] = {
+      messageId: input.messageId,
+      contextId,
+      role: 'ROLE_USER',
+      parts: [{ text: input.text }],
+      ...(input.taskId ? { taskId: input.taskId } : {}),
+    };
+    if (input.answer) {
+      message.extensions = [HITL];
+      message.metadata = {
+        [HITL]: {
+          type: 'ask_user_response',
+          id: input.answer.question_id,
+          answers: input.answer.answers.map((answer) => ({ answer })),
+        },
+      };
+    }
+    const result = await agentCall<TaskEvent>('SendMessage', {
+      message,
+      configuration: { returnImmediately: true },
+    });
+    if (!result.task?.id || result.task.contextId !== contextId || !result.task.status)
+      throw new Error('Task acceptance returned an incomplete response.');
+    return taskView(result.task);
+  },
   work: (signal?: AbortSignal) =>
     request<components['schemas']['WorkItemCollection']>('/work-items', { signal }),
   item: (id: string, signal?: AbortSignal) =>

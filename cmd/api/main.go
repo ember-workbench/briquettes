@@ -88,16 +88,16 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer w.Stop()
+	chats := &conversations.Service{Provider: &kagent.ConversationProvider{Client: remote, Foreman: cfg.Foreman}, Items: service}
+	agent := server.NewAgentHandler(&kagent.TaskGateway{Client: remote, Foreman: cfg.Foreman, Scope: chats})
 	handler, err := server.New(
 		service,
 		mcpserver.New(service, &sandboxes.Service{Runtime: remote, Resolver: service}),
 		server.Options{
-			Conversations: &conversations.Service{
-				Provider: &kagent.ConversationProvider{Client: remote, Foreman: cfg.Foreman},
-				Items:    service,
-			},
-			Canceler: service,
-			UI:       webui.New(os.DirFS(webui.DefaultDirectory)),
+			Agent:         agent,
+			Conversations: chats,
+			Canceler:      service,
+			UI:            webui.New(os.DirFS(webui.DefaultDirectory)),
 		},
 	)
 	if err != nil {

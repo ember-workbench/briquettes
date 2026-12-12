@@ -6,7 +6,7 @@ import { Settings, UserRound } from 'lucide-react';
 import { CopyText } from './CopyText';
 import type { Delivery } from './Delivery';
 import { ToolActivity } from './ToolActivity';
-import type { ConversationEntry, ConversationMessage } from '../api/client';
+import type { TranscriptEntry, TaskView } from '../api/client';
 import { relativeTime, roleNames, Status } from '../components/ui';
 
 const toolExpansionStorageKey = 'briquettes:tools-expanded';
@@ -32,9 +32,9 @@ function Entry({
   role,
   renderTool,
 }: {
-  entries: ConversationEntry[];
+  entries: TranscriptEntry[];
   role: string;
-  renderTool: (entry: ConversationEntry) => ReactNode;
+  renderTool: (entry: TranscriptEntry) => ReactNode;
 }) {
   const first = entries[0];
   const user = first.role === 'user';
@@ -154,8 +154,8 @@ function DeliveryRecovery({
 }
 
 // Keep agent tools and prose under one byline. Caller entries keep individual boundaries.
-function speakerGroups(entries: ConversationEntry[]): ConversationEntry[][] {
-  const groups: ConversationEntry[][] = [];
+function speakerGroups(entries: TranscriptEntry[]): TranscriptEntry[][] {
+  const groups: TranscriptEntry[][] = [];
   for (const entry of entries) {
     const previous = groups[groups.length - 1];
     if (entry.role === 'agent' && previous?.[0].role === 'agent') previous.push(entry);
@@ -165,13 +165,13 @@ function speakerGroups(entries: ConversationEntry[]): ConversationEntry[][] {
 }
 
 export function Transcript({
-  messages,
+  tasks,
   role,
   focusTask = '',
   deliveries = [],
   ...actions
 }: {
-  messages: ConversationMessage[];
+  tasks: TaskView[];
   role: string;
   focusTask?: string;
 } & DeliveryActions) {
@@ -192,9 +192,9 @@ export function Transcript({
     }
   };
   const fingerprint =
-    messages
+    tasks
       .map((t) => `${t.id}:${t.status}:${t.entries.map((e) => `${e.id}:${e.text}`).join(',')}`)
-      .join('|') + deliveries.map((d) => `${d.requestID}:${d.state}`).join('|');
+      .join('|') + deliveries.map((d) => `${d.messageID}:${d.state}`).join('|');
   const toEnd = () => {
     const el = region.current;
     if (el) {
@@ -205,7 +205,7 @@ export function Transcript({
   };
   useEffect(() => {
     if (focusTask && focused.current !== focusTask) {
-      const target = document.getElementById(`message-${focusTask}`);
+      const target = document.getElementById(`task-${focusTask}`);
       const viewport = region.current;
       if (target && viewport) {
         const bounds = target.getBoundingClientRect();
@@ -225,12 +225,12 @@ export function Transcript({
       setUnread(true);
     }
   }, [fingerprint, focusTask]);
-  const ordered = [...messages].sort((a, b) =>
+  const ordered = [...tasks].sort((a, b) =>
     a.created_at && b.created_at ? Date.parse(a.created_at) - Date.parse(b.created_at) : 0,
   );
   return (
     <div className="transcript-shell">
-      {messages.some((message) => message.entries.some((entry) => entry.kind === 'tool')) && (
+      {tasks.some((task) => task.entries.some((entry) => entry.kind === 'tool')) && (
         <div className="transcript-tools" role="group" aria-label="Tool display">
           <button className="text-button" onClick={() => setAllTools(true)}>
             Expand all tools
@@ -254,42 +254,41 @@ export function Transcript({
           }
         }}
       >
-        {ordered.map((message) => (
+        {ordered.map((task) => (
           <section
             className="message-group"
-            id={`message-${message.id}`}
+            id={`task-${task.id}`}
             tabIndex={-1}
-            key={message.id}
+            key={task.id}
             aria-label="Conversation turn"
           >
-            {message.content_error && <p className="inline-warning">{message.content_error}</p>}
-            {message.content_truncated && (
+            {task.content_error && <p className="inline-warning">{task.content_error}</p>}
+            {task.content_truncated && (
               <p className="history-limit-note">
-                {focusTask === message.id ? (
+                {focusTask === task.id ? (
                   'This message exceeds the display limit. A partial transcript is shown.'
                 ) : (
                   <>
-                    This turn is shortened.{' '}
-                    <Link to={`#message-${message.id}`}>Read this turn</Link>
+                    This turn is shortened. <Link to={`#task-${task.id}`}>Read this turn</Link>
                   </>
                 )}
               </p>
             )}
-            {speakerGroups(message.entries).map((entries, index, groups) => {
+            {speakerGroups(task.entries).map((entries, index, groups) => {
               const last = index === groups.length - 1;
               const delivery =
                 entries[0].role === 'user'
-                  ? deliveries.find((d) => d.requestID === entries[0].id)
+                  ? deliveries.find((d) => d.messageID === entries[0].id)
                   : undefined;
               const pending = delivery && delivery.state !== 'sent' ? delivery : undefined;
-              const value = pending?.state ?? (last ? message.status : undefined);
+              const value = pending?.state ?? (last ? task.status : undefined);
               return (
                 <Fragment key={entries[0].id}>
                   <Entry
                     entries={entries}
                     role={role}
                     renderTool={(entry) => {
-                      const key = JSON.stringify([message.id, entry.id]);
+                      const key = JSON.stringify([task.id, entry.id]);
                       return (
                         <ToolActivity
                           key={entry.id}
@@ -309,7 +308,7 @@ export function Transcript({
                 </Fragment>
               );
             })}
-            {message.entries.length === 0 && <TurnState value={message.status} />}
+            {task.entries.length === 0 && <TurnState value={task.status} />}
           </section>
         ))}
         <div className="sr-only" role="status">

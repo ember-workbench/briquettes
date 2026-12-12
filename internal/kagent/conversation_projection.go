@@ -20,14 +20,14 @@ const (
 	questionRequestLimit = 64 << 10
 )
 
-func conversationTask(raw *a2a.Task) (conversations.Message, error) {
+func conversationTask(raw *a2a.Task) (conversations.TaskView, error) {
 	return conversationTaskLimit(raw, conversations.TranscriptTextLimit)
 }
-func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, error) {
+func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.TaskView, error) {
 	if raw == nil || raw.ID == "" || raw.ContextID == "" {
-		return conversations.Message{}, workitems.ErrUnavailable
+		return conversations.TaskView{}, workitems.ErrUnavailable
 	}
-	out := conversations.Message{ID: string(raw.ID), ConversationID: raw.ContextID, Status: conversationStatus(raw.Status.State), Entries: []conversations.Entry{}}
+	out := conversations.TaskView{ID: string(raw.ID), ContextID: raw.ContextID, Status: conversationStatus(raw.Status.State), Entries: []conversations.Entry{}}
 	if raw.Status.State == a2a.TaskStateInputRequired {
 		question, err := ka.ParseAskUserRequest(raw.Status.Message)
 		if err != nil {
@@ -148,7 +148,7 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, err
 		return flush()
 	}
 	for i, m := range raw.History {
-		if m == nil {
+		if m == nil || internalNotice(m) {
 			continue
 		}
 		id := m.ID
@@ -171,7 +171,7 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.Message, err
 			return out, err
 		}
 	}
-	if m := raw.Status.Message; m != nil {
+	if m := raw.Status.Message; m != nil && !internalNotice(m) {
 		id := m.ID
 		if id == "" {
 			id = out.ID + "-status"
@@ -230,4 +230,9 @@ func conversationMessageSpeaker(message *a2a.Message) string {
 	default:
 		return conversations.SpeakerUnknown
 	}
+}
+
+// internalNotice identifies Briquettes-authored inputs delivered to agents internally.
+func internalNotice(message *a2a.Message) bool {
+	return message != nil && message.Role == a2a.MessageRoleUser && message.Metadata[conversationSpeakerKey] == conversations.SpeakerSystem
 }

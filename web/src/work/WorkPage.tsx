@@ -1,3 +1,4 @@
+import { WORK_ITEMS_PATH } from '../routes';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, GitBranch, Layers3, Plus, Search } from 'lucide-react';
@@ -62,7 +63,7 @@ export function WorkPage() {
       ) : items.length ? (
         <div className="work-list">
           {items.map((item) => (
-            <Link className="work-card" to={`/work/${item.id}`} key={item.id}>
+            <Link className="work-card" to={`${WORK_ITEMS_PATH}/${item.id}`} key={item.id}>
               <div className="work-card-top">
                 <span className="repository-label">
                   <GitBranch size={14} aria-hidden="true" />

@@ -206,12 +206,12 @@ The transcript uses the same status divider for submission and agent execution:
   leaves acceptance unknown. Check again reads current conversation history.
   Neither it nor live reconnects automatically resend the message.
 
-Reconciliation uses the submitted request ID as the user-entry ID, separately
+Reconciliation uses the submitted message ID as the user-entry ID, separately
 from the returned encompassing task ID. Equal text never proves identity.
 Acknowledgments without text and refreshes that omit a task cannot erase the local
 copy. Missing provider entry IDs and bounded history can prevent exact
 reconciliation indefinitely: absence is not evidence of failure, and there is no
-request-ID lookup endpoint.
+message-ID lookup endpoint.
 
 Unreconciled recovery records use browser session storage on a best-effort basis.
 Reloaded in-flight records become unconfirmed, never automatic retries. If a
@@ -264,3 +264,17 @@ and `<release>-grafana`. Finish or stop active work before retiring old resource
 and start fresh conversations to use the new Harness/template/model/tool bindings.
 Existing sessions retain their prepared revisions. Changing GitHub MCP access does
 not change sandbox Git credentials under `git.githubCredentials`.
+
+## Task API rollout
+
+Briquettes-owned expert task IDs retain their existing values and asynchronous dispatch
+semantics; provider task/context references remain private workflow state. The
+public expert field is now `task_id`, and work-item expert records expose `tasks`.
+Operator APIs use standard tasks instead of naming executions messages.
+
+This prototype replaces the public contract directly. Finish or stop existing
+work before deployment: historical workflow inputs and activity payloads can retain
+old field names, so retaining identifier values alone does not establish replay
+compatibility. If a reset is needed, clear work-item state during the authorized
+deployment window, after accounting for active work and owned sandboxes. Development
+and verification do not reset data or mutate deployed infrastructure.

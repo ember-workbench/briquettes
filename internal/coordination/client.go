@@ -117,7 +117,7 @@ func (s *Service) GetExpertResponse(ctx context.Context, role experts.Role, r ex
 	if err != nil {
 		return experts.Response{}, err
 	}
-	value, err := s.Client.QueryWorkflow(ctx, workflowID(item.ID), "", expertResponseQuery, role, r.RequestID)
+	value, err := s.Client.QueryWorkflow(ctx, workflowID(item.ID), "", expertResponseQuery, role, r.TaskID)
 	if err != nil {
 		return experts.Response{}, classifyError(err)
 	}

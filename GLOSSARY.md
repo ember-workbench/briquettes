@@ -4,6 +4,26 @@ Briquettes coordinates specialist work through a foreman and a shared work item.
 
 ## Language
 
+**Context**:
+The continuity shared by related **Tasks** and **Messages**, identified by a
+context ID. It does not require a separate client-managed resource.
+
+**Conversation**:
+User-facing wording for related interactions in a **Context**, not a separate
+execution or identity.
+
+**Task**:
+An execution within a **Context**, with its own identity, lifecycle,
+history and artifacts. A task can pause for input and contain multiple exchanges.
+_Avoid_: Conversation message (for the execution as a whole)
+
+**Message**:
+A user- or agent-authored exchange within a **Context** or **Task**,
+distinct from the execution itself.
+
+**Work item**:
+The shared goal that coordinates expert assignments, related **Tasks** and delivery.
+
 **Platform expert**
 
 The specialist the foreman consults for infrastructure and observability investigations. It reports evidence and findings from the question and context the foreman supplies.

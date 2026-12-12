@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/a2aproject/a2a-go/v2/a2aclient"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/config"
@@ -48,14 +49,18 @@ func TestWebConversationUsesNativeA2AAndRecordedExpertLinks(t *testing.T) {
 	require.NotNil(t, listed.JSON200, string(listed.Body))
 	require.Len(t, listed.JSON200.Items, 1)
 	require.Equal(t, id, listed.JSON200.Items[0].ID)
-	sent, err := client.SendConversationMessageWithResponse(ctx, id, &briquettesapi.SendConversationMessageParams{}, briquettesapi.SendConversationMessageJSONRequestBody{RequestID: "web-message-1", Text: "Investigate recovery"})
+	agentClient := a2aclient.NewJSONRPCTransport(app.URL+"/api/a2a", app.Client())
+	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart("Investigate recovery"))
+	message.ID = "web-message-1"
+	message.ContextID = id
+	result, err := agentClient.SendMessage(ctx, a2aclient.ServiceParams{}, &a2a.SendMessageRequest{Message: message, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
 	require.NoError(t, err)
-	require.NotNil(t, sent.JSON202, string(sent.Body))
-	require.Equal(t, "working", string(sent.JSON202.Status))
+	sent := result.(*a2a.Task)
+	require.Equal(t, a2a.TaskStateWorking, sent.Status.State)
 	read, err := client.GetConversationWithResponse(ctx, id, &briquettesapi.GetConversationParams{})
 	require.NoError(t, err)
 	require.NotNil(t, read.JSON200, string(read.Body))
-	require.Equal(t, "Investigate recovery", read.JSON200.Messages[0].Entries[0].Text)
+	require.Equal(t, "Investigate recovery", read.JSON200.Tasks[0].Entries[0].Text)
 	foreman, err := connectMCP(ctx, app.URL+"/mcp", id)
 	require.NoError(t, err)
 	defer foreman.Close()
@@ -65,7 +70,7 @@ func TestWebConversationUsesNativeA2AAndRecordedExpertLinks(t *testing.T) {
 	require.NoError(t, callTool(ctx, foreman, "br_create_work_item", map[string]any{"title": "Recovery", "description": "Restore interrupted work", "repository": "demo"}, &work))
 	var request experts.MessageResponse
 	require.NoError(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Investigate recovery"}, &request))
-	agent.waitForAcceptance(t, request.RequestID)
+	agent.waitForAcceptance(t, request.TaskID)
 	item, err := service.GetWorkItem(ctx, work.WorkItemID)
 	require.NoError(t, err)
 	expertID := item.Experts["spec"].SessionID
@@ -75,23 +80,51 @@ func TestWebConversationUsesNativeA2AAndRecordedExpertLinks(t *testing.T) {
 	require.NotNil(t, expert.JSON200, string(expert.Body))
 	require.Equal(t, "spec", expert.JSON200.Role)
 	require.Equal(t, work.WorkItemID, *expert.JSON200.WorkItemID)
-	denied, err := client.SendConversationMessageWithResponse(ctx, expertID, &briquettesapi.SendConversationMessageParams{}, briquettesapi.SendConversationMessageJSONRequestBody{RequestID: "bypass-1", Text: "Bypass foreman"})
-	require.NoError(t, err)
-	require.Equal(t, 400, denied.StatusCode())
+	// Read-only experts use the same binding with an optional context-routing hint.
 	agent.mu.Lock()
-	task := agent.tasks["briquettes/foreman"][a2a.TaskID(sent.JSON202.ID)]
+	expertTaskID := agent.accepted[request.TaskID]
+	agent.mu.Unlock()
+	expertParams := a2aclient.ServiceParams{kagent.ContextRouteHeader: []string{expertID}}
+	expertTask, err := agentClient.GetTask(ctx, expertParams, &a2a.GetTaskRequest{ID: expertTaskID})
+	require.NoError(t, err)
+	require.Equal(t, expertID, expertTask.ContextID)
+	_, err = agentClient.CancelTask(ctx, expertParams, &a2a.CancelTaskRequest{ID: expertTaskID})
+	require.ErrorIs(t, err, a2a.ErrUnauthorized)
+	deniedMessage := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart("Bypass foreman"))
+	deniedMessage.ID = "bypass-1"
+	deniedMessage.ContextID = expertID
+	_, err = agentClient.SendMessage(ctx, a2aclient.ServiceParams{}, &a2a.SendMessageRequest{Message: deniedMessage, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
+	require.ErrorIs(t, err, a2a.ErrUnauthorized)
+	agent.mu.Lock()
+	task := agent.tasks["briquettes/foreman"][a2a.TaskID(sent.ID)]
 	task.Status.State = a2a.TaskStateInputRequired
 	agent.mu.Unlock()
-	continuation := sent.JSON202.ID
-	resumed, err := client.SendConversationMessageWithResponse(ctx, id, &briquettesapi.SendConversationMessageParams{}, briquettesapi.SendConversationMessageJSONRequestBody{RequestID: "web-message-2", Text: "Retry it"})
+	continuation := sent.ID
+	reply := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart("Retry it"))
+	reply.ID = "web-message-2"
+	reply.ContextID = id
+	reply.TaskID = continuation
+	resumed, err := agentClient.SendMessage(ctx, a2aclient.ServiceParams{}, &a2a.SendMessageRequest{Message: reply, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
 	require.NoError(t, err)
-	require.NotNil(t, resumed.JSON202, string(resumed.Body))
-	require.Equal(t, continuation, resumed.JSON202.ID)
+	require.Equal(t, continuation, resumed.(*a2a.Task).ID)
 	canceled, err := client.CancelWorkItemWithResponse(ctx, work.WorkItemID)
 	require.NoError(t, err)
 	require.Equal(t, 202, canceled.StatusCode())
+	// Starting through A2A does not require the optional named-context helper.
+	opening := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart("Start a new context"))
+	opening.ID = "direct-opening"
+	direct, err := agentClient.SendMessage(ctx, a2aclient.ServiceParams{}, &a2a.SendMessageRequest{Message: opening, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
+	require.NoError(t, err)
+	directTask := direct.(*a2a.Task)
+	require.NotEmpty(t, directTask.ContextID)
+	directRead, err := agentClient.GetTask(ctx, a2aclient.ServiceParams{}, &a2a.GetTaskRequest{ID: directTask.ID})
+	require.NoError(t, err)
+	require.Equal(t, directTask.ID, directRead.ID)
+	require.Equal(t, directTask.ContextID, directRead.ContextID)
+
 }
 
 func serverHandler(service *coordination.Service, chats *conversations.Service) (http.Handler, error) {
-	return server.New(service, mcpserver.New(service, nil), server.Options{Conversations: chats, Canceler: service})
+	provider := chats.Provider.(*kagent.ConversationProvider)
+	return server.New(service, mcpserver.New(service, nil), server.Options{Agent: server.NewAgentHandler(&kagent.TaskGateway{Client: provider.Client, Foreman: provider.Foreman, Scope: chats}), Conversations: chats, Canceler: service})
 }

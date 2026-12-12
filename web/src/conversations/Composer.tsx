@@ -23,7 +23,7 @@ export function transferDraft(sourceId: string, destinationId: string, text: str
   return text;
 }
 export function Composer({
-  conversationId,
+  contextId,
   onSend,
   disabled,
   autoFocus = false,
@@ -32,16 +32,16 @@ export function Composer({
   onDraftChange,
   onRecoveryApplied,
 }: {
-  conversationId: string;
+  contextId: string;
   onSend: (text: string) => Promise<void>;
   disabled: boolean;
   autoFocus?: boolean;
-  recovery?: { requestID: string; text: string };
+  recovery?: { messageID: string; text: string };
   initialDraft?: string;
   onDraftChange?: (text: string) => void;
   onRecoveryApplied?: () => void;
 }) {
-  const [text, setText] = useState(() => readDraft(conversationId) || initialDraft);
+  const [text, setText] = useState(() => readDraft(contextId) || initialDraft);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
@@ -53,7 +53,7 @@ export function Composer({
     setText(value);
     onDraftChange?.(value);
     try {
-      localStorage.setItem(DRAFT_PREFIX + conversationId, value);
+      localStorage.setItem(DRAFT_PREFIX + contextId, value);
     } catch {
       /* A draft still lives in React state if browser storage is unavailable. */
     }

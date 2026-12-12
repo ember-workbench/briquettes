@@ -7,7 +7,7 @@ import {
 import {
   api,
   ApiError,
-  type ConversationMessage,
+  type TaskView,
   type ConversationDetail,
   type ConversationCollection,
 } from './client';
@@ -82,20 +82,20 @@ export function useItem(id: string) {
   });
 }
 
-export function loadedMessages(pages: ConversationDetail[] = []): ConversationMessage[] {
-  const found = new Map<string, ConversationMessage>();
+export function loadedTasks(pages: ConversationDetail[] = []): TaskView[] {
+  const found = new Map<string, TaskView>();
   for (const page of pages) {
-    for (const message of [...page.messages, ...(page.active_messages ?? [])]) {
-      if (!found.has(message.id)) found.set(message.id, message);
+    for (const task of [...page.tasks, ...(page.active_tasks ?? [])]) {
+      if (!found.has(task.id)) found.set(task.id, task);
     }
   }
   return [...found.values()];
 }
-export function useConversationMessage(id: string, message: string, workItemID = '') {
+export function useTaskView(id: string, taskId: string, workItemID = '') {
   return useQuery({
-    queryKey: ['message', id, message, workItemID],
-    queryFn: ({ signal }) => api.message(id, message, signal, workItemID),
-    enabled: !!id && !!message,
+    queryKey: ['task', id, taskId, workItemID],
+    queryFn: ({ signal }) => api.taskView(id, taskId, signal, workItemID),
+    enabled: !!id && !!taskId,
     retry: retryRead,
     refetchInterval: REFRESH_INTERVAL,
   });

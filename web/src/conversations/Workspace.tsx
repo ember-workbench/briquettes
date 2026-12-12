@@ -1,18 +1,19 @@
+import { WORK_ITEMS_PATH } from '../routes';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { ChevronRight, MessageSquare, Plus, Search, Users } from 'lucide-react';
-import { api, type ConversationDetail, type ConversationMessage } from '../api/client';
+import { api, type ConversationDetail, type TaskView } from '../api/client';
 import {
   keys,
-  loadedMessages,
-  useConversationMessage,
+  loadedTasks,
+  useTaskView,
   useConversation,
   useConversations,
   useItem,
   useWork,
 } from '../api/query';
-import { useMessageEvents } from '../api/events';
+import { useTaskEvents } from '../api/events';
 import {
   Breadcrumb,
   Empty,
@@ -141,55 +142,55 @@ export function ConversationPage() {
   const delivery = useDelivery();
   const [recovery, setRecovery] = useState<Delivery>();
   const [editing, setEditing] = useState<Delivery>();
-  const local = delivery.deliveries.filter((d) => d.conversationID === id);
+  const local = delivery.deliveries.filter((d) => d.contextID === id);
   useEffect(() => setContextOpen(false), [id]);
   const detail = query.data?.pages[0];
 
   let selectedID = '';
   try {
-    selectedID = location.hash.startsWith('#message-')
-      ? decodeURIComponent(location.hash.slice(9))
+    selectedID = location.hash.startsWith('#task-')
+      ? decodeURIComponent(location.hash.slice(6))
       : '';
   } catch {
     /* Malformed fragments do not prevent conversation access. */
   }
-  const selected = useConversationMessage(id, selectedID, workHint);
-  const canonicalMessages = loadedMessages(query.data?.pages);
+  const selected = useTaskView(id, selectedID, workHint);
+  const canonicalTasks = loadedTasks(query.data?.pages);
   if (selected.data) {
-    const index = canonicalMessages.findIndex((t) => t.id === selected.data.id);
-    if (index >= 0) canonicalMessages[index] = selected.data;
-    else canonicalMessages.push(selected.data);
+    const index = canonicalTasks.findIndex((t) => t.id === selected.data.id);
+    if (index >= 0) canonicalTasks[index] = selected.data;
+    else canonicalTasks.push(selected.data);
   }
   const recoverable = local.find(
     (d) =>
-      d.requestID === recovery?.requestID &&
+      d.messageID === recovery?.messageID &&
       d.state === 'not-sent' &&
-      !canonicalMessages.some((message) =>
-        message.entries.some((entry) => entry.role === 'user' && entry.id === d.requestID),
+      !canonicalTasks.some((message) =>
+        message.entries.some((entry) => entry.role === 'user' && entry.id === d.messageID),
       ),
   );
   useEffect(() => {
-    delivery.observe(id, canonicalMessages);
+    delivery.observe(id, canonicalTasks);
   }, [id, query.data, selected.data, delivery.observe]);
-  const messages = withDeliveries(canonicalMessages, local);
-  const live = useMessageEvents(id, messages, workHint);
+  const tasks = withDeliveries(canonicalTasks, local);
+  const live = useTaskEvents(id, tasks, workHint);
   const itemQuery = useItem(detail?.work_item_id ?? '');
   const item = itemQuery.data;
   const role = detail?.role ?? 'foreman';
   const isForeman = role === 'foreman';
-  const waiting = [...messages]
+  const waiting = [...tasks]
     .reverse()
     .find((t) => t.status === 'input_required' || t.status === 'auth_required');
   const busy =
     !detail ||
     delivery.inFlight ||
     !!detail?.active_incomplete ||
-    messages.some((t) => t.status === 'working' || t.status === 'submitted');
+    tasks.some((t) => t.status === 'working' || t.status === 'submitted');
   useEffect(() => {
     document.title = `${detail?.name || roleNames[role] || 'Conversation'} · Briquettes`;
   }, [detail?.name, role]);
-  const accepted = (message: ConversationMessage) => {
-    client.setQueryData(['message', id, message.id, workHint], message);
+  const accepted = (message: TaskView) => {
+    client.setQueryData(['task', id, message.id, workHint], message);
     client.setQueryData<InfiniteData<ConversationDetail>>(
       keys.conversation(id, workHint),
       (previous) =>
@@ -201,23 +202,23 @@ export function ConversationPage() {
                   ? page
                   : {
                       ...page,
-                      messages: [...page.messages.filter((t) => t.id !== message.id), message],
+                      tasks: [...page.tasks.filter((t) => t.id !== message.id), message],
                     },
               ),
             }
           : previous,
     );
     navigate({ pathname: `/conversations/${id}`, search: location.search }, { replace: true });
-    void client.invalidateQueries({ queryKey: ['message', id, message.id] });
+    void client.invalidateQueries({ queryKey: ['task', id, message.id] });
     void client.invalidateQueries({ queryKey: keys.conversation(id) });
     void client.invalidateQueries({ queryKey: keys.conversations });
   };
   const send = async (text: string) => {
     const pending =
-      editing?.conversationID === id &&
-      local.some((d) => d.requestID === editing.requestID && d.state === 'not-sent')
+      editing?.contextID === id &&
+      local.some((d) => d.messageID === editing.messageID && d.state === 'not-sent')
         ? delivery.retry(editing, undefined, text)
-        : delivery.send(id, text, workHint);
+        : delivery.send(id, text, workHint, undefined, waiting?.id);
     setEditing(undefined);
     setRecovery(undefined);
     navigate(
@@ -231,11 +232,12 @@ export function ConversationPage() {
     const text = waiting.question.questions
       .map((question, index) => `${question.text}: ${value.answers[index].join(', ')}`)
       .join('\n');
-    const message = await api.send(
-      id,
-      { request_id: crypto.randomUUID(), text, answer: value },
-      workHint,
-    );
+    const message = await api.send(id, {
+      messageId: crypto.randomUUID(),
+      taskId: waiting.id,
+      text,
+      answer: value,
+    });
     accepted(message);
   };
   if (query.isPending && !local.length) return <Loading label="Loading conversation" />;
@@ -243,7 +245,7 @@ export function ConversationPage() {
     return (
       <Failure onRetry={() => void query.refetch()}>This conversation could not be loaded</Failure>
     );
-  const display = detail ?? { id, name: 'New conversation', role: 'foreman', messages: [] };
+  const display = detail ?? { id, name: 'New conversation', role: 'foreman', tasks: [] };
   return (
     <div className="conversation-workspace">
       <section className="conversation-main" aria-label="Conversation workspace">
@@ -281,7 +283,7 @@ export function ConversationPage() {
                       : 'Connected expert'}
             </span>
             {display.work_item_id && (
-              <Link to={`/work/${display.work_item_id}`}>
+              <Link to={`${WORK_ITEMS_PATH}/${display.work_item_id}`}>
                 View work
                 <ChevronRight size={13} aria-hidden="true" />
               </Link>
@@ -308,10 +310,10 @@ export function ConversationPage() {
             Load more turns
           </button>
         )}
-        {messages.length ? (
+        {tasks.length ? (
           <Transcript
             key={id}
-            messages={messages}
+            tasks={tasks}
             role={role}
             focusTask={selectedID}
             deliveries={local}
@@ -358,7 +360,7 @@ export function ConversationPage() {
             ) : (
               <Composer
                 key={id}
-                conversationId={id}
+                contextId={id}
                 onSend={send}
                 disabled={busy}
                 recovery={recoverable ? recovery : undefined}

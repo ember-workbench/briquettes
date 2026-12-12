@@ -33,12 +33,12 @@ const (
 
 // SendRequest sends a foreman-supplied message. MessageID correlates the dispatch
 // and identifies the A2A input; SessionID continues an existing conversation.
-// TaskID targets an existing nonterminal task. RequestID retains webhook routing
+// TaskID targets an existing nonterminal task. BriquettesTaskID retains webhook routing
 // independently of the per-send MessageID. ResponseWebhookURL registers notifications.
 type SendRequest struct {
 	Target                                    config.AgentRef
 	WorkItemID, MessageID, Message, SessionID string
-	TaskID, RequestID                         string
+	TaskID, BriquettesTaskID                      string
 	ResponseWebhookURL                        string
 }
 

@@ -7,6 +7,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -49,7 +50,7 @@ func cancelWorkItemRequests(ctx workflow.Context, item *workitems.WorkItem, drai
 	}
 	for index, future := range pending {
 		if err := future.Get(cleanupCtx, nil); err != nil {
-			logger.Error("request cancellation failed", "work_item_id", item.ID, "conversation_id", conversations[index], "error", err)
+			logger.Error("request cancellation failed", "work_item_id", item.ID, logging.ContextID, conversations[index], "error", err)
 		}
 	}
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestConversationProjectionDistinguishesSystemNotices(t *testing.T) {
+func TestConversationProjectionOmitsInternalNotices(t *testing.T) {
 	t.Parallel()
 	input := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart("Please finish"))
 	input.ID = "input"
@@ -21,9 +21,9 @@ func TestConversationProjectionDistinguishesSystemNotices(t *testing.T) {
 	notice.Metadata = map[string]any{"briquettes/speaker": "system"}
 	got, err := conversationTask(&a2a.Task{ID: "task", ContextID: "session", History: []*a2a.Message{input, notice}})
 	require.NoError(t, err)
-	require.Len(t, got.Entries, 2)
+	require.Len(t, got.Entries, 1)
 	require.Equal(t, "user", got.Entries[0].Role)
-	require.Equal(t, "system", got.Entries[1].Role)
+	require.Equal(t, "Please finish", got.Entries[0].Text)
 }
 
 func TestConversationProjectionKeepsLargeToolOutputAndLaterActivity(t *testing.T) {

@@ -1,9 +1,15 @@
 import { Link } from 'react-router-dom';
 import { Braces, Diamond, MessageSquare, Orbit, ScanEye, Server } from 'lucide-react';
 import { withWorkScope, type WorkItem } from '../api/client';
-import { loadedMessages, useConversation } from '../api/query';
+import { loadedTasks, useConversation } from '../api/query';
 import { relativeTime, roleNames, roles, Status } from '../components/ui';
-const icons = { foreman: Orbit, spec: Diamond, implement: Braces, review: ScanEye, platform: Server };
+const icons = {
+  foreman: Orbit,
+  spec: Diamond,
+  implement: Braces,
+  review: ScanEye,
+  platform: Server,
+};
 function Lane({
   role,
   id,
@@ -13,10 +19,10 @@ function Lane({
   role: (typeof roles)[number];
   id?: string;
   workItemID: string;
-  requests?: WorkItem['experts'][string]['requests'];
+  requests?: WorkItem['experts'][string]['tasks'];
 }) {
   const query = useConversation(id ?? '', workItemID);
-  const messages = loadedMessages(query.data?.pages);
+  const tasks = loadedTasks(query.data?.pages);
   const Icon = icons[role];
   return (
     <div className={`swim-lane lane-${role}`}>
@@ -28,8 +34,8 @@ function Lane({
           <h3>{roleNames[role]}</h3>
           <span>
             {id
-              ? messages.length
-                ? `${messages.length} loaded ${messages.length === 1 ? 'turn' : 'turns'}`
+              ? tasks.length
+                ? `${tasks.length} loaded ${tasks.length === 1 ? 'turn' : 'turns'}`
                 : 'Connected'
               : requests.length
                 ? `${requests.length} recorded ${requests.length === 1 ? 'request' : 'requests'}`
@@ -38,11 +44,11 @@ function Lane({
         </div>
       </div>
       <div className="lane-track">
-        {requests.length && (!id || (query.isSuccess && !messages.length)) ? (
+        {requests.length && (!id || (query.isSuccess && !tasks.length)) ? (
           requests.map((request) => (
-            <div className="request-card recorded-request" key={request.request_id}>
+            <div className="request-card recorded-request" key={request.task_id}>
               <span className="status">Request recorded</span>
-              <code>{request.request_id}</code>
+              <code>{request.task_id}</code>
               <p>{id ? 'No agent message visible yet' : 'No conversation recorded yet'}</p>
             </div>
           ))
@@ -60,8 +66,8 @@ function Lane({
           </div>
         ) : query.isPending ? (
           <div className="lane-empty">Loading activity…</div>
-        ) : messages.length ? (
-          [...messages].reverse().map((message) => {
+        ) : tasks.length ? (
+          [...tasks].reverse().map((message) => {
             const prompt = message.entries.find((e) => e.role === 'user')?.text;
             const response = [...message.entries]
               .reverse()
@@ -70,7 +76,7 @@ function Lane({
               <Link
                 key={message.id}
                 className="request-card"
-                to={`${withWorkScope(`/conversations/${id}`, workItemID)}#message-${message.id}`}
+                to={`${withWorkScope(`/conversations/${id}`, workItemID)}#task-${message.id}`}
               >
                 <div className="request-card-heading">
                   <Status value={message.status} />
@@ -120,7 +126,7 @@ export function SwimLanes({ item }: { item: WorkItem }) {
           <Lane
             key={role}
             workItemID={item.id}
-            requests={role === 'foreman' ? [] : (item.experts[role]?.requests ?? [])}
+            requests={role === 'foreman' ? [] : (item.experts[role]?.tasks ?? [])}
             role={role}
             id={
               role === 'foreman'

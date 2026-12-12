@@ -2,31 +2,31 @@ import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { Transcript } from './Transcript';
-import type { ConversationMessage } from '../api/client';
+import type { TaskView } from '../api/client';
 
 it('keeps the user boundary while sending status becomes execution status', () => {
-  const message: ConversationMessage = {
+  const message: TaskView = {
     id: 'turn',
-    conversation_id: 'owner',
+    context_id: 'owner',
     status: 'unspecified',
     entries: [{ id: 'request', role: 'user', kind: 'message', text: 'Please finish' }],
   };
   const delivery = {
-    requestID: 'request',
-    conversationID: 'owner',
+    messageID: 'request',
+    contextID: 'owner',
     workHint: '',
     text: 'Please finish',
     createdAt: '',
     state: 'sending' as const,
   };
   const { rerender } = render(
-    <Transcript role="foreman" messages={[message]} deliveries={[delivery]} />,
+    <Transcript role="foreman" tasks={[message]} deliveries={[delivery]} />,
   );
   expect(screen.getByText('Sending…').closest('.turn-state')).toBeInTheDocument();
   rerender(
     <Transcript
       role="foreman"
-      messages={[
+      tasks={[
         {
           ...message,
           status: 'working',
@@ -47,10 +47,10 @@ it('attributes tools and the following answer to the agent before any text arriv
   render(
     <Transcript
       role="foreman"
-      messages={[
+      tasks={[
         {
           id: 'turn',
-          conversation_id: 'owner',
+          context_id: 'owner',
           status: 'completed',
           entries: [
             { id: 'input', role: 'user', kind: 'message', text: 'Finish' },
@@ -77,10 +77,10 @@ it('labels system notices separately from operator and agent messages', () => {
   render(
     <Transcript
       role="foreman"
-      messages={[
+      tasks={[
         {
           id: 'notice',
-          conversation_id: 'owner',
+          context_id: 'owner',
           status: 'completed',
           entries: [{ id: 'event', role: 'system', kind: 'message', text: 'Sandbox ready' }],
         },
@@ -95,13 +95,13 @@ it('labels system notices separately from operator and agent messages', () => {
 
 it('shows the agent byline for a tool-only turn and retains expansion when prose arrives', async () => {
   const user = userEvent.setup();
-  const message: ConversationMessage = {
+  const message: TaskView = {
     id: 'tools-first',
-    conversation_id: 'owner',
+    context_id: 'owner',
     status: 'working',
     entries: [{ id: 'call', role: 'agent', kind: 'tool', text: '{"args":{"command":"pwd"}}' }],
   };
-  const { rerender } = render(<Transcript role="implement" messages={[message]} />);
+  const { rerender } = render(<Transcript role="implement" tasks={[message]} />);
   const agent = screen.getByRole('article', { name: 'Implementation message' });
   expect(within(agent).getByText('Implementation')).toBeInTheDocument();
   await user.click(within(agent).getByText('Tool Activity'));
@@ -109,7 +109,7 @@ it('shows the agent byline for a tool-only turn and retains expansion when prose
   rerender(
     <Transcript
       role="implement"
-      messages={[
+      tasks={[
         {
           ...message,
           status: 'completed',
@@ -127,16 +127,16 @@ it('shows the agent byline for a tool-only turn and retains expansion when prose
   expect(screen.getByText('Completed').closest('.turn-state')).toBeInTheDocument();
 });
 it('keeps canonical entry identities stable across a snapshot replacement', () => {
-  const message: ConversationMessage = {
+  const message: TaskView = {
     id: 'message-1',
-    conversation_id: 'owner',
+    context_id: 'owner',
     status: 'working',
     entries: [{ id: 'artifact-1', role: 'agent', kind: 'artifact', text: 'First answer' }],
   };
-  const { rerender } = render(<Transcript messages={[message]} role="foreman" />);
+  const { rerender } = render(<Transcript tasks={[message]} role="foreman" />);
   rerender(
     <Transcript
-      messages={[
+      tasks={[
         {
           ...message,
           status: 'completed',
@@ -152,11 +152,11 @@ it('keeps canonical entry identities stable across a snapshot replacement', () =
 it('provides stable message anchors for swim-lane navigation', () => {
   render(
     <Transcript
-      messages={[{ id: 'message-1', conversation_id: 'owner', status: 'completed', entries: [] }]}
+      tasks={[{ id: 'message-1', context_id: 'owner', status: 'completed', entries: [] }]}
       role="foreman"
     />,
   );
-  expect(document.getElementById('message-message-1')).toBeInTheDocument();
+  expect(document.getElementById('task-message-1')).toBeInTheDocument();
 });
 
 it('scrolls only the transcript when following an explicit message link', () => {
@@ -178,12 +178,12 @@ it('scrolls only the transcript when following an explicit message link', () => 
     <Transcript
       role="foreman"
       focusTask="target"
-      messages={[{ id: 'target', conversation_id: 'owner', status: 'completed', entries: [] }]}
+      tasks={[{ id: 'target', context_id: 'owner', status: 'completed', entries: [] }]}
     />,
   );
   expect(screen.getByRole('region', { name: 'Conversation transcript' }).scrollTop).toBe(400);
   expect(outerScroll).not.toHaveBeenCalled();
-  expect(document.getElementById('message-target')).toHaveFocus();
+  expect(document.getElementById('task-target')).toHaveFocus();
 });
 
 it.each([
@@ -195,10 +195,10 @@ it.each([
   render(
     <Transcript
       role="implement"
-      messages={[
+      tasks={[
         {
           id: 'message-1',
-          conversation_id: 'owner',
+          context_id: 'owner',
           status: 'working',
           entries: [
             { id: 'tool-1', role: 'agent', kind: 'tool', tool_name: 'br_sandbox_bash', text },
@@ -227,10 +227,10 @@ it.each([undefined, ''])(
     render(
       <Transcript
         role="foreman"
-        messages={[
+        tasks={[
           {
             id: 'message-1',
-            conversation_id: 'owner',
+            context_id: 'owner',
             status: 'completed',
             entries: [{ id: 'tool-1', role: 'agent', kind: 'tool', tool_name, text }],
           },
@@ -256,10 +256,10 @@ it('renders nested MCP command results and file contents with real line breaks',
   render(
     <Transcript
       role="implement"
-      messages={[
+      tasks={[
         {
           id: 'message-1',
-          conversation_id: 'owner',
+          context_id: 'owner',
           status: 'completed',
           entries: [
             { id: 'tool-1', role: 'agent', kind: 'tool', tool_name: 'br_sandbox_read_file', text },
@@ -316,10 +316,10 @@ it.each([
     render(
       <Transcript
         role="implement"
-        messages={[
+        tasks={[
           {
             id: 'message-1',
-            conversation_id: 'owner',
+            context_id: 'owner',
             status: 'completed',
             entries: [{ id: 'tool-1', role: 'agent', kind: 'tool', text: JSON.stringify(payload) }],
           },
@@ -338,16 +338,16 @@ it.each([
 
 it('expands and collapses all tools, overrides individual panels, and remembers the preference', async () => {
   const user = userEvent.setup();
-  const messages: ConversationMessage[] = [
+  const tasks: TaskView[] = [
     {
       id: 'message-1',
-      conversation_id: 'owner',
+      context_id: 'owner',
       status: 'working',
       entries: ['one', 'two'].map((id) => ({ id, role: 'agent', kind: 'tool', text: id })),
     },
   ];
   const panels = () => [...document.querySelectorAll('details.tool-entry')];
-  const first = render(<Transcript role="implement" messages={messages} />);
+  const first = render(<Transcript role="implement" tasks={tasks} />);
   expect(panels().every((panel) => !panel.hasAttribute('open'))).toBe(true);
   await user.click(screen.getByRole('button', { name: 'Expand all tools' }));
   expect(panels().every((panel) => panel.hasAttribute('open'))).toBe(true);
@@ -358,13 +358,13 @@ it('expands and collapses all tools, overrides individual panels, and remembers 
   await user.click(screen.getByRole('button', { name: 'Expand all tools' }));
   expect(panels().every((panel) => panel.hasAttribute('open'))).toBe(true);
   first.unmount();
-  const second = render(<Transcript role="implement" messages={messages} />);
+  const second = render(<Transcript role="implement" tasks={tasks} />);
   expect(panels().every((panel) => panel.hasAttribute('open'))).toBe(true);
   await user.click(screen.getByRole('button', { name: 'Collapse all tools' }));
   expect(panels().every((panel) => !panel.hasAttribute('open'))).toBe(true);
   expect(localStorage.getItem('briquettes:tools-expanded')).toBe('false');
   second.unmount();
-  render(<Transcript role="implement" messages={messages} />);
+  render(<Transcript role="implement" tasks={tasks} />);
   expect(panels().every((panel) => !panel.hasAttribute('open'))).toBe(true);
   localStorage.removeItem('briquettes:tools-expanded');
 });
@@ -380,10 +380,10 @@ it('keeps tool controls usable when local storage is blocked', async () => {
   render(
     <Transcript
       role="implement"
-      messages={[
+      tasks={[
         {
           id: 'message-1',
-          conversation_id: 'owner',
+          context_id: 'owner',
           status: 'completed',
           entries: [{ id: 'tool-1', role: 'agent', kind: 'tool', text: '{}' }],
         },

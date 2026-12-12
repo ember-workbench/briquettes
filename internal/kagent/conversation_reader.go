@@ -4,18 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
-	ka "github.com/kagent-dev/kagent/go/api/a2a"
 	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/conversations"
-	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -142,7 +138,7 @@ func (p *ConversationProvider) History(ctx context.Context, id, token string) (c
 		}
 		return string(task.ID)
 	})
-	out := conversations.History{Messages: []conversations.Message{}, NextPageToken: older, RefreshPageToken: refresh}
+	out := conversations.History{Tasks: []conversations.TaskView{}, NextPageToken: older, RefreshPageToken: refresh}
 	if err != nil {
 		return out, err
 	}
@@ -156,7 +152,7 @@ func (p *ConversationProvider) History(ctx context.Context, id, token string) (c
 			task, _ := conversationTask(summary)
 			task.Entries = []conversations.Entry{}
 			task.ContentError = "Task content could not be loaded. Open the task to retry."
-			out.Messages = append(out.Messages, task)
+			out.Tasks = append(out.Tasks, task)
 			continue
 		}
 		if raw == nil || raw.ID != summary.ID || raw.ContextID != id {
@@ -166,7 +162,7 @@ func (p *ConversationProvider) History(ctx context.Context, id, token string) (c
 		if err != nil {
 			return out, err
 		}
-		out.Messages = append(out.Messages, task)
+		out.Tasks = append(out.Tasks, task)
 	}
 	cursor, _ := decodeConversationCursor(token)
 	if cursor.Before == "" {
@@ -207,122 +203,27 @@ func (p *ConversationProvider) History(ctx context.Context, id, token string) (c
 				if err != nil {
 					return out, err
 				}
-				out.ActiveMessages = append(out.ActiveMessages, task)
+				out.ActiveTasks = append(out.ActiveTasks, task)
 			}
 		}
 	}
 	return out, nil
 }
 
-// Message retrieves a normalized message and validates its native conversation binding.
-func (p *ConversationProvider) Message(ctx context.Context, id, taskID string) (conversations.Message, error) {
+// TaskView retrieves a transcript view and validates its native context binding.
+func (p *ConversationProvider) TaskView(ctx context.Context, id, taskID string) (conversations.TaskView, error) {
 	c, err := p.Client.gateway.A2A.ForSession(ctx, id)
 	if err != nil {
-		return conversations.Message{}, conversationError(err)
+		return conversations.TaskView{}, conversationError(err)
 	}
 	defer c.Destroy()
 	length := conversations.HistoryLength
 	raw, err := c.GetTask(ctx, &a2a.GetTaskRequest{ID: a2a.TaskID(taskID), HistoryLength: &length})
 	if err != nil {
-		return conversations.Message{}, conversationError(err)
+		return conversations.TaskView{}, conversationError(err)
 	}
 	if raw == nil || raw.ContextID != id || string(raw.ID) != taskID {
-		return conversations.Message{}, workitems.ErrInvalid
+		return conversations.TaskView{}, workitems.ErrInvalid
 	}
 	return conversationTask(raw)
-}
-
-// Send submits once through native A2A, targeting the continuation task if supplied.
-func (p *ConversationProvider) Send(ctx context.Context, id string, r conversations.SendRequest) (conversations.Message, error) {
-	ctx = metadata.AppendToOutgoingContext(ctx, a2a.SvcParamExtensions, ka.HITLExtensionURI)
-	c, err := p.Client.gateway.A2A.ForSession(ctx, id)
-	if err != nil {
-		return conversations.Message{}, conversationError(err)
-	}
-	defer c.Destroy()
-	message := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(r.Text))
-	message.ID = r.RequestID
-	message.ContextID = id
-	message.TaskID = a2a.TaskID(r.ReplyTo)
-	if r.ReplyTo != "" {
-		length := 0
-		pending, err := c.GetTask(ctx, &a2a.GetTaskRequest{ID: a2a.TaskID(r.ReplyTo), HistoryLength: &length})
-		if err != nil {
-			return conversations.Message{}, conversationError(err)
-		}
-		if pending == nil || pending.ContextID != id || string(pending.ID) != r.ReplyTo || pending.Status.State.Terminal() {
-			return conversations.Message{}, workitems.ErrInvalid
-		}
-		question, err := ka.ParseAskUserRequest(pending.Status.Message)
-		if err != nil {
-			return conversations.Message{}, workitems.ErrUnavailable
-		}
-		if question != nil {
-			if pending.Status.State != a2a.TaskStateInputRequired {
-				return conversations.Message{}, workitems.ErrInvalid
-			}
-			if r.Answer == nil {
-				return conversations.Message{}, workitems.ErrInvalid
-			}
-			response := ka.AskUserResponse{Type: ka.HITLTypeAskUserResponse, ID: r.Answer.QuestionID}
-			for _, answer := range r.Answer.Answers {
-				response.Answers = append(response.Answers, ka.AskUserAnswer{Answer: answer})
-			}
-			if err := ka.ValidateAskUserResponse(question, &response); err != nil {
-				return conversations.Message{}, workitems.ErrInvalid
-			}
-			if err := ka.AttachHITL(message, response); err != nil {
-				return conversations.Message{}, err
-			}
-		} else if r.Answer != nil {
-			return conversations.Message{}, workitems.ErrInvalid
-		}
-	} else if r.Answer != nil {
-		return conversations.Message{}, workitems.ErrInvalid
-	}
-
-	response, err := c.SendMessage(ctx, &a2a.SendMessageRequest{Message: message, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
-	if err != nil {
-		return conversations.Message{}, conversationError(err)
-	}
-	raw, ok := response.(*a2a.Task)
-	if !ok || raw == nil || raw.ContextID != id || raw.ID == "" || r.ReplyTo != "" && string(raw.ID) != r.ReplyTo {
-		return conversations.Message{}, workitems.ErrUnavailable
-	}
-	slog.InfoContext(ctx, "foreman message accepted", logging.ConversationID, id, taskIDLogKey, raw.ID)
-	return conversationTask(raw)
-}
-
-// Pending returns normalized nonterminal messages for server-owned continuation routing.
-func (p *ConversationProvider) Pending(ctx context.Context, id string) ([]conversations.Message, error) {
-	c, err := p.Client.gateway.A2A.ForSession(ctx, id)
-	if err != nil {
-		return nil, conversationError(err)
-	}
-	defer c.Destroy()
-	none := 0
-	result := []conversations.Message{}
-	for _, state := range []a2a.TaskState{a2a.TaskStateSubmitted, a2a.TaskStateWorking, a2a.TaskStateInputRequired, a2a.TaskStateAuthRequired} {
-		page, err := c.ListTasks(ctx, &a2a.ListTasksRequest{ContextID: id, Status: state, PageSize: conversations.PageSize, HistoryLength: &none, IncludeArtifacts: false})
-		if err != nil {
-			return nil, conversationError(err)
-		}
-		if page == nil || page.NextPageToken != "" || len(page.Tasks) > conversations.PageSize {
-			return nil, workitems.ErrUnavailable
-		}
-		for _, raw := range page.Tasks {
-			if raw == nil || raw.ContextID != id {
-				return nil, workitems.ErrUnavailable
-			}
-			if raw.Status.State != state {
-				continue
-			}
-			message, err := conversationTask(raw)
-			if err != nil {
-				return nil, err
-			}
-			result = append(result, message)
-		}
-	}
-	return result, nil
 }

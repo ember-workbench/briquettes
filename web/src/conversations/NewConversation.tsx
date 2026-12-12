@@ -13,9 +13,9 @@ export function NewConversation() {
   const [editing, setEditing] = useState<Delivery>();
   const draft = useRef('');
   const active = useRef(true);
-  const local = delivery.deliveries.filter((d) => d.conversationID === NEW_CONVERSATION);
+  const local = delivery.deliveries.filter((d) => d.contextID === NEW_CONVERSATION);
   const recoverable = local.find(
-    (d) => d.requestID === recovery?.requestID && d.state === 'not-sent',
+    (d) => d.messageID === recovery?.messageID && d.state === 'not-sent',
   );
   useEffect(() => {
     active.current = true;
@@ -37,7 +37,7 @@ export function NewConversation() {
         </header>
         {local.length > 0 && (
           <Transcript
-            messages={withDeliveries([], local)}
+            tasks={withDeliveries([], local)}
             role="foreman"
             deliveries={local}
             onEdit={(d) => setRecovery({ ...d })}
@@ -55,11 +55,11 @@ export function NewConversation() {
             </div>
           )}
           <Composer
-            conversationId={NEW_CONVERSATION}
+            contextId={NEW_CONVERSATION}
             onSend={(text) => {
               const pending =
                 editing &&
-                local.some((d) => d.requestID === editing.requestID && d.state === 'not-sent')
+                local.some((d) => d.messageID === editing.messageID && d.state === 'not-sent')
                   ? delivery.retry(editing, created, text)
                   : delivery.send(NEW_CONVERSATION, text, '', created);
               setEditing(undefined);

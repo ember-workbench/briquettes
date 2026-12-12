@@ -5,8 +5,8 @@ import "slices"
 
 const (
 	// MessageLimit bounds one message in bytes.
-	MessageLimit   = 1024 * 1024
-	requestIDLimit = 1024
+	MessageLimit = 1024 * 1024
+	taskIDLimit  = 1024
 	// StatusPending means the request is queued or the expert is still working.
 	StatusPending = "pending"
 	// StatusCompleted means an answer is available.
@@ -25,20 +25,20 @@ const (
 	StatusNeedsAuthentication = "needs_authentication"
 )
 
-// MessageRequest supplies foreman-selected content and optionally targets an existing request.
+// MessageRequest supplies foreman-selected content and optionally targets an existing task.
 type MessageRequest struct {
-	Message   string `json:"message"`
-	RequestID string `json:"request_id,omitempty"`
+	Message string `json:"message"`
+	TaskID  string `json:"task_id,omitempty"`
 }
 
-// MessageResponse identifies a durably queued request by its response handle.
+// MessageResponse identifies a durably queued task by its task identifier.
 type MessageResponse struct {
-	RequestID string `json:"request_id"`
+	TaskID string `json:"task_id"`
 }
 
-// ResponseRequest selects a previously queued request on the caller's item.
+// ResponseRequest selects a previously queued task on the caller's item.
 type ResponseRequest struct {
-	RequestID string `json:"request_id"`
+	TaskID string `json:"task_id"`
 }
 
 // Response reports the request outcome and its free-form answer when available.

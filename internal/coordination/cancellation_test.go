@@ -135,7 +135,7 @@ func TestCancellationDuringForemanNoticeWaitsForAcceptance(t *testing.T) {
 					env.UpdateWorkflow("request_sandbox", "sandbox", &updateResult{}, caller())
 				} else {
 					env.UpdateWorkflow("send_expert_message", "send", &updateResult{}, experts.Spec, experts.MessageRequest{Message: "Go"}, caller(), "request")
-					env.SignalWorkflow("expert_response_ready", ResponseReady{RequestID: "request", ProviderTaskID: "expert-task", SessionID: "spec-session"})
+					env.SignalWorkflow("expert_response_ready", ResponseReady{TaskID: "request", ProviderTaskID: "expert-task", SessionID: "spec-session"})
 				}
 			}, time.Second)
 			input := sandboxInput()

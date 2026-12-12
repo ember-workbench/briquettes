@@ -122,7 +122,7 @@ func TestFailedExpertResponseIncludesBusyError(t *testing.T) {
 	item.ID = creationID(caller().SessionID)
 	tc.On("QueryWorkflow", mock.Anything, workflowID(item.ID), "", stateQuery).Return(encoded{item}, nil)
 	tc.On("QueryWorkflow", mock.Anything, workflowID(item.ID), "", expertResponseQuery, experts.Spec, "request-1").Return(encoded{expertResponse{Status: "failed", Error: "The destination conversation is busy. This message was not accepted; try again when the conversation is available."}}, nil)
-	got, err := s.GetExpertResponse(t.Context(), experts.Spec, experts.ResponseRequest{RequestID: "request-1"}, caller())
+	got, err := s.GetExpertResponse(t.Context(), experts.Spec, experts.ResponseRequest{TaskID: "request-1"}, caller())
 	require.NoError(t, err)
 	require.Equal(t, "failed", got.Status)
 	require.Equal(t, "The destination conversation is busy. This message was not accepted; try again when the conversation is available.", got.Error)

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/ember-workbench/briquettes/internal/conversations"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
@@ -48,13 +47,7 @@ func (e operatorError) VisitCreateConversationResponse(w http.ResponseWriter) er
 	return e.write(w)
 }
 func (e operatorError) VisitGetConversationResponse(w http.ResponseWriter) error { return e.write(w) }
-func (e operatorError) VisitSendConversationMessageResponse(w http.ResponseWriter) error {
-	return e.write(w)
-}
-func (e operatorError) VisitObserveConversationMessageResponse(w http.ResponseWriter) error {
-	return e.write(w)
-}
-func (e operatorError) VisitCancelWorkItemResponse(w http.ResponseWriter) error { return e.write(w) }
+func (e operatorError) VisitCancelWorkItemResponse(w http.ResponseWriter) error  { return e.write(w) }
 func wireValue[T any](value any) (T, error) {
 	var result T
 	body, err := json.Marshal(value)
@@ -102,7 +95,7 @@ func (h *handlers) CreateConversation(ctx context.Context, r briquettesapi.Creat
 // GetConversation returns canonical history after resolving its work-item scope.
 func (h *handlers) GetConversation(ctx context.Context, r briquettesapi.GetConversationRequestObject) (briquettesapi.GetConversationResponseObject, error) {
 	if workitems.ValidID(r.ID) {
-		ctx = logging.Enrich(ctx, slog.String(logging.ConversationID, r.ID))
+		ctx = logging.Enrich(ctx, slog.String(logging.ContextID, r.ID))
 	}
 	if h.options.Conversations == nil {
 		return operatorFailure(ctx, workitems.ErrUnavailable), nil
@@ -113,46 +106,6 @@ func (h *handlers) GetConversation(ctx context.Context, r briquettesapi.GetConve
 	}
 	v, err := wireValue[briquettesapi.ConversationDetail](c)
 	return briquettesapi.GetConversation200JSONResponse(v), err
-}
-
-// SendConversationMessage returns acceptance, never an inferred completion.
-func (h *handlers) SendConversationMessage(ctx context.Context, r briquettesapi.SendConversationMessageRequestObject) (briquettesapi.SendConversationMessageResponseObject, error) {
-	if workitems.ValidID(r.ID) {
-		ctx = logging.Enrich(ctx, slog.String(logging.ConversationID, r.ID))
-	}
-	if h.options.Conversations == nil {
-		return operatorFailure(ctx, workitems.ErrUnavailable), nil
-	}
-	if r.Body == nil {
-		return operatorFailure(ctx, workitems.ErrInvalid), nil
-	}
-	input := conversations.SendRequest{RequestID: r.Body.RequestID, Text: r.Body.Text}
-	if r.Body.Answer != nil {
-		input.Answer = &conversations.QuestionAnswer{QuestionID: r.Body.Answer.QuestionID, Answers: r.Body.Answer.Answers}
-	}
-	if r.Body.InReplyTo != nil {
-		input.ReplyTo = *r.Body.InReplyTo
-	}
-	task, err := h.options.Conversations.Send(ctx, r.ID, input, itemHint(r.Params.WorkItemID))
-	if err != nil {
-		return operatorFailure(ctx, err), nil
-	}
-	v, err := wireValue[briquettesapi.ConversationMessage](task)
-	return briquettesapi.SendConversationMessage202JSONResponse(v), err
-}
-
-// ObserveConversationMessage observes A2A changes without owning agent execution.
-func (h *handlers) ObserveConversationMessage(ctx context.Context, r briquettesapi.ObserveConversationMessageRequestObject) (briquettesapi.ObserveConversationMessageResponseObject, error) {
-	if workitems.ValidID(r.ID) {
-		ctx = logging.Enrich(ctx, slog.String(logging.ConversationID, r.ID))
-	}
-	if h.options.Conversations == nil {
-		return operatorFailure(ctx, workitems.ErrUnavailable), nil
-	}
-	if err := h.options.Conversations.CheckMessage(ctx, r.ID, r.MessageID, itemHint(r.Params.WorkItemID)); err != nil {
-		return operatorFailure(ctx, err), nil
-	}
-	return messageStream{ctx: ctx, service: h.options.Conversations, id: r.ID, message: r.MessageID, workItemID: itemHint(r.Params.WorkItemID)}, nil
 }
 
 // CancelWorkItem requests graceful cancellation, preserving the retained record.
@@ -169,24 +122,24 @@ func (h *handlers) CancelWorkItem(ctx context.Context, r briquettesapi.CancelWor
 	return briquettesapi.CancelWorkItem202JSONResponse{Status: briquettesapi.CancellationRequested}, nil
 }
 
-func (e operatorError) VisitGetConversationMessageResponse(w http.ResponseWriter) error {
+func (e operatorError) VisitGetTaskViewResponse(w http.ResponseWriter) error {
 	return e.write(w)
 }
 
-// GetConversationMessage retrieves one scoped request independently of pagination.
-func (h *handlers) GetConversationMessage(ctx context.Context, r briquettesapi.GetConversationMessageRequestObject) (briquettesapi.GetConversationMessageResponseObject, error) {
+// GetTaskView retrieves one scoped task independently of pagination.
+func (h *handlers) GetTaskView(ctx context.Context, r briquettesapi.GetTaskViewRequestObject) (briquettesapi.GetTaskViewResponseObject, error) {
 	if workitems.ValidID(r.ID) {
-		ctx = logging.Enrich(ctx, slog.String(logging.ConversationID, r.ID))
+		ctx = logging.Enrich(ctx, slog.String(logging.ContextID, r.ID))
 	}
 	if h.options.Conversations == nil {
 		return operatorFailure(ctx, workitems.ErrUnavailable), nil
 	}
-	task, err := h.options.Conversations.GetMessage(ctx, r.ID, r.MessageID, itemHint(r.Params.WorkItemID))
+	task, err := h.options.Conversations.GetTaskView(ctx, r.ID, r.TaskID, itemHint(r.Params.WorkItemID))
 	if err != nil {
 		return operatorFailure(ctx, err), nil
 	}
-	v, err := wireValue[briquettesapi.ConversationMessage](task)
-	return briquettesapi.GetConversationMessage200JSONResponse(v), err
+	v, err := wireValue[briquettesapi.TaskView](task)
+	return briquettesapi.GetTaskView200JSONResponse(v), err
 }
 
 func itemHint(value *string) string {

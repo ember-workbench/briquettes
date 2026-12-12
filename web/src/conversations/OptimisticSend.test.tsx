@@ -5,7 +5,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import axe from 'axe-core';
 import { App } from '../app';
-import type { ConversationDetail, ConversationMessage } from '../api/client';
+import { nativeSendResponse, idleTaskStream } from '../api/test-agent';
+import type { ConversationDetail, TaskView } from '../api/client';
 
 beforeEach(() => {
   localStorage.clear();
@@ -23,7 +24,7 @@ function deferred<T>() {
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status });
 type Input = { request_id: string; text: string };
 function setup(path = '/conversations/chat') {
-  const current: ConversationDetail = { id: 'chat', name: 'Chat', role: 'foreman', messages: [] };
+  const current: ConversationDetail = { id: 'chat', name: 'Chat', role: 'foreman', tasks: [] };
   const posts: Input[] = [];
   const creates: unknown[] = [];
   let send = async (_input: Input): Promise<Response> => json(task('task', [], 'submitted'));
@@ -36,17 +37,23 @@ function setup(path = '/conversations/chat') {
     },
   );
   const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+    if (path === '/api/a2a' && JSON.parse(init!.body as string).method === 'SubscribeToTask')
+      return idleTaskStream(init?.signal);
     if (init?.method === 'POST') {
       if (path === '/api/conversations') {
         creates.push(JSON.parse(init.body as string));
         return create();
       }
-      const input = JSON.parse(init.body as string) as Input;
+      const native = JSON.parse(init.body as string).params.message;
+      const input = {
+        request_id: native.messageId,
+        text: native.parts.map((p: { text?: string }) => p.text ?? '').join(''),
+      } as Input;
       posts.push(input);
-      return send(input);
+      return nativeSendResponse(await send(input));
     }
     if (path.includes('/work-items')) return json({ items: [] });
-    if (path.includes('/messages/')) return json(current.messages[0] ?? task('task', []));
+    if (path.includes('/tasks/')) return json(current.tasks[0] ?? task('task', []));
     if (path.startsWith('/api/conversations/chat')) return read ? read() : json(current);
     return json({ items: [{ id: 'chat', name: 'Chat', role: 'foreman' }] });
   });
@@ -84,14 +91,10 @@ function setup(path = '/conversations/chat') {
     },
   };
 }
-function task(
-  id: string,
-  inputs: Input[],
-  status: ConversationMessage['status'] = 'completed',
-): ConversationMessage {
+function task(id: string, inputs: Input[], status: TaskView['status'] = 'completed'): TaskView {
   return {
     id,
-    conversation_id: 'chat',
+    context_id: 'chat',
     status,
     entries: inputs.map((i) => ({ id: i.request_id, role: 'user', kind: 'message', text: i.text })),
   };
@@ -143,13 +146,13 @@ it('retains local text across missing acknowledgment content, task omission and 
   await findTranscriptStatus('Completed');
   await app.refresh();
   expect(visible()).toHaveLength(1);
-  app.current.messages = [task('provider-task', app.posts)];
+  app.current.tasks = [task('provider-task', app.posts)];
   await app.refresh();
   expect(visible()).toHaveLength(1);
-  app.current.messages = [task('provider-task', [])];
+  app.current.tasks = [task('provider-task', [])];
   await app.refresh();
   expect(visible()).toHaveLength(1);
-  app.current.messages = [];
+  app.current.tasks = [];
   await app.refresh();
   expect(visible()).toHaveLength(1);
 });
@@ -162,7 +165,7 @@ it('keeps equal text as distinct requests and never reconciles by text', async (
   await submit('Same text');
   await waitFor(() => expect(app.posts).toHaveLength(2));
   expect(app.posts[0].request_id).not.toBe(app.posts[1].request_id);
-  app.current.messages = [task('canonical-first', [app.posts[0]])];
+  app.current.tasks = [task('canonical-first', [app.posts[0]])];
   await app.refresh();
   expect(visible('Same text')).toHaveLength(2);
 });
@@ -175,7 +178,7 @@ it.each(['network', 'server', 'malformed', 'incomplete'] as const)(
       if (failure === 'network') throw new TypeError('Lost response');
       if (failure === 'incomplete') return json({}, 202);
       if (failure === 'malformed') return new Response('not json', { status: 202 });
-      return json({ message: 'Unavailable' }, 503);
+      return json({ jsonrpc: '2.0', id: 'send', error: { code: -32603, message: 'Unavailable' } });
     });
     const { user } = await submit();
     await screen.findByText('Delivery unconfirmed');
@@ -183,7 +186,7 @@ it.each(['network', 'server', 'malformed', 'incomplete'] as const)(
     await user.click(screen.getByRole('button', { name: 'Check again' }));
     expect(visible()).toHaveLength(1);
     expect(app.posts).toHaveLength(1);
-    app.current.messages = [task('recovered-task', app.posts)];
+    app.current.tasks = [task('recovered-task', app.posts)];
     await user.click(screen.getByRole('button', { name: 'Check again' }));
     await findTranscriptStatus('Completed');
     expect(visible()).toHaveLength(1);
@@ -196,7 +199,7 @@ it('uses canonical acceptance that arrives before a lost send response', async (
   const ack = deferred<Response>();
   app.send(() => ack.promise);
   await submit();
-  app.current.messages = [task('provider-task', app.posts)];
+  app.current.tasks = [task('provider-task', app.posts)];
   await app.refresh();
   await findTranscriptStatus('Completed');
   await act(async () => ack.reject(new TypeError('Lost response')));
@@ -206,7 +209,9 @@ it('uses canonical acceptance that arrives before a lost send response', async (
 
 it('offers inline edit/retry for a definite busy rejection and preserves request identity', async () => {
   const app = setup();
-  app.send(async () => json({ message: 'Busy' }, 400));
+  app.send(async () =>
+    json({ jsonrpc: '2.0', id: 'send', error: { code: -32602, message: 'Busy' } }),
+  );
   const { user, input } = await submit();
   await screen.findByText('Not sent');
   expect(screen.getByText(/Busy.*Edit or retry/)).toBeInTheDocument();
@@ -228,7 +233,9 @@ it('offers inline edit/retry for a definite busy rejection and preserves request
 
 it('does not overwrite a newer draft when recovering a rejected message', async () => {
   const app = setup();
-  app.send(async () => json({ message: 'Busy' }, 400));
+  app.send(async () =>
+    json({ jsonrpc: '2.0', id: 'send', error: { code: -32602, message: 'Busy' } }),
+  );
   const { user, input } = await submit();
   await screen.findByText('Not sent');
   await user.type(input, 'Newer draft');
@@ -297,7 +304,7 @@ it('retains an uncertain message when leaving and returning to its conversation'
 it.each(['active_incomplete', 'working'] as const)('preserves %s blocking', async (reason) => {
   const app = setup();
   if (reason === 'active_incomplete') app.current.active_incomplete = true;
-  else app.current.messages = [task('busy-task', [], 'working')];
+  else app.current.tasks = [task('busy-task', [], 'working')];
   await app.refresh();
   const user = userEvent.setup();
   const input = await screen.findByRole(
@@ -340,7 +347,9 @@ it('retains the first message while the created conversation history is still lo
 
 it('supports another edit after rejection without restoring over a newer draft', async () => {
   const app = setup();
-  app.send(async () => json({ message: 'Busy' }, 400));
+  app.send(async () =>
+    json({ jsonrpc: '2.0', id: 'send', error: { code: -32602, message: 'Busy' } }),
+  );
   const { user, input } = await submit();
   await screen.findByText('Not sent');
   await user.type(input, 'Newer draft');
@@ -365,7 +374,9 @@ it('retains recovery text in memory when browser storage cannot be read or writt
     throw new DOMException('Blocked');
   });
   const app = setup();
-  app.send(async () => json({ message: 'Busy' }, 400));
+  app.send(async () =>
+    json({ jsonrpc: '2.0', id: 'send', error: { code: -32602, message: 'Busy' } }),
+  );
   const { user, input } = await submit();
   await screen.findByText('Not sent');
   expect(visible()).toHaveLength(1);
@@ -376,7 +387,7 @@ it('retains recovery text in memory when browser storage cannot be read or writt
 it('appends an ordinary continuation after the existing entries of its encompassing task', async () => {
   const app = setup();
   const prior = { request_id: 'original-entry', text: 'Original request' };
-  app.current.messages = [task('existing-task', [prior], 'input_required')];
+  app.current.tasks = [task('existing-task', [prior], 'input_required')];
   app.send(async () => json(task('existing-task', [prior], 'submitted')));
   await app.refresh();
   await submit('Continuation');
@@ -412,7 +423,9 @@ it('transfers a newer draft to the created conversation and preserves it after l
 
 it('consumes edit recovery after successful retry so a composer remount cannot restore accepted text', async () => {
   const app = setup();
-  app.send(async () => json({ message: 'Busy' }, 400));
+  app.send(async () =>
+    json({ jsonrpc: '2.0', id: 'send', error: { code: -32602, message: 'Busy' } }),
+  );
   const { user, input } = await submit();
   await screen.findByText('Not sent');
   await user.click(screen.getByRole('button', { name: 'Edit message' }));
@@ -427,11 +440,11 @@ it('consumes edit recovery after successful retry so a composer remount cannot r
     id: 'question-1',
     questions: [{ text: 'Continue?', choices: ['Yes'], multiple: false }],
   };
-  app.current.messages = [question];
+  app.current.tasks = [question];
   await app.refresh();
   await screen.findByRole('button', { name: 'Send answers' });
   expect(screen.queryByRole('textbox', { name: 'Message the foreman' })).not.toBeInTheDocument();
-  app.current.messages = [task('accepted-task', [app.posts[1]])];
+  app.current.tasks = [task('accepted-task', [app.posts[1]])];
   await app.refresh();
   const remounted = await screen.findByRole('textbox', { name: 'Message the foreman' });
   expect(remounted).toHaveValue('');
@@ -469,7 +482,9 @@ it('preserves an existing destination draft and keeps an untransferred source dr
 
 it('does not restore pending recovery after canonical acceptance makes a rejection ineligible for editing', async () => {
   const app = setup();
-  app.send(async () => json({ message: 'Busy' }, 400));
+  app.send(async () =>
+    json({ jsonrpc: '2.0', id: 'send', error: { code: -32602, message: 'Busy' } }),
+  );
   const { user, input } = await submit();
   await screen.findByText('Not sent');
   await user.type(input, 'Newer draft');
@@ -481,11 +496,11 @@ it('does not restore pending recovery after canonical acceptance makes a rejecti
     id: 'question-1',
     questions: [{ text: 'Continue?', choices: ['Yes'], multiple: false }],
   };
-  app.current.messages = [question];
+  app.current.tasks = [question];
   await app.refresh();
   await screen.findByRole('button', { name: 'Send answers' });
   await findTranscriptStatus('Needs your input');
-  app.current.messages = [task('accepted-task', [app.posts[0]])];
+  app.current.tasks = [task('accepted-task', [app.posts[0]])];
   await app.refresh();
   expect(await screen.findByRole('textbox', { name: 'Message the foreman' })).toHaveValue('');
   expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
@@ -494,7 +509,9 @@ it('does not restore pending recovery after canonical acceptance makes a rejecti
 
 it('consumes an applied edit even if the operator clears it before a composer remount', async () => {
   const app = setup();
-  app.send(async () => json({ message: 'Busy' }, 400));
+  app.send(async () =>
+    json({ jsonrpc: '2.0', id: 'send', error: { code: -32602, message: 'Busy' } }),
+  );
   const { user, input } = await submit();
   await screen.findByText('Not sent');
   await user.click(screen.getByRole('button', { name: 'Edit message' }));
@@ -505,10 +522,10 @@ it('consumes an applied edit even if the operator clears it before a composer re
     id: 'question-1',
     questions: [{ text: 'Continue?', choices: ['Yes'], multiple: false }],
   };
-  app.current.messages = [question];
+  app.current.tasks = [question];
   await app.refresh();
   await screen.findByRole('button', { name: 'Send answers' });
-  app.current.messages = [];
+  app.current.tasks = [];
   await app.refresh();
   expect(await screen.findByRole('textbox', { name: 'Message the foreman' })).toHaveValue('');
   expect(screen.getByText('Not sent')).toBeInTheDocument();

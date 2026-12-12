@@ -47,33 +47,32 @@ bindings remain deployment configuration; GitHub repository discovery and webhoo
 ingestion are not implemented.
 
 `web/` is a React/TypeScript application built by Vite. Briquettes serves its built
-assets and known application deep links at the same origin as `/api`. Vite’s
+assets and known application deep links at the same origin as `/api`. Work-item
+list/detail pages use `/work-items` and `/work-items/{id}`. Vite’s
 local development proxy preserves that API boundary. The production container
 has no Node runtime and builds the frontend in a separate stage.
 
-The conversation service in `internal/conversations` owns operator validation and
-conversation scope. HTTP translates generated OpenAPI wire types to domain
-records. The kagent conversation provider owns native Session API and A2A
-conversion: session creation/discovery, SendMessage, ListTasks, GetTask, and
-SubscribeToTask. The React app has no kagent client, provider credentials, or
-Temporal dependency. Other native/mobile clients can consume the same API.
+The conversation service owns optional workspace views and mandatory context
+scope checks. The A2A endpoint at `/api/a2a` uses generated HTTP routing and the
+pinned SDK's JSON-RPC binding. The kagent task gateway translates provider routing
+and enforces the same scope policy on sends, reads, subscriptions and task
+cancellation. Session creation/discovery stays in the provider integration.
+React, mobile, CLI and agent surfaces use messages, tasks and context IDs; no
+provider credentials or Temporal dependency enter a client.
 
-Configured foreman provenance scopes foreman conversations, including those
-without work items. Expert history is readable only through a recorded retained
-work-item association; operator messages remain foreman-only. This scope check
-is not user authentication. Foreman bindings are explicit configuration; expert
-bindings remain frozen when work is created.
+Configured foreman provenance scopes contexts, including those without work
+items. Retained expert membership takes precedence over changed configuration;
+operators may inspect experts but may send/cancel only foreman tasks. This scope
+check is not user authentication. Expert bindings remain frozen at work creation.
 
-Provider task history remains authoritative. Briquettes normalizes user/agent roles,
-message states, visible text, artifacts, and tool activity while omitting thought
-parts. The provider adapter normalizes tool identity into the entry's optional
-`tool_name` field. Tool calls and results appear collapsed, labeled
-`Tool Activity - <tool name>` or `Tool Activity` when the name is unavailable.
-Inspect expands the raw payload; the browser
-does not parse it for labels, and arguments and output are not used as labels.
-Bounded canonical reads reconcile subscription changes. Disconnecting a
-subscription stops observation, not agent execution. Browser state keeps drafts,
-filters, and cached reads; it is not an application store.
+Provider task history remains authoritative for executions. Standard subscriptions
+carry native status/artifact payloads with thought parts excluded. React presents
+them as transcript entries, while optional bounded workspace views provide history,
+truncation notices and normalized tool labels. A disconnected subscription stops
+observation, not execution. `returnImmediately` controls whether a send waits for
+completion/input; expert coordination remains durably queued and asynchronous.
+Briquettes-owned expert task IDs still map privately to provider execution references.
+Browser state owns presentation, drafts and cached reads.
 
 Role swim lanes visualize parallel requests across the foreman and expert
 conversations, without adding stage ordering to the work-item model. Work
@@ -308,22 +307,23 @@ or command completion notifications.
 Ordinary chat sends insert a local user entry before awaiting session creation or
 provider acceptance. An application-level delivery provider retains these entries
 across route changes independently of refreshed transcript queries. The submitted
-request ID reconciles with canonical user-entry identity; the returned task ID
+message ID reconciles with canonical user-entry identity; the returned task ID
 tracks the encompassing execution. A shared transcript divider shows Sending
 before acceptance, then the execution state (Queued, Working, Completed, or the
 reported outcome). Accepted sends leave no separate receipt. User messages retain
 a plain divider when the agent begins; consecutive agent tools and text share an
-agent byline, including turns that begin with tools. Briquettes-generated notices
-carry explicit System authorship independently of the provider's input role.
-Previously stored notices without authorship metadata retain their original labels.
+agent byline, including turns that begin with tools. Briquettes-authored internal
+notices still reach the foreman, but are omitted from client task history and
+transcripts. Sandbox and expert progress remain visible through structured
+work-item state.
 See [operator workspace recovery](operations/storage-and-recovery.md#operator-workspace-recovery)
 for rejection, uncertainty, and browser-storage limits.
 
-Operator messages map one-to-one to native tasks inside the adapter; the public
-API stays conversation/message based. Briquettes resolves plain replies and typed
+A new operator request creates a task; subsequent messages can continue that
+task. The public API uses standard tasks and explicit continuation IDs. Briquettes validates typed
 question answers to the pending native execution. Lightweight conversation-role
 memo in Temporal visibility supports discovery, and an optional owning-work-item
 hint provides direct membership validation without querying unrelated workflows.
 Latest history windows use metadata scans/refresh cursors because the pinned
 provider’s pages are ascending; bounded content excerpts and independent active
-message discovery keep long conversations usable.
+task discovery keep long conversations usable.

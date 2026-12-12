@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import axe from 'axe-core';
 import { App } from './app';
+import { nativeTask, idleTaskStream } from './api/test-agent';
 import type { ConversationDetail, WorkItem } from './api/client';
 
 beforeEach(() => {
@@ -28,7 +29,7 @@ const item: WorkItem = {
   experts: {
     spec: {
       session_id: 'expert-1',
-      requests: [{ request_id: 'request-1', caller: { actor_name: 'foreman', actor_id: 'owner' } }],
+      tasks: [{ task_id: 'request-1', caller: { actor_name: 'foreman', actor_id: 'owner' } }],
     },
   },
   sandbox: { status: 'prepared' },
@@ -38,10 +39,10 @@ const detail = (id: string) => ({
   name: 'Worker recovery',
   role: id === 'owner-1' ? 'foreman' : 'spec',
   work_item_id: 'work-1',
-  messages: [
+  tasks: [
     {
       id: 'message-1',
-      conversation_id: id,
+      context_id: id,
       status: 'input_required',
       entries: [
         { id: 'message-1', role: 'user', kind: 'message', text: 'Investigate worker recovery' },
@@ -66,7 +67,7 @@ function setup(path: string, questions = false, failure?: 'send' | 'create') {
   item.sandbox = { status: 'prepared' };
   const current = detail('owner-1') as ConversationDetail;
   if (questions)
-    current.messages[0].question = {
+    current.tasks[0].question = {
       id: 'question-1',
       questions: [{ text: 'Delivery?', choices: ['Pull request', 'Branch'], multiple: false }],
     };
@@ -83,11 +84,13 @@ function setup(path: string, questions = false, failure?: 'send' | 'create') {
     'fetch',
     vi.fn(async (input: string, init?: RequestInit) => {
       const path = String(input);
+      if (path === '/api/a2a' && JSON.parse(init!.body as string).method === 'SubscribeToTask')
+        return idleTaskStream(init?.signal);
       calls.push({ path, body: init?.body as string | undefined });
       if (
         !rejected &&
         ((failure === 'create' && path === '/api/conversations' && init?.method === 'POST') ||
-          (failure === 'send' && path.endsWith('/messages') && init?.method === 'POST'))
+          (failure === 'send' && path === '/api/a2a' && init?.method === 'POST'))
       ) {
         rejected = true;
         return new Response(JSON.stringify({ message: 'Temporary failure' }), { status: 503 });
@@ -103,10 +106,10 @@ function setup(path: string, questions = false, failure?: 'send' | 'create') {
         body = { id: 'owner-1', name: input.name, role: 'foreman' };
       } else if (path.includes('/work-items/work-1')) body = item;
       else if (path.includes('/work-items')) body = { items: [item] };
-      else if (new URL(path, 'http://localhost').pathname.endsWith('/messages')) {
-        current.messages[0] = { ...current.messages[0], status: 'working', question: undefined };
-        body = current.messages[0];
-      } else if (path.includes('/messages/')) body = current.messages[0];
+      else if (path === '/api/a2a') {
+        current.tasks[0] = { ...current.tasks[0], status: 'working', question: undefined };
+        body = { jsonrpc: '2.0', id: 'send', result: { task: nativeTask(current.tasks[0]) } };
+      } else if (path.includes('/tasks/')) body = current.tasks[0];
       else if (/\/conversations\/[^/?]+/.test(path))
         body = path.includes('expert-1') ? detail('expert-1') : current;
       else body = { items: [{ id: 'owner-1', name: 'Worker recovery', role: 'foreman' }] };
@@ -130,8 +133,8 @@ function setup(path: string, questions = false, failure?: 'send' | 'create') {
   return { calls, client };
 }
 it.each([
-  ['/work/work-1', 'deleted', 'Deleted'],
-  ['/work/work-1', 'error', 'Error'],
+  ['/work-items/work-1', 'deleted', 'Deleted'],
+  ['/work-items/work-1', 'error', 'Error'],
   ['/conversations/owner-1', 'deleted', 'Deleted'],
   ['/conversations/owner-1', 'error', 'Error'],
 ] as const)(
@@ -167,7 +170,7 @@ it.each([
     client.clear();
   },
 );
-it.each(['/work/work-1', '/conversations/owner-1'])(
+it.each(['/work-items/work-1', '/conversations/owner-1'])(
   'shows Unknown when sandbox status is unavailable on %s',
   async (path) => {
     const { client } = setup(path);
@@ -212,7 +215,7 @@ describe('operator workspace', () => {
   });
   it('shows actual role lanes and cancels only after confirmation', async () => {
     const user = userEvent.setup();
-    const { calls } = setup('/work/work-1');
+    const { calls } = setup('/work-items/work-1');
     expect(
       await screen.findByRole('heading', { name: 'Fix worker recovery', level: 1 }),
     ).toBeInTheDocument();
@@ -261,8 +264,21 @@ it('opens a full composer without creating a conversation until the first send',
       body: { request_id: expect.any(String), name: 'Build a better worker recovery flow' },
     },
     {
-      path: '/api/conversations/owner-1/messages',
-      body: { request_id: expect.any(String), text: 'Build a better worker recovery flow' },
+      path: '/api/a2a',
+      body: {
+        jsonrpc: '2.0',
+        id: expect.any(String),
+        method: 'SendMessage',
+        params: {
+          message: {
+            messageId: expect.any(String),
+            contextId: 'owner-1',
+            role: 'ROLE_USER',
+            parts: [{ text: 'Build a better worker recovery flow' }],
+          },
+          configuration: { returnImmediately: true },
+        },
+      },
     },
   ]);
 });
@@ -278,7 +294,7 @@ it('closes connected context when selecting an expert conversation', async () =>
 });
 it('retains cancellation-requested state after leaving and reopening the work item', async () => {
   const user = userEvent.setup();
-  setup('/work/work-1');
+  setup('/work-items/work-1');
   await screen.findByRole('button', { name: 'Cancel work' });
   await user.click(screen.getByRole('button', { name: 'Cancel work' }));
   await user.click(
@@ -296,10 +312,21 @@ it('answers a native question on its original correlated message', async () => {
   await user.click(await screen.findByRole('radio', { name: 'Pull request' }));
   await user.click(screen.getByRole('button', { name: 'Send answers' }));
   await screen.findByRole('textbox', { name: 'Message the foreman' });
-  const send = calls.find((call) => call.path.endsWith('/messages'));
+  const send = calls.find((call) => call.path === '/api/a2a');
   expect(send).toBeDefined();
   expect(JSON.parse(send!.body!)).toMatchObject({
-    answer: { question_id: 'question-1', answers: [['Pull request']] },
+    params: {
+      message: {
+        taskId: 'message-1',
+        metadata: {
+          'https://kagent.dev/extensions/hitl/v1': {
+            type: 'ask_user_response',
+            id: 'question-1',
+            answers: [{ answer: ['Pull request'] }],
+          },
+        },
+      },
+    },
   });
   expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
 });
@@ -320,7 +347,7 @@ it('keeps the first draft in the created conversation when delivery is uncertain
     screen.getByText('Investigate the recovery path', { selector: '.markdown p' }),
   ).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
-  expect(calls.filter((c) => c.path.endsWith('/messages') && c.body)).toHaveLength(1);
+  expect(calls.filter((c) => c.path === '/api/a2a' && c.body)).toHaveLength(1);
 });
 it('preserves a draft and recovers the same session after uncertain creation', async () => {
   localStorage.clear();
@@ -331,7 +358,7 @@ it('preserves a draft and recovers the same session after uncertain creation', a
   await user.click(screen.getByRole('button', { name: 'Send message' }));
   await screen.findByText('Not sent');
   expect(composer).toHaveValue('');
-  expect(calls.filter((c) => c.path.endsWith('/messages') && c.body)).toHaveLength(0);
+  expect(calls.filter((c) => c.path === '/api/a2a' && c.body)).toHaveLength(0);
   await user.click(screen.getByRole('button', { name: 'Retry send' }));
   await screen.findByRole('heading', { name: 'Recover without duplicate sessions', level: 1 });
   const creations = calls.filter((c) => c.path === '/api/conversations' && c.body);

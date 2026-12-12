@@ -36,32 +36,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/conversations/{id}/messages": {
+    "/api/conversations/{id}/tasks/{taskId}/view": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /** @description The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget. */
-        post: operations["sendConversationMessage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/conversations/{id}/messages/{messageId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Read one scoped message and its response history independently of conversation pagination. */
-        get: operations["getConversationMessage"];
+        /** @description Optional bounded transcript projection for a task in an authorized context. */
+        get: operations["getTaskView"];
         put?: never;
         post?: never;
         delete?: never;
@@ -70,15 +53,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/conversations/{id}/messages/{messageId}/events": {
+    "/api/a2a": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** @description Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads. */
-        get: operations["observeConversationMessage"];
+        get?: never;
+        put?: never;
+        /** @description A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection. */
+        post: operations["callAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/.well-known/agent-card.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAgentCard"];
         put?: never;
         post?: never;
         delete?: never;
@@ -135,7 +134,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/work-items/{id}/requests/{requestId}/responses": {
+    "/api/work-items/{id}/tasks/{taskId}/responses": {
         parameters: {
             query?: never;
             header?: never;
@@ -155,6 +154,100 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AgentRequest: {
+            /** @enum {string} */
+            jsonrpc: "2.0";
+            id: unknown;
+            method: string;
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        AgentResponse: {
+            /** @enum {string} */
+            jsonrpc: "2.0";
+            id: unknown;
+            result?: unknown;
+            error?: {
+                code: number;
+                message: string;
+                data?: unknown;
+            };
+        };
+        Part: {
+            text?: string;
+            raw?: string;
+            url?: string;
+            data?: unknown;
+            filename?: string;
+            mediaType?: string;
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        Message: {
+            /** @description Opaque sender-assigned message identity. */
+            messageId: string;
+            contextId?: string;
+            taskId?: string;
+            /** @enum {string} */
+            role: "ROLE_USER" | "ROLE_AGENT" | "ROLE_UNSPECIFIED";
+            parts: components["schemas"]["Part"][];
+            metadata?: {
+                [key: string]: unknown;
+            };
+            extensions?: string[];
+            referenceTaskIds?: string[];
+        };
+        TaskStatus: {
+            /** @enum {string} */
+            state: "TASK_STATE_SUBMITTED" | "TASK_STATE_WORKING" | "TASK_STATE_INPUT_REQUIRED" | "TASK_STATE_AUTH_REQUIRED" | "TASK_STATE_COMPLETED" | "TASK_STATE_FAILED" | "TASK_STATE_CANCELED" | "TASK_STATE_REJECTED" | "TASK_STATE_UNSPECIFIED";
+            message?: components["schemas"]["Message"];
+            /** Format: date-time */
+            timestamp?: string;
+        };
+        Artifact: {
+            artifactId: string;
+            name?: string;
+            description?: string;
+            parts: components["schemas"]["Part"][];
+            metadata?: {
+                [key: string]: unknown;
+            };
+            extensions?: string[];
+        };
+        Task: {
+            id: string;
+            contextId: string;
+            status: components["schemas"]["TaskStatus"];
+            history?: components["schemas"]["Message"][];
+            artifacts?: components["schemas"]["Artifact"][];
+            metadata?: {
+                [key: string]: unknown;
+            };
+        };
+        TaskEvent: {
+            task?: components["schemas"]["Task"];
+            message?: components["schemas"]["Message"];
+            statusUpdate?: {
+                taskId: string;
+                contextId: string;
+                status: components["schemas"]["TaskStatus"];
+                metadata?: {
+                    [key: string]: unknown;
+                };
+            };
+            artifactUpdate?: {
+                taskId: string;
+                contextId: string;
+                artifact: components["schemas"]["Artifact"];
+                append?: boolean;
+                lastChunk?: boolean;
+                metadata?: {
+                    [key: string]: unknown;
+                };
+            };
+        };
         Conversation: {
             id: string;
             name: string;
@@ -171,18 +264,18 @@ export interface components {
             refresh_page_token?: string;
         };
         ConversationDetail: components["schemas"]["Conversation"] & {
-            messages: components["schemas"]["ConversationMessage"][];
+            tasks: components["schemas"]["TaskView"][];
             next_page_token?: string;
             refresh_page_token?: string;
-            active_messages?: components["schemas"]["ConversationMessage"][];
+            active_tasks?: components["schemas"]["TaskView"][];
             active_incomplete?: boolean;
         };
-        ConversationMessage: {
+        TaskView: {
             id: string;
-            conversation_id: string;
+            context_id: string;
             /** @enum {string} */
             status: "submitted" | "working" | "input_required" | "auth_required" | "completed" | "canceled" | "failed" | "rejected" | "unspecified";
-            entries: components["schemas"]["ConversationEntry"][];
+            entries: components["schemas"]["TranscriptEntry"][];
             content_truncated?: boolean;
             content_error?: string;
             input_unsupported?: boolean;
@@ -190,7 +283,7 @@ export interface components {
             /** Format: date-time */
             created_at?: string;
         };
-        ConversationEntry: {
+        TranscriptEntry: {
             id: string;
             /** @description Authorship of the entry. user identifies caller input, agent identifies the responding agent, system identifies Briquettes-generated notices, and unknown preserves unattributed content. */
             role: string;
@@ -214,13 +307,6 @@ export interface components {
             question_id: string;
             answers: string[][];
         };
-        ConversationInput: {
-            request_id: string;
-            /** @description Nonblank text of at most 1048576 UTF-8 bytes. */
-            text: string;
-            in_reply_to?: string;
-            answer?: components["schemas"]["QuestionAnswer"];
-        };
         Repository: {
             name: string;
             url: string;
@@ -237,14 +323,14 @@ export interface components {
             actor_id: string;
             session_id: string;
         };
-        ExpertRequest: {
-            /** @description Briquettes-owned response handle for this expert request. */
-            request_id: string;
+        ExpertTask: {
+            /** @description Briquettes-owned task ID; dispatch is durable and asynchronous. */
+            task_id: string;
             caller: components["schemas"]["Attribution"];
         };
         ExpertSession: {
             session_id: string;
-            requests: components["schemas"]["ExpertRequest"][];
+            tasks: components["schemas"]["ExpertTask"][];
         };
         Completion: {
             summary: string;
@@ -407,7 +493,7 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
-    sendConversationMessage: {
+    getTaskView: {
         parameters: {
             query?: {
                 /** @description Optional owning work-item ID for direct association validation. */
@@ -416,85 +502,83 @@ export interface operations {
             header?: never;
             path: {
                 id: components["parameters"]["ConversationID"];
+                taskId: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded task presentation; not the standard task wire model. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    callAgent: {
+        parameters: {
+            query?: never;
+            header?: {
+                "A2A-Version"?: string;
+                "A2A-Extensions"?: string;
+                /** @description Optional routing hint for retained expert reads; membership is still verified. */
+                "X-Briquettes-Context-ID"?: string;
+            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConversationInput"];
+                "application/json": components["schemas"]["AgentRequest"];
             };
         };
         responses: {
-            /** @description Accepted for execution, not completed. Never automatically retry uncertain sends. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversationMessage"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            404: components["responses"]["NotFound"];
-            503: components["responses"]["Unavailable"];
-        };
-    };
-    getConversationMessage: {
-        parameters: {
-            query?: {
-                /** @description Optional owning work-item ID for direct association validation. */
-                work_item_id?: components["parameters"]["WorkItemHint"];
-            };
-            header?: never;
-            path: {
-                id: components["parameters"]["ConversationID"];
-                messageId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Canonical message state and visible response history. */
+            /** @description Standard JSON-RPC result/error, or a sequence of JSON-RPC event results over SSE. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConversationMessage"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            404: components["responses"]["NotFound"];
-            503: components["responses"]["Unavailable"];
-        };
-    };
-    observeConversationMessage: {
-        parameters: {
-            query?: {
-                /** @description Optional owning work-item ID for direct association validation. */
-                work_item_id?: components["parameters"]["WorkItemHint"];
-            };
-            header?: never;
-            path: {
-                id: components["parameters"]["ConversationID"];
-                messageId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description SSE events named change, end, or stream-error. Change data has message_id and kind; end requires reconciliation. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
+                    "application/json": components["schemas"]["AgentResponse"];
                     "text/event-stream": string;
                 };
             };
-            400: components["responses"]["BadRequest"];
-            404: components["responses"]["NotFound"];
-            503: components["responses"]["Unavailable"];
+            /** @description Encoded request exceeds the bounded input budget. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAgentCard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Briquettes agent capabilities and the standard JSON-RPC endpoint. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
         };
     };
     cancelWorkItem: {
@@ -577,7 +661,7 @@ export interface operations {
             header?: never;
             path: {
                 id: string;
-                requestId: string;
+                taskId: string;
             };
             cookie?: never;
         };

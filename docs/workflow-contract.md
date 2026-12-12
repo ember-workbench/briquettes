@@ -12,14 +12,14 @@ domain models remain independent of generated transports.
 | `br_create_work_item` | `title`, `description`, `repository` | `work_item_id` | Foreman |
 | `br_find_work_items` | None | All retained `items` | Foreman |
 | `br_get_work_item` | None | Current conversation's current/retained item | Foreman |
-| `br_send_spec_message` | `message`, optional `request_id` | `request_id` | Foreman |
-| `br_get_spec_response` | `request_id` | `status`, available `response` | Foreman |
-| `br_send_implement_message` | `message`, optional `request_id` | `request_id` | Foreman |
-| `br_get_implement_response` | `request_id` | `status`, available `response` | Foreman |
-| `br_send_review_message` | `message`, optional `request_id` | `request_id` | Foreman |
-| `br_get_review_response` | `request_id` | `status`, available `response` | Foreman |
-| `br_send_platform_message` | `message`, optional `request_id` | `request_id` | Foreman |
-| `br_get_platform_response` | `request_id` | `status`, available `response` | Foreman |
+| `br_send_spec_message` | `message`, optional `task_id` | `task_id` | Foreman |
+| `br_get_spec_response` | `task_id` | `status`, available `response` | Foreman |
+| `br_send_implement_message` | `message`, optional `task_id` | `task_id` | Foreman |
+| `br_get_implement_response` | `task_id` | `status`, available `response` | Foreman |
+| `br_send_review_message` | `message`, optional `task_id` | `task_id` | Foreman |
+| `br_get_review_response` | `task_id` | `status`, available `response` | Foreman |
+| `br_send_platform_message` | `message`, optional `task_id` | `task_id` | Foreman |
+| `br_get_platform_response` | `task_id` | `status`, available `response` | Foreman |
 | `br_complete_work_item` | `summary` | Full completed item | Foreman |
 | `br_request_sandbox` | None | `status`, optional `error` | Foreman |
 | `br_get_sandbox` | None | `status`, optional `expires_at`, `error` | Foreman and all experts |
@@ -62,12 +62,12 @@ in message text.
 
 ## Messaging and responses
 
-Sending returns Briquettes's `request_id` when Temporal records the queued request.
+Sending returns Briquettes's `task_id` when Temporal records the queued request.
 Dispatch runs in the background and records the accepted provider references
 privately. Each expert keeps a continuing session on the work item. Its binding
 is frozen at creation.
 
-Use the matching read tool with the request ID from the send result or the
+Use the matching read tool with the task ID from the send result or the
 [notice](events.md). The ID must belong to the selected expert on the caller's
 work item. The read tool returns one of these statuses:
 
@@ -84,8 +84,7 @@ work item. The read tool returns one of these statuses:
 
 `response` is free-form text when available. The adapter extracts the selected
 task's answer, excluding tool/thought parts, rather than returning the entire
-session. Native input/authentication continuation is not implemented by these
-tool pairs. Transport failures and missing/mismatched references are errors. A
+session. Task continuations target the original task through the matching send tool. Transport failures and missing/mismatched references are errors. A
 response does not automatically change or complete a ticket.
 
 ## Stored record, completion and cancellation
@@ -98,7 +97,7 @@ bodies or require PR metadata for work-item completion.
 
 Each item retains ticket fields, repository, creation `caller`, one `foreman`
 actor/session binding, and `experts`. Each expert entry contains `session_id`
-and ordered `requests`. Each entry contains the Briquettes-owned `request_id` and its
+and ordered `tasks`. Each entry contains the Briquettes-owned `task_id` and its
 `caller`. Before the expert session is created, `session_id` is empty. Provider
 references and dispatch outcomes are private workflow state. Kagent keeps its
 answers and conversation histories.
@@ -162,7 +161,7 @@ unavailable coordination 503. REST creation and callbacks are absent.
 
 Message/answer and REST HTTP body limits are 1 MiB. MCP request envelopes are
 bounded to 2 MiB. Tool arguments are also bounded to 2 MiB. Titles and completion summaries
-are bounded to 16 KiB; descriptions to 1 MiB; response handles to 1 KiB.
+are bounded to 16 KiB; descriptions to 1 MiB; task identifiers to 1 KiB.
 Application identifiers use the bounded identifier syntax. JWT extraction is
 bounded to 16 KiB. No invocation budget or generic future lifecycle is imposed.
 
@@ -290,7 +289,7 @@ expert conversation; native kagent
 sandbox tools take an explicit sandbox ID. Deploy matching Briquettes tool names and
 kagent allowlists, then use fresh conversations after rollout.
 
-Expert send tools accept optional `request_id`. Omit it to create a new task; supply a previously returned handle to continue that request on its original A2A task and conversation. Continuations return the original handle. Unknown or wrong-expert handles are rejected. Briquettes checks native state before sending and never reopens terminal tasks. An INPUT_REQUIRED question comes from the current status message; it is not replaced by an earlier artifact. Results remain free-form.
+Expert send tools accept optional `task_id`. Omit it to create a new task; supply a previously returned handle to continue that request on its original A2A task and conversation. Continuations return the original handle. Unknown or wrong-expert handles are rejected. Briquettes checks native state before sending and never reopens terminal tasks. An INPUT_REQUIRED question comes from the current status message; it is not replaced by an earlier artifact. Results remain free-form.
 
 Sandbox tools resolve the caller through the owning foreman conversation or a
 recorded expert conversation on a unique open work item.
@@ -307,96 +306,108 @@ calls. See [the Codex boundary](development.md#codex-harness-timeout-boundary).
 The upstream harness is unchanged.
 
 
-## Operator conversation API
+## Operator task API
 
-These contracts are client-independent. React, native apps, or other clients use
-Briquettes rather than contacting provider sessions directly. A submitted message is
-Briquettes’s unit of work and maps directly to an A2A task inside the adapter; no
-separate public task model is introduced. The checked-in OpenAPI contract generates
-Go transport types/server/client and frontend TypeScript types.
+Briquettes exposes A2A 1.0 through the JSON-RPC binding at `POST /api/a2a`.
+`GET /.well-known/agent-card.json` advertises that endpoint and streaming support.
+Web, mobile, CLI and agent clients use the same message/task/context contract.
+The checked-in OpenAPI contract generates routing, Go wire types/clients and
+frontend TypeScript types; the pinned A2A SDK owns protocol envelopes and streams.
+
+Supported methods are `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`,
+`SubscribeToTask` and `CancelTask`. Push destinations and a separate extended card
+are not exposed. `configuration.returnImmediately: true` returns acceptance;
+false or omitted waits for completion or an input/authentication pause. Execution
+continues independently of the observation connection. A standard first send
+needs no pre-created Briquettes conversation: reuse the returned `contextId` for
+related interactions and supply `taskId` explicitly to continue a task. Task IDs
+are opaque; clients must not infer provider ownership from their value.
+Sender-assigned `messageId` is required and accepts an opaque value of 1–128
+UTF-8 bytes. Issued task/context IDs use 1–128 ASCII letters, digits, underscores
+or hyphens, starting with a letter or digit; clients should reuse issued values.
+
+Operator tasks retain native task IDs. Expert coordination separately retains
+Briquettes-owned task IDs and private provider references. Expert tools still return
+as soon as the task is durably queued, before background provider dispatch; this
+API change does not make expert dispatch synchronous. Work-item IDs identify the
+shared goal and remain distinct from task and message IDs.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "send-1",
+  "method": "SendMessage",
+  "params": {
+    "message": {
+      "messageId": "input-1",
+      "role": "ROLE_USER",
+      "parts": [{"text": "Investigate worker recovery"}]
+    },
+    "configuration": {"returnImmediately": true}
+  }
+}
+```
+
+Native task/status/artifact payloads are delivered by subscriptions. Standard
+states use `TASK_STATE_*` values; messages retain their own `messageId`, role,
+parts and extension metadata. Structured questions use the documented kagent HITL
+extension `https://kagent.dev/extensions/hitl/v1`. Answers explicitly target the
+waiting task and retain the question ID. The browser presents these values as
+forms; Briquettes validates correlation before forwarding a continuation. An uncertain
+send is never automatically retried.
+
+Task reads apply at most 100 history messages; list pages are at most 100 tasks.
+Native transport receives and encoded output events are bounded to 16 MiB;
+thought parts and Briquettes-authored internal notice messages are excluded. Task
+lifecycle status remains visible. Input text/raw parts share the one-MiB decoded budget.
+The complete JSON envelope has a separate 6,356,992-byte cap, allowing escaped
+text and bounded metadata. Invalid requests and unsupported operations use
+protocol errors; scope checks apply regardless of surface.
+
+Configured foreman contexts accept operator messages and task cancellation.
+Retained expert contexts permit reads only, even after configuration changes.
+The optional `X-Briquettes-Context-ID` header routes task reads/subscriptions to a
+retained expert context; it is a hint, not authorization, and task/event membership
+is verified. Without the header the endpoint addresses the configured foreman.
+This scope policy is distinct from user authentication, which remains deferred.
+
+### Optional Briquettes workspace capabilities
 
 | Route | Behavior |
 | --- | --- |
-| `GET /api/conversations` | Latest foreman conversation window, even before work exists. |
-| `POST /api/conversations` | Create a named conversation using `request_id` and `name`; equal creation retries recover the same session. |
-| `GET /api/conversations/{id}` | Scoped metadata, recent messages, active messages outside that window, and bounded response history. |
-| `POST /api/conversations/{id}/messages` | Submit `request_id` and `text`; HTTP 202 acknowledges an accepted message, not completion. |
-| `GET /api/conversations/{id}/messages/{messageId}` | Read one message and its response history independently of pagination. |
-| `GET /api/conversations/{id}/messages/{messageId}/events` | Observe message lifecycle/content changes as SSE. |
-| `POST /api/work-items/{id}/cancel` | Durably record cancellation intent and start the existing cleanup path; HTTP 202 returns `cancellation_requested`. |
+| `GET /api/conversations` | Recent named foreman context summaries. |
+| `POST /api/conversations` | Create a named context using `request_id` and `name`; equal retries recover the same session. |
+| `GET /api/conversations/{id}` | Scoped metadata and bounded `tasks`/`active_tasks` transcript views. |
+| `GET /api/conversations/{id}/tasks/{taskId}/view` | Read a bounded presentation outside the loaded history window. |
+| `GET /api/work-items` and `GET /api/work-items/{id}` | Work-item relationships, queued expert tasks and sandbox lifecycle. |
+| `POST /api/work-items/{id}/cancel` | Durably request whole-work-item cancellation and cleanup. |
 
-Clients do not supply A2A task IDs or negotiate provider extensions. Briquettes selects
-a pending message for a plain reply. A correlated question reply uses
-`answer: {question_id, answers}`, where `answers` is an ordered array of string
-selections per question. The adapter validates the native question and constructs
-the typed HITL response. An optional `in_reply_to` selects a specific nonterminal
-message when needed; it is an opaque Briquettes message handle. Multiple ambiguous
-pending messages are rejected rather than routed speculatively. Sends are never
-automatically retried after uncertain acceptance.
+These helpers are optional. Standard task send/get/subscribe do not depend on
+named conversation creation or transcript windows. The React workspace uses them
+for discovery, team relationships and bounded history, while sending and observing
+through A2A as an ordinary client.
 
-Conversation/message windows contain at most 30 records. `next_page_token` loads
-older records; `refresh_page_token` refreshes the recent window. Cursors are opaque
-Briquettes values, not instructions to decode provider pagination. The pinned provider
-lists oldest first: Briquettes scans metadata with bounded memory to locate the latest
-window, and refresh cursors start near that window. It does not repeatedly download
-old transcripts. Newest conversations are listed first; message transcript entries
-are merged by native timeline positions, keeping ties and unknown positions stable.
+Transcript views use `TaskView` rather than calling executions messages. They
+include `context_id`, a presentation status, entries, and explicit
+`content_truncated`/`content_error` indicators. Views contain at most 30 tasks per
+window, 100 history entries per task and 16 MiB of content per task. Opaque
+`next_page_token`/`refresh_page_token` values support older and recent windows;
+active tasks outside that window are discovered separately. `active_incomplete`
+prevents the browser from enabling a send based on incomplete active-task data.
+Question views have separate 64 KiB/32-question bounds. The frontend retains ten
+windows and supports direct `#task-<id>` links beyond them.
 
-Each message includes up to 100 recent native transcript entries. Window excerpts
-permit up to 16 MiB per turn, including specific message reads and active messages
-outside the current window, with `content_truncated` explicitly indicating
-shortened content. Operator-authored message input remains capped at 1 MiB.
-Oversized or unavailable content does not make the entire window unreadable: `content_error`
-identifies content that could not be read. Artifacts/tool output share these limits;
-thought parts are excluded. Tool entries expose an optional `tool_name`, normalized
-by the provider adapter with surrounding whitespace removed. Missing, blank, or
-non-string provider names are omitted. The name is independent of the inspectable
-`text` payload, including when that payload is truncated. The transcript summary
-retains the category: `Tool Activity - <tool name>` when named, or `Tool Activity`
-when `tool_name` is absent. Metadata reads omit artifacts/history. The native
-transport receive budget is separately bounded to 16 MiB.
+Tool entries retain an optional trimmed `tool_name`; missing/invalid names are
+omitted. Tool calls/results and artifacts remain inspectable, thought parts are
+excluded, and missing provider timestamps are not invented. `work_item_id` on
+workspace reads provides direct membership checking against the retained item.
 
-Nonterminal messages are also discovered independently of the history window,
-covering queued, working, input-required, and authentication-required states.
-There are up to 30 summaries per state; `active_incomplete` makes an incomplete
-active set explicit.
-The browser will not enable a new send based on an incomplete set. Question
-payloads have separate 64 KiB/32-question display limits. The frontend keeps at most
-ten history windows; specific retained message links remain readable beyond them.
-
-Message states are `submitted`, `working`, `input_required`, `auth_required`,
-`completed`, `canceled`, `failed`, `rejected`, and `unspecified`. They are Briquettes
-message lifecycle states normalized at the adapter. Provider timestamps are
-optional, never invented. Input requiring an unsupported action is identified by
-`input_unsupported`; this increment implements correlated user questions, not a
-new provider authentication or tool-approval workflow.
-
-Configured foreman sessions accept operator messages. Expert reads require a
-retained work-item association and remain read-only even when provider bindings
-change or overlap. Current configuration rejects a shared foreman/expert binding.
-Clients following a work item can pass `work_item_id` on conversation/message/event
-reads for a direct authoritative membership check. UI expert links include it.
-Otherwise Briquettes uses the foreman’s deterministic item ID or lightweight Temporal
-visibility association metadata, querying only the matching workflow. The new
-workflow publishes those associations as memo; work-item-scoped reads also support
-retained items without that metadata. Scope checks do not authenticate the user;
-all-creators foreman discovery follows the existing trusted-operator policy.
-
-Invalid inputs, ambiguous replies, and completed-item cancellation return 400;
-missing scoped resources return 404; unavailable provider/coordination returns 503.
-Identifiers use 1–128 ASCII characters matching `[a-zA-Z0-9][a-zA-Z0-9_-]*`.
-The 1 MiB HTTP request limit applies to the complete JSON envelope, including
-structured answers. Inspect history before explicitly retrying an uncertain send.
-
-`cancellation_requested` on a work item is durable server state, visible to every
-client. An accepted workflow update records intent; the workflow then rejects new
-work and runs its existing dispatch draining/conversation cleanup before closing
-with a cancellation result. API-process or browser loss cannot strand an intent
-between acknowledgment and a separate cancellation RPC. Existing external Temporal
-Cancel operations still use the same cleanup. Completion wins only if recorded
-before cancellation intent. Canceled items are idempotent; completed items reject
-cancellation. Canceled state preserves the previously documented provider-cleanup
-limitations and does not guarantee that an unreachable agent has stopped.
+`CancelTask` addresses one execution; it does not complete or clean up the work
+item. Whole-work-item cancellation durably records `cancellation_requested`, then
+rejects new work and drains dispatch/cleans up conversations and the sandbox.
+Acknowledgment and settled cleanup remain distinct, and unreachable provider work
+may remain running. Completed items reject cancellation; canceled items are
+idempotent. Completion wins only if recorded before cancellation intent.
 
 ### Inspecting tool activity in the web feed
 

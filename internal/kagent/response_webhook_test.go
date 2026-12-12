@@ -9,7 +9,7 @@ import (
 func TestResponseWebhookUsesConfiguredOrigin(t *testing.T) {
 	webhooks, err := NewResponseWebhooks("https://briquettes.example")
 	require.NoError(t, err)
-	require.Equal(t, "https://briquettes.example/api/work-items/item-1/requests/request-1/responses", webhooks.URL("item-1", "request-1"))
+	require.Equal(t, "https://briquettes.example/api/work-items/item-1/tasks/request-1/responses", webhooks.URL("item-1", "request-1"))
 }
 
 func TestWebhookTaskSnapshotIsNativePayload(t *testing.T) {

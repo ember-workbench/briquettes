@@ -1,0 +1,165 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/a2aproject/a2a-go/v2/a2asrv"
+	ka "github.com/kagent-dev/kagent/go/api/a2a"
+
+	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
+)
+
+const (
+	agentPath                  = "/api/a2a"
+	agentCardPath              = "/.well-known/agent-card.json"
+	agentBinding               = "JSONRPC"
+	agentImplementationVersion = "1"
+	agentJSONRPCVersion        = "2.0"
+	agentInternalErrorCode     = -32603
+	agentParseErrorCode        = -32700
+	agentKeepAliveInterval     = 15 * time.Second
+	agentWriteTimeout          = 10 * time.Second
+)
+
+type agentHTTPRequestKey struct{}
+
+type agentResponse struct {
+	ctx     context.Context
+	handler http.Handler
+	body    []byte
+}
+
+// CallAgent hands the validated generated route to the pinned A2A protocol binding.
+// The SDK owns protocol dispatch, error envelopes and SSE encoding. Caller context
+// cancellation releases the request/observation, not the accepted execution.
+func (h *handlers) CallAgent(ctx context.Context, r briquettesapi.CallAgentRequestObject) (briquettesapi.CallAgentResponseObject, error) {
+	body, err := json.Marshal(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	return agentResponse{ctx: ctx, handler: h.options.Agent, body: body}, nil
+}
+
+func (a agentResponse) VisitCallAgentResponse(w http.ResponseWriter) error {
+	original, ok := a.ctx.Value(agentHTTPRequestKey{}).(*http.Request)
+	if !ok || a.handler == nil {
+		w.Header().Set(headerContentType, jsonContentType)
+		// Unavailable transport is a protocol error, not a task acceptance.
+		var request struct {
+			ID any `json:"id"`
+		}
+		_ = json.Unmarshal(a.body, &request)
+		return json.NewEncoder(w).Encode(struct {
+			JSONRPC string         `json:"jsonrpc"`
+			ID      any            `json:"id"`
+			Error   map[string]any `json:"error"`
+		}{agentJSONRPCVersion, request.ID, map[string]any{"code": agentInternalErrorCode, "message": unavailableMessage}})
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	defer cancel()
+	request := original.Clone(ctx)
+	request.Body = io.NopCloser(bytes.NewReader(a.body))
+	request.ContentLength = int64(len(a.body))
+	a.handler.ServeHTTP(&agentWriter{ResponseWriter: w, controller: http.NewResponseController(w), cancel: cancel}, request)
+	return nil
+}
+
+// GetAgentCard advertises only the standard binding and capabilities Briquettes exposes.
+func (h *handlers) GetAgentCard(ctx context.Context, _ briquettesapi.GetAgentCardRequestObject) (briquettesapi.GetAgentCardResponseObject, error) {
+	request := ctx.Value(agentHTTPRequestKey{}).(*http.Request)
+	scheme := "http"
+	if request.TLS != nil {
+		scheme = "https"
+	}
+	if forwarded := request.Header.Get("X-Forwarded-Proto"); forwarded == "http" || forwarded == "https" {
+		scheme = forwarded
+	}
+	return briquettesapi.GetAgentCard200JSONResponse{
+		"name": "Briquettes", "description": "Coordinates specialist work through a foreman and shared work items.",
+		"version":             agentImplementationVersion,
+		"supportedInterfaces": []any{map[string]any{"url": scheme + "://" + request.Host + agentPath, "protocolBinding": agentBinding, "protocolVersion": string(a2a.Version)}},
+		"defaultInputModes":   []string{"text/plain", "application/json"}, "defaultOutputModes": []string{"text/plain", "application/json"},
+		"capabilities": map[string]any{"streaming": true, "pushNotifications": false, "extensions": []any{map[string]any{"uri": ka.HITLExtensionURI, "description": "Structured operator questions", "required": false}}},
+		"skills":       []any{},
+	}, nil
+}
+
+func writeAgentError(w http.ResponseWriter, code int, message string) {
+	w.Header().Set(headerContentType, jsonContentType)
+	_ = json.NewEncoder(w).Encode(struct {
+		JSONRPC string         `json:"jsonrpc"`
+		ID      any            `json:"id"`
+		Error   map[string]any `json:"error"`
+	}{agentJSONRPCVersion, nil, map[string]any{"code": code, "message": message}})
+}
+
+// NewAgentHandler binds native A2A operations to JSON-RPC with idle SSE heartbeats.
+// Closing an HTTP observation releases its subscription, not the accepted task.
+func NewAgentHandler(gateway a2asrv.RequestHandler) http.Handler {
+	return a2asrv.NewJSONRPCHandler(gateway, a2asrv.WithTransportKeepAlive(agentKeepAliveInterval))
+}
+
+// agentWriter bounds each write and flush while leaving idle subscriptions open.
+type agentWriter struct {
+	http.ResponseWriter
+	controller *http.ResponseController
+	cancel     context.CancelFunc
+	err        error
+}
+
+func (w *agentWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *agentWriter) deadline(value time.Time) error {
+	err := w.controller.SetWriteDeadline(value)
+	if errors.Is(err, http.ErrNotSupported) {
+		return nil
+	}
+	return err
+}
+
+func (w *agentWriter) Write(body []byte) (int, error) {
+	if w.err != nil {
+		return 0, w.err
+	}
+	if err := w.deadline(time.Now().Add(agentWriteTimeout)); err != nil {
+		return 0, err
+	}
+	n, err := w.ResponseWriter.Write(body)
+	clearErr := w.deadline(time.Time{})
+	if err == nil {
+		err = clearErr
+	}
+	w.err = err
+	return n, err
+}
+
+func (w *agentWriter) Flush() { _ = w.FlushError() }
+
+func (w *agentWriter) FlushError() error {
+	if w.err != nil {
+		return w.err
+	}
+	if err := w.deadline(time.Now().Add(agentWriteTimeout)); err != nil {
+		w.err = err
+		if w.cancel != nil {
+			w.cancel()
+		}
+		return err
+	}
+	w.err = w.controller.Flush()
+	clearErr := w.deadline(time.Time{})
+	if w.err == nil {
+		w.err = clearErr
+	}
+	if w.err != nil && w.cancel != nil {
+		w.cancel()
+	}
+	return w.err
+}

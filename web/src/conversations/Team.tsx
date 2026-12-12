@@ -1,10 +1,17 @@
+import { WORK_ITEMS_PATH } from '../routes';
 import { Link, useLocation } from 'react-router-dom';
 import { Braces, ChevronRight, Diamond, Orbit, ScanEye, Server } from 'lucide-react';
 import { withWorkScope, type WorkItem } from '../api/client';
-import { loadedMessages, useConversation } from '../api/query';
+import { loadedTasks, useConversation } from '../api/query';
 import { roleNames, roles, Status } from '../components/ui';
 import { SandboxState } from '../components/SandboxState';
-const icons = { foreman: Orbit, spec: Diamond, implement: Braces, review: ScanEye, platform: Server };
+const icons = {
+  foreman: Orbit,
+  spec: Diamond,
+  implement: Braces,
+  review: ScanEye,
+  platform: Server,
+};
 function AgentLink({
   role,
   id,
@@ -19,11 +26,11 @@ function AgentLink({
   const query = useConversation(id ?? '', workItemID);
   const location = useLocation();
   const Icon = icons[role];
-  const messages = loadedMessages(query.data?.pages);
-  const active = messages.find((t) =>
+  const tasks = loadedTasks(query.data?.pages);
+  const active = tasks.find((t) =>
     ['working', 'submitted', 'input_required', 'auth_required'].includes(t.status),
   );
-  const latest = active ?? query.data?.pages[0]?.messages.at(-1);
+  const latest = active ?? query.data?.pages[0]?.tasks.at(-1);
   const content = (
     <>
       <span className={`team-avatar avatar-${role}`}>
@@ -90,7 +97,7 @@ export function Team({ item, foremanID }: { item?: WorkItem; foremanID?: string 
                 ? (item?.foreman.session_id ?? foremanID)
                 : item?.experts[role]?.session_id || undefined
             }
-            count={role !== 'foreman' ? item?.experts[role]?.requests.length : undefined}
+            count={role !== 'foreman' ? item?.experts[role]?.tasks.length : undefined}
           />
         ))}
       </div>
@@ -98,7 +105,7 @@ export function Team({ item, foremanID }: { item?: WorkItem; foremanID?: string 
         <>
           <div className="context-divider" />
           <div className="panel-heading">Work item</div>
-          <Link className="context-work-link" to={`/work/${item.id}`}>
+          <Link className="context-work-link" to={`${WORK_ITEMS_PATH}/${item.id}`}>
             <Status
               value={
                 item.status === 'open' && item.cancellation_requested

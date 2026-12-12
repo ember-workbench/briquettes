@@ -1,3 +1,4 @@
+import { WORK_ITEMS_PATH } from '../routes';
 import { useEffect, useRef, useState } from 'react';
 import {
   Link,
@@ -57,7 +58,7 @@ function Navigation({
           <MessageSquare size={18} aria-hidden="true" />
           Conversations
         </NavLink>
-        <NavLink to="/work" onClick={onNavigate}>
+        <NavLink to={WORK_ITEMS_PATH} onClick={onNavigate}>
           <Layers3 size={18} aria-hidden="true" />
           Work items
           {work.data && (

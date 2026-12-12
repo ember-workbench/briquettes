@@ -19,6 +19,8 @@ const (
 	assetCachePolicy    = "public, max-age=31536000, immutable"
 	shellCachePolicy    = "no-cache"
 	identityCachePolicy = "no-cache"
+	workItemsPath       = "/work-items"
+	conversationsPath   = "/conversations"
 )
 
 // New serves built assets and recognized application deep links from files.
@@ -48,7 +50,7 @@ func New(files fs.FS) http.Handler {
 			assets.ServeHTTP(w, r)
 			return
 		}
-		if cleaned != "/" && cleaned != "/conversations" && cleaned != "/work" && !strings.HasPrefix(cleaned, "/conversations/") && !strings.HasPrefix(cleaned, "/work/") {
+		if cleaned != "/" && cleaned != conversationsPath && cleaned != workItemsPath && !strings.HasPrefix(cleaned, conversationsPath+"/") && !strings.HasPrefix(cleaned, workItemsPath+"/") {
 			http.NotFound(w, r)
 			return
 		}

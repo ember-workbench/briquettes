@@ -187,7 +187,7 @@ contrast, screen-reader behavior, or real mobile-browser layout.
 The Go integration journey composes production HTTP handlers, conversation
 services, official local A2A/session protocol fixtures, native MCP, and the
 Temporal in-memory environment. It exercises creation/discovery, message history,
-recorded expert linkage, foreman-only control, automatic same-message continuation, and durable cancellation intent/cleanup. Separate protocol/transport tests check native subscriptions and
+recorded expert linkage, foreman-only control, explicit same-task continuation, and durable cancellation intent/cleanup. Separate protocol/transport tests check native subscriptions and
 release of subscriptions after HTTP disconnect. No live model calls are made.
 
 For manual acceptance, run the frontend against a separately authorized deployed
@@ -200,6 +200,6 @@ The local regression suite also covers ascending provider pages with more than
 one window, large message excerpts, pending messages outside the window, typed
 native question correlation, interleaved message/artifact timelines, dialog focus
 return, context dismissal on navigation, cancellation intent after revisiting a
-view, and idle HTTP/2 heartbeats. The HTTP/2 regression uses one real 15-second
-idle interval against a local TLS fixture. No browser rendering or live-service
+view, and idle HTTP/2 heartbeats. A standard A2A client fixture verifies subscription payloads and release after
+HTTP disconnect. No browser rendering or live-service
 acceptance is implied by those checks.

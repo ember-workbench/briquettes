@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import { api, ApiError, type ConversationDetail, type ConversationMessage } from '../api/client';
+import { api, ApiError, type ConversationDetail, type TaskView } from '../api/client';
 import { keys } from '../api/query';
 
 export const NEW_CONVERSATION = 'new-conversation';
@@ -17,15 +17,16 @@ const TITLE_LENGTH = 72;
 const DEFINITE_REJECTION_STATUSES = new Set([400, 401, 403, 404, 409, 413, 422, 429]);
 export type DeliveryState = 'sending' | 'sent' | 'not-sent' | 'unconfirmed';
 export type Delivery = {
-  requestID: string;
-  conversationID: string;
+  messageID: string;
+  contextID: string;
   workHint: string;
+  targetTaskID?: string;
   text: string;
   createdAt: string;
   state: DeliveryState;
   explanation?: string;
-  creation?: { requestID: string; name: string };
-  task?: ConversationMessage;
+  creation?: { messageID: string; name: string };
+  task?: TaskView;
 };
 export const deliveryLabels: Record<DeliveryState, string> = {
   sending: 'Sending…',
@@ -42,15 +43,15 @@ function recovered(): Delivery[] {
       .filter(
         (v): v is Delivery =>
           v &&
-          typeof v.requestID === 'string' &&
-          typeof v.conversationID === 'string' &&
+          typeof v.messageID === 'string' &&
+          typeof v.contextID === 'string' &&
           typeof v.text === 'string' &&
           typeof v.workHint === 'string' &&
           typeof v.createdAt === 'string' &&
           (!v.explanation || typeof v.explanation === 'string') &&
           Object.hasOwn(deliveryLabels, v.state) &&
           (!v.creation ||
-            (typeof v.creation.requestID === 'string' && typeof v.creation.name === 'string')),
+            (typeof v.creation.messageID === 'string' && typeof v.creation.name === 'string')),
       )
       .map((v) => ({
         ...v,
@@ -67,13 +68,14 @@ type DeliveryContext = {
   deliveries: Delivery[];
   inFlight: boolean;
   send: (
-    conversationID: string,
+    contextID: string,
     text: string,
     workHint?: string,
     onCreated?: (id: string) => void,
+    targetTaskID?: string,
   ) => Promise<void>;
   retry: (delivery: Delivery, onCreated?: (id: string) => void, text?: string) => Promise<void>;
-  observe: (conversationID: string, messages: ConversationMessage[]) => void;
+  observe: (contextID: string, tasks: TaskView[]) => void;
 };
 const Context = createContext<DeliveryContext | null>(null);
 
@@ -88,7 +90,7 @@ export function DeliveryProvider({ children }: { children: ReactNode }) {
         RECOVERY_KEY,
         JSON.stringify(
           deliveries
-            .filter((d) => !d.task?.entries.some((e) => e.role === 'user' && e.id === d.requestID))
+            .filter((d) => !d.task?.entries.some((e) => e.role === 'user' && e.id === d.messageID))
             .map(({ task, ...d }) => d),
         ),
       );
@@ -96,16 +98,16 @@ export function DeliveryProvider({ children }: { children: ReactNode }) {
       // Recovery is best effort; the mounted provider still retains every message.
     }
   }, [deliveries]);
-  const update = (requestID: string, patch: Partial<Delivery>) =>
+  const update = (messageID: string, patch: Partial<Delivery>) =>
     setDeliveries((previous) =>
       previous.map((d) => {
-        if (d.requestID !== requestID) return d;
-        const canonical = d.task?.entries.find((e) => e.role === 'user' && e.id === requestID);
+        if (d.messageID !== messageID) return d;
+        const canonical = d.task?.entries.find((e) => e.role === 'user' && e.id === messageID);
         const next = { ...d, ...patch };
         if (canonical) {
           next.state = 'sent';
           next.explanation = undefined;
-          if (next.task && !next.task.entries.some((e) => e.id === requestID)) {
+          if (next.task && !next.task.entries.some((e) => e.id === messageID)) {
             next.task = { ...next.task, entries: [canonical, ...next.task.entries] };
           }
         }
@@ -116,24 +118,24 @@ export function DeliveryProvider({ children }: { children: ReactNode }) {
     if (lock.current) return;
     lock.current = true;
     setInFlight(true);
-    update(delivery.requestID, { text: delivery.text, state: 'sending', explanation: undefined });
-    let conversationID = delivery.conversationID;
+    update(delivery.messageID, { text: delivery.text, state: 'sending', explanation: undefined });
+    let contextID = delivery.contextID;
     try {
-      if (conversationID === NEW_CONVERSATION && delivery.creation) {
+      if (contextID === NEW_CONVERSATION && delivery.creation) {
         try {
           const conversation = await api.create(
-            delivery.creation.requestID,
+            delivery.creation.messageID,
             delivery.creation.name,
           );
           if (!conversation || typeof conversation.id !== 'string' || !conversation.id) {
             throw new Error('Conversation creation returned an incomplete response.');
           }
-          conversationID = conversation.id;
-          update(delivery.requestID, { conversationID });
+          contextID = conversation.id;
+          update(delivery.messageID, { contextID });
           void client.invalidateQueries({ queryKey: keys.conversations });
-          onCreated?.(conversationID);
+          onCreated?.(contextID);
         } catch (error) {
-          update(delivery.requestID, {
+          update(delivery.messageID, {
             state: 'not-sent',
             explanation: `Conversation creation could not be confirmed. No message was sent. Retry checks the same creation request. ${error instanceof Error ? error.message : ''}`,
           });
@@ -141,16 +143,16 @@ export function DeliveryProvider({ children }: { children: ReactNode }) {
         }
       }
       try {
-        const task = await api.send(
-          conversationID,
-          { request_id: delivery.requestID, text: delivery.text },
-          delivery.workHint,
-        );
+        const task = await api.send(contextID, {
+          messageId: delivery.messageID,
+          text: delivery.text,
+          taskId: delivery.targetTaskID,
+        });
         if (
           !task ||
           typeof task.id !== 'string' ||
           !task.id ||
-          task.conversation_id !== conversationID ||
+          task.context_id !== contextID ||
           typeof task.status !== 'string' ||
           !Array.isArray(task.entries) ||
           task.entries.some(
@@ -164,9 +166,9 @@ export function DeliveryProvider({ children }: { children: ReactNode }) {
         ) {
           throw new Error('Message acceptance returned an incomplete response.');
         }
-        update(delivery.requestID, { state: 'sent', task, explanation: undefined });
+        update(delivery.messageID, { state: 'sent', task, explanation: undefined });
         client.setQueryData<InfiniteData<ConversationDetail>>(
-          keys.conversation(conversationID, delivery.workHint),
+          keys.conversation(contextID, delivery.workHint),
           (previous) =>
             previous
               ? {
@@ -176,7 +178,7 @@ export function DeliveryProvider({ children }: { children: ReactNode }) {
                       ? page
                       : {
                           ...page,
-                          messages: [...page.messages.filter((m) => m.id !== task.id), task],
+                          tasks: [...page.tasks.filter((m) => m.id !== task.id), task],
                         },
                   ),
                 }
@@ -185,7 +187,7 @@ export function DeliveryProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         // Only definite pre-dispatch rejections are safe to offer for retry.
         const rejected = error instanceof ApiError && DEFINITE_REJECTION_STATUSES.has(error.status);
-        update(delivery.requestID, {
+        update(delivery.messageID, {
           state: rejected ? 'not-sent' : 'unconfirmed',
           explanation: rejected
             ? `${error.message} The agent may be busy. Edit or retry when ready.`
@@ -195,23 +197,30 @@ export function DeliveryProvider({ children }: { children: ReactNode }) {
     } finally {
       lock.current = false;
       setInFlight(false);
-      void client.invalidateQueries({ queryKey: keys.conversation(conversationID) });
+      void client.invalidateQueries({ queryKey: keys.conversation(contextID) });
       void client.invalidateQueries({ queryKey: keys.conversations });
     }
   };
-  const send: DeliveryContext['send'] = async (conversationID, text, workHint = '', onCreated) => {
+  const send: DeliveryContext['send'] = async (
+    contextID,
+    text,
+    workHint = '',
+    onCreated,
+    targetTaskID,
+  ) => {
     if (lock.current) return;
     const delivery: Delivery = {
-      requestID: crypto.randomUUID(),
-      conversationID,
+      messageID: crypto.randomUUID(),
+      contextID,
       workHint,
+      targetTaskID,
       text,
       createdAt: new Date().toISOString(),
       state: 'sending',
-      ...(conversationID === NEW_CONVERSATION
+      ...(contextID === NEW_CONVERSATION
         ? {
             creation: {
-              requestID: crypto.randomUUID(),
+              messageID: crypto.randomUUID(),
               name: text.trim().replace(/\s+/g, ' ').slice(0, TITLE_LENGTH),
             },
           }
@@ -220,21 +229,21 @@ export function DeliveryProvider({ children }: { children: ReactNode }) {
     setDeliveries((previous) => [...previous, delivery]);
     await dispatch(delivery, onCreated);
   };
-  const observe = useCallback((conversationID: string, messages: ConversationMessage[]) => {
+  const observe = useCallback((contextID: string, tasks: TaskView[]) => {
     setDeliveries((previous) => {
       let changed = false;
       const next = previous.map((d) => {
-        if (d.conversationID !== conversationID) return d;
-        const canonical = messages.find((m) =>
-          m.entries.some((e) => e.role === 'user' && e.id === d.requestID),
+        if (d.contextID !== contextID) return d;
+        const canonical = tasks.find((m) =>
+          m.entries.some((e) => e.role === 'user' && e.id === d.messageID),
         );
-        const task = canonical ?? messages.find((m) => m.id === d.task?.id);
+        const task = canonical ?? tasks.find((m) => m.id === d.task?.id);
         if (!task) return d;
         const state = canonical ? 'sent' : d.state;
         // Keep already observed text even when a later bounded excerpt omits it.
-        const retained = d.task?.entries.find((e) => e.role === 'user' && e.id === d.requestID);
+        const retained = d.task?.entries.find((e) => e.role === 'user' && e.id === d.messageID);
         const snapshot =
-          retained && !task.entries.some((e) => e.id === d.requestID)
+          retained && !task.entries.some((e) => e.id === d.messageID)
             ? { ...task, entries: [retained, ...task.entries] }
             : task;
         if (state === d.state && JSON.stringify(snapshot) === JSON.stringify(d.task)) return d;
@@ -251,7 +260,7 @@ export function DeliveryProvider({ children }: { children: ReactNode }) {
         inFlight,
         send,
         retry: (d, onCreated, text = d.text) =>
-          deliveries.find((current) => current.requestID === d.requestID)?.state === 'not-sent'
+          deliveries.find((current) => current.messageID === d.messageID)?.state === 'not-sent'
             ? dispatch({ ...d, text }, onCreated)
             : Promise.resolve(),
         observe,
@@ -269,32 +278,29 @@ export function useDelivery() {
 }
 
 /** Overlay by request/entry identity; equal message text is never a match. */
-export function withDeliveries(
-  messages: ConversationMessage[],
-  deliveries: Delivery[],
-): ConversationMessage[] {
-  const result = messages.map((m) => ({ ...m, entries: [...m.entries] }));
+export function withDeliveries(tasks: TaskView[], deliveries: Delivery[]): TaskView[] {
+  const result = tasks.map((m) => ({ ...m, entries: [...m.entries] }));
   for (const d of deliveries) {
     let target =
-      result.find((m) => m.entries.some((e) => e.role === 'user' && e.id === d.requestID)) ??
+      result.find((m) => m.entries.some((e) => e.role === 'user' && e.id === d.messageID)) ??
       result.find((m) => m.id === d.task?.id);
     if (!target) {
       target = d.task
         ? { ...d.task, entries: [...d.task.entries] }
         : {
-            id: d.requestID,
-            conversation_id: d.conversationID,
+            id: d.messageID,
+            context_id: d.contextID,
             entries: [],
             status: 'unspecified',
             created_at: d.createdAt,
           };
       result.push(target);
     }
-    if (!target.entries.some((e) => e.role === 'user' && e.id === d.requestID)) {
-      const canonical = d.task?.entries.find((e) => e.role === 'user' && e.id === d.requestID);
+    if (!target.entries.some((e) => e.role === 'user' && e.id === d.messageID)) {
+      const canonical = d.task?.entries.find((e) => e.role === 'user' && e.id === d.messageID);
       target.entries.push(
         canonical ?? {
-          id: d.requestID,
+          id: d.messageID,
           role: 'user',
           kind: 'message',
           text: d.text,

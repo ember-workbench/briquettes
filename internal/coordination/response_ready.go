@@ -30,12 +30,12 @@ var responseNoticeText string
 
 var responseNoticeTemplate = template.Must(template.New(responseNoticeKey).Parse(responseNoticeText))
 
-// ResponseReady carries the Briquettes request ID and provider references from a webhook.
-type ResponseReady struct{ RequestID, ProviderTaskID, SessionID, EventID string }
+// ResponseReady carries the Briquettes task ID and provider references from a webhook.
+type ResponseReady struct{ TaskID, ProviderTaskID, SessionID, EventID string }
 
 // RecordResponseReady submits a status notification to the owning workflow.
 func (s *Service) RecordResponseReady(ctx context.Context, id string, event ResponseReady) error {
-	if !workitems.ValidID(id) || !workitems.ValidID(event.RequestID) {
+	if !workitems.ValidID(id) || !workitems.ValidID(event.TaskID) {
 		return workitems.ErrNotFound
 	}
 	if event.ProviderTaskID == "" || event.SessionID == "" {
@@ -51,7 +51,7 @@ func (s *Service) RecordResponseReady(ctx context.Context, id string, event Resp
 	return nil
 }
 
-func runResponseNotices(ctx workflow.Context, item *workitems.WorkItem, noticeLock workflow.Mutex, requests map[string]*expertRequest) {
+func runResponseNotices(ctx workflow.Context, item *workitems.WorkItem, noticeLock workflow.Mutex, tasks map[string]*expertTask) {
 	signals := workflow.GetSignalChannel(ctx, responseReadySignal)
 	for {
 		var event ResponseReady
@@ -62,7 +62,7 @@ func runResponseNotices(ctx workflow.Context, item *workitems.WorkItem, noticeLo
 		if ctx.Err() != nil {
 			return
 		}
-		request := requests[event.RequestID]
+		request := tasks[event.TaskID]
 		if request == nil || request.events[event.EventID] {
 			continue
 		}
@@ -80,7 +80,7 @@ func runResponseNotices(ctx workflow.Context, item *workitems.WorkItem, noticeLo
 			request.events = map[string]bool{}
 		}
 		request.events[event.EventID] = true
-		deliverResponseNotice(ctx, *item, noticeLock, request.role, event.RequestID, expertResponse{}, event.EventID)
+		deliverResponseNotice(ctx, *item, noticeLock, request.role, event.TaskID, expertResponse{}, event.EventID)
 	}
 }
 
@@ -96,7 +96,7 @@ func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, notice
 	var body bytes.Buffer
 	err := responseNoticeTemplate.Execute(&body, struct {
 		Role                experts.Role
-		RequestID           string
+		TaskID              string
 		Failed, Unconfirmed bool
 		Error               string
 	}{role, responseID, outcome.Status == experts.StatusFailed, outcome.Status == experts.StatusDispatchUnconfirmed, outcome.Error})
@@ -123,7 +123,7 @@ func deliverResponseNotice(ctx workflow.Context, item workitems.WorkItem, notice
 		}
 	}
 	if err != nil && ctx.Err() == nil {
-		workflow.GetLogger(ctx).Warn("response notice delivery failed", "work_item_id", item.ID, "request_id", responseID, "error", err)
+		workflow.GetLogger(ctx).Warn("response notice delivery failed", "work_item_id", item.ID, "task_id", responseID, "error", err)
 	}
 }
 

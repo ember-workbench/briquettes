@@ -54,13 +54,13 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
 		require.NoError(t, first.err)
-		require.Equal(t, experts.MessageResponse{RequestID: "message-1"}, first.value)
+		require.Equal(t, experts.MessageResponse{TaskID: "message-1"}, first.value)
 		v, err := env.QueryWorkflow("work_item")
 		require.NoError(t, err)
 		var item workitems.WorkItem
 		require.NoError(t, v.Get(&item))
 		require.Equal(t, "spec-session", item.Experts["spec"].SessionID)
-		require.Equal(t, "message-1", item.Experts["spec"].Requests[0].RequestID)
+		require.Equal(t, "message-1", item.Experts["spec"].Tasks[0].TaskID)
 		env.UpdateWorkflow("send_expert_message", "two", &second, experts.Spec, experts.MessageRequest{Message: "Follow up"}, caller(), "message-2")
 	}, 2*time.Second)
 	env.RegisterDelayedCallback(func() {
@@ -77,7 +77,7 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 	require.Equal(t, "Follow up", requests[1].Message)
 	var item workitems.WorkItem
 	require.NoError(t, env.GetWorkflowResult(&item))
-	require.Len(t, item.Experts["spec"].Requests, 2)
+	require.Len(t, item.Experts["spec"].Tasks, 2)
 	require.Equal(t, "completed", item.Status)
 	require.Equal(t, "Finished", item.Completion.Summary)
 }
@@ -115,7 +115,7 @@ func TestQueuedRequestsReturnBeforeDispatchAndReuseSession(t *testing.T) {
 		env.UpdateWorkflow("send_expert_message", "first", &first, experts.Spec, experts.MessageRequest{Message: "First"}, caller(), "one")
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
-		require.Equal(t, experts.MessageResponse{RequestID: "one"}, first.value)
+		require.Equal(t, experts.MessageResponse{TaskID: "one"}, first.value)
 		value, err := env.QueryWorkflow("expert_response", experts.Spec, "one")
 		require.NoError(t, err)
 		var response expertResponse
@@ -131,8 +131,8 @@ func TestQueuedRequestsReturnBeforeDispatchAndReuseSession(t *testing.T) {
 	require.NoError(t, env.GetWorkflowError())
 	require.NoError(t, first.err)
 	require.NoError(t, second.err)
-	require.Equal(t, experts.MessageResponse{RequestID: "two"}, second.value)
-	require.Contains(t, notice.Message, `request_id "two" could not be confirmed`)
+	require.Equal(t, experts.MessageResponse{TaskID: "two"}, second.value)
+	require.Contains(t, notice.Message, `task_id "two" could not be confirmed`)
 	require.NotContains(t, notice.Message, "session busy")
 	value, err := env.QueryWorkflow("expert_response", experts.Spec, "two")
 	require.NoError(t, err)
@@ -141,7 +141,7 @@ func TestQueuedRequestsReturnBeforeDispatchAndReuseSession(t *testing.T) {
 	require.Equal(t, "dispatch_unconfirmed", response.Status)
 	var item workitems.WorkItem
 	require.NoError(t, env.GetWorkflowResult(&item))
-	require.Len(t, item.Experts["spec"].Requests, 2)
+	require.Len(t, item.Experts["spec"].Tasks, 2)
 	env.AssertExpectations(t)
 }
 
@@ -183,9 +183,9 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 		for i, role := range roles {
 			session := item.Experts[string(role)]
 			require.Equal(t, string(role)+"-session", session.SessionID)
-			require.Len(t, session.Requests, 2)
-			require.Equal(t, fmt.Sprint(i), session.Requests[0].RequestID)
-			require.Equal(t, fmt.Sprint(i+len(roles)), session.Requests[1].RequestID)
+			require.Len(t, session.Tasks, 2)
+			require.Equal(t, fmt.Sprint(i), session.Tasks[0].TaskID)
+			require.Equal(t, fmt.Sprint(i+len(roles)), session.Tasks[1].TaskID)
 			v, err := env.QueryWorkflow("expert_response", role, fmt.Sprint(i))
 			require.NoError(t, err)
 			var response expertResponse
@@ -200,7 +200,7 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 	for i, result := range results {
 		require.NoError(t, result.err)
 		require.NoError(t, result.rejected)
-		require.Equal(t, experts.MessageResponse{RequestID: fmt.Sprint(i)}, result.value)
+		require.Equal(t, experts.MessageResponse{TaskID: fmt.Sprint(i)}, result.value)
 	}
 	require.Len(t, requests, len(roles))
 	for i, role := range roles {
@@ -291,8 +291,8 @@ func TestResponseReadyNoticeDeliversOnceAfterBusyForeman(t *testing.T) {
 	var sent, done updateResult
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow("send_expert_message", "send", &sent, experts.Spec, experts.MessageRequest{Message: "Question"}, caller(), "message-1")
-		event := ResponseReady{RequestID: "message-1", ProviderTaskID: "task-1", SessionID: "spec-session"}
-		env.SignalWorkflow("expert_response_ready", ResponseReady{RequestID: event.RequestID, ProviderTaskID: "different-task", SessionID: event.SessionID})
+		event := ResponseReady{TaskID: "message-1", ProviderTaskID: "task-1", SessionID: "spec-session"}
+		env.SignalWorkflow("expert_response_ready", ResponseReady{TaskID: event.TaskID, ProviderTaskID: "different-task", SessionID: event.SessionID})
 		env.SignalWorkflow("expert_response_ready", event)
 		env.SignalWorkflow("expert_response_ready", event)
 	}, time.Second)
@@ -308,8 +308,8 @@ func TestResponseReadyNoticeDeliversOnceAfterBusyForeman(t *testing.T) {
 		require.Equal(t, notices[0], attempt)
 	}
 	require.Equal(t, caller().SessionID, notices[0].SessionID)
-	require.Equal(t, experts.MessageResponse{RequestID: "message-1"}, sent.value)
-	require.Contains(t, notices[0].Message, `request_id "message-1"`)
+	require.Equal(t, experts.MessageResponse{TaskID: "message-1"}, sent.value)
+	require.Contains(t, notices[0].Message, `task_id "message-1"`)
 	require.NotContains(t, notices[0].Message, "task-1")
 }
 
@@ -338,13 +338,13 @@ func TestBusyDispatchRetriesUnderOriginalRequestIDAndReportsFailure(t *testing.T
 	require.NoError(t, env.GetWorkflowError())
 	require.NoError(t, sent.err)
 	require.NoError(t, done.err)
-	require.Equal(t, experts.MessageResponse{RequestID: "original-id"}, sent.value)
+	require.Equal(t, experts.MessageResponse{TaskID: "original-id"}, sent.value)
 	require.Len(t, attempts, 3)
 	for _, attempt := range attempts {
 		require.Equal(t, "original-id", attempt.MessageID)
 	}
 	require.Len(t, notices, 1)
-	require.Contains(t, notices[0].Message, `request_id "original-id" could not be sent`)
+	require.Contains(t, notices[0].Message, `task_id "original-id" could not be sent`)
 	require.Contains(t, notices[0].Message, "The destination conversation is busy. This message was not accepted; try again when the conversation is available.")
 	value, err := env.QueryWorkflow("expert_response", experts.Spec, "original-id")
 	require.NoError(t, err)
@@ -374,20 +374,20 @@ func TestContinuationRetainsRequestAndDeliversSuccessiveNotices(t *testing.T) {
 	}, time.Second)
 	for i := 0; i < 3; i++ {
 		env.RegisterDelayedCallback(func() {
-			event := ResponseReady{RequestID: "request-1", ProviderTaskID: "task-1", SessionID: "spec-session", EventID: fmt.Sprintf("event-%d", i)}
+			event := ResponseReady{TaskID: "request-1", ProviderTaskID: "task-1", SessionID: "spec-session", EventID: fmt.Sprintf("event-%d", i)}
 			env.SignalWorkflow(responseReadySignal, event)
 			env.SignalWorkflow(responseReadySignal, event)
 		}, time.Duration(i*2+2)*time.Second)
 	}
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "two", &second, experts.Spec, experts.MessageRequest{Message: "First reply", RequestID: "request-1"}, caller(), "reply-1")
+		env.UpdateWorkflow(messageExpertUpdate, "two", &second, experts.Spec, experts.MessageRequest{Message: "First reply", TaskID: "request-1"}, caller(), "reply-1")
 	}, 3*time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "three", &third, experts.Spec, experts.MessageRequest{Message: "Second reply", RequestID: "request-1"}, caller(), "reply-2")
+		env.UpdateWorkflow(messageExpertUpdate, "three", &third, experts.Spec, experts.MessageRequest{Message: "Second reply", TaskID: "request-1"}, caller(), "reply-2")
 	}, 5*time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "wrong", &wrong, experts.Review, experts.MessageRequest{Message: "reply", RequestID: "request-1"}, caller(), "wrong")
-		env.UpdateWorkflow(messageExpertUpdate, "unknown", &unknown, experts.Spec, experts.MessageRequest{Message: "reply", RequestID: "missing"}, caller(), "unknown")
+		env.UpdateWorkflow(messageExpertUpdate, "wrong", &wrong, experts.Review, experts.MessageRequest{Message: "reply", TaskID: "request-1"}, caller(), "wrong")
+		env.UpdateWorkflow(messageExpertUpdate, "unknown", &unknown, experts.Spec, experts.MessageRequest{Message: "reply", TaskID: "missing"}, caller(), "unknown")
 	}, 7*time.Second)
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow(completeWorkItemUpdate, "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
@@ -399,14 +399,14 @@ func TestContinuationRetainsRequestAndDeliversSuccessiveNotices(t *testing.T) {
 	require.NoError(t, third.err)
 	require.Error(t, wrong.err)
 	require.Error(t, unknown.err)
-	require.Equal(t, experts.MessageResponse{RequestID: "request-1"}, second.value)
+	require.Equal(t, experts.MessageResponse{TaskID: "request-1"}, second.value)
 	require.Equal(t, second.value, third.value)
 	require.Len(t, sends, 3)
 	require.Empty(t, sends[0].TaskID)
 	for i, r := range sends[1:] {
 		require.Equal(t, "task-1", r.TaskID)
 		require.Equal(t, "spec-session", r.SessionID)
-		require.Equal(t, "request-1", r.RequestID)
+		require.Equal(t, "request-1", r.BriquettesTaskID)
 		require.Equal(t, fmt.Sprintf("reply-%d", i+1), r.MessageID)
 	}
 	require.Len(t, notices, 3)
@@ -436,14 +436,14 @@ func TestFailedContinuationsHaveDistinctNotices(t *testing.T) {
 		env.UpdateWorkflow("send_expert_message", "one", &first, experts.Spec, experts.MessageRequest{Message: "Question"}, caller(), "request-1")
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "two", &second, experts.Spec, experts.MessageRequest{Message: "First reply", RequestID: "request-1"}, caller(), "reply-1")
+		env.UpdateWorkflow(messageExpertUpdate, "two", &second, experts.Spec, experts.MessageRequest{Message: "First reply", TaskID: "request-1"}, caller(), "reply-1")
 	}, 3*time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "three", &third, experts.Spec, experts.MessageRequest{Message: "Second reply", RequestID: "request-1"}, caller(), "reply-2")
+		env.UpdateWorkflow(messageExpertUpdate, "three", &third, experts.Spec, experts.MessageRequest{Message: "Second reply", TaskID: "request-1"}, caller(), "reply-2")
 	}, 5*time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "wrong", &wrong, experts.Review, experts.MessageRequest{Message: "reply", RequestID: "request-1"}, caller(), "wrong")
-		env.UpdateWorkflow(messageExpertUpdate, "unknown", &unknown, experts.Spec, experts.MessageRequest{Message: "reply", RequestID: "missing"}, caller(), "unknown")
+		env.UpdateWorkflow(messageExpertUpdate, "wrong", &wrong, experts.Review, experts.MessageRequest{Message: "reply", TaskID: "request-1"}, caller(), "wrong")
+		env.UpdateWorkflow(messageExpertUpdate, "unknown", &unknown, experts.Spec, experts.MessageRequest{Message: "reply", TaskID: "missing"}, caller(), "unknown")
 	}, 7*time.Second)
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow(completeWorkItemUpdate, "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
@@ -455,14 +455,14 @@ func TestFailedContinuationsHaveDistinctNotices(t *testing.T) {
 	require.NoError(t, third.err)
 	require.Error(t, wrong.err)
 	require.Error(t, unknown.err)
-	require.Equal(t, experts.MessageResponse{RequestID: "request-1"}, second.value)
+	require.Equal(t, experts.MessageResponse{TaskID: "request-1"}, second.value)
 	require.Equal(t, second.value, third.value)
 	require.Len(t, sends, 3)
 	require.Empty(t, sends[0].TaskID)
 	for i, r := range sends[1:] {
 		require.Equal(t, "task-1", r.TaskID)
 		require.Equal(t, "spec-session", r.SessionID)
-		require.Equal(t, "request-1", r.RequestID)
+		require.Equal(t, "request-1", r.BriquettesTaskID)
 		require.Equal(t, fmt.Sprintf("reply-%d", i+1), r.MessageID)
 	}
 	require.Len(t, notices, 2)
@@ -497,7 +497,7 @@ func TestBusyThenUncertainDispatchDoesNotClaimNonacceptance(t *testing.T) {
 	require.NoError(t, env.GetWorkflowError())
 	require.NoError(t, sent.err)
 	require.NoError(t, done.err)
-	require.Equal(t, experts.MessageResponse{RequestID: "original-id"}, sent.value)
+	require.Equal(t, experts.MessageResponse{TaskID: "original-id"}, sent.value)
 	require.Len(t, attempts, 2)
 	for _, attempt := range attempts {
 		require.Equal(t, "original-id", attempt.MessageID)

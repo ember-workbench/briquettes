@@ -285,7 +285,7 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	var sent experts.MessageResponse
 	require.NoError(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Write a proposal"}, &sent))
 	require.NoError(t, callTool(ctx, foreman, "br_send_review_message", map[string]any{"message": "Review it"}, &sent))
-	agent.waitForAcceptance(t, sent.RequestID)
+	agent.waitForAcceptance(t, sent.TaskID)
 	var item workitems.WorkItem
 	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
 	reviewer, err := connectMCP(ctx, app.URL+"/mcp", item.Experts["review"].SessionID)

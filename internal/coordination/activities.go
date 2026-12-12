@@ -33,11 +33,11 @@ type Activities struct {
 func (a *Activities) Send(ctx context.Context, r kagent.SendRequest) (kagent.TaskRef, error) {
 	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, r.WorkItemID), slog.String("message_id", r.MessageID))
 	if a.Webhooks != nil {
-		requestID := r.RequestID
-		if requestID == "" {
-			requestID = r.MessageID
+		taskID := r.BriquettesTaskID
+		if taskID == "" {
+			taskID = r.MessageID
 		}
-		r.ResponseWebhookURL = a.Webhooks.URL(r.WorkItemID, requestID)
+		r.ResponseWebhookURL = a.Webhooks.URL(r.WorkItemID, taskID)
 	}
 	ref, err := a.Remote.Send(ctx, r)
 	switch {
@@ -70,6 +70,6 @@ func (a *Activities) DeliverResponseNotice(ctx context.Context, r kagent.Convers
 // work-item conversation. The provider adapter checks execution state so
 // completed requests and activity retries are safe.
 func (a *Activities) CancelRequests(ctx context.Context, workItemID, conversationID string) error {
-	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, workItemID), slog.String("conversation_id", conversationID))
+	ctx = logging.NewContext(ctx, slog.String(logging.WorkItemID, workItemID), slog.String(logging.ContextID, conversationID))
 	return a.Remote.CancelRequests(ctx, workItemID, conversationID)
 }

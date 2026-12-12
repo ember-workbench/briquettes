@@ -8,7 +8,7 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2a"
 )
 
-const responseWebhookPath = "/api/work-items/%s/requests/%s/responses"
+const responseWebhookPath = "/api/work-items/%s/tasks/%s/responses"
 
 // ResponseWebhooks builds per-request destinations for kagent response webhooks.
 type ResponseWebhooks struct {

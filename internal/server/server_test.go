@@ -39,7 +39,7 @@ func (s *fakeService) GetWorkItem(_ context.Context, id string) (workitems.WorkI
 	return workitems.WorkItem{}, workitems.ErrNotFound
 }
 func TestWorkItemCollectionAndDetail(t *testing.T) {
-	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"spec": {SessionID: "session-1", Requests: []workitems.ExpertRequest{{RequestID: "response-1"}}}}}}}
+	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"spec": {SessionID: "session-1", Tasks: []workitems.ExpertTask{{TaskID: "response-1"}}}}}}}
 	h, err := New(s, http.NotFoundHandler())
 	require.NoError(t, err)
 	for _, path := range []string{"/api/work-items", "/api/work-items/work-1"} {
@@ -48,8 +48,8 @@ func TestWorkItemCollectionAndDetail(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code)
 		require.Contains(t, w.Body.String(), `"foreman":{"actor_id":"owner","session_id":"foreman-session"}`)
 		require.Contains(t, w.Body.String(), `"session_id":"session-1"`)
-		require.Contains(t, w.Body.String(), `"requests":[{"caller":`)
-		require.Contains(t, w.Body.String(), `"request_id":"response-1"`)
+		require.Contains(t, w.Body.String(), `"tasks":[{"caller":`)
+		require.Contains(t, w.Body.String(), `"task_id":"response-1"`)
 		require.NotContains(t, w.Body.String(), "workflow_id")
 	}
 	w := httptest.NewRecorder()
@@ -107,14 +107,14 @@ func TestResponseWebhookRecordsOnlyReadyStatus(t *testing.T) {
 	}}
 	handler, err := New(service, http.NotFoundHandler())
 	require.NoError(t, err)
-	const path = "/api/work-items/item-1/requests/request-1/responses"
+	const path = "/api/work-items/item-1/tasks/request-1/responses"
 	for _, state := range []string{"TASK_STATE_WORKING", "TASK_STATE_COMPLETED", "TASK_STATE_INPUT_REQUIRED"} {
 		w := httptest.NewRecorder()
 		body := `{"statusUpdate":{"taskId":"task-1","contextId":"session-1","status":{"state":"` + state + `"}}}`
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
 		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	}
-	event := coordination.ResponseReady{RequestID: "request-1", ProviderTaskID: "task-1", SessionID: "session-1"}
+	event := coordination.ResponseReady{TaskID: "request-1", ProviderTaskID: "task-1", SessionID: "session-1"}
 	require.Len(t, seen, 2)
 	require.NotEmpty(t, seen[0].EventID)
 	require.NotEqual(t, seen[0].EventID, seen[1].EventID)
@@ -140,7 +140,7 @@ func TestNativeQuestionsAndCompletionKeepDistinctEventIdentities(t *testing.T) {
 	} {
 		body := `{"statusUpdate":{"taskId":"task-1","contextId":"session-1","status":` + status + `}}`
 		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items/item-1/requests/request-1/responses", strings.NewReader(body)))
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items/item-1/tasks/request-1/responses", strings.NewReader(body)))
 		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	}
 	require.Len(t, seen, 4)

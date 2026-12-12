@@ -9,17 +9,13 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
-// Provider supplies bounded native session and agent operations. Observe owns
-// observation only and must stop when its context or yield function fails.
+// Provider supplies optional bounded workspace views and session provenance.
 type Provider interface {
 	List(context.Context, string) (Collection, error)
 	Create(context.Context, string, string) (Conversation, error)
 	Session(context.Context, string) (Conversation, bool, error)
 	History(context.Context, string, string) (History, error)
-	Send(context.Context, string, SendRequest) (Message, error)
-	Message(context.Context, string, string) (Message, error)
-	Pending(context.Context, string) ([]Message, error)
-	Observe(context.Context, string, string, func(Event) error) error
+	TaskView(context.Context, string, string) (TaskView, error)
 }
 
 // ItemReader resolves authoritative foreman/expert relationships.
@@ -121,115 +117,34 @@ func (s *Service) Get(ctx context.Context, id, token string, hints ...string) (D
 	return Detail{Conversation: c, History: h}, err
 }
 
-// Send submits once to a foreman, preserving the message identity for continuations.
-// An error may represent uncertain acceptance and must not be blindly retried.
-func (s *Service) Send(ctx context.Context, id string, r SendRequest, hints ...string) (Message, error) {
-	if !workitems.ValidID(r.RequestID) || strings.TrimSpace(r.Text) == "" || len(r.Text) > TextLimit || (r.ReplyTo != "" && !workitems.ValidID(r.ReplyTo)) {
-		return Message{}, workitems.ErrInvalid
-	}
-	if r.Answer != nil && (r.Answer.QuestionID == "" || len(r.Answer.QuestionID) > QuestionIDLimit || len(r.Answer.Answers) == 0 || len(r.Answer.Answers) > QuestionLimit) {
-		return Message{}, workitems.ErrInvalid
-	}
-	c, err := s.resolve(ctx, id, hints...)
-	if err != nil {
-		return Message{}, err
-	}
-	if c.Role != RoleForeman {
-		return Message{}, workitems.ErrInvalid
-	}
-	if r.ReplyTo == "" {
-		pending, err := s.Provider.Pending(ctx, id)
-		if err != nil {
-			return Message{}, err
-		}
-		selected := ""
-		for _, message := range pending {
-			if r.Answer != nil {
-				if message.Question == nil || message.Question.ID != r.Answer.QuestionID {
-					continue
-				}
-			} else {
-				if message.Status == StatusWorking || message.Status == StatusSubmitted {
-					return Message{}, workitems.ErrInvalid
-				}
-				if message.Status != StatusInputRequired && message.Status != StatusAuthRequired {
-					continue
-				}
-			}
-			if selected != "" {
-				return Message{}, workitems.ErrInvalid
-			}
-			selected = message.ID
-		}
-		if r.Answer != nil && selected == "" {
-			return Message{}, workitems.ErrInvalid
-		}
-		r.ReplyTo = selected
-	}
-	if r.ReplyTo != "" {
-		message, err := s.Provider.Message(ctx, id, r.ReplyTo)
-		if err != nil {
-			return Message{}, err
-		}
-		if message.ConversationID != id || message.ID != r.ReplyTo {
-			return Message{}, workitems.ErrInvalid
-		}
-		if r.Answer != nil && (message.Status != StatusInputRequired || message.Question == nil || message.Question.ID != r.Answer.QuestionID) {
-			return Message{}, workitems.ErrInvalid
-		}
-		if message.Question != nil && r.Answer == nil {
-			return Message{}, workitems.ErrInvalid
-		}
-		switch message.Status {
-		case StatusSubmitted, StatusWorking, StatusInputRequired, StatusAuthRequired:
-		default:
-			return Message{}, workitems.ErrInvalid
-		}
-	}
-	return s.Provider.Send(ctx, id, r)
-}
-
-// Observe subscribes only to a message in an allowed conversation, until canceled.
-func (s *Service) Observe(ctx context.Context, id, messageID string, yield func(Event) error, hints ...string) error {
-	if err := s.CheckMessage(ctx, id, messageID, hints...); err != nil {
-		return err
-	}
-	return s.Provider.Observe(ctx, id, messageID, yield)
-}
-
-// CheckMessage verifies that a message belongs to an allowed conversation.
-func (s *Service) CheckMessage(ctx context.Context, id, messageID string, hints ...string) error {
-	if !workitems.ValidID(messageID) {
-		return workitems.ErrInvalid
+// GetTaskView returns a bounded presentation after checking context scope.
+// It allows clients to open retained task references beyond loaded history pages.
+func (s *Service) GetTaskView(ctx context.Context, id, taskID string, hints ...string) (TaskView, error) {
+	if !workitems.ValidID(taskID) {
+		return TaskView{}, workitems.ErrInvalid
 	}
 	if _, err := s.resolve(ctx, id, hints...); err != nil {
-		return err
+		return TaskView{}, err
 	}
-	message, err := s.Provider.Message(ctx, id, messageID)
+	task, err := s.Provider.TaskView(ctx, id, taskID)
+	if err != nil {
+		return task, err
+	}
+	if task.ID != taskID || task.ContextID != id {
+		return TaskView{}, workitems.ErrInvalid
+	}
+	return task, nil
+}
+
+// AuthorizeContext validates context provenance and retained work-item membership.
+// A write is permitted only for a configured foreman, never a retained expert.
+func (s *Service) AuthorizeContext(ctx context.Context, id string, write bool) error {
+	c, err := s.resolve(ctx, id)
 	if err != nil {
 		return err
 	}
-	if message.ID != messageID || message.ConversationID != id {
+	if write && c.Role != RoleForeman {
 		return workitems.ErrInvalid
 	}
 	return nil
-}
-
-// GetMessage returns canonical state for one message after checking conversation scope.
-// It allows clients to open retained message references beyond loaded history pages.
-func (s *Service) GetMessage(ctx context.Context, id, messageID string, hints ...string) (Message, error) {
-	if !workitems.ValidID(messageID) {
-		return Message{}, workitems.ErrInvalid
-	}
-	if _, err := s.resolve(ctx, id, hints...); err != nil {
-		return Message{}, err
-	}
-	message, err := s.Provider.Message(ctx, id, messageID)
-	if err != nil {
-		return message, err
-	}
-	if message.ID != messageID || message.ConversationID != id {
-		return Message{}, workitems.ErrInvalid
-	}
-	return message, nil
 }

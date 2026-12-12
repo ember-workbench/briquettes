@@ -2,11 +2,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -37,8 +39,6 @@ const (
 	apiPrefix       = "/api/"
 	jsonContentType = "application/json"
 
-	conversationPathPrefix = "/api/conversations/"
-	messagePathSuffix      = "/messages"
 	// A JSON string can encode each input byte as a six-byte Unicode escape.
 	jsonEscapeExpansion = 6
 	// The envelope also accommodates identifiers and optional question answers.
@@ -59,6 +59,7 @@ type Service interface {
 // Options supplies the HTTP server's separately owned application services and UI.
 // Callers retain ownership of these dependencies and their lifetimes.
 type Options struct {
+	Agent         http.Handler
 	Conversations *conversations.Service
 	Canceler      WorkCanceler
 	UI            http.Handler
@@ -83,7 +84,16 @@ func New(service Service, mcpHandler http.Handler, options ...Options) (http.Han
 		h.options = options[0]
 	}
 	strict := briquettesapi.NewStrictHandlerWithOptions(h, nil, briquettesapi.StrictHTTPServerOptions{
-		RequestErrorHandlerFunc: func(w http.ResponseWriter, _ *http.Request, _ error) {
+		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			if r.URL.Path == agentPath {
+				var tooLarge *http.MaxBytesError
+				if errors.As(err, &tooLarge) {
+					w.WriteHeader(http.StatusRequestEntityTooLarge)
+					return
+				}
+				writeAgentError(w, agentParseErrorCode, "Invalid JSON-RPC request.")
+				return
+			}
 			writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, invalidRequestMessage)
 		},
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -91,11 +101,22 @@ func New(service Service, mcpHandler http.Handler, options ...Options) (http.Han
 			writeError(w, http.StatusServiceUnavailable, errorCodeUnavailable, unavailableMessage)
 		},
 	})
-	api := nethttpmiddleware.OapiRequestValidatorWithOptions(spec, &nethttpmiddleware.Options{ErrorHandler: func(w http.ResponseWriter, _ string, status int) {
+	generated := briquettesapi.Handler(strict)
+	validated := nethttpmiddleware.OapiRequestValidatorWithOptions(spec, &nethttpmiddleware.Options{ErrorHandler: func(w http.ResponseWriter, _ string, status int) {
 		writeError(w, status, errorCodeInvalidRequest, invalidRequestMessage)
-	}})(briquettesapi.Handler(strict))
+	}})(generated)
+	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A2A's binding owns protocol validation and JSON-RPC errors. Workspace REST
+		// retains OpenAPI validation; both use the generated routing and body bounds.
+		if r.URL.Path == agentPath {
+			generated.ServeHTTP(w, r)
+			return
+		}
+		validated.ServeHTTP(w, r)
+	})
 	mux := http.NewServeMux()
 	mux.Handle(apiPrefix, api)
+	mux.Handle(agentCardPath, api)
 	if h.options.UI != nil {
 		mux.Handle("/", h.options.UI)
 	}
@@ -107,13 +128,37 @@ func New(service Service, mcpHandler http.Handler, options ...Options) (http.Han
 			r.Header.Set(headerContentType, jsonContentType)
 		}
 		limit := int64(bodyLimit)
-		if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, conversationPathPrefix) && strings.HasSuffix(r.URL.Path, messagePathSuffix) {
+		if r.Method == http.MethodPost && r.URL.Path == agentPath {
 			limit = messageBodyLimit
 		}
 		if r.URL.Path == mcpPath {
 			limit = mcpBodyLimit
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		if r.URL.Path == agentPath && r.Method == http.MethodPost {
+			// Consume the complete bounded envelope so trailing whitespace/data cannot
+			// evade the budget when the generated decoder stops after its first value.
+			body, err := io.ReadAll(r.Body)
+			closeErr := r.Body.Close()
+			if err != nil {
+				var tooLarge *http.MaxBytesError
+				if errors.As(err, &tooLarge) {
+					w.WriteHeader(http.StatusRequestEntityTooLarge)
+					return
+				}
+				writeAgentError(w, agentParseErrorCode, "Could not read JSON-RPC request.")
+				return
+			}
+			if closeErr != nil {
+				slog.WarnContext(ctx, "close agent request body", logging.Error, closeErr)
+			}
+			if !json.Valid(body) {
+				writeAgentError(w, agentParseErrorCode, "Invalid JSON-RPC request.")
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		ctx = context.WithValue(ctx, agentHTTPRequestKey{}, r)
 		mux.ServeHTTP(w, r.WithContext(ctx))
 	}), nil
 }
@@ -157,7 +202,7 @@ func (h *handlers) ReceiveResponse(ctx context.Context, r briquettesapi.ReceiveR
 	if !ready {
 		return briquettesapi.ReceiveResponse204Response{}, nil
 	}
-	err = h.service.RecordResponseReady(ctx, r.ID, coordination.ResponseReady{EventID: fmt.Sprintf("%x", sha256.Sum256(body)), RequestID: r.RequestID, ProviderTaskID: ref.TaskID, SessionID: ref.SessionID})
+	err = h.service.RecordResponseReady(ctx, r.ID, coordination.ResponseReady{EventID: fmt.Sprintf("%x", sha256.Sum256(body)), TaskID: r.TaskID, ProviderTaskID: ref.TaskID, SessionID: ref.SessionID})
 	switch {
 	case errors.Is(err, workitems.ErrNotFound):
 		return briquettesapi.ReceiveResponse404JSONResponse{NotFoundJSONResponse: briquettesapi.NotFoundJSONResponse(applicationError(err))}, nil

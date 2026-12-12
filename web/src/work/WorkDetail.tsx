@@ -1,3 +1,4 @@
+import { WORK_ITEMS_PATH } from '../routes';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -37,7 +38,7 @@ export function WorkDetail() {
   if (!item) return null;
   return (
     <div className="page work-detail">
-      <Breadcrumb section="Work items" to="/work" title={item.repository.name} />
+      <Breadcrumb section="Work items" to={WORK_ITEMS_PATH} title={item.repository.name} />
       <div className="work-detail-heading">
         <div>
           <div className="work-detail-state">

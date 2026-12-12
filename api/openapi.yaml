@@ -54,61 +54,54 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
-  /api/conversations/{id}/messages:
-    post:
-      operationId: sendConversationMessage
-      description: The encoded JSON body is limited to 6356992 bytes independently of decoded field limits. This permits maximum-size text even with six-byte JSON escapes plus 65536 bytes for framing and other fields. Optional answers and whitespace share the body budget.
+  /api/conversations/{id}/tasks/{taskId}/view:
+    get:
+      operationId: getTaskView
+      description: Optional bounded transcript projection for a task in an authorized context.
       parameters:
         - {$ref: '#/components/parameters/WorkItemHint'}
         - {$ref: '#/components/parameters/ConversationID'}
+        - {name: taskId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+      responses:
+        '200':
+          description: Bounded task presentation; not the standard task wire model.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaskView'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/a2a:
+    post:
+      operationId: callAgent
+      description: A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
+      parameters:
+        - {name: A2A-Version, in: header, schema: {type: string}}
+        - {name: A2A-Extensions, in: header, schema: {type: string}}
+        - {name: X-Briquettes-Context-ID, in: header, description: Optional routing hint for retained expert reads; membership is still verified., schema: {type: string}}
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/ConversationInput'}
-      responses:
-        '202':
-          description: Accepted for execution, not completed. Never automatically retry uncertain sends.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ConversationMessage'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /api/conversations/{id}/messages/{messageId}:
-    get:
-      operationId: getConversationMessage
-      description: Read one scoped message and its response history independently of conversation pagination.
-      parameters:
-        - {$ref: '#/components/parameters/WorkItemHint'}
-        - {$ref: '#/components/parameters/ConversationID'}
-        - {name: messageId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}}
+            schema: {$ref: '#/components/schemas/AgentRequest'}
       responses:
         '200':
-          description: Canonical message state and visible response history.
+          description: Standard JSON-RPC result/error, or a sequence of JSON-RPC event results over SSE.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/ConversationMessage'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /api/conversations/{id}/messages/{messageId}/events:
-    get:
-      operationId: observeConversationMessage
-      description: Message lifecycle subscription. Events signal canonical message changes; re-read conversation history to reconcile. Disconnect stops observation only. Streams expire after five minutes and may be reconnected. Error events require canonical recovery reads.
-      parameters:
-        - {$ref: '#/components/parameters/WorkItemHint'}
-        - {$ref: '#/components/parameters/ConversationID'}
-        - {name: messageId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}}
-      responses:
-        '200':
-          description: SSE events named change, end, or stream-error. Change data has message_id and kind; end requires reconciliation.
-          content:
+              schema: {$ref: '#/components/schemas/AgentResponse'}
             text/event-stream:
               schema: {type: string}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '503': {$ref: '#/components/responses/Unavailable'}
+        '413': {description: Encoded request exceeds the bounded input budget.}
+  /.well-known/agent-card.json:
+    get:
+      operationId: getAgentCard
+      responses:
+        '200':
+          description: Briquettes agent capabilities and the standard JSON-RPC endpoint.
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
   /api/work-items/{id}/cancel:
     post:
       operationId: cancelWorkItem
@@ -151,12 +144,12 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
-  /api/work-items/{id}/requests/{requestId}/responses:
+  /api/work-items/{id}/tasks/{taskId}/responses:
     post:
       operationId: receiveResponse
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, minLength: 1}}
-        - {name: requestId, in: path, required: true, schema: {type: string, minLength: 1}}
+        - {name: taskId, in: path, required: true, schema: {type: string, minLength: 1}}
       requestBody:
         required: true
         content:
@@ -184,6 +177,103 @@ components:
       in: query
       schema: {type: string, maxLength: 4096, description: At most 4096 UTF-8 bytes.}
   schemas:
+    AgentRequest:
+      type: object
+      required: [jsonrpc, id, method]
+      properties:
+        jsonrpc: {type: string, enum: ['2.0']}
+        id: {x-go-type: json.RawMessage}
+        method: {type: string}
+        params:
+          type: object
+          additionalProperties: true
+          x-go-type: json.RawMessage
+    AgentResponse:
+      type: object
+      required: [jsonrpc, id]
+      properties:
+        jsonrpc: {type: string, enum: ['2.0']}
+        id: {}
+        result: {}
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: integer}
+            message: {type: string}
+            data: {}
+    Part:
+      type: object
+      properties:
+        text: {type: string}
+        raw: {type: string}
+        url: {type: string}
+        data: {}
+        filename: {type: string}
+        mediaType: {type: string}
+        metadata: {type: object, additionalProperties: true}
+    Message:
+      type: object
+      required: [messageId, role, parts]
+      properties:
+        messageId: {type: string, minLength: 1, maxLength: 128, description: Opaque sender-assigned message identity.}
+        contextId: {type: string}
+        taskId: {type: string}
+        role: {type: string, enum: [ROLE_USER, ROLE_AGENT, ROLE_UNSPECIFIED]}
+        parts: {type: array, items: {$ref: '#/components/schemas/Part'}}
+        metadata: {type: object, additionalProperties: true}
+        extensions: {type: array, items: {type: string}}
+        referenceTaskIds: {type: array, items: {type: string}}
+    TaskStatus:
+      type: object
+      required: [state]
+      properties:
+        state: {type: string, enum: [TASK_STATE_SUBMITTED, TASK_STATE_WORKING, TASK_STATE_INPUT_REQUIRED, TASK_STATE_AUTH_REQUIRED, TASK_STATE_COMPLETED, TASK_STATE_FAILED, TASK_STATE_CANCELED, TASK_STATE_REJECTED, TASK_STATE_UNSPECIFIED]}
+        message: {$ref: '#/components/schemas/Message'}
+        timestamp: {type: string, format: date-time}
+    Artifact:
+      type: object
+      required: [artifactId, parts]
+      properties:
+        artifactId: {type: string}
+        name: {type: string}
+        description: {type: string}
+        parts: {type: array, items: {$ref: '#/components/schemas/Part'}}
+        metadata: {type: object, additionalProperties: true}
+        extensions: {type: array, items: {type: string}}
+    Task:
+      type: object
+      required: [id, contextId, status]
+      properties:
+        id: {type: string}
+        contextId: {type: string}
+        status: {$ref: '#/components/schemas/TaskStatus'}
+        history: {type: array, items: {$ref: '#/components/schemas/Message'}}
+        artifacts: {type: array, items: {$ref: '#/components/schemas/Artifact'}}
+        metadata: {type: object, additionalProperties: true}
+    TaskEvent:
+      type: object
+      properties:
+        task: {$ref: '#/components/schemas/Task'}
+        message: {$ref: '#/components/schemas/Message'}
+        statusUpdate:
+          type: object
+          required: [taskId, contextId, status]
+          properties:
+            taskId: {type: string}
+            contextId: {type: string}
+            status: {$ref: '#/components/schemas/TaskStatus'}
+            metadata: {type: object, additionalProperties: true}
+        artifactUpdate:
+          type: object
+          required: [taskId, contextId, artifact]
+          properties:
+            taskId: {type: string}
+            contextId: {type: string}
+            artifact: {$ref: '#/components/schemas/Artifact'}
+            append: {type: boolean}
+            lastChunk: {type: boolean}
+            metadata: {type: object, additionalProperties: true}
     Conversation:
       type: object
       required: [id, name, role]
@@ -205,27 +295,27 @@ components:
       allOf:
         - {$ref: '#/components/schemas/Conversation'}
         - type: object
-          required: [messages]
+          required: [tasks]
           properties:
-            messages: {type: array, items: {$ref: '#/components/schemas/ConversationMessage'}}
+            tasks: {type: array, items: {$ref: '#/components/schemas/TaskView'}}
             next_page_token: {type: string}
             refresh_page_token: {type: string}
-            active_messages: {type: array, items: {$ref: '#/components/schemas/ConversationMessage'}}
+            active_tasks: {type: array, items: {$ref: '#/components/schemas/TaskView'}}
             active_incomplete: {type: boolean}
-    ConversationMessage:
+    TaskView:
       type: object
-      required: [id, conversation_id, status, entries]
+      required: [id, context_id, status, entries]
       properties:
         id: {type: string}
-        conversation_id: {type: string}
+        context_id: {type: string}
         status: {type: string, enum: [submitted, working, input_required, auth_required, completed, canceled, failed, rejected, unspecified]}
-        entries: {type: array, items: {$ref: '#/components/schemas/ConversationEntry'}}
+        entries: {type: array, items: {$ref: '#/components/schemas/TranscriptEntry'}}
         content_truncated: {type: boolean}
         content_error: {type: string}
         input_unsupported: {type: boolean}
         question: {$ref: '#/components/schemas/QuestionRequest'}
         created_at: {type: string, format: date-time}
-    ConversationEntry:
+    TranscriptEntry:
       type: object
       required: [id, role, kind, text]
       properties:
@@ -264,16 +354,6 @@ components:
           minItems: 1
           maxItems: 32
           items: {type: array, minItems: 1, items: {type: string, minLength: 1}}
-    ConversationInput:
-      type: object
-      additionalProperties: false
-      required: [request_id, text]
-      properties:
-        request_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
-        text: {type: string, minLength: 1, maxLength: 1048576, description: Nonblank text of at most 1048576 UTF-8 bytes.}
-        in_reply_to: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
-        answer: {$ref: '#/components/schemas/QuestionAnswer'}
-
     Repository:
       type: object
       required: [name, url, base_branch]
@@ -297,18 +377,18 @@ components:
       properties:
         actor_id: {type: string}
         session_id: {type: string}
-    ExpertRequest:
+    ExpertTask:
       type: object
-      required: [request_id, caller]
+      required: [task_id, caller]
       properties:
-        request_id: {type: string, description: Briquettes-owned response handle for this expert request.}
+        task_id: {type: string, description: Briquettes-owned task ID; dispatch is durable and asynchronous.}
         caller: {$ref: '#/components/schemas/Attribution'}
     ExpertSession:
       type: object
-      required: [session_id, requests]
+      required: [session_id, tasks]
       properties:
         session_id: {type: string}
-        requests: {type: array, items: {$ref: '#/components/schemas/ExpertRequest'}}
+        tasks: {type: array, items: {$ref: '#/components/schemas/ExpertTask'}}
     Completion:
       type: object
       required: [summary, caller]

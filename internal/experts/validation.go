@@ -12,16 +12,16 @@ func ValidateMessage(r MessageRequest) error {
 	if strings.TrimSpace(r.Message) == "" || len(r.Message) > MessageLimit {
 		return fmt.Errorf("message must be nonblank and bounded: %w", workitems.ErrInvalid)
 	}
-	if r.RequestID != "" && (strings.TrimSpace(r.RequestID) == "" || len(r.RequestID) > requestIDLimit) {
-		return fmt.Errorf("invalid request_id: %w", workitems.ErrInvalid)
+	if r.TaskID != "" && (strings.TrimSpace(r.TaskID) == "" || len(r.TaskID) > taskIDLimit) {
+		return fmt.Errorf("invalid task_id: %w", workitems.ErrInvalid)
 	}
 	return nil
 }
 
-// ValidateResponse requires a nonblank response handle; provider IDs are opaque.
+// ValidateResponse requires a nonblank task identifier; provider IDs are opaque.
 func ValidateResponse(r ResponseRequest) error {
-	if strings.TrimSpace(r.RequestID) == "" || len(r.RequestID) > requestIDLimit {
-		return fmt.Errorf("request_id required: %w", workitems.ErrInvalid)
+	if strings.TrimSpace(r.TaskID) == "" || len(r.TaskID) > taskIDLimit {
+		return fmt.Errorf("task_id required: %w", workitems.ErrInvalid)
 	}
 	return nil
 }

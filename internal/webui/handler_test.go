@@ -55,7 +55,7 @@ func TestSPAFallbackDoesNotMaskMissingAssetsOrAPI(t *testing.T) {
 		path   string
 		status int
 		cache  string
-	}{{"/conversations/owner", 200, "no-cache"}, {"/work/work-1", 200, "no-cache"}, {"/assets/app-abc.js", 200, "public, max-age=31536000, immutable"}, {"/assets/missing.js", 404, ""}, {"/api/unknown", 404, ""}, {"/mcp", 404, ""}, {"/healthz", 404, ""}, {"/secrets.txt", 404, ""}, {"/random-route", 404, ""}} {
+	}{{"/conversations/owner", 200, "no-cache"}, {"/work-items", 200, "no-cache"}, {"/work-items/", 200, "no-cache"}, {"/work-items/work-1", 200, "no-cache"}, {"/work", 404, ""}, {"/assets/app-abc.js", 200, "public, max-age=31536000, immutable"}, {"/assets/missing.js", 404, ""}, {"/api/unknown", 404, ""}, {"/mcp", 404, ""}, {"/healthz", 404, ""}, {"/secrets.txt", 404, ""}, {"/random-route", 404, ""}} {
 		t.Run(test.path, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.path, nil))

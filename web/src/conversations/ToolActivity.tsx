@@ -1,5 +1,5 @@
 import { Terminal } from 'lucide-react';
-import type { ConversationEntry } from '../api/client';
+import type { TranscriptEntry } from '../api/client';
 import { CopyText } from './CopyText';
 
 // Bound expansion of nested provider data; deeper values remain inspectable as JSON.
@@ -116,7 +116,7 @@ export function ToolActivity({
   open,
   onOpenChange,
 }: {
-  entry: ConversationEntry;
+  entry: TranscriptEntry;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {

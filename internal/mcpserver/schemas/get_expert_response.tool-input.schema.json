@@ -1,7 +1,7 @@
 {
   "type": "object",
   "properties": {
-    "request_id": {
+    "task_id": {
       "type": "string",
       "minLength": 1,
       "maxLength": 1024,
@@ -9,7 +9,7 @@
     }
   },
   "required": [
-    "request_id"
+    "task_id"
   ],
   "additionalProperties": false
 }

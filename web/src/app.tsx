@@ -1,3 +1,4 @@
+import { WORK_ITEMS_PATH } from './routes';
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Shell } from './components/Shell';
@@ -44,9 +45,9 @@ export function App() {
               </Suspense>
             }
           />
-          <Route path="work" element={<WorkPage />} />
+          <Route path={WORK_ITEMS_PATH} element={<WorkPage />} />
           <Route
-            path="work/:id"
+            path={`${WORK_ITEMS_PATH}/:id`}
             element={
               <Suspense fallback={<Loading />}>
                 <WorkDetail />

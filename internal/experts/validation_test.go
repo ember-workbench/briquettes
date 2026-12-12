@@ -14,6 +14,6 @@ func TestMessageAndResponseValidation(t *testing.T) {
 	for _, message := range []string{"", " ", strings.Repeat("x", 1048577)} {
 		require.ErrorIs(t, ValidateMessage(MessageRequest{Message: message}), workitems.ErrInvalid)
 	}
-	require.NoError(t, ValidateResponse(ResponseRequest{RequestID: "opaque/task:1"}))
+	require.NoError(t, ValidateResponse(ResponseRequest{TaskID: "opaque/task:1"}))
 	require.ErrorIs(t, ValidateResponse(ResponseRequest{}), workitems.ErrInvalid)
 }

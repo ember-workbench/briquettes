@@ -22,6 +22,7 @@ import (
 
 type wireAgent struct {
 	readTask func(*a2a.GetTaskRequest) (*a2a.Task, error)
+	stream   func(context.Context, *a2a.SendMessageRequest) iter.Seq2[a2a.Event, error]
 	observe  func(context.Context, *a2a.SubscribeToTaskRequest) iter.Seq2[a2a.Event, error]
 	a2asrv.RequestHandler
 	apiv1.UnimplementedSessionServiceServer
@@ -142,7 +143,7 @@ func TestOfficialClientReturnsOrdinaryAnswerForApplicationValidation(t *testing.
 }
 
 func TestSendRegistersResponseWebhook(t *testing.T) {
-	const webhook = "https://briquettes.example/api/work-items/item-1/requests/message-1/responses"
+	const webhook = "https://briquettes.example/api/work-items/item-1/tasks/message-1/responses"
 	stub := &wireAgent{send: func(_ context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
 		require.NotNil(t, r.Config)
 		require.True(t, r.Config.ReturnImmediately)
@@ -387,4 +388,8 @@ func (s *wireAgent) SubscribeToTask(ctx context.Context, r *a2a.SubscribeToTaskR
 		return s.observe(ctx, r)
 	}
 	return func(yield func(a2a.Event, error) bool) { yield(nil, a2a.ErrUnsupportedOperation) }
+}
+
+func (s *wireAgent) SendStreamingMessage(ctx context.Context, r *a2a.SendMessageRequest) iter.Seq2[a2a.Event, error] {
+	return s.stream(ctx, r)
 }

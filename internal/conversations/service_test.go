@@ -2,7 +2,6 @@ package conversations
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,7 +12,6 @@ import (
 type providerStub struct {
 	question  *QuestionRequest
 	foreman   bool
-	sent      int
 	sessionID string
 }
 
@@ -30,16 +28,11 @@ func (p *providerStub) Session(_ context.Context, id string) (Conversation, bool
 	return Conversation{ID: id}, p.foreman, nil
 }
 func (p *providerStub) History(context.Context, string, string) (History, error) {
-	return History{Messages: []Message{}}, nil
+	return History{Tasks: []TaskView{}}, nil
 }
-func (p *providerStub) Send(_ context.Context, id string, r SendRequest) (Message, error) {
-	p.sent++
-	return Message{ID: "task-1", ConversationID: id, Status: "working"}, nil
+func (p *providerStub) TaskView(_ context.Context, id, task string) (TaskView, error) {
+	return TaskView{ID: task, ContextID: id, Status: "input_required", Question: p.question}, nil
 }
-func (p *providerStub) Message(_ context.Context, id, task string) (Message, error) {
-	return Message{ID: task, ConversationID: id, Status: "input_required", Question: p.question}, nil
-}
-func (p *providerStub) Observe(context.Context, string, string, func(Event) error) error { return nil }
 
 type itemStub struct{ items []workitems.WorkItem }
 
@@ -55,9 +48,8 @@ func TestExpertReadRequiresRetainedRelationship(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "spec", got.Role)
 	require.Equal(t, "item-1", got.WorkItemID)
-	_, err = s.Send(context.Background(), "expert-1", SendRequest{RequestID: "message-1", Text: "bypass foreman"})
+	err = s.AuthorizeContext(t.Context(), "expert-1", true)
 	require.ErrorIs(t, err, workitems.ErrInvalid)
-	require.Zero(t, p.sent)
 }
 func TestForemanWithoutWorkItemAndScopedContinuation(t *testing.T) {
 	p := &providerStub{foreman: true}
@@ -66,29 +58,16 @@ func TestForemanWithoutWorkItemAndScopedContinuation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "foreman", got.Role)
 	require.Empty(t, got.WorkItemID)
-	task, err := s.Send(context.Background(), "owner", SendRequest{RequestID: "message-1", Text: "continue", ReplyTo: "task-1"})
-	require.NoError(t, err)
-	require.Equal(t, "task-1", task.ID)
+	require.NoError(t, s.AuthorizeContext(t.Context(), "owner", true))
 	p.sessionID = "other"
 	_, err = s.Get(context.Background(), "owner", "")
 	require.Error(t, err)
 }
-func TestRejectInvalidInputBeforeProviderSend(t *testing.T) {
-	p := &providerStub{foreman: true}
-	s := Service{Provider: p, Items: itemStub{}}
-	for _, r := range []SendRequest{{Text: "hello"}, {RequestID: "message-1", Text: " "}, {RequestID: "../bad", Text: "hello"}} {
-		_, err := s.Send(context.Background(), "owner", r)
-		require.True(t, errors.Is(err, workitems.ErrInvalid))
-	}
-	require.Zero(t, p.sent)
-}
-
 func TestRecordedExpertCannotBecomeWritableWhenForemanBindingOverlaps(t *testing.T) {
 	p := &providerStub{foreman: true}
 	s := Service{Provider: p, Items: itemStub{items: []workitems.WorkItem{{ID: "item-1", Foreman: workitems.Foreman{SessionID: "owner"}, Experts: map[string]workitems.ExpertSession{"spec": {SessionID: "expert-1"}}}}}}
-	_, err := s.Send(t.Context(), "expert-1", SendRequest{RequestID: "message-1", Text: "Bypass"})
+	err := s.AuthorizeContext(t.Context(), "expert-1", true)
 	require.ErrorIs(t, err, workitems.ErrInvalid)
-	require.Zero(t, p.sent)
 }
 
 func (s itemStub) FindConversationWorkItem(_ context.Context, id string) (workitems.WorkItem, error) {
@@ -112,20 +91,4 @@ func (s itemStub) GetWorkItem(_ context.Context, id string) (workitems.WorkItem,
 		}
 	}
 	return workitems.WorkItem{}, workitems.ErrNotFound
-}
-
-func (p *providerStub) Pending(_ context.Context, id string) ([]Message, error) {
-	if p.question != nil {
-		return []Message{{ID: "task-1", ConversationID: id, Status: StatusInputRequired, Question: p.question}}, nil
-	}
-	return nil, nil
-}
-
-func TestQuestionAnswerDoesNotRequireClientToSelectProviderTask(t *testing.T) {
-	p := &providerStub{foreman: true, question: &QuestionRequest{ID: "question-1", Questions: []Question{{Text: "Ship it?"}}}}
-	s := Service{Provider: p, Items: itemStub{}}
-	result, err := s.Send(t.Context(), "owner", SendRequest{RequestID: "message-1", Text: "Yes", Answer: &QuestionAnswer{QuestionID: "question-1", Answers: [][]string{{"Yes"}}}})
-	require.NoError(t, err)
-	require.Equal(t, "task-1", result.ID)
-	require.Equal(t, 1, p.sent)
 }
