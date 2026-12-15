@@ -1,0 +1,174 @@
+import Component from '@glimmer/component';
+import type { TOC } from '@ember/component/template-only';
+import { tracked } from '@glimmer/tracking';
+import { registerDestructor } from '@ember/destroyable';
+import { on } from '@ember/modifier';
+import { htmlSafe } from '@ember/template';
+import { Marked } from 'marked';
+import DOMPurify from 'dompurify';
+import Icon from '@ember-joinery/ember/components/icon';
+import Button from '@ember-joinery/ember/components/button';
+import Badge from '@ember-joinery/ember/components/badge';
+import { Dialog } from '@ember-joinery/primitives/dialog';
+import { AlertCircle, Check, Circle, LoaderCircle, X, Moon, Copy } from 'lucide';
+import type { BadgeStatus } from '../status';
+import { readTimestamp } from '../api/timestamp';
+
+export { Icon, Button };
+export const eq = (a: unknown, b: unknown) => a === b;
+export const or = (...values: unknown[]) => values.some(Boolean);
+export const time = (value?: string) => {
+  const timestamp = readTimestamp(value);
+  if (!timestamp) return '';
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(timestamp.epochMilliseconds);
+};
+const escapeHTML = (text: string) =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+const renderer = new Marked({
+  gfm: true,
+  renderer: {
+    html({ text }) {
+      return escapeHTML(text);
+    },
+    link({ href, title, tokens }) {
+      return `<a href="${escapeHTML(href)}"${title ? ` title="${escapeHTML(title)}"` : ''} target="_blank" rel="noopener noreferrer">${this.parser.parseInline(tokens)}</a>`;
+    },
+  },
+});
+const markdown = (text: string) =>
+  htmlSafe(
+    DOMPurify.sanitize(renderer.parse(text, { async: false }), {
+      FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'form'],
+      ADD_ATTR: ['target', 'rel'],
+    }),
+  );
+export const Markdown: TOC<{ Args: { text: string; class?: string } }> = <template>
+  <div class={{if @class @class 'markdown'}}>{{markdown @text}}</div>
+</template>;
+export class Status extends Component<{ Args: { value: BadgeStatus | string } }> {
+  get status() {
+    const value = this.args.value;
+    return typeof value === 'string' ? { value, label: value, icon: Circle } : value;
+  }
+  <template>
+    <Badge @variant='ghost' class='status status-{{this.status.value}}'>
+      <Icon @icon={{this.status.icon}} @size={{13}} />
+      {{this.status.label}}
+    </Badge>
+  </template>
+}
+export const Loading: TOC<{ Args: { label?: string } }> = <template>
+  <div class='loading' role='status'>
+    <Icon @icon={{LoaderCircle}} @size={{22}} class='spin' />
+    <span>{{if @label @label 'Loading workspace'}}…</span>
+  </div>
+</template>;
+export const Failure: TOC<{ Args: { message?: string; retry: () => unknown } }> = <template>
+  <div class='failure' role='alert'>
+    <Icon @icon={{AlertCircle}} @size={{20}} />
+    <div>
+      <strong>{{if @message @message 'Briquettes is unavailable'}}</strong>
+      <p>Your work is retained. Try connecting again.</p>
+      <Button class='button secondary' {{on 'click' @retry}}>Try again</Button>
+    </div>
+  </div>
+</template>;
+export const Breadcrumb: TOC<{ Args: { to: string; section: string; title: string } }> = <template>
+  <div class='breadcrumb'>
+    <a href={{@to}}>{{@section}}</a>
+    <span aria-hidden='true'>/</span>
+    <span>{{@title}}</span>
+  </div>
+</template>;
+export const Brand = <template>
+  <a class='brand' href='/conversations' aria-label='Briquettes home'>
+    <span class='brand-mark' aria-hidden='true'>
+      <Icon @icon={{Moon}} @size={{25}} @strokeWidth={{1.6}} fill='currentColor' />
+    </span>
+    <span class='brand-second'>Briquettes<span class='brand-period'>.</span></span>
+  </a>
+</template>;
+interface CopyTextSignature {
+  Args: { text: string };
+}
+
+export class CopyText extends Component<CopyTextSignature> {
+  @tracked copied = false;
+  timer?: ReturnType<typeof setTimeout>;
+  constructor(...args: ConstructorParameters<typeof Component<CopyTextSignature>>) {
+    super(...args);
+    registerDestructor(this, () => clearTimeout(this.timer));
+  }
+  copy = async () => {
+    try {
+      await navigator.clipboard.writeText(this.args.text);
+      this.copied = true;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => {
+        this.copied = false;
+      }, 1800);
+    } catch {
+      this.copied = false;
+    }
+  };
+  <template>
+    <button
+      class='icon-button copy-button'
+      aria-label={{if this.copied 'Copied' 'Copy message'}}
+      {{on 'click' this.copy}}
+    >
+      <Icon @icon={{if this.copied Check Copy}} @size={{14}} />
+    </button>
+  </template>
+}
+
+export class Modal extends Component<{
+  Args: {
+    open: boolean;
+    change: (open: boolean) => void;
+    title: string;
+    description: string;
+    navigation?: boolean;
+  };
+  Blocks: { default: [] };
+}> {
+  opener: HTMLElement | null = null;
+  opened = () => {
+    this.opener = document.activeElement as HTMLElement;
+  };
+  closed = (event: Event) => {
+    event.preventDefault();
+    (this.opener?.isConnected ? this.opener : document.getElementById('main-content'))?.focus();
+  };
+  <template>
+    <Dialog @open={{@open}} @onOpenChange={{@change}} as |d|>
+      <d.Overlay class='dialog-overlay' />
+      <d.Content
+        class={{if @navigation 'mobile-navigation' 'dialog-content'}}
+        @onOpenAutoFocus={{this.opened}}
+        @onCloseAutoFocus={{this.closed}}
+      >
+        <div class={{if @navigation 'drawer-heading' 'dialog-heading'}}>
+          <d.Title class={{if @navigation 'sr-only'}}>{{@title}}</d.Title>
+          <d.Close
+            class={{if @navigation 'icon-button drawer-close' 'icon-button'}}
+            aria-label={{if @navigation 'Close navigation' 'Close dialog'}}
+          >
+            <Icon @icon={{X}} @size={{19}} />
+          </d.Close>
+        </div>
+        <d.Description class={{if @navigation 'sr-only'}}>{{@description}}</d.Description>
+        {{yield}}
+      </d.Content>
+    </Dialog>
+  </template>
+}

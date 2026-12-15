@@ -168,21 +168,80 @@ Use Node.js 24.23.0 (the CI/container version) or a supported newer runtime:
 npm --prefix web ci
 npm --prefix web run generate
 npm --prefix web run typecheck
-npm --prefix web test -- --run
+npx --prefix web playwright install --with-deps chromium
 npm --prefix web run build
+npm --prefix web test
 ```
 
-`generate` derives frontend transport types from the same OpenAPI contract as the
-Go generator. Commit both generated outputs with contract edits; CI checks their
-reproducibility. Frontend tests substitute network I/O and cover expert navigation,
+`generate` runs pinned `openapi-typescript` and `@hey-api/openapi-ts` generators
+against the same OpenAPI contract as `go generate ./api`. Commit
+`web/app/api/schema.ts`, `web/app/api/generated`, and the Go outputs with contract
+edits; CI checks reproducibility. `typecheck` uses `ember-tsc` to check TypeScript
+and `.gts` templates. Build before testing: the browser suite starts the production
+Go static handler against `web/dist`, intercepts only API fixture requests, and
+checks emitted assets/cache rules and unbuffered POST SSE through the Vite proxy.
+
+The web Prettier config loads the Ember template-tag plugin. From `web/`, run
+`npx prettier --check 'app/**/*.gts'` to check template formatting.
+
+The workspace uses Real Enums for statuses, agent roles, and transcript entries.
+Enum members supply badge and speaker labels, icons, and the checks for running
+and waiting tasks. API payloads, query data, and stored delivery records use
+strings. Convert those strings at the call site that needs an enum member.
+
+Millwork parses RFC 3339 timestamps at runtime for transcript ordering and
+display. Briquettes keeps the original strings in task views and reads their
+millisecond values where the workspace needs to sort or format them.
+
+Unit tests live beside the framework-independent A2A task projection and transport
+in `web/app/api/*.test.ts`. Vitest discovers `app/**/*.test.ts`; Embroider's
+`staticAppPaths: ['api', 'components']` keeps explicitly imported API/components
+and colocated tests/harnesses out of the automatic application registry.
+`npm --prefix web run test:unit` runs the unit tests without a browser.
+`npm --prefix web run test:ember` first runs the Node startup/readiness regressions,
+then starts a finite Vite/Ember test server and runs
+colocated `*.rendering-test.gts` tests through QUnit and `ember-qunit` in real
+Chromium at desktop and phone widths. It uses Harnessed core/Ember 0.11 for
+workspace controls, Joinery 2.3 harnesses for list search, dialogs, buttons,
+choices and transcript scrolling, and Formwright 4.4 form harnesses. The app
+pins Harnessed directly to a version that both test-support packages accept.
+The dedicated test page imports tests explicitly, creates an application with
+`autoboot: false`, and uses Ember's renderer and settled interaction helpers.
+The briquettes assembles complete stdout lines and strips terminal styling before
+reading Vite's listening address, so CI color codes and split pipe writes do not
+hide readiness. Startup/build output remains visible; failures report a bounded
+stdout tail, exit status or the unchanged 120-second startup deadline. The proxy
+POST SSE smoke uses the same readiness helper and an ephemeral port; both Vite
+children have bounded TERM/KILL cleanup. Dialog journeys wait for actual opener
+focus after dismissal: Joinery restores focus in a later task, so dialog removal
+alone is not a settled-focus signal.
+The separate production Go release journeys remain in `test:browser`.
+`npm test` runs unit, Ember rendering, then Go release browser tests. Use
+`BROWSER_TEST='name pattern' npm --prefix web run test:browser` to isolate a journey.
+Frontend tests substitute network I/O and cover expert navigation,
 read-only expert transcripts, immediate ordinary sends, inline rejection and
 uncertain-delivery recovery, first-message creation/navigation, identity
 reconciliation across omitted transcript content, newer-draft ownership across
-creation and leaving/reopening a conversation, consumed edit recovery across
-composer remounts, destination-draft conflicts, stream reconciliation/reconnection,
-work-lane navigation, cancellation confirmation, and
-structural accessibility through axe. Automated DOM checks do not establish visual
-contrast, screen-reader behavior, or real mobile-browser layout.
+creation and leaving/reopening a conversation, repeated Edit attempts after a
+newer draft blocks restoration and after another rejection without remounting the
+composer, consumed recovery across remounts, destination-draft conflicts, stream
+reconciliation/reconnection, work-lane navigation, cancellation confirmation, and
+structural accessibility through axe. The browser suite checks Chromium at desktop
+and phone viewport sizes, including both sides of the 1,050 px and 760 px pane
+transitions and a reduced phone viewport. These checks do not establish visual
+contrast, screen-reader behavior, iOS Safari, or a real mobile virtual keyboard.
+
+To reproduce the Ember screenshot matrix after building:
+
+```sh
+node web/tests/capture-release.mjs
+```
+
+This starts the Go release host, writes the captures and their manifest under
+`web/test-results/parity/after-ember/`, and shuts down its server and browser.
+The optional `PLAYWRIGHT_MODULE` and `CHROMIUM_MODULE` environment variables
+support a separately installed browser runtime on minimal sandboxes. Ordinary
+CI uses Playwright's installed Chromium.
 
 The Go integration journey composes production HTTP handlers, conversation
 services, official local A2A/session protocol fixtures, native MCP, and the

@@ -5,7 +5,7 @@ foreman in Briquettes’s web workspace (or in kagent). The foreman creates a wo
 experts, retrieves their responses, and explicitly completes the item when the
 goal is met.
 
-One process hosts the React workspace, native MCP at `/mcp`, standard A2A tasks, workspace/work-item REST APIs, and a
+One process hosts the Ember workspace, native MCP at `/mcp`, standard A2A tasks, workspace/work-item REST APIs, and a
 Temporal worker. Temporal retains work-item state and conversation/task
 references; kagent retains execution state, answers, and transcripts.
 
@@ -53,7 +53,7 @@ allow all paths, including all buckets at `service-18.example.invalid`.
 Go's default proxy, direct-fetch fallback, and checksum verification stay enabled;
 direct fetches still require allowed origins. Browser downloads, OS package
 mirrors, and private-registry credentials require separate configuration. Egress
-permissions do not install tools in the sandbox image; React work needs an image
+permissions do not install tools in the sandbox image; Ember work needs an image
 with Node.js and npm.
 
 ```sh
@@ -125,7 +125,7 @@ reduced motion, and safe Markdown/code rendering. Browser drafts remain on the
 same device. A dropped connection preserves drafts and recovers history before
 re-subscribing; it never automatically repeats an uncertain send.
 
-The [OpenAPI contract](api/openapi.yaml) is independent of React. Briquettes exposes
+The [OpenAPI contract](api/openapi.yaml) is independent of Ember. Briquettes exposes
 A2A 1.0 JSON-RPC at `/api/a2a`, advertised by `/.well-known/agent-card.json`.
 Other clients can send messages, read/list/subscribe to tasks and request task
 cancellation. A first send needs no separate session-creation call. Optional

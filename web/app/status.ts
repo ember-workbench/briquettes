@@ -1,0 +1,93 @@
+import { Enum } from '@real-enums/core';
+import type { IconNode } from '@ember-joinery/ember/components/icon';
+import { AlertCircle, Check, Circle, LoaderCircle, Pause, Square } from 'lucide';
+
+export class BadgeStatus extends Enum {
+  constructor(
+    value: string,
+    readonly icon: IconNode = Circle,
+    private readonly displayLabel?: string,
+  ) {
+    super(value);
+  }
+
+  override get label() {
+    return this.displayLabel ?? super.label;
+  }
+}
+
+export class TaskStatus extends BadgeStatus {
+  static readonly Submitted = TaskStatus.of('submitted', Circle, 'Queued');
+  static readonly Working = TaskStatus.of('working', LoaderCircle);
+  static readonly InputRequired = TaskStatus.of('input_required', Pause, 'Needs your input');
+  static readonly AuthRequired = TaskStatus.of('auth_required', Pause, 'Authentication required');
+  static readonly Completed = TaskStatus.of('completed', Check);
+  static readonly Canceled = TaskStatus.of('canceled', Square);
+  static readonly Failed = TaskStatus.of('failed', AlertCircle);
+  static readonly Rejected = TaskStatus.of('rejected', AlertCircle);
+  static readonly Unspecified = TaskStatus.of('unspecified', Circle, 'Unknown');
+
+  get running() {
+    return this === TaskStatus.Submitted || this === TaskStatus.Working;
+  }
+
+  get waiting() {
+    return this === TaskStatus.InputRequired || this === TaskStatus.AuthRequired;
+  }
+}
+
+export class WorkStatus extends BadgeStatus {
+  static readonly Open = WorkStatus.of('open');
+  static readonly Completed = WorkStatus.of('completed', Check);
+  static readonly Canceled = WorkStatus.of('canceled', Square);
+  static readonly CancellationRequested = WorkStatus.of(
+    'cancellation_requested',
+    Circle,
+    'Cancellation requested',
+  );
+}
+
+export class SandboxStatus extends BadgeStatus {
+  static readonly Preparing = SandboxStatus.of('preparing', LoaderCircle);
+  static readonly Prepared = SandboxStatus.of('prepared', Check);
+  static readonly Deleting = SandboxStatus.of('deleting', LoaderCircle);
+  static readonly Deleted = SandboxStatus.of('deleted', Square);
+  static readonly Error = SandboxStatus.of('error', AlertCircle);
+}
+
+export class DeliveryState extends BadgeStatus {
+  static readonly Sending = DeliveryState.of('sending', LoaderCircle, 'Sending…');
+  static readonly Sent = DeliveryState.of('sent');
+  static readonly NotSent = DeliveryState.of('not-sent', AlertCircle, 'Not sent');
+  static readonly Unconfirmed = DeliveryState.of(
+    'unconfirmed',
+    AlertCircle,
+    'Delivery unconfirmed',
+  );
+}
+
+export class ConnectionState extends Enum {
+  static readonly Connecting = ConnectionState.of('connecting');
+  static readonly Live = ConnectionState.of('live', 'Live agent updates');
+  static readonly Recovering = ConnectionState.of(
+    'recovering',
+    'Live updates interrupted · checking state',
+  );
+  static readonly Synced = ConnectionState.of('synced');
+
+  constructor(
+    value: string,
+    readonly subtitle?: string,
+  ) {
+    super(value);
+  }
+}
+
+export const taskStatus = (value: string) => TaskStatus.valueFor(value) ?? value;
+
+export function workStatus(value: string, cancellationRequested?: boolean) {
+  const status = WorkStatus.valueFor(value);
+  return status === WorkStatus.Open && cancellationRequested
+    ? WorkStatus.CancellationRequested
+    : (status ?? value);
+}

@@ -1,0 +1,858 @@
+import assert from 'node:assert/strict';
+import AxeBuilder from '@axe-core/playwright';
+import { spawn } from 'node:child_process';
+import { releaseHost, ROOT } from './release-host.mjs';
+import { once } from 'node:events';
+import { readdir, readFile } from 'node:fs/promises';
+import { relative, join } from 'node:path';
+
+import { launchBrowser } from './browser-runtime.mjs';
+import { waitForViteOrigin, stopViteServer } from './vite-test-server.mjs';
+import { installFixture, detail } from './workspace-fixture.mjs';
+
+const PROXY_STARTUP_TIMEOUT_MS = 30000;
+const PROXY_READ_TIMEOUT_MS = 5000;
+const host = await releaseHost();
+const { origin } = host;
+let browser;
+let failures = 0,
+  passed = 0;
+async function test(name, run) {
+  if (process.env.BROWSER_TEST && !new RegExp(process.env.BROWSER_TEST).test(name)) return;
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    locale: 'en-US',
+    timezoneId: 'UTC',
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', (error) => errors.push(error.message));
+  try {
+    await run(page);
+    assert.deepEqual(errors, [], 'browser runtime errors');
+    passed++;
+    console.log('PASS ' + name);
+  } catch (error) {
+    failures++;
+    console.error('FAIL ' + name + '\n' + error.stack);
+    await page
+      .screenshot({
+        path: ROOT + 'web/test-results/' + name.replaceAll(/[^a-z0-9]/gi, '-') + '.png',
+        fullPage: true,
+      })
+      .catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+try {
+  browser = await launchBrowser();
+  await test('Go-served release routes assets and cache policies', async (page) => {
+    for (const path of [
+      '/',
+      '/conversations',
+      '/conversations/new',
+      '/conversations/owner-1',
+      '/work-items',
+      '/work-items/work-1',
+    ]) {
+      const response = await page.request.get(origin + path);
+      assert.equal(response.status(), 200, path);
+      assert.equal(response.headers()['cache-control'], 'no-cache');
+    }
+    for (const path of [
+      '/assets/missing.js',
+      '/icons/missing.png',
+      '/manifest-missing.json',
+      '/api/missing',
+    ]) {
+      assert.equal((await page.request.get(origin + path)).status(), 404, path);
+    }
+    const files = (
+      await readdir(ROOT + 'web/dist/assets', { recursive: true, withFileTypes: true })
+    )
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(ROOT + 'web/dist/assets', join(entry.parentPath, entry.name)));
+    for (const file of files) {
+      const response = await page.request.get(origin + '/assets/' + file);
+      assert.equal(response.status(), 200, file);
+      assert.equal(response.headers()['cache-control'], 'public, max-age=31536000, immutable');
+      if (file.endsWith('.js')) {
+        const script = await response.text();
+        for (const marker of [
+          'Vitest failed',
+          'same-mounted recovery protects a newer draft',
+          'Question answers | Ember + Harnessed',
+          'Transcript | Joinery MessageScroller',
+          'Controlled workspace dialogs | Joinery harness',
+          'List search | Joinery InputHarness',
+        ]) {
+          assert(!script.includes(marker), 'test runtime must not ship: ' + marker);
+        }
+      }
+    }
+    for (const path of [
+      '/favicon.svg',
+      '/manifest.json',
+      '/icons/apple-180.png',
+      '/icons/apple-167.png',
+    ]) {
+      const response = await page.request.get(origin + path);
+      assert.equal(response.status(), 200, path);
+      assert.equal(response.headers()['cache-control'], 'no-cache');
+    }
+    const html = await readFile(ROOT + 'web/dist/index.html', 'utf8');
+    assert(!html.includes('/@embroider/'), 'virtual assets must be rewritten');
+  });
+  await test('direct load root redirect reload and browser history', async (page) => {
+    await installFixture(page);
+    await page.goto(origin + '/');
+    await page.getByRole('heading', { name: 'Conversations.', exact: true }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/conversations');
+    await page
+      .getByRole('link', { name: /^Work items\b/ })
+      .first()
+      .click();
+    await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
+    await page.goBack();
+    await page.getByRole('heading', { name: 'Conversations.', exact: true }).waitFor();
+    await page.reload();
+    await page.getByRole('heading', { name: 'Conversations.', exact: true }).waitFor();
+  });
+  await test('scoped lane links and read-only expert transcript', async (page) => {
+    const fixture = await installFixture(page);
+    await page.goto(origin + '/work-items/work-1');
+    await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
+    await page.locator('.lane-spec .request-card').click();
+    await page.getByText('Read-only expert conversation').waitFor();
+    assert.equal(await page.getByRole('textbox', { name: 'Message the foreman' }).count(), 0);
+    assert(page.url().includes('work_item_id=work-1'));
+    await page.locator('#task-expert-1-task:focus').waitFor();
+    assert(fixture.calls.some((call) => call.path.includes('/tasks/expert-1-task/view')));
+    await page.getByRole('link', { name: 'Return to foreman' }).click();
+    await page.getByRole('textbox', { name: 'Message the foreman' }).waitFor();
+  });
+  await test('tools raw output grouped byline and safe GFM', async (page) => {
+    await installFixture(page);
+    await page.goto(origin + '/conversations/owner-1');
+    const transcript = page.getByRole('region', { name: 'Conversation transcript' });
+    await transcript.getByRole('table').waitFor();
+    assert.equal(await transcript.getByRole('article', { name: 'Foreman message' }).count(), 1);
+    await page.getByRole('button', { name: 'Expand all tools' }).click();
+    await transcript.getByRole('heading', { name: 'Arguments', exact: true }).waitFor();
+    await transcript.getByText('Raw payload', { exact: true }).click();
+    await transcript.getByLabel('Raw tool payload').waitFor();
+    await page.getByRole('button', { name: 'Collapse all tools' }).click();
+    assert.equal(
+      await transcript.getByRole('heading', { name: 'Arguments', exact: true }).count(),
+      0,
+    );
+    await page.reload();
+    await page.getByRole('table').waitFor();
+    assert.equal(
+      await transcript.getByRole('heading', { name: 'Arguments', exact: true }).count(),
+      0,
+    );
+  });
+  await test('composer focus drafts navigation reload Enter Shift Enter and IME', async (page) => {
+    await installFixture(page);
+    await page.goto(origin + '/conversations/new');
+    const input = page.getByRole('textbox', { name: 'Message the foreman' });
+    await input.waitFor();
+    assert(await input.evaluate((el) => el === document.activeElement));
+    await input.fill('A newer draft');
+    await input.press('Shift+Enter');
+    assert((await input.inputValue()).includes('\n'));
+    await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    assert((await input.inputValue()).includes('A newer draft'));
+    await page
+      .getByRole('link', { name: /^Work items\b/ })
+      .first()
+      .click();
+    await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'New conversation', exact: true }).first().click();
+    await input.waitFor();
+    assert((await input.inputValue()).startsWith('A newer draft'));
+    await page.reload();
+    await input.waitFor();
+    assert((await input.inputValue()).startsWith('A newer draft'));
+  });
+  await test('search filters counts and recorded pre-conversation request', async (page) => {
+    await installFixture(page);
+    await page.goto(origin + '/work-items');
+    await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Completed 0' }).click();
+    await page.getByText('No work items here', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Open 1' }).click();
+    await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
+    await page.getByRole('textbox', { name: 'Search work items' }).fill('missing');
+    await page.getByText('No matching work', { exact: true }).waitFor();
+    await page.getByRole('textbox', { name: 'Search work items' }).fill('');
+    await page.getByRole('link', { name: /Fix worker recovery/ }).click();
+    await page.getByText('review-request-1', { exact: true }).waitFor();
+    await page.getByText('No conversation recorded yet', { exact: true }).waitFor();
+  });
+  await test('cancellation confirmation focus and retained requested state', async (page) => {
+    const fixture = await installFixture(page);
+    await page.goto(origin + '/work-items/work-1');
+    const trigger = page.getByRole('button', { name: 'Cancel work', exact: true });
+    await trigger.click();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    assert.equal(fixture.calls.filter((c) => c.path.endsWith('/cancel')).length, 0);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert(await trigger.evaluate((el) => el === document.activeElement));
+    await trigger.click();
+    await dialog.getByRole('button', { name: 'Cancel this work', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await page.getByText('Cancellation requested', { exact: true }).waitFor();
+    assert(await trigger.isDisabled());
+    await page
+      .getByRole('link', { name: /^Work items\b/ })
+      .first()
+      .click();
+    await page.getByRole('link', { name: /Fix worker recovery/ }).click();
+    await trigger.waitFor();
+    assert(await trigger.isDisabled());
+  });
+  await test('mobile drawer team dismissal focus and overflow', async (page) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installFixture(page);
+    await page.goto(origin + '/conversations/owner-1');
+    await page.getByRole('heading', { name: 'Worker recovery', exact: true }).waitFor();
+    const trigger = page.getByRole('button', { name: 'Open navigation' });
+    await trigger.click();
+    await page.getByRole('dialog').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    assert(await trigger.evaluate((el) => el === document.activeElement));
+    await page.getByRole('button', { name: 'Show connected team' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    await dialog.getByRole('link', { name: /Specification/ }).click();
+    await page.getByText('Read-only expert conversation').waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  });
+  await test('first send immediate optimistic identity newer draft and reload', async (page) => {
+    const fixture = await installFixture(page, { blockSend: true });
+    await page.goto(origin + '/conversations/new');
+    const input = page.getByRole('textbox', { name: 'Message the foreman' });
+    await input.fill('First request');
+    await input.press('Enter');
+    await page
+      .getByRole('article', { name: 'You message' })
+      .getByText('First request', { exact: true })
+      .waitFor();
+    await page.waitForURL('**/conversations/created-1');
+    await input.fill('Keep this newer draft');
+    await page
+      .getByRole('link', { name: /^Work items\b/ })
+      .first()
+      .click();
+    fixture.releaseSend();
+    await page.goto(origin + '/conversations/created-1');
+    await input.waitFor();
+    assert.equal(await input.inputValue(), 'Keep this newer draft');
+    await page.reload();
+    await input.waitFor();
+    assert.equal(await input.inputValue(), 'Keep this newer draft');
+    assert.equal(
+      await page
+        .getByRole('region', { name: 'Conversation transcript' })
+        .getByText('First request', { exact: true })
+        .count(),
+      1,
+    );
+    const sends = fixture.calls.filter(
+      (c) => c.path === '/api/a2a' && JSON.parse(c.body).method === 'SendMessage',
+    );
+    assert.equal(sends.length, 1);
+    assert.equal(
+      fixture.calls.filter((c) => c.path === '/api/conversations' && c.method === 'POST').length,
+      1,
+    );
+    const id = JSON.parse(sends[0].body).params.message.messageId;
+    assert.equal(fixture.conversations.get('created-1').tasks[0].entries[0].id, id);
+  });
+  await test('definite rejection retry preserves message identity with blocked storage', async (page) => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('blocked', 'SecurityError');
+      };
+    });
+    const fixture = await installFixture(page, { sendStatus: 409 });
+    await page.goto(origin + '/conversations/owner-1');
+    const input = page.getByRole('textbox', { name: 'Message the foreman' });
+    await input.fill('Retry without duplicate');
+    await input.press('Enter');
+    await page.getByRole('button', { name: 'Retry send', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Edit message', exact: true }).waitFor();
+    fixture.sendStatus = 200;
+    await page.getByRole('button', { name: 'Retry send', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Retry send', exact: true })
+      .waitFor({ state: 'hidden' });
+    const sends = fixture.calls
+      .filter((c) => c.path === '/api/a2a' && JSON.parse(c.body).method === 'SendMessage')
+      .map((c) => JSON.parse(c.body).params.message);
+    assert.equal(sends.length, 2);
+    assert.equal(sends[0].messageId, sends[1].messageId);
+    assert.equal(await page.getByText('Retry without duplicate', { exact: true }).count(), 1);
+  });
+  await test('uncertain delivery read-only recovery survives reload', async (page) => {
+    const fixture = await installFixture(page, { sendStatus: 503 });
+    await page.goto(origin + '/conversations/owner-1');
+    const input = page.getByRole('textbox', { name: 'Message the foreman' });
+    await input.fill('Possibly accepted');
+    await input.press('Enter');
+    await page.getByRole('button', { name: 'Check again', exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Retry send', exact: true }).count(), 0);
+    await page.reload();
+    await page.getByRole('button', { name: 'Check again', exact: true }).click();
+    const sends = fixture.calls.filter(
+      (c) => c.path === '/api/a2a' && JSON.parse(c.body).method === 'SendMessage',
+    );
+    assert.equal(sends.length, 1);
+    assert.equal(await page.getByText('Possibly accepted', { exact: true }).count(), 1);
+  });
+  await test('accepted history omitting text retains optimistic content', async (page) => {
+    await installFixture(page, { omitAcceptedText: true });
+    await page.goto(origin + '/conversations/owner-1');
+    const input = page.getByRole('textbox', { name: 'Message the foreman' });
+    await input.fill('Keep omitted text');
+    await input.press('Enter');
+    await page.getByText('Keep omitted text', { exact: true }).waitFor();
+    await page.waitForFunction(() => !document.querySelector('.status-sending'));
+    assert.equal(await page.getByText('Keep omitted text', { exact: true }).count(), 1);
+    await page.reload();
+    await page.getByText('Keep omitted text', { exact: true }).waitFor();
+  });
+  await test('safe markdown links raw HTML fenced code and clipboard', async (page) => {
+    const conversation = detail('owner-1');
+    conversation.tasks[0].entries = [
+      {
+        id: 'safe',
+        role: 'agent',
+        kind: 'message',
+        text: '[Docs](https://example.com) [Bad](javascript:alert(1))\n\n<img src=x onerror=alert(1)>\n\n```go\nfmt.Println("safe")\n```',
+      },
+    ];
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await installFixture(page, { conversation });
+    await page.goto(origin + '/conversations/owner-1');
+    const link = page.getByRole('link', { name: 'Docs', exact: true });
+    await link.waitFor();
+    assert.equal(await link.getAttribute('target'), '_blank');
+    assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(await page.getByRole('link', { name: 'Bad', exact: true }).count(), 0);
+    assert.equal(await page.locator('.markdown img').count(), 0);
+    await page.locator('pre code').waitFor();
+    await page.getByRole('button', { name: 'Copy message', exact: true }).click();
+    await page.getByRole('button', { name: 'Copied', exact: true }).waitFor();
+    assert((await page.evaluate(() => navigator.clipboard.readText())).includes('fmt.Println'));
+  });
+  await test('correlated question answers continue original task after rejection', async (page) => {
+    const conversation = detail('owner-1');
+    conversation.tasks[0].status = 'input_required';
+    conversation.tasks[0].question = {
+      id: 'question-1',
+      questions: [
+        { text: 'Which path?', choices: ['Retry', 'Stop'], multiple: false },
+        { text: 'Checks?', choices: ['History', 'Identity'], multiple: true },
+      ],
+    };
+    const fixture = await installFixture(page, { conversation, sendStatus: 409 });
+    await page.goto(origin + '/conversations/owner-1');
+    await page.getByRole('radio', { name: 'Retry', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'History', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Identity', exact: true }).check();
+    await page.getByRole('button', { name: 'Send answers', exact: true }).click();
+    await page.getByRole('alert').waitFor();
+    fixture.sendStatus = 200;
+    await page.getByRole('button', { name: 'Send answers', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Send answers', exact: true })
+      .waitFor({ state: 'hidden' });
+    const sends = fixture.calls
+      .filter((c) => c.path === '/api/a2a' && JSON.parse(c.body).method === 'SendMessage')
+      .map((c) => JSON.parse(c.body).params.message);
+    assert.equal(sends.length, 2);
+    for (const message of sends) {
+      assert.equal(message.taskId, 'message-1');
+      assert.deepEqual(message.metadata['https://kagent.dev/extensions/hitl/v1'], {
+        type: 'ask_user_response',
+        id: 'question-1',
+        answers: [{ answer: ['Retry'] }, { answer: ['History', 'Identity'] }],
+      });
+    }
+  });
+  await test('stream identity rejection canonical recovery and route cleanup', async (page) => {
+    const conversation = detail('owner-1');
+    conversation.tasks[0].status = 'working';
+    const fixture = await installFixture(page, {
+      conversation,
+      onSubscribe(control) {
+        const canonical = control.conversations.get('owner-1');
+        canonical.tasks[0].status = 'completed';
+        canonical.tasks[0].entries.push({
+          id: 'recovered',
+          role: 'agent',
+          kind: 'artifact',
+          text: 'Recovered canonical artifact',
+        });
+        return {
+          task: {
+            id: 'wrong-task',
+            contextId: 'wrong-context',
+            status: { state: 'TASK_STATE_WORKING' },
+            artifacts: [{ artifactId: 'bad', parts: [{ text: 'WRONG IDENTITY' }] }],
+          },
+        };
+      },
+    });
+    await page.goto(origin + '/conversations/owner-1');
+    await page.getByText('Recovered canonical artifact', { exact: true }).waitFor();
+    assert.equal(await page.getByText('WRONG IDENTITY', { exact: true }).count(), 0);
+    assert.equal(await page.getByText('Recovered canonical artifact', { exact: true }).count(), 1);
+    await page
+      .getByRole('link', { name: /^Work items\b/ })
+      .first()
+      .click();
+    const before = fixture.calls.filter((c) => c.path === '/api/a2a').length;
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    assert.equal(fixture.calls.filter((c) => c.path === '/api/a2a').length, before);
+  });
+  await test('opaque history cursors scoped reads ten-window cap and refresh', async (page) => {
+    const fixture = await installFixture(page, {
+      conversationPage(url) {
+        const token = url.searchParams.get('page_token') || '';
+        const index = token.startsWith('older/') ? Number(token.slice(6)) : 0;
+        const conversation = detail('owner-1');
+        conversation.tasks[0].id = 'page-' + index;
+        return {
+          ...conversation,
+          next_page_token: 'older/' + (index + 1),
+          refresh_page_token: 'refresh/opaque+token',
+        };
+      },
+    });
+    await page.goto(origin + '/conversations/owner-1?work_item_id=work-1');
+    for (let index = 0; index < 9; index++) {
+      const load = page.getByRole('button', { name: 'Load more turns', exact: true });
+      await load.click();
+      await page.locator('#task-page-' + (index + 1)).waitFor({ state: 'attached' });
+    }
+    assert.equal(
+      await page.getByRole('button', { name: 'Load more turns', exact: true }).count(),
+      0,
+    );
+    assert(
+      fixture.calls.some((c) => new URLSearchParams(c.search).get('page_token') === 'older/9'),
+    );
+    assert(
+      fixture.calls
+        .filter(
+          (c) =>
+            c.path === '/api/conversations/owner-1' &&
+            !!new URLSearchParams(c.search).get('page_token'),
+        )
+        .every((c) => new URLSearchParams(c.search).get('work_item_id') === 'work-1'),
+    );
+    await page.waitForFunction(() => true); // Wait for the normal background refresh, not a synthetic invalidation.
+    await new Promise((resolve) => setTimeout(resolve, 8500));
+    assert(
+      fixture.calls.some(
+        (c) => new URLSearchParams(c.search).get('page_token') === 'refresh/opaque+token',
+      ),
+    );
+  });
+  await test('initial following unread prompt jump and contained deep-link scroll', async (page) => {
+    const conversation = detail('owner-1');
+    conversation.tasks = Array.from({ length: 14 }, (_, i) => ({
+      id: 'long-' + i,
+      context_id: 'owner-1',
+      status: 'completed',
+      entries: [
+        {
+          id: 'text-' + i,
+          role: 'agent',
+          kind: 'message',
+          text: ('Long transcript ' + i + ' with enough content to scroll. ').repeat(15),
+        },
+      ],
+    }));
+    const fixture = await installFixture(page, { conversation });
+    await page.goto(origin + '/conversations/owner-1');
+    const region = page.getByRole('region', { name: 'Conversation transcript' });
+    await page.locator('#task-long-13').waitFor({ state: 'attached' });
+    await page.waitForFunction(() => {
+      const r = document.querySelector('.transcript');
+      return r.scrollHeight - r.clientHeight - r.scrollTop < 80;
+    });
+    await region.hover();
+    await page.mouse.wheel(0, -100000);
+    await page.waitForFunction(() => document.querySelector('.transcript').scrollTop < 200);
+    fixture.conversations.get('owner-1').tasks.push({
+      id: 'incoming',
+      context_id: 'owner-1',
+      status: 'completed',
+      entries: [
+        { id: 'incoming-text', role: 'agent', kind: 'message', text: 'New canonical content' },
+      ],
+    });
+    await page
+      .getByRole('button', { name: 'New messages · Jump to latest', exact: true })
+      .waitFor({ timeout: 12000 });
+    await page.getByRole('button', { name: 'New messages · Jump to latest', exact: true }).click();
+    await page.waitForFunction(() => {
+      const r = document.querySelector('.transcript');
+      return r.scrollHeight - r.clientHeight - r.scrollTop < 80;
+    });
+    await page.goto(origin + '/conversations/owner-1?work_item_id=work-1#task-long-3');
+    await page.locator('#task-long-3:focus').waitFor();
+    assert.equal(await page.evaluate(() => window.scrollY), 0);
+  });
+  await test('development proxy flushes POST SSE before request completion', async (page) => {
+    const dev = spawn(
+      process.execPath,
+      ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '0'],
+      {
+        cwd: ROOT + 'web',
+        env: { ...process.env, BRIQUETTES_API_ORIGIN: origin },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    // Startup errors are reported by readiness; cleanup also handles spawn failure.
+    const stopped = once(dev, 'exit').catch(() => {});
+    dev.stdout.on('data', (chunk) => process.stdout.write(chunk));
+    dev.stderr.on('data', (chunk) => process.stderr.write(chunk));
+    try {
+      const proxyOrigin = await waitForViteOrigin(dev, { timeoutMs: PROXY_STARTUP_TIMEOUT_MS });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), PROXY_READ_TIMEOUT_MS);
+      try {
+        const response = await fetch(proxyOrigin + 'api/a2a', {
+          method: 'POST',
+          body: '{}',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+        });
+        assert(response.headers.get('content-type').includes('text/event-stream'));
+        const reader = response.body.getReader();
+        const chunk = await reader.read();
+        assert(new TextDecoder().decode(chunk.value).includes('first-event'));
+        await reader.cancel();
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+      }
+    } finally {
+      await stopViteServer(dev, stopped);
+    }
+  });
+  await test('structural accessibility desktop phone drawer and cancellation', async (page) => {
+    await installFixture(page);
+    for (const path of [
+      '/conversations',
+      '/conversations/new',
+      '/conversations/owner-1',
+      '/work-items',
+      '/work-items/work-1',
+    ]) {
+      await page.goto(origin + path);
+      await page.locator('main h1').waitFor();
+      const results = await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze();
+      assert.deepEqual(
+        results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })),
+        [],
+        path,
+      );
+    }
+    await page.getByRole('button', { name: 'Cancel work', exact: true }).click();
+    assert.deepEqual(
+      (await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze()).violations.map(
+        (v) => v.id,
+      ),
+      [],
+    );
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Open navigation' }).click();
+    assert.deepEqual(
+      (await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze()).violations.map(
+        (v) => v.id,
+      ),
+      [],
+    );
+  });
+  await test('creation retry identity destination draft conflict and source retention', async (page) => {
+    const fixture = await installFixture(page, { blockCreate: true, createStatus: 503 });
+    await page.addInitScript(() =>
+      localStorage.setItem('briquettes:draft:created-1', 'Destination draft'),
+    );
+    await page.goto(origin + '/conversations/new');
+    const input = page.getByRole('textbox', { name: 'Message the foreman' });
+    await input.fill('First request');
+    await input.press('Enter');
+    await input.fill('Untransferred source');
+    fixture.releaseCreate();
+    await page.getByRole('button', { name: 'Retry send', exact: true }).waitFor();
+    fixture.createStatus = 200;
+    await page.getByRole('button', { name: 'Retry send', exact: true }).click();
+    await page.waitForURL('**/conversations/created-1');
+    await input.waitFor();
+    assert.equal(await input.inputValue(), 'Destination draft');
+    assert.equal(
+      await page.evaluate(() => localStorage.getItem('briquettes:draft:new-conversation')),
+      'Untransferred source',
+    );
+    const creates = fixture.calls
+      .filter((c) => c.path === '/api/conversations' && c.method === 'POST')
+      .map((c) => JSON.parse(c.body));
+    assert.equal(creates.length, 2);
+    assert.equal(creates[0].request_id, creates[1].request_id);
+    assert.equal(
+      fixture.calls.filter(
+        (c) => c.path === '/api/a2a' && JSON.parse(c.body).method === 'SendMessage',
+      ).length,
+      1,
+    );
+  });
+  await test('edit recovery protects newer drafts and is consumed after retry', async (page) => {
+    const fixture = await installFixture(page, { sendStatus: 409 });
+    await page.goto(origin + '/conversations/owner-1');
+    const input = page.getByRole('textbox', { name: 'Message the foreman' });
+    await input.fill('Rejected draft');
+    await input.press('Enter');
+    const edit = page.getByRole('button', { name: 'Edit message', exact: true });
+    await edit.waitFor();
+    await input.fill('Newer draft');
+    await edit.click();
+    assert.equal(await input.inputValue(), 'Newer draft');
+    await page
+      .getByText('A newer draft is already open. Copy the message above to keep both drafts.', {
+        exact: true,
+      })
+      .waitFor();
+    await input.fill('');
+    await edit.click();
+    await page.waitForFunction(
+      () => document.querySelector('#foreman-message').value === 'Rejected draft',
+    );
+    await input.fill('Edited draft');
+    await input.press('Enter');
+    await edit.waitFor();
+    await edit.click();
+    await page.waitForFunction(
+      () => document.querySelector('#foreman-message').value === 'Edited draft',
+    );
+    const sends = fixture.calls.filter(
+      (c) => c.path === '/api/a2a' && JSON.parse(c.body).method === 'SendMessage',
+    );
+    assert.equal(sends.length, 2);
+    assert.equal(
+      JSON.parse(sends[0].body).params.message.messageId,
+      JSON.parse(sends[1].body).params.message.messageId,
+    );
+    fixture.sendStatus = 200;
+    await input.press('Enter');
+    await edit.waitFor({ state: 'hidden' });
+    await page
+      .getByRole('link', { name: /^Work items\b/ })
+      .first()
+      .click();
+    await page.getByRole('link', { name: 'Worker recovery', exact: true }).first().click();
+    await input.waitFor();
+    assert.equal(await input.inputValue(), '');
+  });
+  await test('equal text stays distinct and ordinary continuation keeps task identity', async (page) => {
+    const conversation = detail('owner-1');
+    conversation.tasks[0].status = 'input_required';
+    const fixture = await installFixture(page, { conversation });
+    await page.goto(origin + '/conversations/owner-1');
+    const input = page.getByRole('textbox', { name: 'Message the foreman' });
+    await input.fill('Same text');
+    await input.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.status-sending'));
+    const first = fixture.calls.find(
+      (c) => c.path === '/api/a2a' && JSON.parse(c.body).method === 'SendMessage',
+    );
+    assert.equal(JSON.parse(first.body).params.message.taskId, 'message-1');
+    await input.fill('Same text');
+    await input.press('Enter');
+    await page.waitForFunction(() => document.querySelectorAll('.entry-user').length >= 2);
+    const sends = fixture.calls
+      .filter((c) => c.path === '/api/a2a' && JSON.parse(c.body).method === 'SendMessage')
+      .map((c) => JSON.parse(c.body).params.message);
+    assert.equal(sends.length, 2);
+    assert.notEqual(sends[0].messageId, sends[1].messageId);
+    assert.equal(await page.getByText('Same text', { exact: true }).count(), 2);
+  });
+  await test('cancel pending dismissal and failure retain controlled dialog', async (page) => {
+    const fixture = await installFixture(page, { blockCancel: true, cancelStatus: 503 });
+    await page.goto(origin + '/work-items/work-1');
+    await page.getByRole('button', { name: 'Cancel work', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Cancel this work', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Requesting…', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    assert(await dialog.isVisible());
+    fixture.releaseCancel();
+    await dialog.getByRole('alert').waitFor();
+    assert(await dialog.isVisible());
+    fixture.cancelStatus = 200;
+    await dialog.getByRole('button', { name: 'Cancel this work', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await page.getByText('Cancellation requested', { exact: true }).waitFor();
+  });
+  await test('stream reconnect reads canonical history before resubscription', async (page) => {
+    const conversation = detail('owner-1');
+    conversation.tasks[0].status = 'working';
+    let connections = 0;
+    const fixture = await installFixture(page, {
+      conversation,
+      onSubscribe(control) {
+        connections++;
+        if (connections === 2) control.conversations.get('owner-1').tasks[0].status = 'completed';
+        return {
+          task: {
+            id: 'message-1',
+            contextId: 'owner-1',
+            status: { state: connections === 2 ? 'TASK_STATE_COMPLETED' : 'TASK_STATE_WORKING' },
+            history: [],
+          },
+        };
+      },
+    });
+    await page.goto(origin + '/conversations/owner-1');
+    await page.getByText('Live updates interrupted · checking state', { exact: true }).waitFor();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.status-completed') && !document.querySelector('.status-working'),
+      {},
+      { timeout: 10000 },
+    );
+    const subscriptions = fixture.calls
+      .map((call, index) => ({ call, index }))
+      .filter(({ call }) => call.path === '/api/a2a');
+    assert.equal(subscriptions.length, 2);
+    assert(
+      fixture.calls
+        .slice(subscriptions[0].index + 1, subscriptions[1].index)
+        .some((c) => c.path === '/api/conversations/owner-1'),
+    );
+    await page
+      .getByRole('link', { name: /^Work items\b/ })
+      .first()
+      .click();
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    assert.equal(connections, 2);
+  });
+  await test('responsive pane transitions overflow and reduced phone viewport', async (page) => {
+    await installFixture(page);
+    await page.goto(origin + '/conversations/owner-1');
+    await page.getByRole('heading', { name: 'Worker recovery', exact: true }).waitFor();
+    for (const width of [1440, 1051, 1050, 1049, 761, 760, 759, 390]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      assert.equal(
+        await page.locator('.context-panel').isVisible(),
+        width > 1050,
+        'team panel at ' + width,
+      );
+      assert.equal(await page.locator('.sidebar').isVisible(), width > 760, 'sidebar at ' + width);
+      assert.equal(
+        await page.getByRole('button', { name: 'Open navigation' }).isVisible(),
+        width <= 760,
+        'navigation at ' + width,
+      );
+      assert(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        'overflow at ' + width,
+      );
+    }
+    await page.setViewportSize({ width: 390, height: 500 });
+    const input = page.getByRole('textbox', { name: 'Message the foreman' });
+    await input.focus();
+    const bounds = await input.boundingBox();
+    assert(bounds.y >= 0 && bounds.y + bounds.height <= 500, 'composer fits a reduced viewport');
+    await page.keyboard.type('Retained while resizing');
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await input.inputValue(), 'Retained while resizing');
+  });
+  await test('keyboard dialog focus remains trapped and returns to trigger', async (page) => {
+    await installFixture(page);
+    await page.goto(origin + '/work-items/work-1');
+    const trigger = page.getByRole('button', { name: 'Cancel work', exact: true });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor();
+    for (let index = 0; index < 10; index++) {
+      assert(await dialog.evaluate((el) => el.contains(document.activeElement)));
+      await page.keyboard.press(index < 5 ? 'Tab' : 'Shift+Tab');
+    }
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    // Joinery restores opener focus in a task after the dialog is removed.
+    await page.waitForFunction(
+      (el) => el === document.activeElement,
+      await trigger.elementHandle(),
+    );
+    assert(await trigger.evaluate((el) => el === document.activeElement));
+  });
+  await test('new expert assignment replaces disabled lane observer and keeps scope', async (page) => {
+    const fixture = await installFixture(page);
+    await page.goto(origin + '/work-items/work-1');
+    await page.locator('.lane-review .recorded-request').waitFor();
+    fixture.item.experts.review.session_id = 'review-1';
+    await page.locator('.lane-review a.request-card').waitFor({ timeout: 12000 });
+    assert(
+      fixture.calls.some(
+        (c) =>
+          c.path === '/api/conversations/review-1' &&
+          new URLSearchParams(c.search).get('work_item_id') === 'work-1',
+      ),
+    );
+  });
+  await test('sandbox absent empty lifecycle and public error remain distinct', async (page) => {
+    const fixture = await installFixture(page);
+    delete fixture.item.sandbox;
+    await page.goto(origin + '/work-items/work-1');
+    const facts = page.locator('.brief-facts');
+    await facts.getByText('Not requested', { exact: true }).waitFor();
+    fixture.item.sandbox = { error: 'Preparation could not be confirmed' };
+    await page.reload();
+    await facts.getByText('Unknown', { exact: true }).waitFor();
+    await facts.getByText('Sandbox: Preparation could not be confirmed', { exact: true }).waitFor();
+    fixture.item.sandbox = { status: 'deleting' };
+    await page.reload();
+    await facts.getByText('Deleting', { exact: true }).waitFor();
+    fixture.item.sandbox = { status: 'deleted' };
+    await page.reload();
+    await facts.getByText('Deleted', { exact: true }).waitFor();
+  });
+  for (const state of ['empty', 'loading', 'error'])
+    await test(state + ' state', async (page) => {
+      await installFixture(page, { state });
+      await page.goto(origin + '/work-items');
+      await page
+        .getByText(
+          state === 'empty'
+            ? 'A clear factory floor'
+            : state === 'loading'
+              ? 'Loading work items…'
+              : 'Briquettes is unavailable',
+          { exact: true },
+        )
+        .first()
+        .waitFor();
+    });
+} finally {
+  await browser?.close();
+  await host.stop();
+}
+console.log(passed + ' passed; ' + failures + ' failed');
+if (failures) process.exitCode = 1;

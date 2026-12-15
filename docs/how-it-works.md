@@ -46,7 +46,8 @@ Briquettes nor the agent or sandbox runtime receives these credentials. Reposito
 bindings remain deployment configuration; GitHub repository discovery and webhook
 ingestion are not implemented.
 
-`web/` is a React/TypeScript application built by Vite. Briquettes serves its built
+`web/` is an Ember/TypeScript application using `.gts` templates, Joinery controls
+and primitives, and the Embroider/Vite build. Briquettes serves its built
 assets and known application deep links at the same origin as `/api`. Work-item
 list/detail pages use `/work-items` and `/work-items/{id}`. Vite’s
 local development proxy preserves that API boundary. The production container
@@ -57,7 +58,7 @@ scope checks. The A2A endpoint at `/api/a2a` uses generated HTTP routing and the
 pinned SDK's JSON-RPC binding. The kagent task gateway translates provider routing
 and enforces the same scope policy on sends, reads, subscriptions and task
 cancellation. Session creation/discovery stays in the provider integration.
-React, mobile, CLI and agent surfaces use messages, tasks and context IDs; no
+Ember, mobile, CLI and agent surfaces use messages, tasks and context IDs; no
 provider credentials or Temporal dependency enter a client.
 
 Configured foreman provenance scopes contexts, including those without work
@@ -66,13 +67,30 @@ operators may inspect experts but may send/cancel only foreman tasks. This scope
 check is not user authentication. Expert bindings remain frozen at work creation.
 
 Provider task history remains authoritative for executions. Standard subscriptions
-carry native status/artifact payloads with thought parts excluded. React presents
+carry native status/artifact payloads with thought parts excluded. Ember presents
 them as transcript entries, while optional bounded workspace views provide history,
 truncation notices and normalized tool labels. A disconnected subscription stops
 observation, not execution. `returnImmediately` controls whether a send waits for
 completion/input; expert coordination remains durably queued and asynchronous.
 Briquettes-owned expert task IDs still map privately to provider execution references.
-Browser state owns presentation, drafts and cached reads.
+Browser state owns presentation, drafts and cached reads. The `reads` Ember
+service owns Query Core observers with scoped cache keys, opaque history cursors,
+a ten-window cap, and background refresh. It records accepted tasks on the latest
+page for the current scope and applies live task updates across cached scopes.
+Each task subscription checks A2A identity and reads canonical state before
+reconnecting. The route coalesces refreshes and cancels its subscriptions on
+exit. The app-wide `delivery` service retains message identity and controls retry
+eligibility across navigation. Operators can check uncertain sends without
+repeating them. REST operations and wire types in `web/app/api/generated` come
+from `api/openapi.yaml`. Briquettes generates the Go contract separately. The app
+retains its native POST SSE transport and task projection. Joinery’s Message
+Scroller owns edge observation, following streamed content, jump commands and
+preserving the reading position when history is prepended. Briquettes owns grouping,
+tool activity, unread identity and task-anchor focus. Question forms use Joinery
+RadioGroup/Checkbox primitives and Formwright's POJO validation/submission
+lifecycle. Briquettes retains all-visible
+questions, single-choice/free-text mutual exclusion, correlated answer wire
+identity and uncertainty warnings; failed submits do not reset the draft.
 
 Role swim lanes visualize parallel requests across the foreman and expert
 conversations, without adding stage ordering to the work-item model. Work
