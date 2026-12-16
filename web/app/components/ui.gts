@@ -122,13 +122,14 @@ export class CopyText extends Component<CopyTextSignature> {
   copy = async () => {
     try {
       await navigator.clipboard.writeText(this.args.text);
+      if (this.isDestroying) return;
       this.copied = true;
       clearTimeout(this.timer);
       this.timer = setTimeout(() => {
         this.copied = false;
       }, 1800);
     } catch {
-      this.copied = false;
+      if (!this.isDestroying) this.copied = false;
     }
   };
   <template>

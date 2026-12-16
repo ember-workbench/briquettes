@@ -1,7 +1,7 @@
 import Component from '@glimmer/component';
 import type { TOC } from '@ember/component/template-only';
+import type Owner from '@ember/owner';
 import { service } from '@ember/service';
-import { destroy } from '@ember/destroyable';
 import { hash } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import { ChevronRight, CircleHelp } from 'lucide';
@@ -32,34 +32,30 @@ export const SandboxState: TOC<{ Args: { item: WorkItem } }> = <template>
     </p>
   {{/if}}
 </template>;
-class AgentLink extends Component<{
-  Args: {
-    role: AgentRole;
-    id?: string;
-    scope?: string;
-    count?: number;
-    selected?: string;
-  };
-}> {
+type AgentLinkArgs = {
+  role: AgentRole;
+  id?: string;
+  scope?: string;
+  count?: number;
+  selected?: string;
+};
+
+class AgentLink extends Component<{ Args: AgentLinkArgs }> {
   @service declare reads: Reads;
-  resource?: ReturnType<Reads['conversation']>;
-  resourceKey = '';
-  get query() {
-    const key = JSON.stringify([this.args.id, this.args.scope]);
-    if (!this.resource || key !== this.resourceKey) {
-      if (this.resource) destroy(this.resource);
-      this.resourceKey = key;
-      this.resource = this.reads.conversation(this, this.args.id ?? '', this.args.scope);
-    }
-    return this.resource;
+  readonly query;
+
+  constructor(owner: Owner, args: AgentLinkArgs) {
+    super(owner, args);
+    const { id, scope } = args;
+    this.query = id ? this.reads.conversation(this, id, scope) : undefined;
   }
   get latest() {
-    const tasks = loadedTasks(this.query.data?.pages);
+    const tasks = loadedTasks(this.query?.data?.pages);
     return (
       tasks.find((task) => {
         const status = TaskStatus.valueFor(task.status);
         return status?.running || status?.waiting;
-      }) ?? this.query.data?.pages[0]?.tasks.at(-1)
+      }) ?? this.query?.data?.pages[0]?.tasks.at(-1)
     );
   }
   <template>
@@ -118,11 +114,16 @@ export default class Team extends Component<{
 }> {
   get members() {
     return AgentRole.values.map((role) => {
-      if (role === AgentRole.Foreman) {
-        return { role, id: this.args.item?.foreman.session_id ?? this.args.foremanID };
-      }
-      const expert = this.args.item?.experts[role.value];
-      return { role, id: expert?.session_id || undefined, count: expert?.tasks.length };
+      const { item, foremanID } = this.args;
+      const expert = role === AgentRole.Foreman ? undefined : item?.experts[role.value];
+      const id =
+        role === AgentRole.Foreman ? (item?.foreman.session_id ?? foremanID) : expert?.session_id;
+      return {
+        role,
+        id,
+        count: expert?.tasks.length,
+        identity: JSON.stringify([role.value, item?.id, id]),
+      };
     });
   }
   get count() {
@@ -135,7 +136,7 @@ export default class Team extends Component<{
         <span class='panel-count'>{{this.count}}</span>
       </div>
       <div class='team-list'>
-        {{#each this.members key='role' as |m|}}
+        {{#each this.members key='identity' as |m|}}
           <AgentLink
             @role={{m.role}}
             @id={{m.id}}

@@ -1,8 +1,8 @@
 import Component from '@glimmer/component';
+import type Owner from '@ember/owner';
 import { asInput } from '@ember-joinery/ember/components/input';
 import { service } from '@ember/service';
-import { cached, tracked } from '@glimmer/tracking';
-import { destroy } from '@ember/destroyable';
+import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { fn, hash } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
@@ -17,7 +17,7 @@ import {
   AlertTriangle,
   Layers,
 } from 'lucide';
-import Reads, { keys } from '../services/reads';
+import type Reads from '../services/reads';
 import { api } from '../api/client';
 import { Breadcrumb, Loading, Failure, Status, Markdown, Modal, Button, Icon } from './ui';
 import { SandboxState } from './team';
@@ -28,12 +28,14 @@ const WORK_FILTERS = [WorkStatus.Open, WorkStatus.Completed, WorkStatus.Canceled
 
 export class WorkPage extends Component {
   @service declare reads: Reads;
-  resource?: ReturnType<Reads['work']>;
-  get query() {
-    return (this.resource ??= this.reads.work(this));
-  }
+  readonly query;
   @tracked filter: WorkStatus | undefined = WorkStatus.Open;
   @tracked search = '';
+
+  constructor(...args: ConstructorParameters<typeof Component>) {
+    super(...args);
+    this.query = this.reads.work(this);
+  }
   get all() {
     return this.query.data?.items ?? [];
   }
@@ -167,58 +169,52 @@ export class WorkPage extends Component {
     </div>
   </template>
 }
-class WorkDetailState {
+export class WorkDetail extends Component<{ Args: { id: string } }> {
+  @service declare reads: Reads;
+  readonly query;
+
   @tracked confirm = false;
   @tracked acknowledged = false;
   @tracked pending = false;
   @tracked error = false;
 
-  constructor(readonly query: ReturnType<Reads['item']>) {}
-}
-
-export class WorkDetail extends Component<{ Args: { id: string } }> {
-  @service declare reads: Reads;
-  private current?: WorkDetailState;
-
-  @cached
-  get state() {
-    if (this.current) destroy(this.current.query);
-    return (this.current = new WorkDetailState(this.reads.item(this, this.args.id)));
+  constructor(owner: Owner, args: { id: string }) {
+    super(owner, args);
+    this.query = this.reads.item(this, args.id);
   }
-  get query() {
-    return this.state.query;
-  }
+
   get item() {
     return this.query.data;
   }
   get requested() {
-    return this.state.acknowledged || !!this.item?.cancellation_requested;
+    return this.acknowledged || !!this.item?.cancellation_requested;
   }
   get isOpen() {
     return this.item?.status === WorkStatus.Open.value;
   }
   open = () => {
-    this.state.confirm = true;
+    this.confirm = true;
   };
   change = (open: boolean) => {
-    if (!this.state.pending) this.state.confirm = open;
+    if (!this.pending) this.confirm = open;
   };
   keep = () => this.change(false);
   cancel = async () => {
-    const { state, item } = this;
-    if (state.pending || !item) return;
-    state.pending = true;
-    state.error = false;
+    const item = this.item;
+    if (this.pending || !item) return;
+    this.pending = true;
+    this.error = false;
     try {
       await api.cancel(item.id);
-      state.acknowledged = true;
-      state.confirm = false;
-      void this.reads.client.invalidateQueries({ queryKey: keys.item(item.id) });
-      void this.reads.client.invalidateQueries({ queryKey: keys.work });
+      void this.reads.refreshWorkItem(item.id);
+      if (!this.isDestroying) {
+        this.acknowledged = true;
+        this.confirm = false;
+      }
     } catch {
-      state.error = true;
+      if (!this.isDestroying) this.error = true;
     } finally {
-      state.pending = false;
+      if (!this.isDestroying) this.pending = false;
     }
   };
   <template>
@@ -309,7 +305,7 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
         {{/if}}
         <SwimLanes @item={{this.item}} />
         <Modal
-          @open={{this.state.confirm}}
+          @open={{this.confirm}}
           @change={{this.change}}
           @title='Cancel this work?'
           @description='Briquettes will stop queued work and request cancellation of active agent messages in every connected conversation. History remains available.'
@@ -320,24 +316,16 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
           </div>
           <p class='cancel-note'>Cancellation is best effort if an agent is unavailable. Briquettes’s
             canceled status does not guarantee that an unreachable agent has stopped.</p>
-          {{#if this.state.error}}
+          {{#if this.error}}
             <p class='error-text' role='alert'>Could not confirm the cancellation request. Check the
               work item’s state before trying again.</p>
           {{/if}}
           <div class='dialog-actions'>
-            <Button
-              class='button secondary'
-              disabled={{this.state.pending}}
-              {{on 'click' this.keep}}
-            >
+            <Button class='button secondary' disabled={{this.pending}} {{on 'click' this.keep}}>
               Keep working
             </Button>
-            <Button
-              class='button danger'
-              disabled={{this.state.pending}}
-              {{on 'click' this.cancel}}
-            >
-              {{if this.state.pending 'Requesting…' 'Cancel this work'}}
+            <Button class='button danger' disabled={{this.pending}} {{on 'click' this.cancel}}>
+              {{if this.pending 'Requesting…' 'Cancel this work'}}
             </Button>
           </div>
         </Modal>

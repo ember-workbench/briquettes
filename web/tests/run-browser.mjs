@@ -120,6 +120,37 @@ try {
     await page.reload();
     await page.getByRole('heading', { name: 'Conversations.', exact: true }).waitFor();
   });
+  await test('leaving a deep-linked turn keeps the conversation and clears its focused read', async (page) => {
+    const history = detail('owner-1');
+    const archived = {
+      ...history.tasks[0],
+      id: 'archived-turn',
+      entries: [{ id: 'archived-text', role: 'agent', kind: 'message', text: 'Archived reply' }],
+    };
+    await installFixture(page, {
+      conversation: { ...history, tasks: [...history.tasks, archived] },
+      conversationPage: () => history,
+    });
+    await page.goto(origin + '/conversations/owner-1/turns/archived-turn');
+    const focused = page.locator('#task-archived-turn:focus');
+    await focused.waitFor();
+    const composer = page.getByRole('textbox', { name: 'Message the foreman' });
+    await composer.fill('Draft for this conversation');
+    const mountedComposer = await composer.elementHandle();
+
+    await page
+      .getByRole('navigation', { name: 'Recent conversations' })
+      .getByRole('link', { name: 'Worker recovery', exact: true })
+      .click();
+    await page.locator('#task-archived-turn').waitFor({ state: 'detached' });
+    assert.equal(new URL(page.url()).pathname, '/conversations/owner-1');
+    assert(await composer.evaluate((node, previous) => node === previous, mountedComposer));
+
+    await page.goBack();
+    await focused.waitFor();
+    assert.equal(await composer.inputValue(), 'Draft for this conversation');
+    await mountedComposer.dispose();
+  });
   await test('scoped lane links and read-only expert transcript', async (page) => {
     const fixture = await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
@@ -271,6 +302,8 @@ try {
     const fixture = await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
     const trigger = page.getByRole('button', { name: 'Cancel work', exact: true });
+    await trigger.waitFor();
+    assert.equal(await page.title(), 'Work items · Briquettes');
     await trigger.click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();

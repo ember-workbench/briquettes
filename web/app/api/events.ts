@@ -1,5 +1,6 @@
 import { tracked } from '@glimmer/tracking';
 import { registerDestructor, associateDestroyableChild } from '@ember/destroyable';
+import { join } from '@ember/runloop';
 import { agentEvents } from './agent';
 import { agentTaskStatus, applyTaskEvent, taskView, type Task, type TaskEvent } from './tasks';
 import type Reads from '../services/reads';
@@ -33,10 +34,13 @@ function subscribeToTask(
       )) {
         if (signal.aborted) break;
         snapshot = applyTaskEvent(snapshot, event, identity);
-        if (snapshot) reads.applyLiveTask(taskView(snapshot));
-        publish(ConnectionState.Live);
-        attempt = 0;
-        refresh();
+        const task = snapshot;
+        join(() => {
+          if (task) reads.applyLiveTask(taskView(task));
+          publish(ConnectionState.Live);
+          attempt = 0;
+          refresh();
+        });
       }
     } catch {
       // A broken stream requires a canonical read before reconnecting.
@@ -46,15 +50,15 @@ function subscribeToTask(
 
   async function connect() {
     if (signal.aborted) return;
-    publish(ConnectionState.Connecting);
+    join(publish, ConnectionState.Connecting);
     const snapshot = await receive();
     if (signal.aborted) return;
 
-    publish(ConnectionState.Recovering);
+    join(publish, ConnectionState.Recovering);
     await reads.reconcileTaskUpdates(identity.contextId);
     if (signal.aborted) return;
     if (snapshot && !TaskStatus.valueFor(agentTaskStatus(snapshot.status.state))?.running) {
-      publish(ConnectionState.Synced);
+      join(publish, ConnectionState.Synced);
       return;
     }
 

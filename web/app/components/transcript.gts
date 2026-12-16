@@ -4,8 +4,7 @@ import { on } from '@ember/modifier';
 import { fn } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import { modifier } from 'ember-modifier';
-import { schedule } from '@ember/runloop';
-import { isDestroying } from '@ember/destroyable';
+import { cancel, schedule } from '@ember/runloop';
 import {
   MessageScrollerProvider,
   type MessageScrollerState,
@@ -80,23 +79,24 @@ export default class Transcript extends Component<{
         boolean,
       ],
     ) => {
-      const changed = this.lastFingerprint !== undefined && fingerprint !== this.lastFingerprint;
-      this.lastFingerprint = fingerprint;
-      schedule('afterRender', () => {
-        if (isDestroying(this)) return;
+      const pending = schedule('afterRender', () => {
+        if (this.isDestroying) return;
+        const changed = this.lastFingerprint !== undefined && fingerprint !== this.lastFingerprint;
+        this.lastFingerprint = fingerprint;
         if (!focus) this.focused = '';
         const target = focus
           ? element.querySelector<HTMLElement>('#task-' + CSS.escape(focus))
           : null;
-        if (target && focus !== this.focused) {
+        if (target && focus && focus !== this.focused) {
           scroller.userScrollIntent();
-          scroller.scrollToMessage(focus!, { align: 'center', behavior: 'instant' });
+          scroller.scrollToMessage(focus, { align: 'center', behavior: 'instant' });
           target.focus({ preventScroll: true });
-          this.focused = focus!;
+          this.focused = focus;
         }
         if (!canScrollToEnd) this.unread = false;
         else if (changed) this.unread = true;
       });
+      return () => cancel(pending);
     },
   );
   @cached get turns() {

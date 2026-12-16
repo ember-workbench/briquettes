@@ -1,28 +1,21 @@
 import Component from '@glimmer/component';
 import { asInput } from '@ember-joinery/ember/components/input';
 import { service } from '@ember/service';
-import { hash } from '@ember/helper';
+import { array, hash } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import RouterService from '@ember/routing/router-service';
-import { cached, tracked } from '@glimmer/tracking';
+import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
-import { modifier } from 'ember-modifier';
-import { schedule } from '@ember/runloop';
-import {
-  associateDestroyableChild,
-  destroy,
-  registerDestructor,
-  isDestroying,
-} from '@ember/destroyable';
+import { isDestroying } from '@ember/destroyable';
 import { MessageSquare, Plus, Search, ChevronRight, Users } from 'lucide';
-import Reads, { loadedTasks } from '../services/reads';
+import type ConversationSession from '../conversation-session';
+import type Reads from '../services/reads';
 import DraftTransfer from '../services/draft-transfer';
 import DeliveryService, {
   NEW_CONVERSATION,
   withDeliveries,
   type Delivery,
 } from '../services/delivery';
-import { TaskObservation } from '../api/events';
 import { api, type ConversationDetail } from '../api/client';
 import type { components } from '../api/schema';
 import { Breadcrumb, Icon, Loading, Failure, Modal, time as formatTime, eq } from './ui';
@@ -36,15 +29,15 @@ import { findUserEntry } from '../transcript-entry';
 
 export class ConversationIndex extends Component {
   @service declare reads: Reads;
-  history?: ReturnType<Reads['conversations']>;
-  workResource?: ReturnType<Reads['work']>;
-  get query() {
-    return (this.history ??= this.reads.conversations(this));
-  }
-  get work() {
-    return (this.workResource ??= this.reads.work(this));
-  }
+  readonly query;
+  readonly work;
   @tracked search = '';
+
+  constructor(...args: ConstructorParameters<typeof Component>) {
+    super(...args);
+    this.query = this.reads.conversations(this);
+    this.work = this.reads.work(this);
+  }
   change = (event: Event) => {
     this.search = (event.target as HTMLInputElement).value;
   };
@@ -156,13 +149,6 @@ export class NewConversation extends Component {
   @tracked recovery?: Delivery;
   editingMessageID?: string;
   draft = '';
-  active = true;
-  constructor(...args: ConstructorParameters<typeof Component>) {
-    super(...args);
-    registerDestructor(this, () => {
-      this.active = false;
-    });
-  }
   get local() {
     return this.delivery.deliveries.filter((d) => d.contextID === NEW_CONVERSATION);
   }
@@ -177,7 +163,7 @@ export class NewConversation extends Component {
   created = (id: string) => {
     const text = transferDraft(NEW_CONVERSATION, id, this.draft);
     this.draftTransfer.carried = { conversationID: id, text };
-    if (this.active) void this.router.replaceWith('conversation', id);
+    if (!this.isDestroying) void this.router.replaceWith('conversation', id);
   };
   draftChanged = (text: string) => {
     this.draft = text;
@@ -240,43 +226,15 @@ export class NewConversation extends Component {
     </div>
   </template>
 }
-class ConversationSession {
-  readonly query;
-  itemResource?: ReturnType<Reads['item']>;
-  itemKey = '';
-  selectedResource?: ReturnType<Reads['task']>;
-  selectedKey = '';
-  @tracked contextOpen = false;
-  @tracked recovery?: Delivery;
-  editingMessageID?: string;
-  @tracked observation?: TaskObservation;
-  observationKey = '';
-
-  constructor(
-    reads: Reads,
-    readonly id: string,
-    readonly scope: string,
-  ) {
-    this.query = reads.conversation(this, id, scope);
-  }
-}
-
 export class ConversationPage extends Component<{
-  Args: { id: string; scope: string; selectedTask?: string };
+  Args: { session: ConversationSession };
 }> {
   @service declare reads: Reads;
   @service declare delivery: DeliveryService;
   @service declare router: RouterService;
   @service declare draftTransfer: DraftTransfer;
-  private currentSession?: ConversationSession;
-
-  // Keep the view mounted while its scoped reads, observations, and draft actions change owners.
-  @cached
   get session() {
-    if (this.currentSession) destroy(this.currentSession);
-    const session = new ConversationSession(this.reads, this.args.id, this.args.scope);
-    associateDestroyableChild(this, session);
-    return (this.currentSession = session);
+    return this.args.session;
   }
   get query() {
     return this.session.query;
@@ -284,38 +242,18 @@ export class ConversationPage extends Component<{
   get detail(): ConversationDetail | undefined {
     return (
       this.query.data?.pages[0] ??
-      (this.local.length
+      (this.session.local.length
         ? {
-            id: this.args.id,
-            name: this.local[0]!.creation?.name ?? 'New conversation',
+            id: this.session.id,
+            name: this.session.local[0]!.creation?.name ?? 'New conversation',
             role: AgentRole.Foreman.value,
             tasks: [],
           }
         : undefined)
     );
   }
-  get selected() {
-    const session = this.session;
-    const key = this.args.selectedTask ?? '';
-    if (key !== session.selectedKey || !session.selectedResource) {
-      if (session.selectedResource) destroy(session.selectedResource);
-      session.selectedKey = key;
-      session.selectedResource = this.reads.task(session, session.id, key, session.scope);
-    }
-    return session.selectedResource;
-  }
-  get itemQuery() {
-    const session = this.session;
-    const id = this.detail?.work_item_id ?? '';
-    if (!session.itemResource || id !== session.itemKey) {
-      if (session.itemResource) destroy(session.itemResource);
-      session.itemKey = id;
-      session.itemResource = this.reads.item(session, id);
-    }
-    return session.itemResource;
-  }
   get item() {
-    return this.itemQuery.data;
+    return this.session.item?.data;
   }
   get role() {
     return this.detail?.role ?? AgentRole.Foreman.value;
@@ -331,62 +269,23 @@ export class ConversationPage extends Component<{
       ? this.detail?.name || 'Untitled conversation'
       : `${this.roleName} conversation`;
   }
-  get canonicalTasks() {
-    const tasks = loadedTasks(this.query.data?.pages);
-    if (this.selected.data) {
-      const index = tasks.findIndex((t) => t.id === this.selected.data?.id);
-      if (index >= 0) tasks[index] = this.selected.data;
-      else tasks.push(this.selected.data);
-    }
-    return tasks;
-  }
-  get local() {
-    return this.delivery.deliveries.filter((d) => d.contextID === this.args.id);
-  }
-  get tasks() {
-    return withDeliveries(this.canonicalTasks, this.local);
-  }
   get waiting() {
-    return [...this.tasks].reverse().find((t) => TaskStatus.valueFor(t.status)?.waiting);
+    return this.session.tasks.findLast((t) => TaskStatus.valueFor(t.status)?.waiting);
   }
   get busy() {
     return (
       !this.query.data ||
       this.delivery.inFlight ||
       !!this.detail?.active_incomplete ||
-      this.tasks.some((t) => TaskStatus.valueFor(t.status)?.running)
+      this.session.tasks.some((t) => TaskStatus.valueFor(t.status)?.running)
     );
   }
   get blocked() {
     return this.busy || !!this.waiting?.question || !!this.waiting?.input_unsupported;
   }
-  observe = modifier((_element: Element, [session, fingerprint]: [ConversationSession, string]) => {
-    // Read the argument before scheduling: modifier arguments are lazily tracked.
-    void fingerprint;
-    schedule('afterRender', () => {
-      if (isDestroying(session)) return;
-      this.delivery.observe(session.id, this.canonicalTasks);
-      const taskIds = this.tasks
-        .filter((t) => TaskStatus.valueFor(t.status)?.running)
-        .map((t) => t.id)
-        .sort();
-      const key = JSON.stringify(taskIds);
-      if (key !== session.observationKey || !session.observation) {
-        if (session.observation) destroy(session.observation);
-        session.observationKey = key;
-        session.observation = new TaskObservation(session, this.reads, session.id, taskIds);
-      }
-    });
-  });
-  get observationFingerprint() {
-    return JSON.stringify([this.canonicalTasks, this.local]);
-  }
-  get connection() {
-    return this.session.observation?.state ?? ConnectionState.Synced;
-  }
   get subtitle() {
     return (
-      this.connection.subtitle ??
+      this.session.connection.subtitle ??
       (this.busy
         ? 'Connecting to agent updates'
         : this.isForeman
@@ -397,13 +296,16 @@ export class ConversationPage extends Component<{
   get recoverable() {
     const { id, recovery } = this.session;
     const delivery = this.delivery.retryable(id, recovery?.messageID);
-    if (!delivery || this.canonicalTasks.some((t) => findUserEntry(t.entries, delivery.messageID)))
+    if (
+      !delivery ||
+      this.session.canonicalTasks.some((t) => findUserEntry(t.entries, delivery.messageID))
+    )
       return undefined;
     return recovery;
   }
   get initialDraft() {
     const carried = this.draftTransfer.carried;
-    return carried?.conversationID === this.args.id ? carried.text : '';
+    return carried?.conversationID === this.session.id ? carried.text : '';
   }
   openContext = () => {
     this.session.contextOpen = true;
@@ -457,12 +359,12 @@ export class ConversationPage extends Component<{
   };
   <template>
     {{#if this.query.isPending}}
-      {{#unless this.local.length}}
+      {{#unless this.session.local.length}}
         <Loading @label='Loading conversation' />
       {{/unless}}
     {{/if}}
     {{#if this.detail}}
-      <div class='conversation-workspace' {{this.observe this.session this.observationFingerprint}}>
+      <div class='conversation-workspace'>
         <section class='conversation-main' aria-label='Conversation workspace'>
           <header class='workspace-header'>
             <Breadcrumb @section='Conversations' @route='conversations' @title={{this.roleName}} />
@@ -478,7 +380,8 @@ export class ConversationPage extends Component<{
             </div>
             <div class='workspace-subtitle'>
               <span
-                class='live-indicator {{if (eq this.connection ConnectionState.Live) "live"}}'
+                class='live-indicator
+                  {{if (eq this.session.connection ConnectionState.Live) "live"}}'
               ></span>
               <span>{{this.subtitle}}</span>
               {{#if this.detail.work_item_id}}
@@ -504,13 +407,13 @@ export class ConversationPage extends Component<{
               {{on 'click' this.query.fetchNextPage}}
             >Load more turns</button>
           {{/if}}
-          {{#each (one this.session) key='@identity' as |session|}}
-            {{#if this.tasks.length}}
+          {{#each (array this.session) as |session|}}
+            {{#if session.tasks.length}}
               <Transcript
-                @tasks={{this.tasks}}
+                @tasks={{session.tasks}}
                 @role={{this.role}}
-                @focusTask={{@selectedTask}}
-                @deliveries={{this.local}}
+                @focusTask={{session.selectedTask}}
+                @deliveries={{session.local}}
                 @edit={{this.edit}}
                 @retry={{this.retry}}
                 @check={{this.query.refetch}}
@@ -541,7 +444,7 @@ export class ConversationPage extends Component<{
                   }}</div>
               {{/if}}
               {{#if this.waiting.question}}
-                {{#each (one this.waiting.question) key='id' as |request|}}
+                {{#each (array this.waiting.question) key='id' as |request|}}
                   <QuestionForm
                     @request={{request}}
                     @answer={{this.answer}}
@@ -554,7 +457,7 @@ export class ConversationPage extends Component<{
               {{else}}
                 <Composer
                   @contextId={{session.id}}
-                  @focus={{if @selectedTask false true}}
+                  @focus={{if session.selectedTask false true}}
                   @send={{this.send}}
                   @disabled={{this.busy}}
                   @initialDraft={{this.initialDraft}}
@@ -581,10 +484,14 @@ export class ConversationPage extends Component<{
           {{/each}}
         </section>
         <aside class='context-panel' aria-label='Connected team and work'>
-          {{#if this.itemQuery.isError}}
-            <Failure @message='Work context unavailable' @retry={{this.itemQuery.refetch}} />
+          {{#if this.session.item.isError}}
+            <Failure @message='Work context unavailable' @retry={{this.session.item.refetch}} />
           {{else}}
-            <Team @item={{this.item}} @foremanID={{if this.isForeman @id}} @selected={{@id}} />
+            <Team
+              @item={{this.item}}
+              @foremanID={{if this.isForeman this.session.id}}
+              @selected={{this.session.id}}
+            />
           {{/if}}
         </aside>
         <Modal
@@ -593,7 +500,11 @@ export class ConversationPage extends Component<{
           @title='Connected team'
           @description='Inspect related conversations and the work they belong to.'
         >
-          <Team @item={{this.item}} @foremanID={{if this.isForeman @id}} @selected={{@id}} />
+          <Team
+            @item={{this.item}}
+            @foremanID={{if this.isForeman this.session.id}}
+            @selected={{this.session.id}}
+          />
         </Modal>
       </div>
     {{else if this.query.isError}}
@@ -601,4 +512,3 @@ export class ConversationPage extends Component<{
     {{/if}}
   </template>
 }
-const one = <T,>(value: T) => [value];

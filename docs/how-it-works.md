@@ -73,18 +73,21 @@ truncation notices and normalized tool labels. A disconnected subscription stops
 observation, not execution. `returnImmediately` controls whether a send waits for
 completion/input; expert coordination remains durably queued and asynchronous.
 Briquettes-owned expert task IDs still map privately to provider execution references.
-The Ember router renders each page through the workspace outlet. A conversation
-switch keeps the view and changes the session that owns its reads, task
-subscriptions, and transcript state. The work-item scope is a query parameter
-on the conversation route.
+The Ember router renders each page through the workspace outlet. The parent
+conversation route owns the session for its context ID and work-item query
+parameter. Switching conversations keeps the surrounding view mounted and
+replaces the session and its transcript state. The active child route determines
+which task the session reads and focuses. Closing the turn releases that read.
 
 Browser state owns presentation, drafts and cached reads. The `reads` Ember
 service owns Query Core observers with scoped cache keys, opaque history cursors,
 a ten-window cap, and background refresh. It records accepted tasks on the latest
 page for the current scope and applies live task updates across cached scopes.
-Each task subscription checks A2A identity and reads canonical state before
-reconnecting. The route coalesces refreshes and cancels its subscriptions on
-exit. The app-wide `delivery` service retains message identity and controls retry
+The session reconciles deliveries and updates active subscriptions when its
+reads change. Each task subscription checks A2A identity, coalesces refreshes
+with other subscriptions in the same session, and reads canonical state before
+reconnecting. The session cancels subscriptions on route exit or scope change.
+The app-wide `delivery` service retains message identity and controls retry
 eligibility across navigation. Operators can check uncertain sends without
 repeating them. REST operations and wire types in `web/app/api/generated` come
 from `api/openapi.yaml`. Briquettes generates the Go contract separately. The app

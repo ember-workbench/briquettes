@@ -1,5 +1,6 @@
 import { tracked } from '@glimmer/tracking';
-import { registerDestructor, associateDestroyableChild } from '@ember/destroyable';
+import { registerDestructor, associateDestroyableChild, isDestroying } from '@ember/destroyable';
+import { cancel, scheduleOnce } from '@ember/runloop';
 import Service from '@ember/service';
 import {
   QueryClient,
@@ -19,7 +20,7 @@ import {
 const REFRESH_INTERVAL = 8000;
 const CONVERSATION_REFRESH_INTERVAL = 15000;
 const MAX_HISTORY_PAGES = 10;
-export const keys = {
+const keys = {
   conversations: ['conversations'] as const,
   work: ['work'] as const,
   conversation: (id: string, workItemID = '') =>
@@ -30,25 +31,49 @@ export const keys = {
 const retryRead = (count: number, error: Error) =>
   count < 1 && (!(error instanceof ApiError) || error.status >= 500);
 
+function observeQuery<Result>(
+  owner: object,
+  observer: { subscribe(listener: () => void): () => void; getCurrentResult(): Result },
+  update: (result: Result) => void,
+) {
+  const sync = () => {
+    if (!isDestroying(owner)) update(observer.getCurrentResult());
+  };
+  let pending: ReturnType<typeof scheduleOnce> | undefined;
+  const unsubscribe = observer.subscribe(() => {
+    // Subscribing another component can start a shared fetch during rendering.
+    pending = scheduleOnce('actions', sync);
+  });
+  registerDestructor(owner, () => {
+    unsubscribe();
+    cancel(pending);
+  });
+  sync();
+}
+
 class Read<T> {
   @tracked data?: T;
   @tracked isPending = true;
   @tracked isError = false;
   readonly observer: QueryObserver<T>;
-  constructor(owner: object, service: Reads, options: QueryObserverOptions<T>) {
-    this.observer = new QueryObserver(service.client, { retry: retryRead, ...options });
+  constructor(
+    owner: object,
+    client: QueryClient,
+    options: QueryObserverOptions<T>,
+    dataChanged?: () => void,
+  ) {
+    this.observer = new QueryObserver(client, { retry: retryRead, ...options });
+    let data: T | undefined;
     const update = (result: ReturnType<typeof this.observer.getCurrentResult>) => {
-      this.data = result.data;
       this.isPending = result.isPending;
       this.isError = result.isError;
+      if (data !== result.data) {
+        this.data = data = result.data;
+        dataChanged?.();
+      }
     };
-    const unsubscribe = this.observer.subscribe(update);
-    update(this.observer.getCurrentResult());
     associateDestroyableChild(owner, this);
-    registerDestructor(this, () => {
-      unsubscribe();
-      this.observer.destroy();
-    });
+    observeQuery(this, this.observer, update);
   }
   refetch = () => this.observer.refetch();
 }
@@ -63,18 +88,18 @@ class History<T extends { next_page_token?: string; refresh_page_token?: string 
   readonly observer: InfiniteQueryObserver<T, Error, InfiniteData<T>, readonly unknown[], string>;
   constructor(
     owner: object,
-    service: Reads,
+    client: QueryClient,
     queryKey: readonly unknown[],
     load: (token: string, signal: AbortSignal) => Promise<T>,
     interval = REFRESH_INTERVAL,
-    enabled = true,
+    dataChanged?: () => void,
   ) {
-    this.observer = new InfiniteQueryObserver(service.client, {
+    this.observer = new InfiniteQueryObserver(client, {
       queryKey,
       queryFn: ({ pageParam, signal }) =>
         load(
           pageParam ||
-            service.client.getQueryData<InfiniteData<T>>(queryKey)?.pages[0]?.refresh_page_token ||
+            client.getQueryData<InfiniteData<T>>(queryKey)?.pages[0]?.refresh_page_token ||
             '',
           signal,
         ),
@@ -83,30 +108,28 @@ class History<T extends { next_page_token?: string; refresh_page_token?: string 
         pages.length < MAX_HISTORY_PAGES ? last.next_page_token || undefined : undefined,
       refetchInterval: interval,
       retry: retryRead,
-      enabled,
     });
+    let data: InfiniteData<T> | undefined;
     const update = (result: ReturnType<typeof this.observer.getCurrentResult>) => {
-      this.data = result.data;
       this.isPending = result.isPending;
       this.isError = result.isError;
       this.isFetching = result.isFetching;
       this.isSuccess = result.isSuccess;
       this.hasNextPage = result.hasNextPage;
       this.isFetchingNextPage = result.isFetchingNextPage;
+      if (data !== result.data) {
+        this.data = data = result.data;
+        dataChanged?.();
+      }
     };
-    const unsubscribe = this.observer.subscribe(update);
-    update(this.observer.getCurrentResult());
     associateDestroyableChild(owner, this);
-    registerDestructor(this, () => {
-      unsubscribe();
-      this.observer.destroy();
-    });
+    observeQuery(this, this.observer, update);
   }
   refetch = () => this.observer.refetch();
   fetchNextPage = () => this.observer.fetchNextPage();
 }
 export default class Reads extends Service {
-  client = new QueryClient({
+  private readonly client = new QueryClient({
     defaultOptions: {
       queries: { staleTime: 1500, refetchOnWindowFocus: true },
       mutations: { retry: false },
@@ -115,44 +138,55 @@ export default class Reads extends Service {
   conversations(owner: object) {
     return new History<ConversationCollection>(
       owner,
-      this,
+      this.client,
       keys.conversations,
       api.conversations,
       CONVERSATION_REFRESH_INTERVAL,
     );
   }
-  conversation(owner: object, id: string, scope = '') {
+  conversation(owner: object, id: string, scope = '', dataChanged?: () => void) {
     return new History<ConversationDetail>(
       owner,
-      this,
+      this.client,
       keys.conversation(id, scope),
       (token, signal) => api.conversation(id, token, signal, scope),
       REFRESH_INTERVAL,
-      !!id,
+      dataChanged,
     );
   }
   work(owner: object) {
-    return new Read(owner, this, {
+    return new Read(owner, this.client, {
       queryKey: keys.work,
       queryFn: ({ signal }) => api.work(signal),
       refetchInterval: REFRESH_INTERVAL,
     });
   }
   item(owner: object, id: string) {
-    return new Read(owner, this, {
+    return new Read(owner, this.client, {
       queryKey: keys.item(id),
       queryFn: ({ signal }) => api.item(id, signal),
       enabled: !!id,
       refetchInterval: REFRESH_INTERVAL,
     });
   }
-  task(owner: object, id: string, task: string, scope = '') {
-    return new Read(owner, this, {
-      queryKey: [...keys.tasks(id), task, scope],
-      queryFn: ({ signal }) => api.taskView(id, task, signal, scope),
-      enabled: !!id && !!task,
-      refetchInterval: REFRESH_INTERVAL,
-    });
+  task(owner: object, id: string, task: string, scope: string, dataChanged: () => void) {
+    return new Read(
+      owner,
+      this.client,
+      {
+        queryKey: [...keys.tasks(id), task, scope],
+        queryFn: ({ signal }) => api.taskView(id, task, signal, scope),
+        refetchInterval: REFRESH_INTERVAL,
+      },
+      dataChanged,
+    );
+  }
+
+  async refreshWorkItem(id: string) {
+    await Promise.all([
+      this.client.invalidateQueries({ queryKey: keys.item(id) }),
+      this.client.invalidateQueries({ queryKey: keys.work }),
+    ]);
   }
 
   recordTaskAcceptance(task: TaskView, scope: string, { cacheDetail = false } = {}) {

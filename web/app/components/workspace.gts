@@ -1,26 +1,29 @@
 import Component from '@glimmer/component';
+import type Owner from '@ember/owner';
 import { WorkStatus } from '../status';
 import { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { hash } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
-import RouterService from '@ember/routing/router-service';
-import { modifier } from 'ember-modifier';
+import type RouterService from '@ember/routing/router-service';
+import { registerDestructor } from '@ember/destroyable';
 import { Menu, MessageSquare, Layers, Plus } from 'lucide';
-import Reads from '../services/reads';
+import type Reads from '../services/reads';
 import { Brand, Modal, Icon, eq } from './ui';
 
-class NavigationContent extends Component<{ Args: { onNavigate?: () => void } }> {
+type NavigationArgs = { onNavigate?: () => void };
+
+class NavigationContent extends Component<{ Args: NavigationArgs }> {
   @service declare reads: Reads;
   @service declare router: RouterService;
-  history?: ReturnType<Reads['conversations']>;
-  workResource?: ReturnType<Reads['work']>;
-  get conversations() {
-    return (this.history ??= this.reads.conversations(this));
-  }
-  get work() {
-    return (this.workResource ??= this.reads.work(this));
+  readonly conversations;
+  readonly work;
+
+  constructor(owner: Owner, args: NavigationArgs) {
+    super(owner, args);
+    this.conversations = this.reads.conversations(this);
+    this.work = this.reads.work(this);
   }
   get recent() {
     return this.conversations.data?.pages.flatMap((p) => p.items).slice(0, 7) ?? [];
@@ -43,8 +46,8 @@ class NavigationContent extends Component<{ Args: { onNavigate?: () => void } }>
     return this.work.data?.items.filter((i) => i.status === WorkStatus.Open.value).length;
   }
   get conversationActive() {
-    return ['conversations', 'new-conversation', 'conversation'].some((route) =>
-      this.router.isActive(route),
+    return !!this.router.currentRoute?.find((route) =>
+      ['conversations', 'new-conversation', 'conversation'].includes(route.name),
     );
   }
   get workActive() {
@@ -123,20 +126,27 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   change = (open: boolean) => {
     this.menu = open;
   };
-  navigated = modifier((_element: Element, [_url, route]: [string | null, string | null]) => {
+  private navigated = () => {
     this.menu = false;
+    const route = this.router.currentRouteName;
     document.title =
       (route === 'work-items' || route === 'work-item'
         ? 'Work items'
         : route === 'new-conversation'
           ? 'New conversation'
           : 'Conversations') + ' · Briquettes';
-  });
+  };
+  constructor(...args: ConstructorParameters<typeof Component>) {
+    super(...args);
+    this.router.on('routeDidChange', this.navigated);
+    registerDestructor(this, () => this.router.off('routeDidChange', this.navigated));
+    this.navigated();
+  }
   close = () => {
     this.menu = false;
   };
   <template>
-    <div class='app-shell' {{this.navigated this.router.currentURL this.router.currentRouteName}}>
+    <div class='app-shell'>
       <a href='#main-content' class='skip-link'>Skip to content</a>
       <aside class='sidebar'>
         <NavigationContent />

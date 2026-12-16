@@ -2,8 +2,7 @@ import Component from '@glimmer/component';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { modifier } from 'ember-modifier';
-import { schedule } from '@ember/runloop';
-import { isDestroying } from '@ember/destroyable';
+import { cancel, schedule } from '@ember/runloop';
 import { Icon, Button } from './ui';
 import { CornerDownLeft, LoaderCircle, Send } from 'lucide';
 const DRAFT_PREFIX = 'briquettes:draft:';
@@ -41,20 +40,19 @@ export default class Composer extends Component<{
   @tracked text = readDraft(this.args.contextId) || this.args.initialDraft || '';
   @tracked sending = false;
   @tracked notice = '';
-  input?: HTMLTextAreaElement;
+  private shouldFocus = false;
   // Each Edit click supplies a fresh recovery attempt, even for the same message.
   lastRecovery?: { messageID: string; text: string };
   setup = modifier(
     (
       element: HTMLTextAreaElement,
-      [recovery]: [{ messageID: string; text: string } | undefined],
+      [focus, recovery]: [boolean | undefined, { messageID: string; text: string } | undefined],
     ) => {
-      schedule('afterRender', () => {
-        if (isDestroying(this)) return;
-        if (!this.input) {
-          this.input = element;
-          if (this.args.focus !== false) element.focus({ preventScroll: true });
-        }
+      const pending = schedule('afterRender', () => {
+        if (this.isDestroying) return;
+        const shouldFocus = focus !== false;
+        if (shouldFocus && !this.shouldFocus) element.focus({ preventScroll: true });
+        this.shouldFocus = shouldFocus;
         if (recovery && recovery !== this.lastRecovery) {
           this.lastRecovery = recovery;
           if (this.text)
@@ -68,6 +66,7 @@ export default class Composer extends Component<{
           element.focus({ preventScroll: true });
         }
       });
+      return () => cancel(pending);
     },
   );
   update = (text: string) => {
@@ -90,7 +89,7 @@ export default class Composer extends Component<{
     try {
       await this.args.send(submitted);
     } finally {
-      this.sending = false;
+      if (!this.isDestroying) this.sending = false;
     }
   };
   keydown = (event: KeyboardEvent) => {
@@ -114,7 +113,7 @@ export default class Composer extends Component<{
           value={{this.text}}
           placeholder='Talk to your foreman…'
           rows='3'
-          {{this.setup @recovery}}
+          {{this.setup @focus @recovery}}
           {{on 'input' this.change}}
           {{on 'keydown' this.keydown}}
         ></textarea>

@@ -1,6 +1,6 @@
 import Component from '@glimmer/component';
+import type Owner from '@ember/owner';
 import { service } from '@ember/service';
-import { destroy } from '@ember/destroyable';
 import { on } from '@ember/modifier';
 import { array, hash } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
@@ -11,28 +11,24 @@ import type { WorkItem } from '../api/client';
 import { AgentRole } from '../agent-role';
 import { taskStatus } from '../status';
 import { TranscriptKind, TranscriptRole } from '../transcript-entry';
-class Lane extends Component<{
-  Args: {
-    role: AgentRole;
-    id?: string;
-    scope: string;
-    requests: WorkItem['experts'][string]['tasks'];
-  };
-}> {
+type LaneArgs = {
+  role: AgentRole;
+  id?: string;
+  scope: string;
+  requests: WorkItem['experts'][string]['tasks'];
+};
+
+class Lane extends Component<{ Args: LaneArgs }> {
   @service declare reads: Reads;
-  resource?: ReturnType<Reads['conversation']>;
-  resourceKey = '';
-  get query() {
-    const key = JSON.stringify([this.args.id, this.args.scope]);
-    if (!this.resource || key !== this.resourceKey) {
-      if (this.resource) destroy(this.resource);
-      this.resourceKey = key;
-      this.resource = this.reads.conversation(this, this.args.id ?? '', this.args.scope);
-    }
-    return this.resource;
+  readonly query;
+
+  constructor(owner: Owner, args: LaneArgs) {
+    super(owner, args);
+    const { id, scope } = args;
+    this.query = id ? this.reads.conversation(this, id, scope) : undefined;
   }
   get tasks() {
-    return loadedTasks(this.query.data?.pages);
+    return loadedTasks(this.query?.data?.pages);
   }
   get summary() {
     const count = this.tasks.length;
@@ -48,7 +44,7 @@ class Lane extends Component<{
   }
   get recorded() {
     return (
-      this.args.requests.length && (!this.args.id || (this.query.isSuccess && !this.tasks.length))
+      this.args.requests.length && (!this.query || (this.query.isSuccess && !this.tasks.length))
     );
   }
   get cards() {
@@ -83,7 +79,7 @@ class Lane extends Component<{
               <p>{{if @id 'No agent message visible yet' 'No conversation recorded yet'}}</p>
             </div>
           {{/each}}
-        {{else if @id}}
+        {{else if this.query}}
           {{#if this.query.isError}}
             <div class='lane-empty'>
               <span>Status unavailable</span>
@@ -145,11 +141,15 @@ class Lane extends Component<{
 export default class SwimLanes extends Component<{ Args: { item: WorkItem } }> {
   get lanes() {
     return AgentRole.values.map((role) => {
-      if (role === AgentRole.Foreman) {
-        return { role, id: this.args.item.foreman.session_id, requests: [] };
-      }
-      const expert = this.args.item.experts[role.value];
-      return { role, id: expert?.session_id || undefined, requests: expert?.tasks ?? [] };
+      const { item } = this.args;
+      const expert = role === AgentRole.Foreman ? undefined : item.experts[role.value];
+      const id = role === AgentRole.Foreman ? item.foreman.session_id : expert?.session_id;
+      return {
+        role,
+        id,
+        requests: expert?.tasks ?? [],
+        identity: JSON.stringify([role.value, item.id, id]),
+      };
     });
   }
   <template>
@@ -162,7 +162,7 @@ export default class SwimLanes extends Component<{ Args: { item: WorkItem } }> {
         <span class='quiet-label'>Parallel lanes · Actual request states</span>
       </div>
       <div class='lanes-board'>
-        {{#each this.lanes key='role' as |lane|}}
+        {{#each this.lanes key='identity' as |lane|}}
           <Lane
             @role={{lane.role}}
             @id={{lane.id}}
