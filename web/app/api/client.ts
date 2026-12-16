@@ -1,5 +1,6 @@
 import type { components } from './schema';
 import { ApiError } from './errors';
+import { handleSessionResponse, operatorHeaders } from './operator-session';
 import { agentCall } from './agent';
 import { HITL, QuestionPayloadType } from './questions';
 import { AgentMessageRole, taskView, type TaskEvent } from './tasks';
@@ -24,6 +25,7 @@ async function unwrap<T>(
   if (!result.response)
     throw result.error instanceof Error ? result.error : new Error('Briquettes could not be reached.');
   if (!result.response.ok) {
+    handleSessionResponse(result.response);
     const error = result.error;
     throw new ApiError(
       result.response.status,
@@ -50,9 +52,9 @@ function hasAcceptedMessage(task: TaskView): boolean {
 
 export const api = {
   conversations: (token = '', signal?: AbortSignal) =>
-    unwrap(listConversations({ query: { page_token: token }, signal })),
+    unwrap(listConversations({ query: { page_token: token }, signal, headers: operatorHeaders() })),
   create: async (request_id: string, name: string) => {
-    const conversation = await unwrap(createConversation({ body: { request_id, name } }));
+    const conversation = await unwrap(createConversation({ body: { request_id, name }, headers: operatorHeaders() }));
     if (typeof conversation?.id !== 'string' || !conversation.id)
       throw new Error('Conversation creation returned an incomplete response.');
     return conversation;
@@ -63,6 +65,7 @@ export const api = {
         path: { id },
         query: { page_token: token, work_item_id: workItemID || undefined },
         signal,
+        headers: operatorHeaders(),
       }),
     ),
   taskView: (id: string, task: string, signal?: AbortSignal, workItemID = '') =>
@@ -71,6 +74,7 @@ export const api = {
         path: { id, taskId: task },
         query: { work_item_id: workItemID || undefined },
         signal,
+        headers: operatorHeaders(),
       }),
     ),
   send: async (
@@ -108,7 +112,7 @@ export const api = {
       throw new Error('Message acceptance returned an incomplete response.');
     return task;
   },
-  work: (signal?: AbortSignal) => unwrap(findWorkItems({ signal })),
-  item: (id: string, signal?: AbortSignal) => unwrap(getWorkItem({ path: { id }, signal })),
-  cancel: (id: string) => unwrap(cancelWorkItem({ path: { id } })),
+  work: (signal?: AbortSignal) => unwrap(findWorkItems({ signal, headers: operatorHeaders() })),
+  item: (id: string, signal?: AbortSignal) => unwrap(getWorkItem({ path: { id }, signal, headers: operatorHeaders() })),
+  cancel: (id: string) => unwrap(cancelWorkItem({ path: { id }, headers: operatorHeaders() })),
 };

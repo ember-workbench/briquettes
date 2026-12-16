@@ -13,9 +13,42 @@ Use the [Flux example](../../examples/flux/briquettes.yaml) in your configuratio
 repository. Create the `briquettes` Kubernetes namespace through your existing
 namespace management. Set the OCI source tag to a published release, and replace
 the example repositories, model IDs, endpoints, and Secret references. Enable and
-configure Ingress in values when needed for your Briquettes origin. Use a trusted
-network or access-controlled ingress: operator REST APIs are unauthenticated and MCP
-caller identity is not cryptographically verified by Briquettes.
+configure HTTPS routes for the browser and private machine origins. The two
+services target distinct listeners in the Briquettes pod.
+
+## Authentication
+
+Set `briquettes.authentication.operatorOrigin` to the browser HTTPS origin and set
+`githubOrganization`, `githubTeam`, and `githubClientID`. Register
+`/api/auth/github/callback` at that origin in the organization-owned GitHub App.
+Approve the App's read-only **Members** organization permission on its
+installation. Direct, active members of the configured team can sign in.
+
+Reference a namespace-local `credentialsSecret` with `github-client-secret`
+and `session-signing-key` entries. Store at least 32 random bytes encoded as
+base64 in `session-signing-key`. The chart shares that key across Briquettes replicas.
+`briquettes.authentication.sessionLifetime` defaults to `1h`. Keeping a shorter
+lifetime bounds the access window for someone removed from the GitHub team.
+
+Set `briquettes.origin` to the private HTTPS origin reached by kagent and its
+agents. It must be distinct from the operator origin. Use origins without paths
+or trailing slashes in chart values. Helm validates the required authentication
+settings when rendering the chart. Route the private origin to the
+`<release>-machine` Service on the `machine` port. You can
+enable `machineIngress` with a private ingress class or provide the private
+route outside this chart. The `ingress` values configure the operator listener.
+
+Set `briquettes.authentication.actorIssuer` to the Substrate actor issuer and
+`callbackIssuer` to kagent's controller signing issuer. The first audience in
+`briquettes.actorJwt.audiences` is the audience Briquettes verifies. The chart appends
+`kagent-agent-info` to the Briquettes MCP registration for the pinned-session lookup.
+Include it explicitly when supplying your own Briquettes MCP registration. In kagent, enable
+`controller.push.signing.secretName`, configure `config.push.issuer`, and make
+the controller's `/.well-known/jwks.json` and gRPC `ResolveAgentIdentity` method
+reachable from Briquettes at that issuer over TLS with HTTP/2 support.
+Mount any private trust roots using `briquettes.volumes` and `briquettes.volumeMounts`
+and point `BRIQUETTES_ACTOR_CA_FILE` or `BRIQUETTES_CALLBACK_CA_FILE` to them using
+`briquettes.env`. [Kagent callback signing](https://github.com/kagent-dev/kagent/blob/v1.0.1/docs/architecture/a2a-push-notifications.md#authentication-and-security)
 
 ## Agent resources and composition
 

@@ -512,6 +512,16 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 	}
 	for _, row := range []struct{ flag, want string }{
 		{"briquettes.origin=", "/briquettes/origin"},
+		{"briquettes.origin=http://briquettes.example.com", "/briquettes/origin"},
+		{"briquettes.authentication.operatorOrigin=", "/briquettes/authentication/operatorOrigin"},
+		{"briquettes.authentication.githubOrganization=", "/briquettes/authentication/githubOrganization"},
+		{"briquettes.authentication.githubTeam=", "/briquettes/authentication/githubTeam"},
+		{"briquettes.authentication.githubClientID=", "/briquettes/authentication/githubClientID"},
+		{"briquettes.authentication.credentialsSecret=", "/briquettes/authentication/credentialsSecret"},
+		{"briquettes.authentication.sessionLifetime=", "/briquettes/authentication/sessionLifetime"},
+		{"briquettes.authentication.actorIssuer=", "/briquettes/authentication/actorIssuer"},
+		{"briquettes.authentication.callbackIssuer=", "/briquettes/authentication/callbackIssuer"},
+		{"briquettes.authentication.operatorOrigin=https://BRIQUETTES.EXAMPLE.COM:443", "must be distinct HTTPS origins"},
 		{"poolAssignments.agents=missing", "unknown pool"},
 		{"poolAssignments.sandbox=missing", "unknown pool"},
 		{"sandbox.image=", "/sandbox/image"},

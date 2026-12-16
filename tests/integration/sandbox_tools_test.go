@@ -34,7 +34,6 @@ import (
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/sandboxexec"
-	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -247,7 +246,7 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	cfg.Repositories["demo"] = config.RepositoryConfig{URL: "https://gateway.example/git/org/demo.git", Sandbox: &config.SandboxTemplateRef{Namespace: "briquettes", Template: "markdown"}}
 	service := &coordination.Service{Client: memory.client, Config: cfg, Remote: remote}
 	boxes := &sandboxes.Service{Runtime: remote, Resolver: service}
-	handler, err := server.New(service, mcpserver.New(service, boxes))
+	handler, err := fixtureHTTP(service, mcpserver.New(service, boxes, fixtureActor))
 	require.NoError(t, err)
 	app := httptest.NewServer(handler)
 	defer app.Close()

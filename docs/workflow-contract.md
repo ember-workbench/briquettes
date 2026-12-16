@@ -148,10 +148,11 @@ outside the cancellation sweep. Temporal **Terminate** bypasses cleanup. The ope
 Caller attribution contains `actor_id`, `actor_name`, `session_id`, and optional
 `issuer` and `subject`. The JWT adapter derives the session from the pinned
 provider's `session-<UUID>` actor name, preserving actor identity fields.
-Provider scope remains inside that adapter. Missing/malformed required identity
-fails before application operations. JWT verification and role authorization
-remain deferred; allowlists determine which agents receive tools. Raw tokens and
-full claim payloads are not retained or logged.
+Provider scope remains inside that adapter. Briquettes verifies the actor JWT with
+the configured Substrate issuer, signing keys, audience, and token lifetime.
+The actor's pinned kagent agent identity controls its server-side tool grant.
+Work-item ownership and assignment checks still apply. Raw tokens and full
+claim payloads stay inside request verification.
 
 `GET /api/work-items` returns all retained items as `{"items":[...]}`. `GET
 /api/work-items/{id}` returns current or retained completed state. Visibility is
@@ -369,7 +370,11 @@ Retained expert contexts permit reads only, even after configuration changes.
 The optional `X-Briquettes-Context-ID` header routes task reads/subscriptions to a
 retained expert context; it is a hint, not authorization, and task/event membership
 is verified. Without the header the endpoint addresses the configured foreman.
-This scope policy is distinct from user authentication, which remains deferred.
+Operator clients authenticate with the signed Briquettes browser session. HTTP 401
+indicates a missing or expired session, and HTTP 403 indicates an invalid
+request origin. Browser writes carry `X-Briquettes-Operator` from the workspace shell.
+HTTP 409 with `X-Briquettes-Session-Changed: true` asks an older tab to reload after
+an account change. Stream observations end at the session's absolute expiry.
 
 ### Optional Briquettes workspace capabilities
 

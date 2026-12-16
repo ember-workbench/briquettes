@@ -11,6 +11,7 @@ import { registerDestructor } from '@ember/destroyable';
 import { Menu, MessageSquare, Layers, Plus } from 'lucide';
 import type Reads from '../services/reads';
 import { Brand, Modal, Icon, eq } from './ui';
+import { operatorID, signOut, watchSessionExpiry } from '../api/operator-session';
 
 type NavigationArgs = { onNavigate?: () => void };
 
@@ -19,6 +20,16 @@ class NavigationContent extends Component<{ Args: NavigationArgs }> {
   @service declare router: RouterService;
   readonly conversations;
   readonly work;
+  readonly signedIn = Boolean(operatorID());
+  @tracked logoutError = '';
+  logout = async () => {
+    this.logoutError = '';
+    try {
+      await signOut();
+    } catch {
+      this.logoutError = 'Briquettes could not sign you out. Try again.';
+    }
+  };
 
   constructor(owner: Owner, args: NavigationArgs) {
     super(owner, args);
@@ -103,6 +114,10 @@ class NavigationContent extends Component<{ Args: NavigationArgs }> {
         {{/each}}
       {{/let}}
     </nav>
+    {{#if this.signedIn}}
+      {{#if this.logoutError}}<p class='sidebar-empty' role='alert'>{{this.logoutError}}</p>{{/if}}
+      <button class='button' type='button' {{on 'click' this.logout}}>Sign out</button>
+    {{/if}}
     <div class='sidebar-footer'>
       <span
         class='connection-light
@@ -140,6 +155,7 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
     super(...args);
     this.router.on('routeDidChange', this.navigated);
     registerDestructor(this, () => this.router.off('routeDidChange', this.navigated));
+    registerDestructor(this, watchSessionExpiry());
     this.navigated();
   }
   close = () => {

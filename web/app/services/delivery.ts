@@ -1,6 +1,7 @@
 import Service, { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import { api, ApiError, type TaskView } from '../api/client';
+import { operatorStorageKey } from '../api/operator-session';
 import Reads from './reads';
 import { DeliveryState, TaskStatus } from '../status';
 import {
@@ -34,7 +35,7 @@ type SendOptions = {
 };
 function recovered(): Delivery[] {
   try {
-    const values: unknown = JSON.parse(sessionStorage.getItem(RECOVERY_KEY) ?? '[]');
+    const values: unknown = JSON.parse(sessionStorage.getItem(operatorStorageKey(RECOVERY_KEY)) ?? '[]');
     if (!Array.isArray(values)) return [];
     return values.flatMap((v) => {
       const state = typeof v?.state === 'string' ? DeliveryState.valueFor(v.state) : undefined;
@@ -81,7 +82,7 @@ export default class DeliveryService extends Service {
     this.deliveries = next;
     try {
       sessionStorage.setItem(
-        RECOVERY_KEY,
+        operatorStorageKey(RECOVERY_KEY),
         JSON.stringify(
           this.deliveries
             .filter((d) => !findUserEntry(d.task?.entries, d.messageID))

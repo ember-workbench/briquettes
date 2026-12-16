@@ -1,18 +1,45 @@
 package kagent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/lestrrat-go/jwx/v4/jwt"
+
+	"github.com/ember-workbench/briquettes/internal/signedtoken"
 )
 
-const responseWebhookPath = "/api/work-items/%s/tasks/%s/responses"
+const (
+	responseWebhookPath = "/api/work-items/%s/tasks/%s/responses"
+	responseTaskIDClaim = "taskId"
+)
 
 // ResponseWebhooks builds per-request destinations for kagent response webhooks.
 type ResponseWebhooks struct {
 	base url.URL
+}
+
+// CallbackAuthentication verifies controller-signed response webhooks for Briquettes's registered URLs.
+type CallbackAuthentication struct {
+	URLs     *ResponseWebhooks
+	Verifier *signedtoken.Verifier
+}
+
+// AuthenticateCallback returns the provider task ID from an authenticated delivery.
+func (c CallbackAuthentication) AuthenticateCallback(ctx context.Context, headers http.Header, itemID, briquettesTaskID string) (string, error) {
+	token, err := c.Verifier.Verify(ctx, headers, c.URLs.URL(itemID, briquettesTaskID))
+	if err != nil {
+		return "", err
+	}
+	taskID, err := jwt.Get[string](token, responseTaskIDClaim)
+	if err != nil || taskID == "" {
+		return "", signedtoken.ErrInvalid
+	}
+	return taskID, nil
 }
 
 // NewResponseWebhooks validates the Briquettes origin reachable from kagent.

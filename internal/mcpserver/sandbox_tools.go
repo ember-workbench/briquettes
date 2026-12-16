@@ -35,8 +35,8 @@ func registerSandboxTools(server *mcp.Server, service Service, boxes *sandboxes.
 
 func registerSandboxTextTool[In any](server *mcp.Server, boxes *sandboxes.Service, operation string) {
 	name := sandboxexec.ToolPrefix + operation
-	mcp.AddTool(server, &mcp.Tool{Name: name, Description: toolDescription(operation), InputSchema: toolSchema(name)}, func(ctx context.Context, r *mcp.CallToolRequest, input In) (*mcp.CallToolResult, any, error) {
-		ctx, caller, err := attributedContext(ctx, name, r)
+	mcp.AddTool(server, &mcp.Tool{Name: name, Description: toolDescription(operation), InputSchema: toolSchema(name)}, func(ctx context.Context, _ *mcp.CallToolRequest, input In) (*mcp.CallToolResult, any, error) {
+		ctx, caller, err := attributedContext(ctx, name)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -167,7 +167,7 @@ briquettes:
 `)
 		server := find(t, resources, "RemoteMCPServer", "trial-briquettes")
 		require.Equal(t, "https://alternate-briquettes.example/mcp", server.Spec["url"])
-		require.Equal(t, map[string]any{"audiences": []any{"alternate-briquettes", "audit"}}, server.Spec["actorJwt"])
+		require.Equal(t, map[string]any{"audiences": []any{"alternate-briquettes", "audit", "kagent-agent-info"}}, server.Spec["actorJwt"])
 	})
 	t.Run("explicit", func(t *testing.T) {
 		resources := renderOverrides(t, `

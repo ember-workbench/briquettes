@@ -27,7 +27,14 @@ spec:
     kagent:
       url: http://kagent-controller.kagent.svc:8083
     briquettes:
-      origin: https://briquettes.example.com
+      origin: https://briquettes-machine.example.internal
+      authentication:
+        operatorOrigin: https://briquettes.example.com
+        githubOrganization: example
+        githubTeam: briquettes-operators
+        githubClientID: example-client-id
+        credentialsSecret: briquettes-authentication
+        callbackIssuer: https://kagent-controller.example.internal
     temporal:
       address: temporal-frontend.temporal.svc:7233
     repositories:

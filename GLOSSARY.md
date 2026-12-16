@@ -4,6 +4,14 @@ Briquettes coordinates specialist work through a foreman and a shared work item.
 
 ## Language
 
+**Operator**:
+A person authorized to use the **Operator workspace**. Their identity provides
+attribution for their workspace actions.
+
+**Operator workspace**:
+The shared set of **Conversations** and **Work items** through which **Operators**
+direct and monitor work in one Briquettes deployment.
+
 **Context**:
 The continuity shared by related **Tasks** and **Messages**, identified by a
 context ID. It does not require a separate client-managed resource.

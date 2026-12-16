@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.svg">
+  <title>Sign in to Briquettes</title>
+  <style>
+    :root { color-scheme: dark; font: 1rem system-ui, sans-serif; background: #121419; color: #edf0f7; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; }
+    main { margin: 1.25rem; width: min(24rem, calc(100% - 5rem)); padding: 1.75rem; border: 1px solid #383e49; border-radius: .75rem; background: #1c2028; }
+    img { width: 2rem; height: 2rem; }
+    h1 { font-size: 1.4rem; margin: .75rem 0 1.25rem; }
+    p { line-height: 1.5; }
+    a { display: inline-block; padding: .6rem .9rem; color: #121419; background: #edf0f7; border-radius: .375rem; text-decoration: none; font-weight: 650; }
+    a:focus-visible { outline: 2px solid #a6bdfa; outline-offset: 4px; }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/favicon.svg" alt="">
+    <h1>Briquettes</h1>
+    {{if .Message}}<p role="alert">{{.Message}}</p>{{end}}
+    <a href="{{.URL}}">Sign in with GitHub</a>
+  </main>
+</body>
+</html>

@@ -5,21 +5,23 @@ import { modifier } from 'ember-modifier';
 import { cancel, schedule } from '@ember/runloop';
 import { Icon, Button } from './ui';
 import { CornerDownLeft, LoaderCircle, Send } from 'lucide';
+import { operatorStorageKey } from '../api/operator-session';
 const DRAFT_PREFIX = 'briquettes:draft:';
 function readDraft(id: string) {
   try {
-    return localStorage.getItem(DRAFT_PREFIX + id) ?? '';
+    return localStorage.getItem(operatorStorageKey(DRAFT_PREFIX) + id) ?? '';
   } catch {
     return '';
   }
 }
 export function transferDraft(sourceId: string, destinationId: string, text: string) {
+  const prefix = operatorStorageKey(DRAFT_PREFIX);
   try {
-    const destination = localStorage.getItem(DRAFT_PREFIX + destinationId);
+    const destination = localStorage.getItem(prefix + destinationId);
     if (destination && destination !== text) return destination;
-    localStorage.setItem(DRAFT_PREFIX + destinationId, text);
-    if (localStorage.getItem(DRAFT_PREFIX + sourceId) === text)
-      localStorage.removeItem(DRAFT_PREFIX + sourceId);
+    localStorage.setItem(prefix + destinationId, text);
+    if (localStorage.getItem(prefix + sourceId) === text)
+      localStorage.removeItem(prefix + sourceId);
   } catch {
     /* The route also carries drafts while storage is unavailable. */
   }
@@ -73,7 +75,7 @@ export default class Composer extends Component<{
     this.text = text;
     this.args.draftChanged?.(text);
     try {
-      localStorage.setItem(DRAFT_PREFIX + this.args.contextId, text);
+      localStorage.setItem(operatorStorageKey(DRAFT_PREFIX) + this.args.contextId, text);
     } catch {
       /* The mounted composer retains the draft. */
     }

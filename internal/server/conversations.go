@@ -85,6 +85,11 @@ func (h *handlers) CreateConversation(ctx context.Context, r briquettesapi.Creat
 		return operatorFailure(ctx, workitems.ErrInvalid), nil
 	}
 	c, err := h.options.Conversations.Create(ctx, r.Body.RequestID, r.Body.Name)
+	target := c.ID
+	if target == "" {
+		target = r.Body.RequestID
+	}
+	auditOperator(ctx, "create_conversation", target, err)
 	if err != nil {
 		return operatorFailure(ctx, err), nil
 	}
@@ -116,7 +121,9 @@ func (h *handlers) CancelWorkItem(ctx context.Context, r briquettesapi.CancelWor
 	if h.options.Canceler == nil {
 		return operatorFailure(ctx, workitems.ErrUnavailable), nil
 	}
-	if err := h.options.Canceler.CancelWorkItem(ctx, r.ID); err != nil {
+	err := h.options.Canceler.CancelWorkItem(ctx, r.ID)
+	auditOperator(ctx, "cancel_work_item", r.ID, err)
+	if err != nil {
 		return operatorFailure(ctx, err), nil
 	}
 	return briquettesapi.CancelWorkItem202JSONResponse{Status: briquettesapi.CancellationRequested}, nil

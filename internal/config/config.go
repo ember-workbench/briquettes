@@ -98,6 +98,9 @@ func Load(r io.Reader) (*Config, error) {
 		if !experts.ValidRole(role) {
 			return nil, fmt.Errorf("unknown expert role %q", role)
 		}
+		if role != experts.Platform && binding == cfg.Experts[experts.Platform] {
+			return nil, fmt.Errorf("platform and %s expert require distinct agent bindings", role)
+		}
 	}
 	for name, repo := range cfg.Repositories {
 		if repo.Sandbox != nil && !validAgent(AgentRef{Namespace: repo.Sandbox.Namespace, Name: repo.Sandbox.Template}) {

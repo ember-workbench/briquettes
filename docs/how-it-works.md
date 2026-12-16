@@ -38,8 +38,18 @@ are installation values. See the [chart guide](../charts/briquettes/README.md#de
 
 ## Operator workspace and client boundary
 
-Briquettes holds no GitHub App private key and makes no direct GitHub installation
-lookup. An external issuer such as External Secrets Operator can mint and refresh
+Browser operators sign in through the organization-owned GitHub App. Briquettes
+checks direct membership in the configured team and issues a signed session
+cookie with an absolute expiry. The shared workspace uses GitHub user identity
+for operator action logs. Browser authentication also covers REST, A2A, and task
+streams. Expiry ends observation and the task continues independently.
+
+Briquettes uses JWX to sign its login challenge and session cookies and to verify
+agent and webhook tokens against each provider's published signing keys.
+Machine tokens allow up to 30 seconds of clock skew. Browser cookies use their
+exact expiry.
+
+An external issuer such as External Secrets Operator can mint and refresh
 installation tokens in the egress Secret. The gateway injects the raw token for
 GitHub MCP and the derived Basic Authorization header for sandbox Git. Neither
 Briquettes nor the agent or sandbox runtime receives these credentials. Repository
@@ -63,8 +73,9 @@ provider credentials or Temporal dependency enter a client.
 
 Configured foreman provenance scopes contexts, including those without work
 items. Retained expert membership takes precedence over changed configuration;
-operators may inspect experts but may send/cancel only foreman tasks. This scope
-check is not user authentication. Expert bindings remain frozen at work creation.
+operators may inspect experts but may send/cancel only foreman tasks. Both
+operator authentication and context scope apply. Expert bindings remain frozen
+at work creation.
 
 Provider task history remains authoritative for executions. Standard subscriptions
 carry native status/artifact payloads with thought parts excluded. Ember presents
@@ -233,9 +244,11 @@ REST and MCP collection reads return all retained work items. Backend visibility
 paging is internal and eventually consistent; exact reads work after creation.
 There are no public filters or cursors and no REST creation endpoint.
 
-All MCP operations require decodable caller/session identity. Signature, issuer,
-audience, expiry verification and caller-role authorization remain deferred.
-Dedicated tool allowlists determine exposure. No raw JWT is retained or logged.
+The machine listener verifies the issuer, signature, Briquettes audience, and
+lifetime of Substrate actor JWTs. It resolves the actor against kagent's pinned
+context and checks the agent's tool grant. Work-item operations also check the
+recorded assignment or owning foreman. kagent response callbacks use separate
+controller-issued JWTs bound to the registered callback and provider task.
 
 See the [tool contract](workflow-contract.md), [webhook delivery](events.md),
 and [storage and recovery](operations/storage-and-recovery.md).
@@ -294,8 +307,8 @@ pages are scanned before accepting a unique match. Unrelated workflow histories
 are not queried. This prototype inherits eventual
 visibility; a newly invisible association can yield temporary unavailability.
 File/process operations additionally check live sandbox readiness and expiration.
-No default/global sandbox is selected. These checks organize access under the
-existing reported-identity model; JWT verification remains deferred.
+Briquettes resolves each sandbox from the authenticated caller's recorded work-item
+membership and applies the server-side tool grant before sandbox I/O.
 
 The sandbox's own egress and injected Git credentials bound its external authority;
 expert integrations stay in their sessions. The chart attaches repository-origin

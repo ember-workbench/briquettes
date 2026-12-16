@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CallAgentData, CallAgentErrors, CallAgentResponses, CancelWorkItemData, CancelWorkItemErrors, CancelWorkItemResponses, CreateConversationData, CreateConversationErrors, CreateConversationResponses, FindWorkItemsData, FindWorkItemsErrors, FindWorkItemsResponses, GetAgentCardData, GetAgentCardResponses, GetConversationData, GetConversationErrors, GetConversationResponses, GetTaskViewData, GetTaskViewErrors, GetTaskViewResponses, GetWorkItemData, GetWorkItemErrors, GetWorkItemResponses, ListConversationsData, ListConversationsErrors, ListConversationsResponses, ReceiveResponseData, ReceiveResponseErrors, ReceiveResponseResponses } from './types.gen';
+import type { BeginGitHubLoginData, CallAgentData, CallAgentErrors, CallAgentResponses, CancelWorkItemData, CancelWorkItemErrors, CancelWorkItemResponses, CreateConversationData, CreateConversationErrors, CreateConversationResponses, EndOperatorSessionData, EndOperatorSessionErrors, EndOperatorSessionResponses, FindWorkItemsData, FindWorkItemsErrors, FindWorkItemsResponses, FinishGitHubLoginData, GetAgentCardData, GetAgentCardResponses, GetConversationData, GetConversationErrors, GetConversationResponses, GetOperatorSessionData, GetOperatorSessionErrors, GetOperatorSessionResponses, GetTaskViewData, GetTaskViewErrors, GetTaskViewResponses, GetWorkItemData, GetWorkItemErrors, GetWorkItemResponses, ListConversationsData, ListConversationsErrors, ListConversationsResponses, ReceiveResponseData, ReceiveResponseErrors, ReceiveResponseResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -18,9 +18,46 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
 
-export const listConversations = <ThrowOnError extends boolean = false>(options?: Options<ListConversationsData, ThrowOnError>): RequestResult<ListConversationsResponses, ListConversationsErrors, ThrowOnError> => (options?.client ?? client).get<ListConversationsResponses, ListConversationsErrors, ThrowOnError>({ url: '/api/conversations', ...options });
+export const beginGitHubLogin = <ThrowOnError extends boolean = false>(options?: Options<BeginGitHubLoginData, ThrowOnError>): RequestResult<unknown, unknown, ThrowOnError> => (options?.client ?? client).get<unknown, unknown, ThrowOnError>({ url: '/api/auth/github/login', ...options });
+
+export const finishGitHubLogin = <ThrowOnError extends boolean = false>(options?: Options<FinishGitHubLoginData, ThrowOnError>): RequestResult<unknown, unknown, ThrowOnError> => (options?.client ?? client).get<unknown, unknown, ThrowOnError>({ url: '/api/auth/github/callback', ...options });
+
+export const endOperatorSession = <ThrowOnError extends boolean = false>(options?: Options<EndOperatorSessionData, ThrowOnError>): RequestResult<EndOperatorSessionResponses, EndOperatorSessionErrors, ThrowOnError> => (options?.client ?? client).delete<EndOperatorSessionResponses, EndOperatorSessionErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/auth/session',
+    ...options
+});
+
+export const getOperatorSession = <ThrowOnError extends boolean = false>(options?: Options<GetOperatorSessionData, ThrowOnError>): RequestResult<GetOperatorSessionResponses, GetOperatorSessionErrors, ThrowOnError> => (options?.client ?? client).get<GetOperatorSessionResponses, GetOperatorSessionErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/auth/session',
+    ...options
+});
+
+export const listConversations = <ThrowOnError extends boolean = false>(options?: Options<ListConversationsData, ThrowOnError>): RequestResult<ListConversationsResponses, ListConversationsErrors, ThrowOnError> => (options?.client ?? client).get<ListConversationsResponses, ListConversationsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/conversations',
+    ...options
+});
 
 export const createConversation = <ThrowOnError extends boolean = false>(options: Options<CreateConversationData, ThrowOnError>): RequestResult<CreateConversationResponses, CreateConversationErrors, ThrowOnError> => (options.client ?? client).post<CreateConversationResponses, CreateConversationErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
     url: '/api/conversations',
     ...options,
     headers: {
@@ -29,17 +66,38 @@ export const createConversation = <ThrowOnError extends boolean = false>(options
     }
 });
 
-export const getConversation = <ThrowOnError extends boolean = false>(options: Options<GetConversationData, ThrowOnError>): RequestResult<GetConversationResponses, GetConversationErrors, ThrowOnError> => (options.client ?? client).get<GetConversationResponses, GetConversationErrors, ThrowOnError>({ url: '/api/conversations/{id}', ...options });
+export const getConversation = <ThrowOnError extends boolean = false>(options: Options<GetConversationData, ThrowOnError>): RequestResult<GetConversationResponses, GetConversationErrors, ThrowOnError> => (options.client ?? client).get<GetConversationResponses, GetConversationErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/conversations/{id}',
+    ...options
+});
 
 /**
  * Optional bounded transcript projection for a task in an authorized context.
  */
-export const getTaskView = <ThrowOnError extends boolean = false>(options: Options<GetTaskViewData, ThrowOnError>): RequestResult<GetTaskViewResponses, GetTaskViewErrors, ThrowOnError> => (options.client ?? client).get<GetTaskViewResponses, GetTaskViewErrors, ThrowOnError>({ url: '/api/conversations/{id}/tasks/{taskId}/view', ...options });
+export const getTaskView = <ThrowOnError extends boolean = false>(options: Options<GetTaskViewData, ThrowOnError>): RequestResult<GetTaskViewResponses, GetTaskViewErrors, ThrowOnError> => (options.client ?? client).get<GetTaskViewResponses, GetTaskViewErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/conversations/{id}/tasks/{taskId}/view',
+    ...options
+});
 
 /**
  * A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
  */
 export const callAgent = <ThrowOnError extends boolean = false>(options: Options<CallAgentData, ThrowOnError>): RequestResult<CallAgentResponses, CallAgentErrors, ThrowOnError> => (options.client ?? client).post<CallAgentResponses, CallAgentErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
     url: '/api/a2a',
     ...options,
     headers: {
@@ -50,13 +108,38 @@ export const callAgent = <ThrowOnError extends boolean = false>(options: Options
 
 export const getAgentCard = <ThrowOnError extends boolean = false>(options?: Options<GetAgentCardData, ThrowOnError>): RequestResult<GetAgentCardResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetAgentCardResponses, unknown, ThrowOnError>({ url: '/.well-known/agent-card.json', ...options });
 
-export const cancelWorkItem = <ThrowOnError extends boolean = false>(options: Options<CancelWorkItemData, ThrowOnError>): RequestResult<CancelWorkItemResponses, CancelWorkItemErrors, ThrowOnError> => (options.client ?? client).post<CancelWorkItemResponses, CancelWorkItemErrors, ThrowOnError>({ url: '/api/work-items/{id}/cancel', ...options });
+export const cancelWorkItem = <ThrowOnError extends boolean = false>(options: Options<CancelWorkItemData, ThrowOnError>): RequestResult<CancelWorkItemResponses, CancelWorkItemErrors, ThrowOnError> => (options.client ?? client).post<CancelWorkItemResponses, CancelWorkItemErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/work-items/{id}/cancel',
+    ...options
+});
 
-export const findWorkItems = <ThrowOnError extends boolean = false>(options?: Options<FindWorkItemsData, ThrowOnError>): RequestResult<FindWorkItemsResponses, FindWorkItemsErrors, ThrowOnError> => (options?.client ?? client).get<FindWorkItemsResponses, FindWorkItemsErrors, ThrowOnError>({ url: '/api/work-items', ...options });
+export const findWorkItems = <ThrowOnError extends boolean = false>(options?: Options<FindWorkItemsData, ThrowOnError>): RequestResult<FindWorkItemsResponses, FindWorkItemsErrors, ThrowOnError> => (options?.client ?? client).get<FindWorkItemsResponses, FindWorkItemsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/work-items',
+    ...options
+});
 
-export const getWorkItem = <ThrowOnError extends boolean = false>(options: Options<GetWorkItemData, ThrowOnError>): RequestResult<GetWorkItemResponses, GetWorkItemErrors, ThrowOnError> => (options.client ?? client).get<GetWorkItemResponses, GetWorkItemErrors, ThrowOnError>({ url: '/api/work-items/{id}', ...options });
+export const getWorkItem = <ThrowOnError extends boolean = false>(options: Options<GetWorkItemData, ThrowOnError>): RequestResult<GetWorkItemResponses, GetWorkItemErrors, ThrowOnError> => (options.client ?? client).get<GetWorkItemResponses, GetWorkItemErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/work-items/{id}',
+    ...options
+});
 
 export const receiveResponse = <ThrowOnError extends boolean = false>(options: Options<ReceiveResponseData, ThrowOnError>): RequestResult<ReceiveResponseResponses, ReceiveResponseErrors, ThrowOnError> => (options.client ?? client).post<ReceiveResponseResponses, ReceiveResponseErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/work-items/{id}/tasks/{taskId}/responses',
     ...options,
     headers: {

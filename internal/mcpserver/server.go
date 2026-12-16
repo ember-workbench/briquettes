@@ -14,6 +14,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
+	"github.com/ember-workbench/briquettes/internal/signedtoken"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -34,13 +35,14 @@ type Service interface {
 	CompleteWorkItem(context.Context, workitems.CompleteRequest, workitems.Attribution) (workitems.WorkItem, error)
 }
 
-// New returns a stateless Streamable HTTP handler. Its caller owns the service
-// dependencies; no MCP session or caller-role authorization is introduced here.
-func New(service Service, boxes *sandboxes.Service) http.Handler {
+// New returns a stateless Streamable HTTP handler. The supplied authenticator
+// establishes the agent identity for discovery and tool calls.
+func New(service Service, boxes *sandboxes.Service, authenticate Authenticate) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: implementationName, Version: implementationVersion}, nil)
 	registerTools(server, service)
 	registerSandboxTools(server, service, boxes)
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
+	return protect(handler, authenticate)
 }
 
 func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(context.Context, In, workitems.Attribution) (Out, error)) {
@@ -51,7 +53,7 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(conte
 		if tool.Name == toolListRepositories && bytes.Equal(bytes.TrimSpace(r.Params.Arguments), []byte("null")) {
 			return nil, output, workitems.ErrInvalid
 		}
-		ctx, caller, err := attributedContext(ctx, tool.Name, r)
+		ctx, caller, err := attributedContext(ctx, tool.Name)
 		if err != nil {
 			return nil, output, err
 		}
@@ -73,15 +75,14 @@ func toolError(ctx context.Context, err error) error {
 	return err
 }
 
-func attributedContext(ctx context.Context, name string, r *mcp.CallToolRequest) (context.Context, workitems.Attribution, error) {
+func attributedContext(ctx context.Context, name string) (context.Context, workitems.Attribution, error) {
 	ctx = logging.NewContext(ctx, slog.String("tool", name))
-	var header string
-	if r.Extra != nil {
-		header = r.Extra.Header.Get("Authorization")
+	if verified, ok := ctx.Value(callerKey{}).(Caller); ok {
+		if err := verified.authorize(name); err != nil {
+			return ctx, workitems.Attribution{}, err
+		}
+		caller := verified.Attribution
+		return logging.Enrich(ctx, slog.String("actor_id", caller.ActorID), slog.String("session_id", caller.SessionID)), caller, nil
 	}
-	caller, err := ExtractAttribution(header)
-	if err != nil {
-		return ctx, caller, err
-	}
-	return logging.Enrich(ctx, slog.String("actor_id", caller.ActorID), slog.String("session_id", caller.SessionID)), caller, nil
+	return ctx, workitems.Attribution{}, signedtoken.ErrInvalid
 }

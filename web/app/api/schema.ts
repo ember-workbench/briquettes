@@ -4,6 +4,54 @@
  */
 
 export interface paths {
+    "/api/auth/github/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["beginGitHubLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/github/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["finishGitHubLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOperatorSession"];
+        put?: never;
+        post?: never;
+        delete: operations["endOperatorSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/conversations": {
         parameters: {
             query?: never;
@@ -370,6 +418,34 @@ export interface components {
         };
     };
     responses: {
+        /** @description The browser's displayed operator no longer matches the active session. */
+        OperatorChanged: {
+            headers: {
+                "X-Briquettes-Session-Changed": "true";
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description A valid credential is required. */
+        Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The request is outside the caller's permissions. */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description Invalid application request. */
         BadRequest: {
             headers: {
@@ -399,6 +475,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+        OperatorContinuity: string;
         /** @description Optional owning work-item ID for direct association validation. */
         WorkItemHint: string;
         ConversationID: string;
@@ -410,12 +488,113 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    beginGitHubLogin: {
+        parameters: {
+            query?: {
+                return_to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Continue to GitHub authorization. */
+            303: {
+                headers: {
+                    Location: string;
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finishGitHubLogin: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Return to the workspace or sign-in page. */
+            303: {
+                headers: {
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOperatorSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed-in operator and the absolute session expiry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        login: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["OperatorChanged"];
+        };
+    };
+    endOperatorSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Browser session cookie cleared. */
+            204: {
+                headers: {
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["OperatorChanged"];
+        };
+    };
     listConversations: {
         parameters: {
             query?: {
                 page_token?: components["parameters"]["PageToken"];
             };
-            header?: never;
+            header?: {
+                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -431,13 +610,18 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["OperatorChanged"];
             503: components["responses"]["Unavailable"];
         };
     };
     createConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -461,6 +645,9 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["OperatorChanged"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -471,7 +658,10 @@ export interface operations {
                 work_item_id?: components["parameters"]["WorkItemHint"];
                 page_token?: components["parameters"]["PageToken"];
             };
-            header?: never;
+            header?: {
+                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+            };
             path: {
                 id: components["parameters"]["ConversationID"];
             };
@@ -489,7 +679,9 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["OperatorChanged"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -499,7 +691,10 @@ export interface operations {
                 /** @description Optional owning work-item ID for direct association validation. */
                 work_item_id?: components["parameters"]["WorkItemHint"];
             };
-            header?: never;
+            header?: {
+                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+            };
             path: {
                 id: components["parameters"]["ConversationID"];
                 taskId: string;
@@ -518,7 +713,9 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["OperatorChanged"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -526,6 +723,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
                 "A2A-Version"?: string;
                 "A2A-Extensions"?: string;
                 /** @description Optional routing hint for retained expert reads; membership is still verified. */
@@ -550,6 +749,9 @@ export interface operations {
                     "text/event-stream": string;
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["OperatorChanged"];
             /** @description Encoded request exceeds the bounded input budget. */
             413: {
                 headers: {
@@ -584,7 +786,10 @@ export interface operations {
     cancelWorkItem: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+            };
             path: {
                 id: components["parameters"]["ConversationID"];
             };
@@ -605,14 +810,20 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["OperatorChanged"];
             503: components["responses"]["Unavailable"];
         };
     };
     findWorkItems: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -627,13 +838,18 @@ export interface operations {
                     "application/json": components["schemas"]["WorkItemCollection"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["OperatorChanged"];
             503: components["responses"]["Unavailable"];
         };
     };
     getWorkItem: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+            };
             path: {
                 id: string;
             };
@@ -651,7 +867,9 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["OperatorChanged"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -681,6 +899,8 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             503: components["responses"]["Unavailable"];
         };

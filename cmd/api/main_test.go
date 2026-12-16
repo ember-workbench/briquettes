@@ -8,7 +8,28 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/ember-workbench/briquettes/internal/operatorauth"
 )
+
+func TestMachineWebhooksRequiresSeparateHTTPSOrigin(t *testing.T) {
+	browser, err := operatorauth.New(operatorauth.Config{
+		Origin: "https://Briquettes.Example:443/", Organization: "example", Team: "operators",
+		ClientID: "client-id", ClientSecret: "fixture-secret", SigningKey: make([]byte, 32), Lifetime: time.Hour,
+	})
+	require.NoError(t, err)
+	for _, origin := range []string{"https://briquettes.example", "https://BRIQUETTES.EXAMPLE:443", "https://briquettes.example:0443/"} {
+		_, err := machineWebhooks(origin, browser.Origin())
+		require.ErrorContains(t, err, "separate internal HTTPS origin", origin)
+	}
+	for _, origin := range []string{"http://machine.example", "https://machine.example/mcp", "https://machine.example:65536"} {
+		_, err := machineWebhooks(origin, browser.Origin())
+		require.ErrorContains(t, err, "BRIQUETTES_WEBHOOK_BASE_URL", origin)
+	}
+	webhooks, err := machineWebhooks("https://BRIQUETTES.EXAMPLE:8443/", browser.Origin())
+	require.NoError(t, err)
+	require.Equal(t, "https://briquettes.example:8443/api/work-items/item-1/tasks/request-1/responses", webhooks.URL("item-1", "request-1"))
+}
 
 func TestShutdownCancelsAndJoinsRequestHandlers(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())

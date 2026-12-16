@@ -68,43 +68,49 @@ go run ./cmd/api
 | Setting | Purpose | Default |
 | --- | --- | --- |
 | `KAGENT_URL` | kagent gateway endpoint | Required |
-| `BRIQUETTES_WEBHOOK_BASE_URL` | Briquettes origin reachable from kagent | Required |
+| `BRIQUETTES_WEBHOOK_BASE_URL` | Internal HTTPS origin for MCP and response callbacks | Required |
+| `BRIQUETTES_OPERATOR_ORIGIN` | Browser-facing HTTPS origin | Required |
+| `BRIQUETTES_GITHUB_ORGANIZATION`, `BRIQUETTES_GITHUB_TEAM` | GitHub organization and direct-membership team slug | Required |
+| `BRIQUETTES_GITHUB_CLIENT_ID`, `BRIQUETTES_GITHUB_CLIENT_SECRET` | Organization-owned GitHub App login credentials | Required |
+| `BRIQUETTES_SESSION_SIGNING_KEY` | Base64-encoded random signing key of at least 32 bytes, shared by Briquettes replicas | Required |
+| `BRIQUETTES_SESSION_LIFETIME` | Absolute browser session lifetime | `1h` |
+| `BRIQUETTES_ACTOR_ISSUER`, `BRIQUETTES_CALLBACK_ISSUER` | Trusted HTTPS issuers for Substrate actor and kagent callback JWTs | Required |
+| `BRIQUETTES_ACTOR_AUDIENCE` | Audience requested for Briquettes MCP tokens | `briquettes` |
+| `BRIQUETTES_ACTOR_CA_FILE`, `BRIQUETTES_CALLBACK_CA_FILE` | PEM trust bundles for private issuer certificates | System trust roots |
 | `TEMPORAL_ADDRESS` | Temporal frontend | `localhost:7233` |
 | `TEMPORAL_NAMESPACE` | Work-item workflow namespace | `briquettes` |
 | `BRIQUETTES_CONFIG` | Repository and expert bindings | `config/briquettes.yaml` |
-| `BRIQUETTES_LISTEN_ADDRESS` | HTTP listener | `:8000` |
+| `BRIQUETTES_LISTEN_ADDRESS`, `BRIQUETTES_MACHINE_LISTEN_ADDRESS` | Operator and machine HTTP listeners behind TLS | `:8000`, `:8001` |
 
-Briquettes does not need a GitHub App private key. Supply Git/MCP credentials through
-the egress Secret references described in the [chart guide](charts/briquettes/README.md).
-An external issuer such as External Secrets Operator can mint and refresh App
-installation tokens without exposing the private key to Briquettes or its sandboxes.
+Register `<operator origin>/api/auth/github/callback` on the App and approve
+read-only **Members** organization permission on the installation. Provision
+the App's OAuth client secret and a signing key for Briquettes. External Secrets
+Operator can continue minting installation tokens for repository Git and GitHub
+MCP through the [chart's egress Secret references](charts/briquettes/README.md#git-authentication).
+Configure kagent callback signing and the internal route as described in the
+[chart guide](charts/briquettes/README.md#authentication).
 
 With an installed Temporal CLI, use `temporal server start-dev --namespace
 briquettes`. Alternatively, `docker compose up --build` runs the
 application and persistent development Temporal. Configure a reachable kagent
-gateway and a Briquettes origin that kagent can reach. Use HTTPS for the webhook
-origin. For development, set kagent's `config.push.allowHttp` for HTTP or
-`config.push.allowPrivateNetworks` for private addresses.
+gateway and HTTPS routes to both Briquettes listeners. When the callback origin
+resolves to a private address, configure kagent's `config.push.allowPrivateNetworks`
+for that deployment.
 
 ## Web workspace
 
-Build the frontend, start Briquettes as above, then open `http://localhost:8000`:
+Build the frontend, start Briquettes as above, then open `BRIQUETTES_OPERATOR_ORIGIN` and
+sign in with GitHub:
 
 ```sh
 npm --prefix web ci
 npm --prefix web run build
 ```
 
-For frontend development, keep Briquettes running and use Vite’s development server:
-
-```sh
-npm --prefix web run dev
-# Optional, when Briquettes uses another origin:
-BRIQUETTES_API_ORIGIN=http://127.0.0.1:9000 npm --prefix web run dev
-```
-
-The development server proxies `/api` to Briquettes (port 8000 by default). Release
-images build and serve the frontend themselves. Fonts are bundled locally.
+For authenticated development, rebuild the frontend with `npm --prefix web run
+build` and use the Go-served workspace behind `BRIQUETTES_OPERATOR_ORIGIN`. This
+keeps the GitHub callback, workspace shell, and APIs on the same HTTPS origin.
+Release images build and serve the frontend themselves. Fonts are bundled locally.
 The original moon favicon, app icons, Apple touch icons, and standalone web app
 manifest are bundled from `web/public`. On iPhone or iPad, use Safari’s Share →
 Add to Home Screen to install the workspace with its moon icon.
@@ -127,13 +133,10 @@ re-subscribing; it never automatically repeats an uncertain send.
 
 The [OpenAPI contract](api/openapi.yaml) is independent of Ember. Briquettes exposes
 A2A 1.0 JSON-RPC at `/api/a2a`, advertised by `/.well-known/agent-card.json`.
-Other clients can send messages, read/list/subscribe to tasks and request task
-cancellation. A first send needs no separate session-creation call. Optional
+Signed-in browser clients can send messages, read, list, and subscribe to tasks,
+and request cancellation. A first send needs no separate session-creation call. Optional
 workspace APIs supply named conversation discovery, bounded transcripts and
 work-item relationships. See [the task contract](docs/workflow-contract.md#operator-task-api).
-
-Authentication enforcement remains deferred for these APIs, as for the existing
-REST surface. Deploy behind your existing trusted access boundary.
 
 ## Agent contract
 
@@ -204,17 +207,14 @@ and pushing a branch. There is no mandatory stage order or writer lock, and
 this increment does not create PRs or merge changes. Session-specific
 integrations and credentials remain separate from sandbox capabilities.
 
-Caller/session identity is required, while JWT verification and caller-role
-authorization remain deferred. Membership routing and deployment allowlists do
-not add a verified security boundary. REST reads have no authentication
-enforcement in this slice.
+Briquettes authenticates agent calls using Substrate actor JWTs. Tool permissions
+follow the agent's configured role and the work item's recorded associations.
+Workspace APIs require a signed operator session.
 
 ## Read work items
 
-```sh
-curl -sS http://localhost:8000/api/work-items
-curl -sS http://localhost:8000/api/work-items/<work-item-id>
-```
+Use the signed-in workspace's work item list and deep links. The browser uses
+`GET /api/work-items` and `GET /api/work-items/{id}` with the Briquettes session cookie.
 
 The collection returns all retained items without public filters or pagination.
 Exact reads work after creation; collection visibility is eventually consistent.

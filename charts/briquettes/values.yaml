@@ -11,6 +11,7 @@ skills:
 service:
   type: ClusterIP
   port: 8000
+  machinePort: 8001
   labels: {}
   annotations: {}
   # Optional native Service fields; null leaves them to Kubernetes.
@@ -22,6 +23,13 @@ service:
   internalTrafficPolicy: null
   sessionAffinity: None
 ingress:
+  enabled: false
+  className: ""
+  host: ""
+  labels: {}
+  annotations: {}
+  tls: []
+machineIngress:
   enabled: false
   className: ""
   host: ""
@@ -88,10 +96,20 @@ briquettes:
   envFrom: []
   volumes: []
   volumeMounts: []
-  # Origin reachable by kagent, used for MCP and response webhooks.
+  # Internal HTTPS origin reachable by kagent agents and the controller.
   origin: ""
   actorJwt:
     audiences: [briquettes]
+  authentication:
+    operatorOrigin: ""
+    githubOrganization: ""
+    githubTeam: ""
+    githubClientID: ""
+    # Existing Secret with github-client-secret and session-signing-key entries.
+    credentialsSecret: ""
+    sessionLifetime: 1h
+    actorIssuer: https://idp.ate-system.svc
+    callbackIssuer: ""
 temporal:
   address: ""
   # Must already exist in Temporal.

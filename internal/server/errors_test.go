@@ -48,7 +48,7 @@ func TestHTTPApplicationFailuresLogCauseOnceWithoutExposingIt(t *testing.T) {
 			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 			t.Cleanup(func() { slog.SetDefault(previous) })
 			service := &unavailableService{}
-			h, err := New(service, http.NotFoundHandler(), Options{Canceler: service})
+			h, err := newFixture(service, http.NotFoundHandler(), Options{Canceler: service})
 			require.NoError(t, err)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))

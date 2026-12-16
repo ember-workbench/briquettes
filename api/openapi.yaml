@@ -3,13 +3,72 @@ info:
   title: Briquettes
   version: 1.0.0
   description: Agentic Software Factory
+security:
+  - OperatorSession: []
 paths:
+  /api/auth/github/login:
+    get:
+      operationId: beginGitHubLogin
+      security: []
+      parameters:
+        - {name: return_to, in: query, schema: {type: string, maxLength: 2048}}
+      responses:
+        '303':
+          description: Continue to GitHub authorization.
+          headers:
+            Location: {schema: {type: string}, required: true}
+            Set-Cookie: {schema: {type: string}, required: true}
+  /api/auth/github/callback:
+    get:
+      operationId: finishGitHubLogin
+      security: []
+      parameters:
+        - {name: code, in: query, schema: {type: string, maxLength: 2048}}
+        - {name: state, in: query, schema: {type: string, maxLength: 128}}
+      responses:
+        '303':
+          description: Return to the workspace or sign-in page.
+          headers:
+            Location: {schema: {type: string}, required: true}
+  /api/auth/session:
+    get:
+      operationId: getOperatorSession
+      parameters:
+        - {$ref: '#/components/parameters/OperatorContinuity'}
+      responses:
+        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '200':
+          description: Signed-in operator and the absolute session expiry.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [login, expires_at]
+                properties:
+                  login: {type: string}
+                  expires_at: {type: string, format: date-time}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    delete:
+      operationId: endOperatorSession
+      parameters:
+        - {$ref: '#/components/parameters/OperatorContinuity'}
+      responses:
+        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '204':
+          description: Browser session cookie cleared.
+          headers:
+            Set-Cookie: {schema: {type: string}, required: true}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
   /api/conversations:
     get:
       operationId: listConversations
       parameters:
+        - {$ref: '#/components/parameters/OperatorContinuity'}
         - {$ref: '#/components/parameters/PageToken'}
       responses:
+        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
         '200':
           description: One bounded window of the latest foreman conversations, including those without work items.
           content:
@@ -19,6 +78,8 @@ paths:
         '503': {$ref: '#/components/responses/Unavailable'}
     post:
       operationId: createConversation
+      parameters:
+        - {$ref: '#/components/parameters/OperatorContinuity'}
       requestBody:
         required: true
         content:
@@ -31,6 +92,9 @@ paths:
                 request_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
                 name: {type: string, maxLength: 16384, description: At most 16384 UTF-8 bytes before trimming.}
       responses:
+        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '201':
           description: Foreman conversation created; equal request IDs and names recover the same session.
           content:
@@ -42,10 +106,13 @@ paths:
     get:
       operationId: getConversation
       parameters:
+        - {$ref: '#/components/parameters/OperatorContinuity'}
         - {$ref: '#/components/parameters/WorkItemHint'}
         - {$ref: '#/components/parameters/ConversationID'}
         - {$ref: '#/components/parameters/PageToken'}
       responses:
+        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
         '200':
           description: Scoped conversation and a recent window of submitted messages and their responses. Each message includes at most 100 recent transcript entries. Thought content is omitted.
           content:
@@ -59,10 +126,13 @@ paths:
       operationId: getTaskView
       description: Optional bounded transcript projection for a task in an authorized context.
       parameters:
+        - {$ref: '#/components/parameters/OperatorContinuity'}
         - {$ref: '#/components/parameters/WorkItemHint'}
         - {$ref: '#/components/parameters/ConversationID'}
         - {name: taskId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
       responses:
+        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
         '200':
           description: Bounded task presentation; not the standard task wire model.
           content:
@@ -76,6 +146,7 @@ paths:
       operationId: callAgent
       description: A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
       parameters:
+        - {$ref: '#/components/parameters/OperatorContinuity'}
         - {name: A2A-Version, in: header, schema: {type: string}}
         - {name: A2A-Extensions, in: header, schema: {type: string}}
         - {name: X-Briquettes-Context-ID, in: header, description: Optional routing hint for retained expert reads; membership is still verified., schema: {type: string}}
@@ -85,6 +156,9 @@ paths:
           application/json:
             schema: {$ref: '#/components/schemas/AgentRequest'}
       responses:
+        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '200':
           description: Standard JSON-RPC result/error, or a sequence of JSON-RPC event results over SSE.
           content:
@@ -96,6 +170,7 @@ paths:
   /.well-known/agent-card.json:
     get:
       operationId: getAgentCard
+      security: []
       responses:
         '200':
           description: Briquettes agent capabilities and the standard JSON-RPC endpoint.
@@ -106,8 +181,12 @@ paths:
     post:
       operationId: cancelWorkItem
       parameters:
+        - {$ref: '#/components/parameters/OperatorContinuity'}
         - {$ref: '#/components/parameters/ConversationID'}
       responses:
+        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '202':
           description: Cancellation requested. Read retained work-item state for confirmation. Provider cleanup may still be pending or fail.
           content:
@@ -123,7 +202,11 @@ paths:
   /api/work-items:
     get:
       operationId: findWorkItems
+      parameters:
+        - {$ref: '#/components/parameters/OperatorContinuity'}
       responses:
+        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
         '200':
           description: All retained work items. Visibility is eventually consistent.
           content:
@@ -134,8 +217,11 @@ paths:
     get:
       operationId: getWorkItem
       parameters:
+        - {$ref: '#/components/parameters/OperatorContinuity'}
         - {name: id, in: path, required: true, schema: {type: string, minLength: 1}}
       responses:
+        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
         '200':
           description: Current or retained closed work-item state.
           content:
@@ -147,6 +233,8 @@ paths:
   /api/work-items/{id}/tasks/{taskId}/responses:
     post:
       operationId: receiveResponse
+      security:
+        - KagentCallback: []
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, minLength: 1}}
         - {name: taskId, in: path, required: true, schema: {type: string, minLength: 1}}
@@ -156,12 +244,28 @@ paths:
           application/json:
             schema: {type: object, additionalProperties: true}
       responses:
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '204': {description: Notification recorded or already irrelevant.}
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
 components:
+  securitySchemes:
+    OperatorSession:
+      type: apiKey
+      in: cookie
+      name: __Host-briquettes-session
+    KagentCallback:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   parameters:
+    OperatorContinuity:
+      name: X-Briquettes-Operator
+      in: header
+      description: Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+      schema: {type: string, pattern: '^[0-9]{1,19}$'}
     WorkItemHint:
       name: work_item_id
       in: query
@@ -432,6 +536,23 @@ components:
         code: {type: string}
         message: {type: string}
   responses:
+    OperatorChanged:
+      description: The browser's displayed operator no longer matches the active session.
+      headers:
+        X-Briquettes-Session-Changed: {schema: {type: string, enum: ['true']}, required: true}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Unauthorized:
+      description: A valid credential is required.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: The request is outside the caller's permissions.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     BadRequest:
       description: Invalid application request.
       content:

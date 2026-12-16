@@ -4,7 +4,9 @@
 {{- $_ := include "br.prune" $spec }}
 {{- if $entry.briquettesEndpoint }}
   {{- $_ := set $spec "url" (printf "%s/mcp" $.Values.briquettes.origin) }}
-  {{- $_ := set $spec "actorJwt" $.Values.briquettes.actorJwt }}
+  {{- $jwt := deepCopy $.Values.briquettes.actorJwt }}
+  {{- $_ := set $jwt "audiences" (uniq (append $jwt.audiences "kagent-agent-info")) }}
+  {{- $_ := set $spec "actorJwt" $jwt }}
 {{- end }}
 ---
 apiVersion: {{ include "br.kagentAPI" $ }}

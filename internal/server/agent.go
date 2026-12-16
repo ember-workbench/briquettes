@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"iter"
 	"net/http"
 	"time"
 
@@ -72,19 +73,12 @@ func (a agentResponse) VisitCallAgentResponse(w http.ResponseWriter) error {
 }
 
 // GetAgentCard advertises only the standard binding and capabilities Briquettes exposes.
-func (h *handlers) GetAgentCard(ctx context.Context, _ briquettesapi.GetAgentCardRequestObject) (briquettesapi.GetAgentCardResponseObject, error) {
-	request := ctx.Value(agentHTTPRequestKey{}).(*http.Request)
-	scheme := "http"
-	if request.TLS != nil {
-		scheme = "https"
-	}
-	if forwarded := request.Header.Get("X-Forwarded-Proto"); forwarded == "http" || forwarded == "https" {
-		scheme = forwarded
-	}
+func (h *handlers) GetAgentCard(_ context.Context, _ briquettesapi.GetAgentCardRequestObject) (briquettesapi.GetAgentCardResponseObject, error) {
+	origin := h.options.Browser.Origin()
 	return briquettesapi.GetAgentCard200JSONResponse{
 		"name": "Briquettes", "description": "Coordinates specialist work through a foreman and shared work items.",
 		"version":             agentImplementationVersion,
-		"supportedInterfaces": []any{map[string]any{"url": scheme + "://" + request.Host + agentPath, "protocolBinding": agentBinding, "protocolVersion": string(a2a.Version)}},
+		"supportedInterfaces": []any{map[string]any{"url": origin + agentPath, "protocolBinding": agentBinding, "protocolVersion": string(a2a.Version)}},
 		"defaultInputModes":   []string{"text/plain", "application/json"}, "defaultOutputModes": []string{"text/plain", "application/json"},
 		"capabilities": map[string]any{"streaming": true, "pushNotifications": false, "extensions": []any{map[string]any{"uri": ka.HITLExtensionURI, "description": "Structured operator questions", "required": false}}},
 		"skills":       []any{},
@@ -103,7 +97,54 @@ func writeAgentError(w http.ResponseWriter, code int, message string) {
 // NewAgentHandler binds native A2A operations to JSON-RPC with idle SSE heartbeats.
 // Closing an HTTP observation releases its subscription, not the accepted task.
 func NewAgentHandler(gateway a2asrv.RequestHandler) http.Handler {
-	return a2asrv.NewJSONRPCHandler(gateway, a2asrv.WithTransportKeepAlive(agentKeepAliveInterval))
+	return a2asrv.NewJSONRPCHandler(auditedAgent{gateway}, a2asrv.WithTransportKeepAlive(agentKeepAliveInterval))
+}
+
+type auditedAgent struct{ a2asrv.RequestHandler }
+
+func (a auditedAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+	result, err := a.RequestHandler.SendMessage(ctx, r)
+	target := messageTarget(r)
+	if task, ok := result.(*a2a.Task); ok && task != nil {
+		target = string(task.ID)
+	}
+	auditOperator(ctx, "send_message", target, err)
+	return result, err
+}
+
+func (a auditedAgent) SendStreamingMessage(ctx context.Context, r *a2a.SendMessageRequest) iter.Seq2[a2a.Event, error] {
+	return func(yield func(a2a.Event, error) bool) {
+		audited := false
+		for event, err := range a.RequestHandler.SendStreamingMessage(ctx, r) {
+			if !audited {
+				target := messageTarget(r)
+				if task, ok := event.(*a2a.Task); ok && task != nil {
+					target = string(task.ID)
+				}
+				auditOperator(ctx, "send_message", target, err)
+				audited = true
+			}
+			if !yield(event, err) {
+				return
+			}
+		}
+	}
+}
+
+func (a auditedAgent) CancelTask(ctx context.Context, r *a2a.CancelTaskRequest) (*a2a.Task, error) {
+	result, err := a.RequestHandler.CancelTask(ctx, r)
+	auditOperator(ctx, "cancel_task", string(r.ID), err)
+	return result, err
+}
+
+func messageTarget(r *a2a.SendMessageRequest) string {
+	if r == nil || r.Message == nil {
+		return ""
+	}
+	if r.Message.TaskID != "" {
+		return string(r.Message.TaskID)
+	}
+	return r.Message.ContextID
 }
 
 // agentWriter bounds each write and flush while leaving idle subscriptions open.

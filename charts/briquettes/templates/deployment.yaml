@@ -1,3 +1,11 @@
+{{- if eq (int .Values.service.port) (int .Values.service.machinePort) -}}
+{{- fail "service.port and service.machinePort must differ" -}}
+{{- end -}}
+{{- $operatorOrigin := trimSuffix ":443" (lower .Values.briquettes.authentication.operatorOrigin) -}}
+{{- $machineOrigin := trimSuffix ":443" (lower .Values.briquettes.origin) -}}
+{{- if eq $operatorOrigin $machineOrigin -}}
+{{- fail "briquettes.origin and briquettes.authentication.operatorOrigin must be distinct HTTPS origins" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -49,6 +57,8 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
+            - name: machine
+              containerPort: {{ .Values.service.machinePort }}
           env:
             - name: KAGENT_URL
               value: {{ .Values.kagent.url | quote }}
@@ -56,6 +66,34 @@ spec:
               value: {{ .Values.briquettes.origin | quote }}
             - name: BRIQUETTES_LISTEN_ADDRESS
               value: {{ printf ":%v" .Values.service.port | quote }}
+            - name: BRIQUETTES_MACHINE_LISTEN_ADDRESS
+              value: {{ printf ":%v" .Values.service.machinePort | quote }}
+            - name: BRIQUETTES_OPERATOR_ORIGIN
+              value: {{ .Values.briquettes.authentication.operatorOrigin | quote }}
+            - name: BRIQUETTES_GITHUB_ORGANIZATION
+              value: {{ .Values.briquettes.authentication.githubOrganization | quote }}
+            - name: BRIQUETTES_GITHUB_TEAM
+              value: {{ .Values.briquettes.authentication.githubTeam | quote }}
+            - name: BRIQUETTES_GITHUB_CLIENT_ID
+              value: {{ .Values.briquettes.authentication.githubClientID | quote }}
+            - name: BRIQUETTES_SESSION_LIFETIME
+              value: {{ .Values.briquettes.authentication.sessionLifetime | quote }}
+            - name: BRIQUETTES_ACTOR_ISSUER
+              value: {{ .Values.briquettes.authentication.actorIssuer | quote }}
+            - name: BRIQUETTES_ACTOR_AUDIENCE
+              value: {{ first .Values.briquettes.actorJwt.audiences | quote }}
+            - name: BRIQUETTES_CALLBACK_ISSUER
+              value: {{ .Values.briquettes.authentication.callbackIssuer | quote }}
+            - name: BRIQUETTES_GITHUB_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.briquettes.authentication.credentialsSecret | quote }}
+                  key: github-client-secret
+            - name: BRIQUETTES_SESSION_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.briquettes.authentication.credentialsSecret | quote }}
+                  key: session-signing-key
             - name: TEMPORAL_ADDRESS
               value: {{ .Values.temporal.address | quote }}
             - name: TEMPORAL_NAMESPACE

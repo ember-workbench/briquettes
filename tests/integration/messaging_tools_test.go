@@ -2,7 +2,6 @@ package integration
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -29,17 +28,47 @@ import (
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/server"
+	"github.com/ember-workbench/briquettes/internal/signedtoken"
 	"github.com/ember-workbench/briquettes/internal/workitems"
+	"github.com/ember-workbench/briquettes/tests/fixtures/briquetteshttp"
 )
 
 const foremanSession = "8ea51fb9-ef91-44f3-b27e-617266c69a5d"
 
+func fixtureHTTP(service server.Service, mcp http.Handler, options ...server.Options) (http.Handler, error) {
+	var opts server.Options
+	if len(options) != 0 {
+		opts = options[0]
+	}
+	opts.Surface, opts.Browser = server.OperatorSurface, briquetteshttp.Browser{}
+	operator, err := server.New(service, nil, opts)
+	if err != nil {
+		return nil, err
+	}
+	machine, err := server.New(service, mcp, server.Options{Surface: server.MachineSurface, Callback: briquetteshttp.Callback{}})
+	if err != nil {
+		return nil, err
+	}
+	return briquetteshttp.Combine(operator, machine), nil
+}
+
 type actorTransport struct{ sessionID string }
+
+const fixtureActorHeader = "X-Test-Actor-Session"
+
+func fixtureActor(_ context.Context, headers http.Header) (mcpserver.Caller, error) {
+	id := headers.Get(fixtureActorHeader)
+	if !workitems.ValidID(id) {
+		return mcpserver.Caller{}, signedtoken.ErrInvalid
+	}
+	return mcpserver.Caller{Foreman: true, SandboxWriter: true, Attribution: workitems.Attribution{
+		ActorName: "session-" + id, ActorID: "foreman-actor", SessionID: id,
+	}}, nil
+}
 
 func (a actorTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
-	claims := `{"actor.ate.dev":{"atespace":"team","actorName":"session-` + a.sessionID + `","actorUID":"foreman-actor"}}`
-	r.Header.Set("Authorization", "Bearer e30."+base64.RawURLEncoding.EncodeToString([]byte(claims))+".")
+	r.Header.Set(fixtureActorHeader, a.sessionID)
 	return http.DefaultTransport.RoundTrip(r)
 }
 func connectMCP(ctx context.Context, endpoint, sessionID string) (*mcp.ClientSession, error) {
@@ -188,7 +217,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	memory := newMemoryTemporal(t)
 	memory.remote = remote
 	service := &coordination.Service{Client: memory.client, Config: testConfig(), Remote: remote}
-	handler, err := server.New(service, mcpserver.New(service, nil))
+	handler, err := fixtureHTTP(service, mcpserver.New(service, nil, fixtureActor))
 	require.NoError(t, err)
 	app := httptest.NewServer(handler)
 	defer app.Close()
@@ -227,7 +256,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	changedConfig := testConfig()
 	changedConfig.Experts[experts.Spec] = config.AgentRef{Namespace: "briquettes", Name: "changed-spec"}
 	recovered := &coordination.Service{Client: memory.client, Config: changedConfig, Remote: remote}
-	recoveredHandler, err := server.New(recovered, mcpserver.New(recovered, nil))
+	recoveredHandler, err := fixtureHTTP(recovered, mcpserver.New(recovered, nil, fixtureActor))
 	require.NoError(t, err)
 	restarted := httptest.NewServer(recoveredHandler)
 	defer restarted.Close()

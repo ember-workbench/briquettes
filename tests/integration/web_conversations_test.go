@@ -40,7 +40,7 @@ func TestWebConversationUsesNativeA2AAndRecordedExpertLinks(t *testing.T) {
 	defer app.Close()
 	client, err := briquettesapi.NewClientWithResponses(app.URL)
 	require.NoError(t, err)
-	created, err := client.CreateConversationWithResponse(ctx, briquettesapi.CreateConversationJSONRequestBody{RequestID: "web-session-1", Name: "Recovery"})
+	created, err := client.CreateConversationWithResponse(ctx, nil, briquettesapi.CreateConversationJSONRequestBody{RequestID: "web-session-1", Name: "Recovery"})
 	require.NoError(t, err)
 	require.NotNil(t, created.JSON201, string(created.Body))
 	id := created.JSON201.ID
@@ -107,7 +107,7 @@ func TestWebConversationUsesNativeA2AAndRecordedExpertLinks(t *testing.T) {
 	resumed, err := agentClient.SendMessage(ctx, a2aclient.ServiceParams{}, &a2a.SendMessageRequest{Message: reply, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
 	require.NoError(t, err)
 	require.Equal(t, continuation, resumed.(*a2a.Task).ID)
-	canceled, err := client.CancelWorkItemWithResponse(ctx, work.WorkItemID)
+	canceled, err := client.CancelWorkItemWithResponse(ctx, work.WorkItemID, nil)
 	require.NoError(t, err)
 	require.Equal(t, 202, canceled.StatusCode())
 	// Starting through A2A does not require the optional named-context helper.
@@ -126,5 +126,5 @@ func TestWebConversationUsesNativeA2AAndRecordedExpertLinks(t *testing.T) {
 
 func serverHandler(service *coordination.Service, chats *conversations.Service) (http.Handler, error) {
 	provider := chats.Provider.(*kagent.ConversationProvider)
-	return server.New(service, mcpserver.New(service, nil), server.Options{Agent: server.NewAgentHandler(&kagent.TaskGateway{Client: provider.Client, Foreman: provider.Foreman, Scope: chats}), Conversations: chats, Canceler: service})
+	return fixtureHTTP(service, mcpserver.New(service, nil, fixtureActor), server.Options{Agent: server.NewAgentHandler(&kagent.TaskGateway{Client: provider.Client, Foreman: provider.Foreman, Scope: chats}), Conversations: chats, Canceler: service})
 }

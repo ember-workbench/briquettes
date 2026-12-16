@@ -25,6 +25,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/server"
+	"github.com/ember-workbench/briquettes/internal/signedtoken"
 	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 	"github.com/ember-workbench/briquettes/internal/webui"
 )
@@ -36,14 +37,16 @@ const (
 	logVersion    = "version"
 	logRevision   = "revision"
 
-	shutdownTimeout      = 5 * time.Second
-	headerTimeout        = 5 * time.Second
-	defaultListenAddress = ":8000"
-	defaultConfigPath    = "config/briquettes.yaml"
-	envConfig            = "BRIQUETTES_CONFIG"
-	envListen            = "BRIQUETTES_LISTEN_ADDRESS"
-	envKagent            = "KAGENT_URL"
-	envWebhookBase       = "BRIQUETTES_WEBHOOK_BASE_URL"
+	shutdownTimeout       = 5 * time.Second
+	headerTimeout         = 5 * time.Second
+	defaultListenAddress  = ":8000"
+	defaultMachineAddress = ":8001"
+	defaultConfigPath     = "config/briquettes.yaml"
+	envConfig             = "BRIQUETTES_CONFIG"
+	envListen             = "BRIQUETTES_LISTEN_ADDRESS"
+	envMachineListen      = "BRIQUETTES_MACHINE_LISTEN_ADDRESS"
+	envKagent             = "KAGENT_URL"
+	envWebhookBase        = "BRIQUETTES_WEBHOOK_BASE_URL"
 )
 
 func main() {
@@ -66,6 +69,31 @@ func run(ctx context.Context) error {
 	if err := errors.Join(loadErr, closeErr); err != nil {
 		return err
 	}
+	browser, err := browserAuthentication()
+	if err != nil {
+		return fmt.Errorf("configure browser authentication: %w", err)
+	}
+	webhooks, err := machineWebhooks(os.Getenv(envWebhookBase), browser.Origin())
+	if err != nil {
+		return err
+	}
+	actorVerifier, err := machineVerifier(envActorIssuer, envActorCA, actorJWKSPath, signedtoken.ES256, signedtoken.RS256)
+	if err != nil {
+		return err
+	}
+	callbackVerifier, err := machineVerifier(envCallbackIssuer, envCallbackCA, callbackJWKSPath, signedtoken.EdDSA)
+	if err != nil {
+		return err
+	}
+	controllerRoots, err := trustedRoots(envCallbackCA)
+	if err != nil {
+		return err
+	}
+	directory, err := kagent.NewAgentDirectory(os.Getenv(envCallbackIssuer), controllerRoots)
+	if err != nil {
+		return fmt.Errorf("configure kagent identity lookup: %w", err)
+	}
+	defer directory.Close()
 	remote, err := kagent.New(os.Getenv(envKagent))
 	if err != nil {
 		return fmt.Errorf("%s: %w", envKagent, err)
@@ -76,10 +104,6 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer temporalClient.Close()
-	webhooks, err := kagent.NewResponseWebhooks(os.Getenv(envWebhookBase))
-	if err != nil {
-		return fmt.Errorf("%s: %w", envWebhookBase, err)
-	}
 	w := worker.New(temporalClient, coordination.TaskQueue, worker.Options{WorkerStopTimeout: shutdownTimeout})
 	service := &coordination.Service{Client: temporalClient, Config: cfg, Remote: remote}
 	coordination.Register(w, remote, webhooks)
@@ -88,29 +112,52 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer w.Stop()
-	chats := &conversations.Service{Provider: &kagent.ConversationProvider{Client: remote, Foreman: cfg.Foreman}, Items: service}
+	provider := &kagent.ConversationProvider{Client: remote, Foreman: cfg.Foreman}
+	chats := &conversations.Service{Provider: provider, Items: service}
 	agent := server.NewAgentHandler(&kagent.TaskGateway{Client: remote, Foreman: cfg.Foreman, Scope: chats})
 	handler, err := server.New(
 		service,
-		mcpserver.New(service, &sandboxes.Service{Runtime: remote, Resolver: service}),
+		nil,
 		server.Options{
 			Agent:         agent,
 			Conversations: chats,
 			Canceler:      service,
 			UI:            webui.New(os.DirFS(webui.DefaultDirectory)),
+			Browser:       browser,
+			Surface:       server.OperatorSurface,
 		},
 	)
 	if err != nil {
 		return err
 	}
+	machine, err := server.New(service, mcpserver.New(service, &sandboxes.Service{Runtime: remote, Resolver: service},
+		mcpserver.ActorAuthentication(actorVerifier, setting(envActorAudience, defaultActorAudience), directory, cfg)), server.Options{
+		Surface:  server.MachineSurface,
+		Callback: kagent.CallbackAuthentication{URLs: webhooks, Verifier: callbackVerifier},
+	})
+	if err != nil {
+		return err
+	}
 	httpServer := &http.Server{Addr: setting(envListen, defaultListenAddress), Handler: handler, ReadHeaderTimeout: headerTimeout}
+	machineServer := &http.Server{Addr: setting(envMachineListen, defaultMachineAddress), Handler: machine, ReadHeaderTimeout: headerTimeout}
 	listener, err := net.Listen(listenNetwork, httpServer.Addr)
 	if err != nil {
 		return err
 	}
+	machineListener, err := net.Listen(listenNetwork, machineServer.Addr)
+	if err != nil {
+		return errors.Join(err, listener.Close())
+	}
 	build := buildinfo.Current()
 	slog.InfoContext(ctx, "Briquettes started", logAddress, listener.Addr().String(), logVersion, build.Version, logRevision, build.Revision)
-	return serve(ctx, httpServer, listener)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	finished := make(chan error, 2)
+	go func() { finished <- serve(ctx, httpServer, listener) }()
+	go func() { finished <- serve(ctx, machineServer, machineListener) }()
+	err = <-finished
+	cancel()
+	return errors.Join(err, <-finished)
 }
 
 func serve(ctx context.Context, s *http.Server, listener net.Listener) error {

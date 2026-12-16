@@ -42,7 +42,7 @@ func TestObservationDisconnectReleasesSubscription(t *testing.T) {
 			<-ctx.Done()
 		}
 	}}
-	h, err := New(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(stub)})
+	h, err := newFixture(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(stub)})
 	require.NoError(t, err)
 	app := httptest.NewServer(h)
 	defer app.Close()
@@ -66,7 +66,7 @@ func TestObservationFailureReturnsProtocolError(t *testing.T) {
 	stub := agentStub{observe: func(context.Context, *a2a.SubscribeToTaskRequest) iter.Seq2[a2a.Event, error] {
 		return func(yield func(a2a.Event, error) bool) { yield(nil, a2a.ErrTaskNotFound) }
 	}}
-	h, err := New(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(stub)})
+	h, err := newFixture(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(stub)})
 	require.NoError(t, err)
 	app := httptest.NewServer(h)
 	defer app.Close()
@@ -98,7 +98,7 @@ func TestStreamWriteFailureDoesNotAttemptJSONFallback(t *testing.T) {
 			}
 		}
 	}}
-	h, err := New(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(stub)})
+	h, err := newFixture(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(stub)})
 	require.NoError(t, err)
 	w := &failingStreamWriter{ResponseRecorder: httptest.NewRecorder()}
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/a2a", strings.NewReader(`{"jsonrpc":"2.0","id":"stream-1","method":"SubscribeToTask","params":{"id":"task-1"}}`)))
@@ -107,7 +107,7 @@ func TestStreamWriteFailureDoesNotAttemptJSONFallback(t *testing.T) {
 }
 
 func TestAgentInvalidJSONUsesProtocolError(t *testing.T) {
-	h, err := New(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(agentStub{})})
+	h, err := newFixture(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(agentStub{})})
 	require.NoError(t, err)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/a2a", strings.NewReader(`{"jsonrpc":`)))
@@ -116,13 +116,13 @@ func TestAgentInvalidJSONUsesProtocolError(t *testing.T) {
 }
 
 func TestAgentCardDiscoveryAcrossTLSProxy(t *testing.T) {
-	h, err := New(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(agentStub{})})
+	h, err := newFixture(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(agentStub{})})
 	require.NoError(t, err)
 	for _, test := range []struct{ origin, forwarded, want string }{
-		{"http://briquettes.example", "", "http://briquettes.example/api/a2a"},
+		{"http://briquettes.example", "", "https://briquettes.example/api/a2a"},
 		{"https://briquettes.example", "", "https://briquettes.example/api/a2a"},
 		{"http://briquettes.example", "https", "https://briquettes.example/api/a2a"},
-		{"http://briquettes.example", "untrusted-scheme", "http://briquettes.example/api/a2a"},
+		{"http://other.example", "untrusted-scheme", "https://briquettes.example/api/a2a"},
 	} {
 		request := httptest.NewRequest(http.MethodGet, test.origin+"/.well-known/agent-card.json", nil)
 		request.Header.Set("X-Forwarded-Proto", test.forwarded)
@@ -166,7 +166,7 @@ func TestIdleHTTP2ObservationKeepsAliveAndResumes(t *testing.T) {
 			yield(&a2a.TaskStatusUpdateEvent{TaskID: r.ID, ContextID: "context-1", Status: a2a.TaskStatus{State: a2a.TaskStateCompleted}}, nil)
 		}
 	}}
-	h, err := New(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(stub)})
+	h, err := newFixture(&fakeService{}, http.NotFoundHandler(), Options{Agent: NewAgentHandler(stub)})
 	require.NoError(t, err)
 	app := httptest.NewUnstartedServer(h)
 	app.EnableHTTP2 = true

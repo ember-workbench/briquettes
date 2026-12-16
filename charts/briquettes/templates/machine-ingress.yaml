@@ -1,0 +1,30 @@
+{{- if .Values.machineIngress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ printf "%s-machine" (include "br.name" .) | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  {{- with .Values.machineIngress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  labels:
+    {{- merge (include "br.labels" . | fromYaml) .Values.machineIngress.labels | toYaml | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.machineIngress.className | quote }}
+  {{- with .Values.machineIngress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.machineIngress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ printf "%s-machine" (include "br.name" .) | quote }}
+                port:
+                  name: machine
+{{- end }}

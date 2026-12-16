@@ -11,7 +11,6 @@ import (
 	"github.com/ember-workbench/briquettes/internal/coordination"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
-	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -25,7 +24,7 @@ func TestForemenReadAndCompleteOnlyTheirOwnWorkItems(t *testing.T) {
 	memory := newMemoryTemporal(t)
 	memory.remote = remote
 	service := &coordination.Service{Client: memory.client, Config: testConfig(), Remote: remote}
-	handler, err := server.New(service, mcpserver.New(service, nil))
+	handler, err := fixtureHTTP(service, mcpserver.New(service, nil, fixtureActor))
 	require.NoError(t, err)
 	app := httptest.NewServer(handler)
 	defer app.Close()

@@ -32,7 +32,7 @@ func (conversationProvider) TaskView(_ context.Context, id, task string) (conver
 
 func TestConversationHTTPContract(t *testing.T) {
 	items := &fakeService{}
-	h, err := New(items, http.NotFoundHandler(), Options{Conversations: &conversations.Service{Provider: conversationProvider{}, Items: items}})
+	h, err := newFixture(items, http.NotFoundHandler(), Options{Conversations: &conversations.Service{Provider: conversationProvider{}, Items: items}})
 	require.NoError(t, err)
 	for _, tc := range []struct {
 		method, path, body string
@@ -61,7 +61,7 @@ type cancelStub struct{ id string }
 func (c *cancelStub) CancelWorkItem(_ context.Context, id string) error { c.id = id; return nil }
 func TestCancellationHTTPReportsRequestedNotStopped(t *testing.T) {
 	cancel := &cancelStub{}
-	h, err := New(&fakeService{}, http.NotFoundHandler(), Options{Canceler: cancel})
+	h, err := newFixture(&fakeService{}, http.NotFoundHandler(), Options{Canceler: cancel})
 	require.NoError(t, err)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items/item-1/cancel", nil))
@@ -81,7 +81,7 @@ func (toolConversationProvider) TaskView(_ context.Context, id, task string) (co
 }
 func TestConversationHTTPPreservesNormalizedToolNames(t *testing.T) {
 	items := &fakeService{}
-	h, err := New(items, http.NotFoundHandler(), Options{Conversations: &conversations.Service{Provider: toolConversationProvider{}, Items: items}})
+	h, err := newFixture(items, http.NotFoundHandler(), Options{Conversations: &conversations.Service{Provider: toolConversationProvider{}, Items: items}})
 	require.NoError(t, err)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/conversations/foreman-1/tasks/task-1/view", nil))

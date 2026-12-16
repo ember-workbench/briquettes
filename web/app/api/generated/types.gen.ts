@@ -243,6 +243,11 @@ export type Error = {
 };
 
 /**
+ * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+ */
+export type OperatorContinuity = string;
+
+/**
  * Optional owning work-item ID for direct association validation.
  */
 export type WorkItemHint = string;
@@ -254,8 +259,110 @@ export type ConversationId = string;
  */
 export type PageToken = string;
 
+export type BeginGitHubLoginData = {
+    body?: never;
+    path?: never;
+    query?: {
+        return_to?: string;
+    };
+    url: '/api/auth/github/login';
+};
+
+export type FinishGitHubLoginData = {
+    body?: never;
+    path?: never;
+    query?: {
+        code?: string;
+        state?: string;
+    };
+    url: '/api/auth/github/callback';
+};
+
+export type EndOperatorSessionData = {
+    body?: never;
+    headers?: {
+        /**
+         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-Operator'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/auth/session';
+};
+
+export type EndOperatorSessionErrors = {
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The request is outside the caller's permissions.
+     */
+    403: Error;
+    /**
+     * The browser's displayed operator no longer matches the active session.
+     */
+    409: Error;
+};
+
+export type EndOperatorSessionError = EndOperatorSessionErrors[keyof EndOperatorSessionErrors];
+
+export type EndOperatorSessionResponses = {
+    /**
+     * Browser session cookie cleared.
+     */
+    204: void;
+};
+
+export type EndOperatorSessionResponse = EndOperatorSessionResponses[keyof EndOperatorSessionResponses];
+
+export type GetOperatorSessionData = {
+    body?: never;
+    headers?: {
+        /**
+         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-Operator'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/auth/session';
+};
+
+export type GetOperatorSessionErrors = {
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The browser's displayed operator no longer matches the active session.
+     */
+    409: Error;
+};
+
+export type GetOperatorSessionError = GetOperatorSessionErrors[keyof GetOperatorSessionErrors];
+
+export type GetOperatorSessionResponses = {
+    /**
+     * Signed-in operator and the absolute session expiry.
+     */
+    200: {
+        login: string;
+        expires_at: string;
+    };
+};
+
+export type GetOperatorSessionResponse = GetOperatorSessionResponses[keyof GetOperatorSessionResponses];
+
 export type ListConversationsData = {
     body?: never;
+    headers?: {
+        /**
+         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-Operator'?: string;
+    };
     path?: never;
     query?: {
         /**
@@ -271,6 +378,14 @@ export type ListConversationsErrors = {
      * Invalid application request.
      */
     400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The browser's displayed operator no longer matches the active session.
+     */
+    409: Error;
     /**
      * Coordination unavailable.
      */
@@ -296,6 +411,12 @@ export type CreateConversationData = {
          */
         name: string;
     };
+    headers?: {
+        /**
+         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-Operator'?: string;
+    };
     path?: never;
     query?: never;
     url: '/api/conversations';
@@ -306,6 +427,18 @@ export type CreateConversationErrors = {
      * Invalid application request.
      */
     400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The request is outside the caller's permissions.
+     */
+    403: Error;
+    /**
+     * The browser's displayed operator no longer matches the active session.
+     */
+    409: Error;
     /**
      * Coordination unavailable.
      */
@@ -325,6 +458,12 @@ export type CreateConversationResponse = CreateConversationResponses[keyof Creat
 
 export type GetConversationData = {
     body?: never;
+    headers?: {
+        /**
+         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-Operator'?: string;
+    };
     path: {
         id: string;
     };
@@ -347,9 +486,17 @@ export type GetConversationErrors = {
      */
     400: Error;
     /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
      * Work item or request not found.
      */
     404: Error;
+    /**
+     * The browser's displayed operator no longer matches the active session.
+     */
+    409: Error;
     /**
      * Coordination unavailable.
      */
@@ -369,6 +516,12 @@ export type GetConversationResponse = GetConversationResponses[keyof GetConversa
 
 export type GetTaskViewData = {
     body?: never;
+    headers?: {
+        /**
+         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-Operator'?: string;
+    };
     path: {
         id: string;
         taskId: string;
@@ -388,9 +541,17 @@ export type GetTaskViewErrors = {
      */
     400: Error;
     /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
      * Work item or request not found.
      */
     404: Error;
+    /**
+     * The browser's displayed operator no longer matches the active session.
+     */
+    409: Error;
     /**
      * Coordination unavailable.
      */
@@ -411,6 +572,10 @@ export type GetTaskViewResponse = GetTaskViewResponses[keyof GetTaskViewResponse
 export type CallAgentData = {
     body: AgentRequest;
     headers?: {
+        /**
+         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-Operator'?: string;
         'A2A-Version'?: string;
         'A2A-Extensions'?: string;
         /**
@@ -425,10 +590,24 @@ export type CallAgentData = {
 
 export type CallAgentErrors = {
     /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The request is outside the caller's permissions.
+     */
+    403: Error;
+    /**
+     * The browser's displayed operator no longer matches the active session.
+     */
+    409: Error;
+    /**
      * Encoded request exceeds the bounded input budget.
      */
     413: unknown;
 };
+
+export type CallAgentError = CallAgentErrors[keyof CallAgentErrors];
 
 export type CallAgentResponses = {
     /**
@@ -459,6 +638,12 @@ export type GetAgentCardResponse = GetAgentCardResponses[keyof GetAgentCardRespo
 
 export type CancelWorkItemData = {
     body?: never;
+    headers?: {
+        /**
+         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-Operator'?: string;
+    };
     path: {
         id: string;
     };
@@ -472,9 +657,21 @@ export type CancelWorkItemErrors = {
      */
     400: Error;
     /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The request is outside the caller's permissions.
+     */
+    403: Error;
+    /**
      * Work item or request not found.
      */
     404: Error;
+    /**
+     * The browser's displayed operator no longer matches the active session.
+     */
+    409: Error;
     /**
      * Coordination unavailable.
      */
@@ -496,12 +693,26 @@ export type CancelWorkItemResponse = CancelWorkItemResponses[keyof CancelWorkIte
 
 export type FindWorkItemsData = {
     body?: never;
+    headers?: {
+        /**
+         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-Operator'?: string;
+    };
     path?: never;
     query?: never;
     url: '/api/work-items';
 };
 
 export type FindWorkItemsErrors = {
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The browser's displayed operator no longer matches the active session.
+     */
+    409: Error;
     /**
      * Coordination unavailable.
      */
@@ -521,6 +732,12 @@ export type FindWorkItemsResponse = FindWorkItemsResponses[keyof FindWorkItemsRe
 
 export type GetWorkItemData = {
     body?: never;
+    headers?: {
+        /**
+         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-Operator'?: string;
+    };
     path: {
         id: string;
     };
@@ -534,9 +751,17 @@ export type GetWorkItemErrors = {
      */
     400: Error;
     /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
      * Work item or request not found.
      */
     404: Error;
+    /**
+     * The browser's displayed operator no longer matches the active session.
+     */
+    409: Error;
     /**
      * Coordination unavailable.
      */
@@ -571,6 +796,14 @@ export type ReceiveResponseErrors = {
      * Invalid application request.
      */
     400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The request is outside the caller's permissions.
+     */
+    403: Error;
     /**
      * Work item or request not found.
      */

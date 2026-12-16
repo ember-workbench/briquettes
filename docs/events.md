@@ -6,8 +6,11 @@ Briquettes registers a response webhook on each expert request.
 POST /api/work-items/{id}/tasks/{taskId}/responses
 ```
 
-The task ID in the URL is the Briquettes-owned `task_id`. Keep the webhook
-route on the network shared by kagent and Briquettes.
+The task ID in the URL is the Briquettes-owned `task_id`. Serve the route on the
+internal HTTPS machine origin. kagent signs each delivery with a short-lived
+controller JWT. Briquettes verifies the issuer, signature, lifetime, and exact
+registered URL audience, then matches the signed provider task ID to the body
+before handing the event to coordination.
 
 Briquettes records the webhook as a Temporal Signal and matches its provider task
 and session IDs to the accepted request. HTTP 204 acknowledges the event.

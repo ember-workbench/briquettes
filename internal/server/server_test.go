@@ -40,7 +40,7 @@ func (s *fakeService) GetWorkItem(_ context.Context, id string) (workitems.WorkI
 }
 func TestWorkItemCollectionAndDetail(t *testing.T) {
 	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"spec": {SessionID: "session-1", Tasks: []workitems.ExpertTask{{TaskID: "response-1"}}}}}}}
-	h, err := New(s, http.NotFoundHandler())
+	h, err := newFixture(s, http.NotFoundHandler())
 	require.NoError(t, err)
 	for _, path := range []string{"/api/work-items", "/api/work-items/work-1"} {
 		w := httptest.NewRecorder()
@@ -61,7 +61,7 @@ func TestWorkItemCollectionAndDetail(t *testing.T) {
 }
 
 func TestWorkItemEmptyCollectionAndMCPMount(t *testing.T) {
-	h, err := New(&fakeService{}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) }))
+	h, err := newFixture(&fakeService{}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) }))
 	require.NoError(t, err)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/work-items", nil))
@@ -73,7 +73,7 @@ func TestWorkItemEmptyCollectionAndMCPMount(t *testing.T) {
 }
 
 func TestRemovedCallbackRoute(t *testing.T) {
-	h, err := New(&fakeService{}, http.NotFoundHandler())
+	h, err := newFixture(&fakeService{}, http.NotFoundHandler())
 	require.NoError(t, err)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/intakes/request-1/callback", strings.NewReader(`{}`)))
@@ -105,7 +105,7 @@ func TestResponseWebhookRecordsOnlyReadyStatus(t *testing.T) {
 		seen = append(seen, event)
 		return nil
 	}}
-	handler, err := New(service, http.NotFoundHandler())
+	handler, err := newFixture(service, http.NotFoundHandler())
 	require.NoError(t, err)
 	const path = "/api/work-items/item-1/tasks/request-1/responses"
 	for _, state := range []string{"TASK_STATE_WORKING", "TASK_STATE_COMPLETED", "TASK_STATE_INPUT_REQUIRED"} {
@@ -130,7 +130,7 @@ func TestNativeQuestionsAndCompletionKeepDistinctEventIdentities(t *testing.T) {
 		seen = append(seen, event)
 		return nil
 	}}
-	handler, err := New(service, http.NotFoundHandler())
+	handler, err := newFixture(service, http.NotFoundHandler())
 	require.NoError(t, err)
 	for _, status := range []string{
 		`{"state":"TASK_STATE_INPUT_REQUIRED","timestamp":"2026-11-22T01:00:00Z","message":{"messageId":"question-1","role":"ROLE_AGENT","parts":[{"text":"Which branch?"}]}}`,
@@ -173,7 +173,7 @@ func TestRetainedSandboxLifecycle(t *testing.T) {
 					item.Sandbox.Error = "Deletion was not confirmed; expiry still applies."
 				}
 			}
-			h, err := New(&fakeService{items: []workitems.WorkItem{item}}, http.NotFoundHandler())
+			h, err := newFixture(&fakeService{items: []workitems.WorkItem{item}}, http.NotFoundHandler())
 			require.NoError(t, err)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/work-items/closed", nil))

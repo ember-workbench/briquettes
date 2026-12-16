@@ -16,7 +16,7 @@ import (
 
 func TestTaskViewBodyAndTextBudgets(t *testing.T) {
 	items := &fakeService{}
-	h, err := New(items, http.NotFoundHandler(), Options{Agent: a2asrv.NewJSONRPCHandler(agentStub{}), Conversations: &conversations.Service{Provider: conversationProvider{}, Items: items}})
+	h, err := newFixture(items, http.NotFoundHandler(), Options{Agent: a2asrv.NewJSONRPCHandler(agentStub{}), Conversations: &conversations.Service{Provider: conversationProvider{}, Items: items}})
 	require.NoError(t, err)
 	for _, test := range []struct {
 		name, text string
@@ -44,7 +44,7 @@ func TestTaskViewBodyAndTextBudgets(t *testing.T) {
 
 func TestConversationNameUTF8ByteLimit(t *testing.T) {
 	items := &fakeService{}
-	h, err := New(items, http.NotFoundHandler(), Options{Agent: a2asrv.NewJSONRPCHandler(agentStub{}), Conversations: &conversations.Service{Provider: conversationProvider{}, Items: items}})
+	h, err := newFixture(items, http.NotFoundHandler(), Options{Agent: a2asrv.NewJSONRPCHandler(agentStub{}), Conversations: &conversations.Service{Provider: conversationProvider{}, Items: items}})
 	require.NoError(t, err)
 	for _, test := range []struct {
 		characters, status int

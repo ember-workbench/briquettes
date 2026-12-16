@@ -15,11 +15,22 @@ services:
       - temporal
     ports:
       - "8000:8000"
+      - "127.0.0.1:8001:8001"
     environment:
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: briquettes
       KAGENT_URL: ${KAGENT_URL:?Set KAGENT_URL to your kagent gateway}
       BRIQUETTES_WEBHOOK_BASE_URL: ${BRIQUETTES_WEBHOOK_BASE_URL:?Set BRIQUETTES_WEBHOOK_BASE_URL to a Briquettes origin reachable from kagent}
+      BRIQUETTES_OPERATOR_ORIGIN: ${BRIQUETTES_OPERATOR_ORIGIN:?Set the operator HTTPS origin}
+      BRIQUETTES_GITHUB_ORGANIZATION: ${BRIQUETTES_GITHUB_ORGANIZATION:?Set the GitHub organization}
+      BRIQUETTES_GITHUB_TEAM: ${BRIQUETTES_GITHUB_TEAM:?Set the GitHub team}
+      BRIQUETTES_GITHUB_CLIENT_ID: ${BRIQUETTES_GITHUB_CLIENT_ID:?Set the GitHub App client ID}
+      BRIQUETTES_GITHUB_CLIENT_SECRET: ${BRIQUETTES_GITHUB_CLIENT_SECRET:?Set the GitHub App client secret}
+      BRIQUETTES_SESSION_SIGNING_KEY: ${BRIQUETTES_SESSION_SIGNING_KEY:?Set the base64 signing key}
+      BRIQUETTES_SESSION_LIFETIME: ${BRIQUETTES_SESSION_LIFETIME:-1h}
+      BRIQUETTES_ACTOR_ISSUER: ${BRIQUETTES_ACTOR_ISSUER:?Set the Substrate actor JWT issuer}
+      BRIQUETTES_ACTOR_AUDIENCE: ${BRIQUETTES_ACTOR_AUDIENCE:-briquettes}
+      BRIQUETTES_CALLBACK_ISSUER: ${BRIQUETTES_CALLBACK_ISSUER:?Set the kagent callback JWT issuer}
     volumes:
       - ./config/briquettes.yaml:/app/config/briquettes.yaml:ro
 

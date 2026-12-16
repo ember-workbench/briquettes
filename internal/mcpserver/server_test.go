@@ -21,6 +21,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
+	"github.com/ember-workbench/briquettes/internal/signedtoken"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -72,6 +73,23 @@ func (s *fakeService) CompleteWorkItem(_ context.Context, _ workitems.CompleteRe
 
 type headersTransport struct{ header string }
 
+func token(body string) string { return body }
+
+func fakeAuthentication(_ context.Context, headers http.Header) (Caller, error) {
+	var claim struct {
+		Actor struct {
+			Name string `json:"actorName"`
+			UID  string `json:"actorUID"`
+		} `json:"actor.ate.dev"`
+	}
+	if json.Unmarshal([]byte(headers.Get("Authorization")), &claim) != nil || claim.Actor.UID == "" {
+		return Caller{}, signedtoken.ErrInvalid
+	}
+	return Caller{Foreman: true, SandboxWriter: true, Attribution: workitems.Attribution{
+		ActorID: claim.Actor.UID, ActorName: claim.Actor.Name, SessionID: strings.TrimPrefix(claim.Actor.Name, "session-"),
+	}}, nil
+}
+
 func (h headersTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", h.header)
@@ -82,7 +100,7 @@ func session(t *testing.T, s *fakeService, header string) (context.Context, *mcp
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	t.Cleanup(cancel)
-	server := httptest.NewServer(New(s, nil))
+	server := httptest.NewServer(New(s, nil, fakeAuthentication))
 	t.Cleanup(server.Close)
 	c := mcp.NewClient(&mcp.Implementation{Name: "wire-test", Version: "1"}, nil)
 	connection, err := c.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: server.URL, HTTPClient: &http.Client{Transport: headersTransport{header}}}, nil)
@@ -134,12 +152,11 @@ func TestMCPMessageToolsAndStrictSchemas(t *testing.T) {
 func TestMCPRequiredIdentityBeforeService(t *testing.T) {
 	for _, header := range []string{"", "Bearer broken", token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d"}}`)} {
 		s := &fakeService{}
-		ctx, c := session(t, s, header)
-		for _, call := range []*mcp.CallToolParams{{Name: "br_send_spec_message", Arguments: map[string]any{"message": "hello"}}, {Name: "br_get_spec_response", Arguments: map[string]any{"task_id": "response-1"}}, {Name: "br_create_work_item", Arguments: map[string]any{"title": "Title", "description": "Details", "repository": "demo"}}, {Name: "br_complete_work_item", Arguments: map[string]any{"summary": "Done"}}, {Name: "br_list_repositories", Arguments: map[string]any{}}, {Name: "br_find_work_items", Arguments: map[string]any{}}, {Name: "br_get_work_item", Arguments: map[string]any{}}} {
-			result, err := c.CallTool(ctx, call)
-			require.NoError(t, err)
-			require.True(t, result.IsError)
-		}
+		request := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+		request.Header.Set("Authorization", header)
+		response := httptest.NewRecorder()
+		New(s, nil, fakeAuthentication).ServeHTTP(response, request)
+		require.Equal(t, http.StatusUnauthorized, response.Code)
 		require.Zero(t, s.calls)
 	}
 }
@@ -193,13 +210,6 @@ func TestDedicatedExpertToolRouting(t *testing.T) {
 			for _, args := range []map[string]any{{}, {"task_id": " "}, {"task_id": "handle", "expert": "other"}} {
 				result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: row.read, Arguments: args})
 				require.True(t, err != nil || result.IsError)
-			}
-			require.Equal(t, 2, s.calls)
-			ctx, anonymous := session(t, s, "")
-			for _, call := range []*mcp.CallToolParams{{Name: row.send, Arguments: map[string]any{"message": "Hello"}}, {Name: row.read, Arguments: map[string]any{"task_id": "response-1"}}} {
-				result, err := anonymous.CallTool(ctx, call)
-				require.NoError(t, err)
-				require.True(t, result.IsError)
 			}
 			require.Equal(t, 2, s.calls)
 		})
@@ -387,7 +397,7 @@ func TestMCPListRepositoriesArgumentPresence(t *testing.T) {
 }
 
 func TestMCPListRepositoriesSchemas(t *testing.T) {
-	ctx, c := session(t, &fakeService{}, "")
+	ctx, c := session(t, &fakeService{}, `{"actor.ate.dev":{"actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`)
 	list, err := c.ListTools(ctx, nil)
 	require.NoError(t, err)
 	for _, tool := range list.Tools {

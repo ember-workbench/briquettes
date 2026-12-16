@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/google/uuid"
 	nethttpmiddleware "github.com/oapi-codegen/nethttp-middleware"
 
@@ -63,7 +64,20 @@ type Options struct {
 	Conversations *conversations.Service
 	Canceler      WorkCanceler
 	UI            http.Handler
+	Browser       BrowserAuthentication
+	Callback      CallbackVerifier
+	Surface       Surface
 }
+
+// Surface identifies the network listener that owns an HTTP route.
+type Surface uint8
+
+const (
+	// OperatorSurface serves browser and operator API requests.
+	OperatorSurface Surface = iota + 1
+	// MachineSurface serves the authenticated MCP and kagent webhook endpoints.
+	MachineSurface
+)
 
 type handlers struct {
 	service Service
@@ -73,15 +87,19 @@ type handlers struct {
 // New builds the REST and health handler with OpenAPI validation,
 // bounded request bodies, and per-request logging correlation. It does not start
 // a listener or own the lifetime of service.
-func New(service Service, mcpHandler http.Handler, options ...Options) (http.Handler, error) {
+func New(service Service, mcpHandler http.Handler, options Options) (http.Handler, error) {
 	spec, err := briquettesapi.GetSpec()
 	if err != nil {
 		return nil, err
 	}
 	spec.Servers = nil
-	h := &handlers{service: service}
-	if len(options) > 0 {
-		h.options = options[0]
+	h := &handlers{service: service, options: options}
+	if h.options.Surface != OperatorSurface && h.options.Surface != MachineSurface {
+		return nil, fmt.Errorf("select an operator or machine listener")
+	}
+	if (h.options.Surface == OperatorSurface && h.options.Browser == nil) ||
+		(h.options.Surface == MachineSurface && (h.options.Callback == nil || mcpHandler == nil)) {
+		return nil, fmt.Errorf("authentication dependencies are required for the listener")
 	}
 	strict := briquettesapi.NewStrictHandlerWithOptions(h, nil, briquettesapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -102,7 +120,8 @@ func New(service Service, mcpHandler http.Handler, options ...Options) (http.Han
 		},
 	})
 	generated := briquettesapi.Handler(strict)
-	validated := nethttpmiddleware.OapiRequestValidatorWithOptions(spec, &nethttpmiddleware.Options{ErrorHandler: func(w http.ResponseWriter, _ string, status int) {
+	// The surface-specific middleware establishes the principal before validation.
+	validated := nethttpmiddleware.OapiRequestValidatorWithOptions(spec, &nethttpmiddleware.Options{Options: openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc}, ErrorHandler: func(w http.ResponseWriter, _ string, status int) {
 		writeError(w, status, errorCodeInvalidRequest, invalidRequestMessage)
 	}})(generated)
 	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -115,15 +134,41 @@ func New(service Service, mcpHandler http.Handler, options ...Options) (http.Han
 		validated.ServeHTTP(w, r)
 	})
 	mux := http.NewServeMux()
-	mux.Handle(apiPrefix, api)
-	mux.Handle(agentCardPath, api)
-	if h.options.UI != nil {
-		mux.Handle("/", h.options.UI)
+	if h.options.Surface != MachineSurface {
+		mux.Handle(apiPrefix, api)
+		mux.Handle(agentCardPath, api)
+		if h.options.Browser != nil {
+			mux.HandleFunc(signInPath, serveSignIn)
+		}
+		if h.options.UI != nil {
+			mux.Handle("/", h.options.UI)
+		}
 	}
-	mux.Handle(mcpPath, mcpHandler)
+	if h.options.Surface == OperatorSurface {
+		mux.Handle(responsesPath, http.NotFoundHandler())
+	} else {
+		mux.Handle(http.MethodPost+" "+responsesPath, h.authenticateCallback(api))
+		if mcpHandler != nil {
+			mux.Handle(mcpPath, mcpHandler)
+		}
+	}
 	mux.HandleFunc(http.MethodGet+" "+healthPath, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := logging.NewContext(r.Context(), slog.String(logging.RequestID, uuid.NewString()))
+		r = r.WithContext(ctx)
+		if h.options.Surface == OperatorSurface {
+			_, route := mux.Handler(r)
+			if route == responsesPath || r.URL.Path == mcpPath {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		request, cancel, authorized := h.authorizeOperator(w, r)
+		if !authorized {
+			return
+		}
+		defer cancel()
+		r, ctx = request, request.Context()
 		if strings.HasPrefix(r.URL.Path, apiPrefix) && r.Header.Get(headerContentType) == "" && r.Body != nil {
 			r.Header.Set(headerContentType, jsonContentType)
 		}
@@ -163,6 +208,22 @@ func New(service Service, mcpHandler http.Handler, options ...Options) (http.Han
 	}), nil
 }
 
+func (h *handlers) authenticateCallback(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, taskID := r.PathValue("id"), r.PathValue("taskId")
+		if !workitems.ValidID(id) || !workitems.ValidID(taskID) || r.URL.ForceQuery || r.URL.RawQuery != "" {
+			writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, invalidRequestMessage)
+			return
+		}
+		signedTask, err := h.options.Callback.AuthenticateCallback(r.Context(), r.Header, id, taskID)
+		if err != nil {
+			writeError(w, http.StatusUnauthorized, unauthorizedCode, "Valid kagent callback credentials are required.")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), webhookKey{}, signedTask)))
+	})
+}
+
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set(headerContentType, jsonContentType)
 	w.WriteHeader(status)
@@ -198,6 +259,9 @@ func (h *handlers) ReceiveResponse(ctx context.Context, r briquettesapi.ReceiveR
 	ref, ready, err := kagent.DecodeResponseWebhook(body)
 	if err != nil {
 		return briquettesapi.ReceiveResponse400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(workitems.ErrInvalid))}, nil
+	}
+	if expected, ok := ctx.Value(webhookKey{}).(string); ok && expected != ref.TaskID {
+		return briquettesapi.ReceiveResponse403JSONResponse{ForbiddenJSONResponse: briquettesapi.ForbiddenJSONResponse{Code: forbiddenCode, Message: "Callback task does not match its credential."}}, nil
 	}
 	if !ready {
 		return briquettesapi.ReceiveResponse204Response{}, nil
