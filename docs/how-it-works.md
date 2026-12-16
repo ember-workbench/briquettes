@@ -41,8 +41,11 @@ are installation values. See the [chart guide](../charts/briquettes/README.md#de
 Browser operators sign in through the organization-owned GitHub App. Briquettes
 checks direct membership in the configured team and issues a signed session
 cookie with an absolute expiry. The shared workspace uses GitHub user identity
-for operator action logs. Browser authentication also covers REST, A2A, and task
-streams. Expiry ends observation and the task continues independently.
+for operator action logs. Operators can see their GitHub handle and sign out
+from Account at the bottom of the desktop sidebar. On mobile, the handle and
+sign-out action are visible at the bottom of the navigation drawer. Browser
+authentication also covers REST, A2A, and task streams. Expiry ends observation
+and the task continues independently.
 
 Briquettes uses JWX to sign its login challenge and session cookies and to verify
 agent and webhook tokens against each provider's published signing keys.

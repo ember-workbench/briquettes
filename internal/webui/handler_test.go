@@ -1,14 +1,28 @@
 package webui
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestWorkspaceShellIncludesEscapedOperatorLogin(t *testing.T) {
+	files := fstest.MapFS{"index.html": {Data: []byte("<html><head></head></html>")}}
+	ctx := WithOperator(context.Background(), 42, `operator"&<`, time.UnixMilli(123456789))
+	w := httptest.NewRecorder()
+	New(files).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/conversations", nil).WithContext(ctx))
+
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Body.String(), `<meta name="briquettes-operator" content="42">`)
+	require.Contains(t, w.Body.String(), `<meta name="briquettes-operator-login" content="operator&#34;&amp;&lt;">`)
+	require.Contains(t, w.Body.String(), `<meta name="briquettes-session-expiry" content="123456789">`)
+}
 
 func TestWebIdentityAssets(t *testing.T) {
 	handler := New(os.DirFS("../../web/public"))

@@ -182,7 +182,7 @@ func (h *handlers) authorizeOperator(w http.ResponseWriter, r *http.Request) (*h
 	}
 	ctx = logging.Enrich(context.WithValue(ctx, operatorKey{}, session), slog.Int64("github_user_id", session.UserID))
 	if document {
-		ctx = webui.WithOperator(ctx, session.UserID, session.ExpiresAt)
+		ctx = webui.WithOperator(ctx, session.UserID, session.Login, session.ExpiresAt)
 	}
 	ctx, cancel := context.WithDeadline(ctx, session.ExpiresAt)
 	return r.WithContext(ctx), cancel, true

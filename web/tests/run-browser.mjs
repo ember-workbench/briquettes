@@ -343,6 +343,55 @@ try {
     assert.equal(await page.getByRole('dialog').count(), 0);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   });
+  await test('workspace account signs out from the desktop sidebar and mobile drawer', async (page) => {
+    await installFixture(page);
+    const login = 'dev-operator';
+    const shell = await readFile(ROOT + 'web/dist/index.html', 'utf8');
+    await page.route(origin + '/conversations', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: shell.replace(
+          '</head>',
+          '<meta name="briquettes-operator" content="42">' +
+            '<meta name="briquettes-operator-login" content="dev-operator"></head>',
+        ),
+      }),
+    );
+    let signOutAttempts = 0;
+    await page.route('**/api/auth/session', (route) => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: { login } });
+      assert.equal(route.request().method(), 'DELETE');
+      assert.equal(route.request().headers()['x-briquettes-operator'], '42');
+      signOutAttempts++;
+      return route.fulfill({ status: signOutAttempts === 1 ? 500 : 204 });
+    });
+    await page.goto(origin + '/conversations');
+    const account = page.getByRole('button', { name: 'Account', exact: true });
+    const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+    await account.click();
+    await page.getByText('@' + login, { exact: true }).waitFor();
+    await signOut.and(page.locator(':focus')).waitFor();
+    await page.keyboard.press('Escape');
+    await signOut.waitFor({ state: 'hidden' });
+    await account.and(page.locator(':focus')).waitFor();
+    await account.click();
+    await signOut.click();
+    await page.getByRole('alert').getByText('Briquettes could not sign you out. Try again.').waitFor();
+
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await account.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Open navigation' }).click();
+    const drawer = page.getByRole('dialog', { name: 'Workspace navigation' });
+    await drawer.getByText('@' + login, { exact: true }).waitFor();
+    const mobileSignOut = drawer.getByRole('button', { name: 'Sign out', exact: true });
+    await mobileSignOut.waitFor();
+    const bounds = await mobileSignOut.boundingBox();
+    assert(bounds && bounds.y + bounds.height <= 568, 'sign out fits in the open drawer');
+    await mobileSignOut.click();
+    await page.waitForURL(origin + '/sign-in');
+    assert.equal(signOutAttempts, 2);
+  });
   await test('first send immediate optimistic identity newer draft and reload', async (page) => {
     const fixture = await installFixture(page, { blockSend: true });
     await page.goto(origin + '/conversations/new');

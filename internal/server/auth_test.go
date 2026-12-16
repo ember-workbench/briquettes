@@ -96,6 +96,17 @@ func TestAuthenticationSeparatesOperatorAndMachineListeners(t *testing.T) {
 	}
 }
 
+func TestSignInRendersGitHubLinkAndAccessFeedback(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "/sign-in?return_to=%2Fwork-items%2Fwork-1&error=denied", nil)
+	serveSignIn(w, r)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Header().Get("Content-Type"), "text/html")
+	require.Contains(t, w.Body.String(), `href="/api/auth/github/login?return_to=%2Fwork-items%2Fwork-1"`)
+	require.Contains(t, w.Body.String(), `role="alert">Ask a Briquettes operator administrator to add you to the access team.`)
+}
+
 func TestOperatorDeadlineReleasesTaskObservation(t *testing.T) {
 	expires := time.Now().Add(50 * time.Millisecond)
 	released := make(chan error, 1)

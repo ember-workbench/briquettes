@@ -14,6 +14,10 @@ export function operatorID(): string | undefined {
   return metadata('briquettes-operator');
 }
 
+export function operatorLogin(): string | undefined {
+  return metadata('briquettes-operator-login');
+}
+
 export function operatorStorageKey(key: string): string {
   const id = operatorID();
   return id ? `${key}:operator:${id}:` : key;

@@ -11,26 +11,16 @@ import { registerDestructor } from '@ember/destroyable';
 import { Menu, MessageSquare, Layers, Plus } from 'lucide';
 import type Reads from '../services/reads';
 import { Brand, Modal, Icon, eq } from './ui';
-import { operatorID, signOut, watchSessionExpiry } from '../api/operator-session';
+import WorkspaceAccount from './workspace-account';
+import { operatorID, operatorLogin, signOut, watchSessionExpiry } from '../api/operator-session';
 
 type NavigationArgs = { onNavigate?: () => void };
 
-class NavigationContent extends Component<{ Args: NavigationArgs }> {
+class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { default: [] } }> {
   @service declare reads: Reads;
   @service declare router: RouterService;
   readonly conversations;
   readonly work;
-  readonly signedIn = Boolean(operatorID());
-  @tracked logoutError = '';
-  logout = async () => {
-    this.logoutError = '';
-    try {
-      await signOut();
-    } catch {
-      this.logoutError = 'Briquettes could not sign you out. Try again.';
-    }
-  };
-
   constructor(owner: Owner, args: NavigationArgs) {
     super(owner, args);
     this.conversations = this.reads.conversations(this);
@@ -114,10 +104,6 @@ class NavigationContent extends Component<{ Args: NavigationArgs }> {
         {{/each}}
       {{/let}}
     </nav>
-    {{#if this.signedIn}}
-      {{#if this.logoutError}}<p class='sidebar-empty' role='alert'>{{this.logoutError}}</p>{{/if}}
-      <button class='button' type='button' {{on 'click' this.logout}}>Sign out</button>
-    {{/if}}
     <div class='sidebar-footer'>
       <span
         class='connection-light
@@ -130,10 +116,26 @@ class NavigationContent extends Component<{ Args: NavigationArgs }> {
         }}</span>
       <span class='footer-mark'>BR</span>
     </div>
+    {{yield}}
   </template>
 }
 export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   @service declare router: RouterService;
+  readonly signedIn = Boolean(operatorID());
+  readonly login = operatorLogin();
+  @tracked signingOut = false;
+  @tracked logoutError = '';
+  logout = async () => {
+    if (this.signingOut) return;
+    this.signingOut = true;
+    this.logoutError = '';
+    try {
+      await signOut();
+    } catch {
+      this.logoutError = 'Briquettes could not sign you out. Try again.';
+      this.signingOut = false;
+    }
+  };
   @tracked menu = false;
   open = () => {
     this.menu = true;
@@ -162,31 +164,46 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
     this.menu = false;
   };
   <template>
-    <div class='app-shell'>
-      <a href='#main-content' class='skip-link'>Skip to content</a>
-      <aside class='sidebar'>
-        <NavigationContent />
-      </aside>
-      <div class='app-main'>
-        <header class='mobile-header'>
-          <Brand />
-          <button class='icon-button' aria-label='Open navigation' {{on 'click' this.open}}>
-            <Icon @icon={{Menu}} @size={{22}} />
-          </button>
-        </header>
-        <main id='main-content' tabindex='-1'>
-          {{yield}}
-        </main>
+    {{#let
+      (component
+        WorkspaceAccount
+        login=this.login
+        pending=this.signingOut
+        error=this.logoutError
+        onSignOut=this.logout
+      )
+      as |Account|
+    }}
+      <div class='app-shell'>
+        <a href='#main-content' class='skip-link'>Skip to content</a>
+        <aside class='sidebar'>
+          <NavigationContent>
+            {{#if this.signedIn}}<Account />{{/if}}
+          </NavigationContent>
+        </aside>
+        <div class='app-main'>
+          <header class='mobile-header'>
+            <Brand />
+            <button class='icon-button' aria-label='Open navigation' {{on 'click' this.open}}>
+              <Icon @icon={{Menu}} @size={{22}} />
+            </button>
+          </header>
+          <main id='main-content' tabindex='-1'>
+            {{yield}}
+          </main>
+        </div>
+        <Modal
+          @open={{this.menu}}
+          @change={{this.change}}
+          @title='Workspace navigation'
+          @description='Navigate conversations and work items.'
+          @navigation={{true}}
+        >
+          <NavigationContent @onNavigate={{this.close}}>
+            {{#if this.signedIn}}<Account @inline={{true}} />{{/if}}
+          </NavigationContent>
+        </Modal>
       </div>
-      <Modal
-        @open={{this.menu}}
-        @change={{this.change}}
-        @title='Workspace navigation'
-        @description='Navigate conversations and work items.'
-        @navigation={{true}}
-      >
-        <NavigationContent @onNavigate={{this.close}} />
-      </Modal>
-    </div>
+    {{/let}}
   </template>
 }

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"html"
 	"io/fs"
 	"net/http"
 	"path"
@@ -31,12 +32,13 @@ const (
 type operatorKey struct{}
 type operatorMetadata struct {
 	id      int64
+	login   string
 	expires time.Time
 }
 
-// WithOperator scopes browser-only drafts and supplies the server's session expiry to the shell.
-func WithOperator(ctx context.Context, id int64, expires time.Time) context.Context {
-	return context.WithValue(ctx, operatorKey{}, operatorMetadata{id: id, expires: expires})
+// WithOperator supplies the shell with the current operator's identity and session expiry.
+func WithOperator(ctx context.Context, id int64, login string, expires time.Time) context.Context {
+	return context.WithValue(ctx, operatorKey{}, operatorMetadata{id: id, login: login, expires: expires})
 }
 
 // New serves built assets and recognized application deep links from files.
@@ -77,7 +79,10 @@ func New(files fs.FS) http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		if operator, ok := r.Context().Value(operatorKey{}).(operatorMetadata); ok {
-			metadata := fmt.Sprintf(`<meta name="briquettes-operator" content="%d"><meta name="briquettes-session-expiry" content="%d">`, operator.id, operator.expires.UnixMilli())
+			metadata := fmt.Sprintf(
+				`<meta name="briquettes-operator" content="%d"><meta name="briquettes-operator-login" content="%s"><meta name="briquettes-session-expiry" content="%d">`,
+				operator.id, html.EscapeString(operator.login), operator.expires.UnixMilli(),
+			)
 			body = bytes.Replace(body, []byte(shellHeadTag), []byte(metadata+shellHeadTag), 1)
 		} else {
 			w.Header().Set("Cache-Control", shellCachePolicy)
