@@ -4,6 +4,7 @@ import { tracked } from '@glimmer/tracking';
 import { registerDestructor } from '@ember/destroyable';
 import { on } from '@ember/modifier';
 import { htmlSafe } from '@ember/template';
+import { LinkTo } from '@ember/routing';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import Icon from '@ember-joinery/ember/components/icon';
@@ -82,24 +83,34 @@ export const Failure: TOC<{ Args: { message?: string; retry: () => unknown } }> 
     </div>
   </div>
 </template>;
-export const Breadcrumb: TOC<{ Args: { to: string; section: string; title: string } }> = <template>
-  <div class='breadcrumb'>
-    <a href={{@to}}>{{@section}}</a>
-    <span aria-hidden='true'>/</span>
-    <span>{{@title}}</span>
-  </div>
-</template>;
-export const Brand = <template>
-  <a class='brand' href='/conversations' aria-label='Briquettes home'>
+export const Breadcrumb: TOC<{ Args: { route: string; section: string; title: string } }> =
+  <template>
+    <div class='breadcrumb'>
+      <LinkTo @route={{@route}}>{{@section}}</LinkTo>
+      <span aria-hidden='true'>/</span>
+      <span>{{@title}}</span>
+    </div>
+  </template>;
+export const Brand: TOC<{ Element: HTMLAnchorElement }> = <template>
+  <LinkTo class='brand' @route='conversations' aria-label='Briquettes home' ...attributes>
     <span class='brand-mark' aria-hidden='true'>
       <Icon @icon={{Moon}} @size={{25}} @strokeWidth={{1.6}} fill='currentColor' />
     </span>
     <span class='brand-second'>Briquettes<span class='brand-period'>.</span></span>
-  </a>
+  </LinkTo>
 </template>;
 interface CopyTextSignature {
   Args: { text: string };
 }
+
+export const CopyIcons = <template>
+  <svg width='0' height='0' aria-hidden='true' class='copy-icon-definitions'>
+    <defs>
+      <symbol id='copy-icon' viewBox='0 0 24 24'><Icon @icon={{Copy}} /></symbol>
+      <symbol id='copied-icon' viewBox='0 0 24 24'><Icon @icon={{Check}} /></symbol>
+    </defs>
+  </svg>
+</template>;
 
 export class CopyText extends Component<CopyTextSignature> {
   @tracked copied = false;
@@ -126,7 +137,9 @@ export class CopyText extends Component<CopyTextSignature> {
       aria-label={{if this.copied 'Copied' 'Copy message'}}
       {{on 'click' this.copy}}
     >
-      <Icon @icon={{if this.copied Check Copy}} @size={{14}} />
+      <svg width='14' height='14' viewBox='0 0 24 24' aria-hidden='true'>
+        <use href={{if this.copied '#copied-icon' '#copy-icon'}} />
+      </svg>
     </button>
   </template>
 }

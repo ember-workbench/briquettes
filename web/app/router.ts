@@ -6,7 +6,9 @@ export default class Router extends EmberRouter {
 Router.map(function () {
   this.route('conversations');
   this.route('new-conversation', { path: '/conversations/new' });
-  this.route('conversation', { path: '/conversations/:id' });
+  this.route('conversation', { path: '/conversations/:id' }, function () {
+    this.route('turn', { path: '/turns/:task' });
+  });
   this.route('work-items');
   this.route('work-item', { path: '/work-items/:id' });
   this.route('not-found', { path: '/*path' });

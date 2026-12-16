@@ -35,7 +35,6 @@ async function unwrap<T>(
   if (result.data === undefined) throw new Error('Briquettes returned an empty response.');
   return result.data;
 }
-const encoded = (value: string) => encodeURIComponent(value);
 function acceptedTask(task: TaskEvent['task'], contextId: string): TaskView {
   if (!task?.id || task.contextId !== contextId || !task.status)
     throw new Error('Task acceptance returned an incomplete response.');
@@ -49,11 +48,6 @@ function hasAcceptedMessage(task: TaskView): boolean {
   );
 }
 
-export function withWorkScope(path: string, workItemID = '') {
-  return workItemID
-    ? `${path}${path.includes('?') ? '&' : '?'}work_item_id=${encoded(workItemID)}`
-    : path;
-}
 export const api = {
   conversations: (token = '', signal?: AbortSignal) =>
     unwrap(listConversations({ query: { page_token: token }, signal })),

@@ -2,11 +2,12 @@ import Component from '@glimmer/component';
 import { service } from '@ember/service';
 import { destroy } from '@ember/destroyable';
 import { on } from '@ember/modifier';
+import { array, hash } from '@ember/helper';
+import { LinkTo } from '@ember/routing';
 import { MessageSquare } from 'lucide';
 import Reads, { loadedTasks } from '../services/reads';
 import { Icon, Status, time as formatTime } from './ui';
 import type { WorkItem } from '../api/client';
-import { withWorkScope } from '../api/client';
 import { AgentRole } from '../agent-role';
 import { taskStatus } from '../status';
 import { TranscriptKind, TranscriptRole } from '../transcript-entry';
@@ -60,10 +61,6 @@ class Lane extends Component<{
         .reverse()
         .find((e) => e.role === TranscriptRole.Agent.value && e.kind !== TranscriptKind.Tool.value)
         ?.text.slice(0, 160),
-      href:
-        withWorkScope('/conversations/' + this.args.id, this.args.scope) +
-        '#task-' +
-        encodeURIComponent(task.id),
     }));
   }
   <template>
@@ -96,7 +93,12 @@ class Lane extends Component<{
             <div class='lane-empty'>Loading activity…</div>
           {{else}}
             {{#each this.cards key='id' as |card|}}
-              <a class='request-card' href={{card.href}}>
+              <LinkTo
+                class='request-card'
+                @route='conversation.turn'
+                @models={{array @id card.id}}
+                @query={{hash work_item_id=@scope}}
+              >
                 <div class='request-card-heading'>
                   <Status @value={{taskStatus card.status}} />
                   <Icon @icon={{MessageSquare}} @size={{14}} />
@@ -111,11 +113,13 @@ class Lane extends Component<{
                   </time>
                 {{/if}}
                 <span class='request-card-link'>Inspect conversation</span>
-              </a>
+              </LinkTo>
             {{else}}
               <div class='lane-empty'>
                 No requests yet
-                <a href='/conversations/{{@id}}'>Open conversation</a>
+                <LinkTo @route='conversation' @model={{@id}} @query={{hash work_item_id=@scope}}>
+                  Open conversation
+                </LinkTo>
               </div>
             {{/each}}
           {{/if}}

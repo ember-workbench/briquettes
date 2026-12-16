@@ -4,7 +4,8 @@ import { service } from '@ember/service';
 import { cached, tracked } from '@glimmer/tracking';
 import { destroy } from '@ember/destroyable';
 import { on } from '@ember/modifier';
-import { fn } from '@ember/helper';
+import { fn, hash } from '@ember/helper';
+import { LinkTo } from '@ember/routing';
 import {
   GitBranch,
   Plus,
@@ -91,10 +92,10 @@ export class WorkPage extends Component {
           <h1>Work in motion<span class='heading-period'>.</span></h1>
           <p>Every work item. Every handoff. One place to follow it.</p>
         </div>
-        <a class='button primary' href='/conversations/new'>
+        <LinkTo class='button primary' @route='new-conversation'>
           <Icon @icon={{Plus}} @size={{17}} />
           Start with the foreman
-        </a>
+        </LinkTo>
       </div>
       <div class='work-toolbar'>
         <div class='status-filters' role='group' aria-label='Filter work by status'>
@@ -126,7 +127,7 @@ export class WorkPage extends Component {
       {{else if this.items.length}}
         <div class='work-list'>
           {{#each this.items key='id' as |item|}}
-            <a class='work-card' href='/work-items/{{item.id}}'>
+            <LinkTo class='work-card' @route='work-item' @model={{item.id}}>
               <div class='work-card-top'>
                 <span class='repository-label'>
                   <Icon @icon={{GitBranch}} @size={{14}} />
@@ -148,7 +149,7 @@ export class WorkPage extends Component {
                   <Icon @icon={{ChevronRight}} @size={{15}} />
                 </span>
               </div>
-            </a>
+            </LinkTo>
           {{/each}}
         </div>
       {{else}}
@@ -159,7 +160,7 @@ export class WorkPage extends Component {
           <h2>{{this.emptyTitle}}</h2>
           <p>{{this.emptyText}}</p>
           {{#unless this.all.length}}
-            <a class='button primary' href='/conversations/new'>Start a conversation</a>
+            <LinkTo class='button primary' @route='new-conversation'>Start a conversation</LinkTo>
           {{/unless}}
         </div>
       {{/if}}
@@ -225,7 +226,11 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
       <Loading @label='Loading work item' />
     {{else if this.item}}
       <div class='page work-detail'>
-        <Breadcrumb @section='Work items' @to='/work-items' @title={{this.item.repository.name}} />
+        <Breadcrumb
+          @section='Work items'
+          @route='work-items'
+          @title={{this.item.repository.name}}
+        />
         <div class='work-detail-heading'>
           <div>
             <div class='work-detail-state'>
@@ -238,10 +243,15 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
             <h1>{{this.item.title}}</h1>
           </div>
           <div class='work-detail-actions'>
-            <a class='button secondary' href='/conversations/{{this.item.foreman.session_id}}'>
+            <LinkTo
+              class='button secondary'
+              @route='conversation'
+              @model={{this.item.foreman.session_id}}
+              @query={{hash work_item_id=''}}
+            >
               <Icon @icon={{MessageSquare}} @size={{16}} />
               Talk to foreman
-            </a>
+            </LinkTo>
             {{#if this.isOpen}}
               <Button
                 class='button cancel-button'

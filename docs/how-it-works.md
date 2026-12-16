@@ -91,9 +91,11 @@ from `api/openapi.yaml`. Briquettes generates the Go contract separately. The ap
 retains its native POST SSE transport and task projection. Joinery’s Message
 Scroller owns edge observation, following streamed content, jump commands and
 preserving the reading position when history is prepended. Briquettes owns grouping,
-tool activity, unread identity and task-anchor focus. Transcript rows use the
-styled scroller's offscreen layout optimization while keeping the loaded history
-in the document. Question forms use Joinery RadioGroup/Checkbox primitives and
+tool activity, unread identity and focus on the turn selected by the Ember route.
+Older transcript rows defer offscreen layout. The newest turns and the task
+opened by a link use their actual heights to stabilize the opening scroll
+position. The sidebar highlights the owning foreman conversation while viewing
+a linked expert. Question forms use Joinery RadioGroup/Checkbox primitives and
 Formwright's POJO validation/submission lifecycle. Briquettes retains all-visible
 questions, single-choice/free-text mutual exclusion, correlated answer wire
 identity and uncertainty warnings; failed submits do not reset the draft.

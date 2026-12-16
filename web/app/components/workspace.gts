@@ -3,15 +3,17 @@ import { WorkStatus } from '../status';
 import { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
+import { hash } from '@ember/helper';
+import { LinkTo } from '@ember/routing';
+import RouterService from '@ember/routing/router-service';
 import { modifier } from 'ember-modifier';
 import { Menu, MessageSquare, Layers, Plus } from 'lucide';
 import Reads from '../services/reads';
-import Navigation from '../services/navigation';
-import { Brand, Modal, Icon } from './ui';
+import { Brand, Modal, Icon, eq } from './ui';
 
-class NavigationContent extends Component {
+class NavigationContent extends Component<{ Args: { onNavigate?: () => void } }> {
   @service declare reads: Reads;
-  @service declare navigation: Navigation;
+  @service declare router: RouterService;
   history?: ReturnType<Reads['conversations']>;
   workResource?: ReturnType<Reads['work']>;
   get conversations() {
@@ -23,55 +25,80 @@ class NavigationContent extends Component {
   get recent() {
     return this.conversations.data?.pages.flatMap((p) => p.items).slice(0, 7) ?? [];
   }
+  get activeRecentID() {
+    const route = this.router.currentRoute?.find((route) => route.name === 'conversation');
+    const id = route?.params?.id;
+    if (!id) return;
+    if (this.recent.some((item) => item.id === id)) return id;
+
+    const scope = this.router.currentRoute?.queryParams.work_item_id;
+    const linked = this.work.data?.items.find(
+      (item) =>
+        (!scope || item.id === scope) &&
+        Object.values(item.experts).some((expert) => expert.session_id === id),
+    );
+    return linked?.foreman.session_id;
+  }
   get openCount() {
     return this.work.data?.items.filter((i) => i.status === WorkStatus.Open.value).length;
   }
   get conversationActive() {
-    return this.navigation.pathname.startsWith('/conversations');
+    return ['conversations', 'new-conversation', 'conversation'].some((route) =>
+      this.router.isActive(route),
+    );
   }
   get workActive() {
-    return this.navigation.pathname.startsWith('/work-items');
+    return ['work-items', 'work-item'].includes(this.router.currentRouteName ?? '');
   }
+  picked = () => this.args.onNavigate?.();
   <template>
-    <Brand />
-    <a class='button new-button' href='/conversations/new'>
+    <Brand {{on 'click' this.picked}} />
+    <LinkTo class='button new-button' @route='new-conversation' {{on 'click' this.picked}}>
       <Icon @icon={{Plus}} @size={{17}} />
       New conversation
-    </a>
+    </LinkTo>
     <nav class='primary-nav' aria-label='Workspace'>
-      <a
-        href='/conversations'
-        class={{if this.conversationActive 'active'}}
+      <LinkTo
+        @route='conversations'
+        @current-when='conversations new-conversation conversation'
         aria-current={{if this.conversationActive 'page'}}
+        {{on 'click' this.picked}}
       >
         <Icon @icon={{MessageSquare}} @size={{18}} />
         Conversations
-      </a>
-      <a
-        href='/work-items'
-        class={{if this.workActive 'active'}}
+      </LinkTo>
+      <LinkTo
+        @route='work-items'
+        @current-when='work-items work-item'
         aria-current={{if this.workActive 'page'}}
+        {{on 'click' this.picked}}
       >
         <Icon @icon={{Layers}} @size={{18}} />
         Work items
         {{#if this.work.data}}
           <span class='nav-count'>{{this.openCount}}</span>
         {{/if}}
-      </a>
+      </LinkTo>
     </nav>
     <div class='recent-heading'>RECENT CONVERSATIONS</div>
     <nav class='recent-nav' aria-label='Recent conversations'>
-      {{#each this.recent key='id' as |c|}}
-        <a
-          href='/conversations/{{c.id}}'
-          class={{if (same this.navigation.pathname c.id) 'active'}}
-        >
-          <span class='recent-line'></span>
-          {{if c.name c.name 'Untitled conversation'}}
-        </a>
-      {{else}}
-        <p class='sidebar-empty'>Your conversations will appear here.</p>
-      {{/each}}
+      {{#let this.activeRecentID as |activeID|}}
+        {{#each this.recent key='id' as |c|}}
+          <LinkTo
+            @route='conversation'
+            @model={{c.id}}
+            @query={{hash work_item_id=''}}
+            @current-when={{eq activeID c.id}}
+            aria-current={{if (eq activeID c.id) 'location'}}
+            {{on 'click' this.picked}}
+          >
+            <span class='recent-line'></span>
+            {{if c.name c.name 'Untitled conversation'}}
+          </LinkTo>
+        {{else}}
+          <p class='sidebar-empty'>Your conversations will appear here.</p>
+        {{/each}}
+      {{/let}}
     </nav>
     <div class='sidebar-footer'>
       <span
@@ -87,34 +114,29 @@ class NavigationContent extends Component {
     </div>
   </template>
 }
-const same = (path: string, id: string) => path === '/conversations/' + id;
 export default class Workspace extends Component<{ Blocks: { default: [] } }> {
-  @service declare navigation: Navigation;
+  @service declare router: RouterService;
   @tracked menu = false;
-  get path() {
-    return this.navigation.pathname;
-  }
   open = () => {
     this.menu = true;
   };
   change = (open: boolean) => {
     this.menu = open;
   };
-  navigated = modifier((_element: Element, [path]: [string]) => {
+  navigated = modifier((_element: Element, [_url, route]: [string | null, string | null]) => {
     this.menu = false;
     document.title =
-      (path.startsWith('/work-items')
+      (route === 'work-items' || route === 'work-item'
         ? 'Work items'
-        : path === '/conversations/new'
+        : route === 'new-conversation'
           ? 'New conversation'
           : 'Conversations') + ' · Briquettes';
   });
-  click = (event: MouseEvent) => {
-    this.navigation.click(event);
-    if ((event.target as Element).closest('a')) this.menu = false;
+  close = () => {
+    this.menu = false;
   };
   <template>
-    <div class='app-shell' {{on 'click' this.click}} {{this.navigated this.path}}>
+    <div class='app-shell' {{this.navigated this.router.currentURL this.router.currentRouteName}}>
       <a href='#main-content' class='skip-link'>Skip to content</a>
       <aside class='sidebar'>
         <NavigationContent />
@@ -137,7 +159,7 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
         @description='Navigate conversations and work items.'
         @navigation={{true}}
       >
-        <NavigationContent />
+        <NavigationContent @onNavigate={{this.close}} />
       </Modal>
     </div>
   </template>

@@ -2,11 +2,12 @@ import Component from '@glimmer/component';
 import type { TOC } from '@ember/component/template-only';
 import { service } from '@ember/service';
 import { destroy } from '@ember/destroyable';
+import { hash } from '@ember/helper';
+import { LinkTo } from '@ember/routing';
 import { ChevronRight, CircleHelp } from 'lucide';
 import { Icon, Status } from './ui';
 import Reads, { loadedTasks } from '../services/reads';
 import type { WorkItem } from '../api/client';
-import { withWorkScope } from '../api/client';
 import { AgentRole } from '../agent-role';
 import { SandboxStatus, TaskStatus, taskStatus, workStatus } from '../status';
 
@@ -52,9 +53,6 @@ class AgentLink extends Component<{
     }
     return this.resource;
   }
-  get href() {
-    return withWorkScope('/conversations/' + this.args.id, this.args.scope);
-  }
   get latest() {
     const tasks = loadedTasks(this.query.data?.pages);
     return (
@@ -67,7 +65,14 @@ class AgentLink extends Component<{
   <template>
     <div class='team-member'>
       {{#if @id}}
-        <a href={{this.href}} class={{if (isSelected @id @selected) 'selected'}}>
+        <LinkTo
+          @route='conversation'
+          @model={{@id}}
+          @query={{hash work_item_id=(if @scope @scope '')}}
+          @current-when={{isSelected @id @selected}}
+          @activeClass='selected'
+          aria-current={{if (isSelected @id @selected) 'page'}}
+        >
           <span class='team-avatar avatar-{{@role.value}}'>
             <Icon @icon={{@role.icon}} @size={{17}} />
           </span>
@@ -86,7 +91,7 @@ class AgentLink extends Component<{
             </span>
           </span>
           <Icon @icon={{ChevronRight}} @size={{14}} class='team-chevron' />
-        </a>
+        </LinkTo>
       {{else}}
         <div class='team-unassigned'>
           <span class='team-avatar avatar-{{@role.value}}'>
@@ -143,14 +148,14 @@ export default class Team extends Component<{
       {{#if @item}}
         <div class='context-divider'></div>
         <div class='panel-heading'>Work item</div>
-        <a class='context-work-link' href='/work-items/{{@item.id}}'>
+        <LinkTo class='context-work-link' @route='work-item' @model={{@item.id}}>
           <Status @value={{workStatus @item.status @item.cancellation_requested}} />
           <strong>{{@item.title}}</strong>
           <span>
             Open work &amp; swim lanes
             <Icon @icon={{ChevronRight}} @size={{14}} />
           </span>
-        </a>
+        </LinkTo>
         <div class='context-divider'></div>
         <div class='panel-heading'>Workspace</div>
         <dl class='context-facts'>

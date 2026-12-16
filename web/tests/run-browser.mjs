@@ -129,10 +129,19 @@ try {
     assert.equal(await page.getByRole('textbox', { name: 'Message the foreman' }).count(), 0);
     assert(page.url().includes('work_item_id=work-1'));
     await page.locator('#task-expert-1-task:focus').waitFor();
+    assert.equal(new URL(page.url()).pathname, '/conversations/expert-1/turns/expert-1-task');
     assert(fixture.calls.some((call) => call.path.includes('/tasks/expert-1-task/view')));
 
+    const activeConversation = page.locator('.sidebar .recent-nav a.active');
+    await activeConversation.getByText('Worker recovery', { exact: true }).waitFor();
     const team = page.getByRole('complementary', { name: 'Connected team and work' });
     await team.getByRole('link', { name: /Implementation/ }).click();
+    await page.getByRole('heading', { name: 'Implementation conversation' }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/conversations/implement-1');
+    assert.equal((await activeConversation.textContent()).trim(), 'Worker recovery');
+    await page.goBack();
+    await page.locator('#task-expert-1-task:focus').waitFor();
+    await page.goForward();
     await page.getByRole('heading', { name: 'Implementation conversation' }).waitFor();
     const header = page.locator('.workspace-header');
     const mountedHeader = await header.elementHandle();
@@ -145,6 +154,56 @@ try {
     await page.getByRole('link', { name: 'Return to foreman' }).click();
     await page.getByRole('textbox', { name: 'Message the foreman' }).waitFor();
   });
+  await test('switching to a tool-heavy conversation stays on its latest turns', async (page) => {
+    const incoming = { ...detail('owner-2'), role: 'foreman', name: 'Tool results' };
+    incoming.tasks = Array.from({ length: 64 }, (_, turn) => ({
+      id: 'tool-turn-' + turn,
+      context_id: incoming.id,
+      status: 'completed',
+      entries: Array.from({ length: (turn % 9) + 3 }, (_, tool) => ({
+        id: 'tool-' + turn + '-' + tool,
+        role: 'agent',
+        kind: 'tool',
+        tool_name: 'inspect_artifact',
+        text: JSON.stringify({ response: { result: 'Checked the build output' } }),
+      })),
+    }));
+    await installFixture(page, { conversation: incoming });
+    await page.route(
+      (url) => url.pathname === '/api/conversations',
+      (route) =>
+        route.fulfill({
+          json: {
+            items: [
+              { id: 'owner-1', name: 'Worker recovery', role: 'foreman' },
+              { id: incoming.id, name: incoming.name, role: 'foreman' },
+            ],
+          },
+        }),
+    );
+    await page.goto(origin + '/conversations/owner-1');
+    await page.getByRole('heading', { name: 'Worker recovery', exact: true }).waitFor();
+    const distances = await page
+      .getByRole('navigation', { name: 'Recent conversations' })
+      .getByRole('link', { name: incoming.name, exact: true })
+      .evaluate(async (link) => {
+        link.click();
+        const distances = [];
+        for (let frame = 0; frame < 60 && distances.length < 8; frame++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const viewport = document.getElementById('task-tool-turn-63')?.closest('.transcript');
+          if (viewport) {
+            distances.push(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop);
+          }
+        }
+        return distances;
+      });
+    assert.equal(distances.length, 8, 'sampled the first frames of the new conversation');
+    assert(
+      distances.every((distance) => distance < 80),
+      `distance from latest turn: ${distances}`,
+    );
+  });
   await test('tools raw output grouped byline and safe GFM', async (page) => {
     await installFixture(page);
     await page.goto(origin + '/conversations/owner-1');
@@ -153,6 +212,9 @@ try {
     assert.equal(await transcript.getByRole('article', { name: 'Foreman message' }).count(), 1);
     await page.getByRole('button', { name: 'Expand all tools' }).click();
     await transcript.getByRole('heading', { name: 'Arguments', exact: true }).waitFor();
+    await transcript
+      .getByText('Recovery keeps the original message identity.', { exact: true })
+      .waitFor();
     await transcript.getByText('Raw payload', { exact: true }).click();
     await transcript.getByLabel('Raw tool payload').waitFor();
     await page.getByRole('button', { name: 'Collapse all tools' }).click();
@@ -215,7 +277,7 @@ try {
     assert.equal(fixture.calls.filter((c) => c.path.endsWith('/cancel')).length, 0);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    assert(await trigger.evaluate((el) => el === document.activeElement));
+    await trigger.and(page.locator(':focus')).waitFor();
     await trigger.click();
     await dialog.getByRole('button', { name: 'Cancel this work', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
@@ -239,7 +301,7 @@ try {
     await page.getByRole('dialog').waitFor();
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
-    assert(await trigger.evaluate((el) => el === document.activeElement));
+    await trigger.and(page.locator(':focus')).waitFor();
     await page.getByRole('button', { name: 'Show connected team' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();
@@ -498,6 +560,7 @@ try {
       id: 'long-' + i,
       context_id: 'owner-1',
       status: 'completed',
+      content_truncated: i === 3,
       entries: [
         {
           id: 'text-' + i,
@@ -534,7 +597,11 @@ try {
       const r = document.querySelector('.transcript');
       return r.scrollHeight - r.clientHeight - r.scrollTop < 80;
     });
-    await page.goto(origin + '/conversations/owner-1?work_item_id=work-1#task-long-3');
+    const readTurn = page.getByRole('link', { name: 'Read this turn', exact: true });
+    assert.equal(await readTurn.getAttribute('href'), '/conversations/owner-1/turns/long-3');
+    await readTurn.click();
+    await page.locator('#task-long-3:focus').waitFor();
+    await page.goto(origin + '/conversations/owner-1/turns/long-3?work_item_id=work-1');
     await page.locator('#task-long-3:focus').waitFor();
     assert.equal(await page.evaluate(() => window.scrollY), 0);
   });

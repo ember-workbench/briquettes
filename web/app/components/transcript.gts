@@ -1,7 +1,8 @@
 import Component from '@glimmer/component';
-import { tracked } from '@glimmer/tracking';
+import { cached, tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { fn } from '@ember/helper';
+import { LinkTo } from '@ember/routing';
 import { modifier } from 'ember-modifier';
 import { schedule } from '@ember/runloop';
 import { isDestroying } from '@ember/destroyable';
@@ -18,6 +19,7 @@ import { DeliveryState, TaskStatus, taskStatus } from '../status';
 import { readTimestamp } from '../api/timestamp';
 const TOOL_EXPANSION_KEY = 'briquettes:tools-expanded';
 const LIVE_EDGE_DISTANCE = 80;
+const EAGER_TAIL_TURNS = 8;
 function savedExpansion() {
   try {
     return localStorage.getItem(TOOL_EXPANSION_KEY) === 'true';
@@ -55,6 +57,7 @@ export default class Transcript extends Component<{
   changeTool = (key: string, open: boolean) => {
     this.overrides = { ...this.overrides, [key]: open };
   };
+  toolOpen = (key: string) => this.overrides[key] ?? this.toolsExpanded;
   get hasTools() {
     return this.args.tasks.some((t) => t.entries.some((e) => e.kind === TranscriptKind.Tool.value));
   }
@@ -81,6 +84,7 @@ export default class Transcript extends Component<{
       this.lastFingerprint = fingerprint;
       schedule('afterRender', () => {
         if (isDestroying(this)) return;
+        if (!focus) this.focused = '';
         const target = focus
           ? element.querySelector<HTMLElement>('#task-' + CSS.escape(focus))
           : null;
@@ -95,7 +99,7 @@ export default class Transcript extends Component<{
       });
     },
   );
-  get turns() {
+  @cached get turns() {
     return this.args.tasks
       .map((task) => ({ task, timestamp: readTimestamp(task.created_at) }))
       .sort((a, b) =>
@@ -103,7 +107,7 @@ export default class Transcript extends Component<{
           ? a.timestamp.epochMilliseconds - b.timestamp.epochMilliseconds
           : 0,
       )
-      .map(({ task }) => {
+      .map(({ task }, index, turns) => {
         const status = taskStatus(task.status);
         const grouped: TranscriptEntry[][] = [];
         for (const entry of task.entries) {
@@ -116,6 +120,7 @@ export default class Transcript extends Component<{
           ...task,
           status,
           partial: this.args.focusTask === task.id,
+          deferLayout: index < turns.length - EAGER_TAIL_TURNS && this.args.focusTask !== task.id,
           groups: grouped.map((entries, index) => {
             const first = entries[0]!;
             const speaker = TranscriptRole.valueFor(first.role) ?? TranscriptRole.Unknown;
@@ -145,7 +150,6 @@ export default class Transcript extends Component<{
                 ...e,
                 tool: e.kind === TranscriptKind.Tool.value,
                 key: JSON.stringify([task.id, e.id]),
-                open: this.overrides[JSON.stringify([task.id, e.id])] ?? this.toolsExpanded,
               })),
               showState: !agent || last,
               state:
@@ -183,7 +187,9 @@ export default class Transcript extends Component<{
               <s.Item
                 @as='section'
                 @messageId={{task.id}}
-                class='message-group'
+                class='message-group
+                  {{if task.deferLayout "defer-layout"}}
+                  {{if task.partial "selected-turn"}}'
                 id='task-{{task.id}}'
                 tabindex='-1'
                 aria-label='Conversation turn'
@@ -195,7 +201,7 @@ export default class Transcript extends Component<{
                   <p class='history-limit-note'>
                     {{#if task.partial}}This message exceeds the display limit. A partial transcript
                       is shown.{{else}}This turn is shortened.
-                      <a href='#task-{{task.id}}'>Read this turn</a>{{/if}}
+                      <LinkTo @route='conversation.turn' @model={{task.id}}>Read this turn</LinkTo>{{/if}}
                   </p>
                 {{/if}}
                 {{#each task.groups key='id' as |group|}}
@@ -228,7 +234,7 @@ export default class Transcript extends Component<{
                       {{#if entry.tool}}
                         <ToolActivity
                           @entry={{entry}}
-                          @open={{entry.open}}
+                          @open={{this.toolOpen entry.key}}
                           @change={{fn this.changeTool entry.key}}
                         />
                       {{else}}

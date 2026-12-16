@@ -395,7 +395,7 @@ window, 100 history entries per task and 16 MiB of content per task. Opaque
 active tasks outside that window are discovered separately. `active_incomplete`
 prevents the browser from enabling a send based on incomplete active-task data.
 Question views have separate 64 KiB/32-question bounds. The frontend retains ten
-windows and supports direct `#task-<id>` links beyond them.
+windows and supports direct `/conversations/<id>/turns/<task-id>` links beyond them.
 
 Tool entries retain an optional trimmed `tool_name`; missing/invalid names are
 omitted. Tool calls/results and artifacts remain inspectable, thought parts are

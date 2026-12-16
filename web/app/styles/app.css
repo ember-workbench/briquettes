@@ -748,6 +748,8 @@ svg {
 .message-group {
   max-width: 880px;
   margin: 0 auto 14px;
+}
+.message-group.defer-layout {
   contain-intrinsic-size: auto 10rem;
   content-visibility: auto;
 }
@@ -822,6 +824,9 @@ svg {
   font-size: 0.6875rem;
   color: var(--faint);
   margin-left: auto;
+}
+.copy-icon-definitions {
+  position: absolute;
 }
 .copy-button {
   opacity: 0;
@@ -1921,7 +1926,7 @@ svg {
 .text-button:hover {
   color: #e3d0fc;
 }
-.message-group:target {
+.message-group.selected-turn {
   background: #b19de90b;
   outline: 1px solid #7f6c9d;
   border-radius: 10px;

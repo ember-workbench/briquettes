@@ -1,6 +1,9 @@
 import Component from '@glimmer/component';
 import { asInput } from '@ember-joinery/ember/components/input';
 import { service } from '@ember/service';
+import { hash } from '@ember/helper';
+import { LinkTo } from '@ember/routing';
+import RouterService from '@ember/routing/router-service';
 import { cached, tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { modifier } from 'ember-modifier';
@@ -13,14 +16,14 @@ import {
 } from '@ember/destroyable';
 import { MessageSquare, Plus, Search, ChevronRight, Users } from 'lucide';
 import Reads, { loadedTasks } from '../services/reads';
-import Navigation from '../services/navigation';
+import DraftTransfer from '../services/draft-transfer';
 import DeliveryService, {
   NEW_CONVERSATION,
   withDeliveries,
   type Delivery,
 } from '../services/delivery';
 import { TaskObservation } from '../api/events';
-import { api, withWorkScope, type ConversationDetail } from '../api/client';
+import { api, type ConversationDetail } from '../api/client';
 import type { components } from '../api/schema';
 import { Breadcrumb, Icon, Loading, Failure, Modal, time as formatTime, eq } from './ui';
 import Composer, { transferDraft } from './composer';
@@ -64,10 +67,10 @@ export class ConversationIndex extends Component {
           <h1>Conversations<span class='heading-period'>.</span></h1>
           <p>Direct the foreman. Keep the whole team in view.</p>
         </div>
-        <a class='button primary' href='/conversations/new'>
+        <LinkTo class='button primary' @route='new-conversation'>
           <Icon @icon={{Plus}} @size={{17}} />
           New conversation
-        </a>
+        </LinkTo>
       </div>
       <div class='index-toolbar'>
         <div class='section-label'>
@@ -92,7 +95,12 @@ export class ConversationIndex extends Component {
       {{else if this.items.length}}
         <div class='conversation-list'>
           {{#each this.items key='id' as |c|}}
-            <a class='conversation-row' href='/conversations/{{c.id}}'>
+            <LinkTo
+              class='conversation-row'
+              @route='conversation'
+              @model={{c.id}}
+              @query={{hash work_item_id=''}}
+            >
               <span class='conversation-icon'>
                 <Icon @icon={{MessageSquare}} @size={{20}} @strokeWidth={{1.5}} />
               </span>
@@ -109,7 +117,7 @@ export class ConversationIndex extends Component {
                 <time datetime={{c.updated_at}}>{{formatTime c.updated_at}}</time>
               {{/if}}
               <Icon @icon={{ChevronRight}} @size={{17}} />
-            </a>
+            </LinkTo>
           {{/each}}
         </div>
       {{else}}
@@ -124,10 +132,10 @@ export class ConversationIndex extends Component {
               'Start with your goal. Your foreman will bring in the right experts and coordinate the work.'
             }}</p>
           {{#unless this.search}}
-            <a class='button primary' href='/conversations/new'>
+            <LinkTo class='button primary' @route='new-conversation'>
               <Icon @icon={{Plus}} @size={{17}} />
               Start a conversation
-            </a>
+            </LinkTo>
           {{/unless}}
         </div>
       {{/if}}
@@ -143,7 +151,8 @@ export class ConversationIndex extends Component {
 }
 export class NewConversation extends Component {
   @service declare delivery: DeliveryService;
-  @service declare navigation: Navigation;
+  @service declare router: RouterService;
+  @service declare draftTransfer: DraftTransfer;
   @tracked recovery?: Delivery;
   editingMessageID?: string;
   draft = '';
@@ -167,9 +176,8 @@ export class NewConversation extends Component {
   }
   created = (id: string) => {
     const text = transferDraft(NEW_CONVERSATION, id, this.draft);
-    this.navigation.carriedContext = id;
-    this.navigation.carriedDraft = text;
-    if (this.active) void this.navigation.go('/conversations/' + id, true);
+    this.draftTransfer.carried = { conversationID: id, text };
+    if (this.active) void this.router.replaceWith('conversation', id);
   };
   draftChanged = (text: string) => {
     this.draft = text;
@@ -184,7 +192,7 @@ export class NewConversation extends Component {
     this.editingMessageID = this.recoverable?.messageID;
     this.recovery = undefined;
   };
-  check = () => this.navigation.go('/conversations');
+  check = () => this.router.transitionTo('conversations');
   send = (text: string) => {
     const promise = this.delivery.send(NEW_CONVERSATION, text, {
       onCreated: this.created,
@@ -198,7 +206,7 @@ export class NewConversation extends Component {
     <div class='conversation-workspace new-conversation-workspace'>
       <section class='conversation-main' aria-label='New conversation workspace'>
         <header class='workspace-header'>
-          <Breadcrumb @section='Conversations' @to='/conversations' @title='New conversation' />
+          <Breadcrumb @section='Conversations' @route='conversations' @title='New conversation' />
         </header>
         {{#if this.local.length}}
           <Transcript
@@ -253,10 +261,13 @@ class ConversationSession {
   }
 }
 
-export class ConversationPage extends Component<{ Args: { id: string; scope: string } }> {
+export class ConversationPage extends Component<{
+  Args: { id: string; scope: string; selectedTask?: string };
+}> {
   @service declare reads: Reads;
   @service declare delivery: DeliveryService;
-  @service declare navigation: Navigation;
+  @service declare router: RouterService;
+  @service declare draftTransfer: DraftTransfer;
   private currentSession?: ConversationSession;
 
   // Keep the view mounted while its scoped reads, observations, and draft actions change owners.
@@ -266,9 +277,6 @@ export class ConversationPage extends Component<{ Args: { id: string; scope: str
     const session = new ConversationSession(this.reads, this.args.id, this.args.scope);
     associateDestroyableChild(this, session);
     return (this.currentSession = session);
-  }
-  get selectedTask() {
-    return this.navigation.selectedTask;
   }
   get query() {
     return this.session.query;
@@ -288,7 +296,7 @@ export class ConversationPage extends Component<{ Args: { id: string; scope: str
   }
   get selected() {
     const session = this.session;
-    const key = this.selectedTask;
+    const key = this.args.selectedTask ?? '';
     if (key !== session.selectedKey || !session.selectedResource) {
       if (session.selectedResource) destroy(session.selectedResource);
       session.selectedKey = key;
@@ -394,7 +402,8 @@ export class ConversationPage extends Component<{ Args: { id: string; scope: str
     return recovery;
   }
   get initialDraft() {
-    return this.navigation.carriedContext === this.args.id ? this.navigation.carriedDraft : '';
+    const carried = this.draftTransfer.carried;
+    return carried?.conversationID === this.args.id ? carried.text : '';
   }
   openContext = () => {
     this.session.contextOpen = true;
@@ -421,7 +430,9 @@ export class ConversationPage extends Component<{ Args: { id: string; scope: str
     });
     session.editingMessageID = undefined;
     session.recovery = undefined;
-    void this.navigation.go(withWorkScope('/conversations/' + session.id, session.scope), true);
+    void this.router.replaceWith('conversation', session.id, {
+      queryParams: { work_item_id: session.scope },
+    });
     await promise;
   };
   answer = async (value: components['schemas']['QuestionAnswer']) => {
@@ -439,7 +450,9 @@ export class ConversationPage extends Component<{ Args: { id: string; scope: str
     });
     this.reads.recordTaskAcceptance(task, session.scope, { cacheDetail: true });
     if (!isDestroying(session))
-      await this.navigation.go(withWorkScope('/conversations/' + session.id, session.scope), true);
+      await this.router.replaceWith('conversation', session.id, {
+        queryParams: { work_item_id: session.scope },
+      });
     void this.reads.refreshConversation(session.id);
   };
   <template>
@@ -452,7 +465,7 @@ export class ConversationPage extends Component<{ Args: { id: string; scope: str
       <div class='conversation-workspace' {{this.observe this.session this.observationFingerprint}}>
         <section class='conversation-main' aria-label='Conversation workspace'>
           <header class='workspace-header'>
-            <Breadcrumb @section='Conversations' @to='/conversations' @title={{this.roleName}} />
+            <Breadcrumb @section='Conversations' @route='conversations' @title={{this.roleName}} />
             <div class='workspace-title-row'>
               <h1>{{this.title}}</h1>
               <button
@@ -469,10 +482,10 @@ export class ConversationPage extends Component<{ Args: { id: string; scope: str
               ></span>
               <span>{{this.subtitle}}</span>
               {{#if this.detail.work_item_id}}
-                <a href='/work-items/{{this.detail.work_item_id}}'>
+                <LinkTo @route='work-item' @model={{this.detail.work_item_id}}>
                   View work
                   <Icon @icon={{ChevronRight}} @size={{13}} />
-                </a>
+                </LinkTo>
               {{/if}}
             </div>
           </header>
@@ -496,7 +509,7 @@ export class ConversationPage extends Component<{ Args: { id: string; scope: str
               <Transcript
                 @tasks={{this.tasks}}
                 @role={{this.role}}
-                @focusTask={{this.selectedTask}}
+                @focusTask={{@selectedTask}}
                 @deliveries={{this.local}}
                 @edit={{this.edit}}
                 @retry={{this.retry}}
@@ -541,7 +554,7 @@ export class ConversationPage extends Component<{ Args: { id: string; scope: str
               {{else}}
                 <Composer
                   @contextId={{session.id}}
-                  @focus={{if this.selectedTask false true}}
+                  @focus={{if @selectedTask false true}}
                   @send={{this.send}}
                   @disabled={{this.busy}}
                   @initialDraft={{this.initialDraft}}
@@ -553,13 +566,15 @@ export class ConversationPage extends Component<{ Args: { id: string; scope: str
               <div class='readonly-footer'>
                 <span>Read-only expert conversation</span>
                 {{#if this.item}}
-                  <a
+                  <LinkTo
                     class='button secondary'
-                    href='/conversations/{{this.item.foreman.session_id}}'
+                    @route='conversation'
+                    @model={{this.item.foreman.session_id}}
+                    @query={{hash work_item_id=''}}
                   >
                     Return to foreman
                     <Icon @icon={{ChevronRight}} @size={{15}} />
-                  </a>
+                  </LinkTo>
                 {{/if}}
               </div>
             {{/if}}
