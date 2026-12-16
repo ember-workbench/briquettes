@@ -1,7 +1,8 @@
 import Component from '@glimmer/component';
 import { asInput } from '@ember-joinery/ember/components/input';
 import { service } from '@ember/service';
-import { tracked } from '@glimmer/tracking';
+import { cached, tracked } from '@glimmer/tracking';
+import { destroy } from '@ember/destroyable';
 import { on } from '@ember/modifier';
 import { fn } from '@ember/helper';
 import {
@@ -165,46 +166,58 @@ export class WorkPage extends Component {
     </div>
   </template>
 }
-export class WorkDetail extends Component<{ Args: { id: string } }> {
-  @service declare reads: Reads;
-  resource?: ReturnType<Reads['item']>;
-  get query() {
-    return (this.resource ??= this.reads.item(this, this.args.id));
-  }
+class WorkDetailState {
   @tracked confirm = false;
   @tracked acknowledged = false;
   @tracked pending = false;
   @tracked error = false;
+
+  constructor(readonly query: ReturnType<Reads['item']>) {}
+}
+
+export class WorkDetail extends Component<{ Args: { id: string } }> {
+  @service declare reads: Reads;
+  private current?: WorkDetailState;
+
+  @cached
+  get state() {
+    if (this.current) destroy(this.current.query);
+    return (this.current = new WorkDetailState(this.reads.item(this, this.args.id)));
+  }
+  get query() {
+    return this.state.query;
+  }
   get item() {
     return this.query.data;
   }
   get requested() {
-    return this.acknowledged || !!this.item?.cancellation_requested;
+    return this.state.acknowledged || !!this.item?.cancellation_requested;
   }
   get isOpen() {
     return this.item?.status === WorkStatus.Open.value;
   }
   open = () => {
-    this.confirm = true;
+    this.state.confirm = true;
   };
   change = (open: boolean) => {
-    if (!this.pending) this.confirm = open;
+    if (!this.state.pending) this.state.confirm = open;
   };
   keep = () => this.change(false);
   cancel = async () => {
-    if (this.pending || !this.item) return;
-    this.pending = true;
-    this.error = false;
+    const { state, item } = this;
+    if (state.pending || !item) return;
+    state.pending = true;
+    state.error = false;
     try {
-      await api.cancel(this.item.id);
-      this.acknowledged = true;
-      this.confirm = false;
-      void this.reads.client.invalidateQueries({ queryKey: keys.item(this.args.id) });
+      await api.cancel(item.id);
+      state.acknowledged = true;
+      state.confirm = false;
+      void this.reads.client.invalidateQueries({ queryKey: keys.item(item.id) });
       void this.reads.client.invalidateQueries({ queryKey: keys.work });
     } catch {
-      this.error = true;
+      state.error = true;
     } finally {
-      this.pending = false;
+      state.pending = false;
     }
   };
   <template>
@@ -286,7 +299,7 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
         {{/if}}
         <SwimLanes @item={{this.item}} />
         <Modal
-          @open={{this.confirm}}
+          @open={{this.state.confirm}}
           @change={{this.change}}
           @title='Cancel this work?'
           @description='Briquettes will stop queued work and request cancellation of active agent messages in every connected conversation. History remains available.'
@@ -297,16 +310,24 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
           </div>
           <p class='cancel-note'>Cancellation is best effort if an agent is unavailable. Briquettes’s
             canceled status does not guarantee that an unreachable agent has stopped.</p>
-          {{#if this.error}}
+          {{#if this.state.error}}
             <p class='error-text' role='alert'>Could not confirm the cancellation request. Check the
               work item’s state before trying again.</p>
           {{/if}}
           <div class='dialog-actions'>
-            <Button class='button secondary' disabled={{this.pending}} {{on 'click' this.keep}}>
+            <Button
+              class='button secondary'
+              disabled={{this.state.pending}}
+              {{on 'click' this.keep}}
+            >
               Keep working
             </Button>
-            <Button class='button danger' disabled={{this.pending}} {{on 'click' this.cancel}}>
-              {{if this.pending 'Requesting…' 'Cancel this work'}}
+            <Button
+              class='button danger'
+              disabled={{this.state.pending}}
+              {{on 'click' this.cancel}}
+            >
+              {{if this.state.pending 'Requesting…' 'Cancel this work'}}
             </Button>
           </div>
         </Modal>

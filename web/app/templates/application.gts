@@ -1,2 +1,4 @@
 import Workspace from '../components/workspace';
-<template><Workspace /></template>
+<template>
+  <Workspace>{{outlet}}</Workspace>
+</template>

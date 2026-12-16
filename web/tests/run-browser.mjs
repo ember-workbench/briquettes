@@ -130,6 +130,18 @@ try {
     assert(page.url().includes('work_item_id=work-1'));
     await page.locator('#task-expert-1-task:focus').waitFor();
     assert(fixture.calls.some((call) => call.path.includes('/tasks/expert-1-task/view')));
+
+    const team = page.getByRole('complementary', { name: 'Connected team and work' });
+    await team.getByRole('link', { name: /Implementation/ }).click();
+    await page.getByRole('heading', { name: 'Implementation conversation' }).waitFor();
+    const header = page.locator('.workspace-header');
+    const mountedHeader = await header.elementHandle();
+    await team.getByRole('link', { name: /Specification/ }).click();
+    await page.getByRole('heading', { name: 'Specification conversation' }).waitFor();
+    assert(await header.evaluate((node, previous) => node === previous, mountedHeader));
+    assert.equal(new URL(page.url()).searchParams.get('work_item_id'), 'work-1');
+    await mountedHeader.dispose();
+
     await page.getByRole('link', { name: 'Return to foreman' }).click();
     await page.getByRole('textbox', { name: 'Message the foreman' }).waitFor();
   });
@@ -468,6 +480,17 @@ try {
         (c) => new URLSearchParams(c.search).get('page_token') === 'refresh/opaque+token',
       ),
     );
+
+    const unscopedRead = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === '/api/conversations/owner-1' && !url.searchParams.has('work_item_id');
+    });
+    await page
+      .getByRole('navigation', { name: 'Recent conversations' })
+      .getByRole('link', { name: 'Worker recovery', exact: true })
+      .click();
+    await unscopedRead;
+    await page.locator('#task-page-9').waitFor({ state: 'detached' });
   });
   await test('initial following unread prompt jump and contained deep-link scroll', async (page) => {
     const conversation = detail('owner-1');

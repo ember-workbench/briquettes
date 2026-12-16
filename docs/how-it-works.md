@@ -73,6 +73,11 @@ truncation notices and normalized tool labels. A disconnected subscription stops
 observation, not execution. `returnImmediately` controls whether a send waits for
 completion/input; expert coordination remains durably queued and asynchronous.
 Briquettes-owned expert task IDs still map privately to provider execution references.
+The Ember router renders each page through the workspace outlet. A conversation
+switch keeps the view and changes the session that owns its reads, task
+subscriptions, and transcript state. The work-item scope is a query parameter
+on the conversation route.
+
 Browser state owns presentation, drafts and cached reads. The `reads` Ember
 service owns Query Core observers with scoped cache keys, opaque history cursors,
 a ten-window cap, and background refresh. It records accepted tasks on the latest
@@ -86,9 +91,10 @@ from `api/openapi.yaml`. Briquettes generates the Go contract separately. The ap
 retains its native POST SSE transport and task projection. Joinery’s Message
 Scroller owns edge observation, following streamed content, jump commands and
 preserving the reading position when history is prepended. Briquettes owns grouping,
-tool activity, unread identity and task-anchor focus. Question forms use Joinery
-RadioGroup/Checkbox primitives and Formwright's POJO validation/submission
-lifecycle. Briquettes retains all-visible
+tool activity, unread identity and task-anchor focus. Transcript rows use the
+styled scroller's offscreen layout optimization while keeping the loaded history
+in the document. Question forms use Joinery RadioGroup/Checkbox primitives and
+Formwright's POJO validation/submission lifecycle. Briquettes retains all-visible
 questions, single-choice/free-text mutual exclusion, correlated answer wire
 identity and uncertainty warnings; failed submits do not reset the draft.
 

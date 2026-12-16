@@ -1,11 +1,16 @@
 import Component from '@glimmer/component';
 import { asInput } from '@ember-joinery/ember/components/input';
 import { service } from '@ember/service';
-import { tracked } from '@glimmer/tracking';
+import { cached, tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { modifier } from 'ember-modifier';
 import { schedule } from '@ember/runloop';
-import { destroy, registerDestructor, isDestroying } from '@ember/destroyable';
+import {
+  associateDestroyableChild,
+  destroy,
+  registerDestructor,
+  isDestroying,
+} from '@ember/destroyable';
 import { MessageSquare, Plus, Search, ChevronRight, Users } from 'lucide';
 import Reads, { loadedTasks } from '../services/reads';
 import Navigation from '../services/navigation';
@@ -227,18 +232,46 @@ export class NewConversation extends Component {
     </div>
   </template>
 }
-export class ConversationPage extends Component<{
-  Args: { id: string; scope: string; selectedTask: string };
-}> {
+class ConversationSession {
+  readonly query;
+  itemResource?: ReturnType<Reads['item']>;
+  itemKey = '';
+  selectedResource?: ReturnType<Reads['task']>;
+  selectedKey = '';
+  @tracked contextOpen = false;
+  @tracked recovery?: Delivery;
+  editingMessageID?: string;
+  @tracked observation?: TaskObservation;
+  observationKey = '';
+
+  constructor(
+    reads: Reads,
+    readonly id: string,
+    readonly scope: string,
+  ) {
+    this.query = reads.conversation(this, id, scope);
+  }
+}
+
+export class ConversationPage extends Component<{ Args: { id: string; scope: string } }> {
   @service declare reads: Reads;
   @service declare delivery: DeliveryService;
   @service declare navigation: Navigation;
-  resource?: ReturnType<Reads['conversation']>;
-  itemResource?: ReturnType<Reads['item']>;
-  selectedResource?: ReturnType<Reads['task']>;
-  selectedKey = '';
+  private currentSession?: ConversationSession;
+
+  // Keep the view mounted while its scoped reads, observations, and draft actions change owners.
+  @cached
+  get session() {
+    if (this.currentSession) destroy(this.currentSession);
+    const session = new ConversationSession(this.reads, this.args.id, this.args.scope);
+    associateDestroyableChild(this, session);
+    return (this.currentSession = session);
+  }
+  get selectedTask() {
+    return this.navigation.selectedTask;
+  }
   get query() {
-    return (this.resource ??= this.reads.conversation(this, this.args.id, this.args.scope));
+    return this.session.query;
   }
   get detail(): ConversationDetail | undefined {
     return (
@@ -254,23 +287,24 @@ export class ConversationPage extends Component<{
     );
   }
   get selected() {
-    const key = this.args.selectedTask;
-    if (key !== this.selectedKey || !this.selectedResource) {
-      if (this.selectedResource) destroy(this.selectedResource);
-      this.selectedKey = key;
-      this.selectedResource = this.reads.task(this, this.args.id, key, this.args.scope);
+    const session = this.session;
+    const key = this.selectedTask;
+    if (key !== session.selectedKey || !session.selectedResource) {
+      if (session.selectedResource) destroy(session.selectedResource);
+      session.selectedKey = key;
+      session.selectedResource = this.reads.task(session, session.id, key, session.scope);
     }
-    return this.selectedResource;
+    return session.selectedResource;
   }
-  itemKey = '';
   get itemQuery() {
+    const session = this.session;
     const id = this.detail?.work_item_id ?? '';
-    if (!this.itemResource || id !== this.itemKey) {
-      if (this.itemResource) destroy(this.itemResource);
-      this.itemKey = id;
-      this.itemResource = this.reads.item(this, id);
+    if (!session.itemResource || id !== session.itemKey) {
+      if (session.itemResource) destroy(session.itemResource);
+      session.itemKey = id;
+      session.itemResource = this.reads.item(session, id);
     }
-    return this.itemResource;
+    return session.itemResource;
   }
   get item() {
     return this.itemQuery.data;
@@ -318,26 +352,21 @@ export class ConversationPage extends Component<{
   get blocked() {
     return this.busy || !!this.waiting?.question || !!this.waiting?.input_unsupported;
   }
-  @tracked contextOpen = false;
-  @tracked recovery?: Delivery;
-  editingMessageID?: string;
-  @tracked observation?: TaskObservation;
-  observationKey = '';
-  observe = modifier((_element: Element, [fingerprint]: [string]) => {
+  observe = modifier((_element: Element, [session, fingerprint]: [ConversationSession, string]) => {
     // Read the argument before scheduling: modifier arguments are lazily tracked.
     void fingerprint;
     schedule('afterRender', () => {
-      if (isDestroying(this)) return;
-      this.delivery.observe(this.args.id, this.canonicalTasks);
+      if (isDestroying(session)) return;
+      this.delivery.observe(session.id, this.canonicalTasks);
       const taskIds = this.tasks
         .filter((t) => TaskStatus.valueFor(t.status)?.running)
         .map((t) => t.id)
         .sort();
       const key = JSON.stringify(taskIds);
-      if (key !== this.observationKey || !this.observation) {
-        if (this.observation) destroy(this.observation);
-        this.observationKey = key;
-        this.observation = new TaskObservation(this, this.reads, this.args.id, taskIds);
+      if (key !== session.observationKey || !session.observation) {
+        if (session.observation) destroy(session.observation);
+        session.observationKey = key;
+        session.observation = new TaskObservation(session, this.reads, session.id, taskIds);
       }
     });
   });
@@ -345,7 +374,7 @@ export class ConversationPage extends Component<{
     return JSON.stringify([this.canonicalTasks, this.local]);
   }
   get connection() {
-    return this.observation?.state ?? ConnectionState.Synced;
+    return this.session.observation?.state ?? ConnectionState.Synced;
   }
   get subtitle() {
     return (
@@ -358,59 +387,60 @@ export class ConversationPage extends Component<{
     );
   }
   get recoverable() {
-    const delivery = this.delivery.retryable(this.args.id, this.recovery?.messageID);
+    const { id, recovery } = this.session;
+    const delivery = this.delivery.retryable(id, recovery?.messageID);
     if (!delivery || this.canonicalTasks.some((t) => findUserEntry(t.entries, delivery.messageID)))
       return undefined;
-    return this.recovery;
+    return recovery;
   }
   get initialDraft() {
     return this.navigation.carriedContext === this.args.id ? this.navigation.carriedDraft : '';
   }
   openContext = () => {
-    this.contextOpen = true;
+    this.session.contextOpen = true;
   };
   changeContext = (open: boolean) => {
-    this.contextOpen = open;
+    this.session.contextOpen = open;
   };
   edit = (d: Delivery) => {
-    this.recovery = { ...d };
+    this.session.recovery = { ...d };
   };
   retry = (d: Delivery) => {
     void this.delivery.retry(d);
   };
   recovered = () => {
-    this.editingMessageID = this.recoverable?.messageID;
-    this.recovery = undefined;
+    this.session.editingMessageID = this.recoverable?.messageID;
+    this.session.recovery = undefined;
   };
   send = async (text: string) => {
-    const promise = this.delivery.send(this.args.id, text, {
-      workHint: this.args.scope,
+    const session = this.session;
+    const promise = this.delivery.send(session.id, text, {
+      workHint: session.scope,
       targetTaskID: this.waiting?.id,
-      retryMessageID: this.editingMessageID,
+      retryMessageID: session.editingMessageID,
     });
-    this.editingMessageID = undefined;
-    this.recovery = undefined;
-    void this.navigation.go(withWorkScope('/conversations/' + this.args.id, this.args.scope), true);
+    session.editingMessageID = undefined;
+    session.recovery = undefined;
+    void this.navigation.go(withWorkScope('/conversations/' + session.id, session.scope), true);
     await promise;
   };
   answer = async (value: components['schemas']['QuestionAnswer']) => {
+    const session = this.session;
     const waiting = this.waiting;
     if (!waiting?.question) return;
     const text = waiting.question.questions
       .map((question, index) => question.text + ': ' + value.answers[index]!.join(', '))
       .join('\n');
-    const task = await api.send(this.args.id, {
+    const task = await api.send(session.id, {
       messageId: crypto.randomUUID(),
       taskId: waiting.id,
       text,
       answer: value,
     });
-    this.reads.recordTaskAcceptance(task, this.args.scope, { cacheDetail: true });
-    await this.navigation.go(
-      withWorkScope('/conversations/' + this.args.id, this.args.scope),
-      true,
-    );
-    void this.reads.refreshConversation(this.args.id);
+    this.reads.recordTaskAcceptance(task, session.scope, { cacheDetail: true });
+    if (!isDestroying(session))
+      await this.navigation.go(withWorkScope('/conversations/' + session.id, session.scope), true);
+    void this.reads.refreshConversation(session.id);
   };
   <template>
     {{#if this.query.isPending}}
@@ -419,7 +449,7 @@ export class ConversationPage extends Component<{
       {{/unless}}
     {{/if}}
     {{#if this.detail}}
-      <div class='conversation-workspace' {{this.observe this.observationFingerprint}}>
+      <div class='conversation-workspace' {{this.observe this.session this.observationFingerprint}}>
         <section class='conversation-main' aria-label='Conversation workspace'>
           <header class='workspace-header'>
             <Breadcrumb @section='Conversations' @to='/conversations' @title={{this.roleName}} />
@@ -461,74 +491,79 @@ export class ConversationPage extends Component<{
               {{on 'click' this.query.fetchNextPage}}
             >Load more turns</button>
           {{/if}}
-          {{#if this.tasks.length}}
-            <Transcript
-              @tasks={{this.tasks}}
-              @role={{this.role}}
-              @focusTask={{@selectedTask}}
-              @deliveries={{this.local}}
-              @edit={{this.edit}}
-              @retry={{this.retry}}
-              @check={{this.query.refetch}}
-              @blocked={{this.blocked}}
-              @checking={{this.query.isFetching}}
-            />
-          {{else}}
-            <div class='empty'>
-              <div class='empty-icon' aria-hidden='true'>
-                <span class='foreman-emblem'>F</span>
-              </div>
-              <h2>Your foreman is ready</h2>
-              <p>Describe what you want to accomplish. Start with a question, an idea, or a concrete
-                message.</p>
-            </div>
-          {{/if}}
-          {{#if this.isForeman}}
-            <div class='sr-only' role='status'>{{if
-                this.waiting
-                'The foreman is waiting for your input.'
-                (if this.busy 'The foreman is working.')
-              }}</div>
-            {{#if this.waiting}}
-              <div class='waiting-banner'>{{if
-                  (eq this.waiting.status TaskStatus.AuthRequired.value)
-                  'The foreman needs authentication. Review its message before continuing.'
-                  'The foreman is waiting for your input.'
-                }}</div>
-            {{/if}}
-            {{#if this.waiting.question}}
-              {{#each (one this.waiting.question) key='id' as |request|}}
-                <QuestionForm
-                  @request={{request}}
-                  @answer={{this.answer}}
-                  @disabled={{this.busy}}
-                />
-              {{/each}}
-            {{else if this.waiting.input_unsupported}}
-              <div class='inline-warning'>This message needs an input action that this workspace
-                cannot perform. Review its message in your agent’s input/approval surface.</div>
-            {{else}}
-              <Composer
-                @contextId={{@id}}
-                @focus={{if @selectedTask false true}}
-                @send={{this.send}}
-                @disabled={{this.busy}}
-                @initialDraft={{this.initialDraft}}
-                @recovery={{this.recoverable}}
-                @recovered={{this.recovered}}
+          {{#each (one this.session) key='@identity' as |session|}}
+            {{#if this.tasks.length}}
+              <Transcript
+                @tasks={{this.tasks}}
+                @role={{this.role}}
+                @focusTask={{this.selectedTask}}
+                @deliveries={{this.local}}
+                @edit={{this.edit}}
+                @retry={{this.retry}}
+                @check={{this.query.refetch}}
+                @blocked={{this.blocked}}
+                @checking={{this.query.isFetching}}
               />
+            {{else}}
+              <div class='empty'>
+                <div class='empty-icon' aria-hidden='true'>
+                  <span class='foreman-emblem'>F</span>
+                </div>
+                <h2>Your foreman is ready</h2>
+                <p>Describe what you want to accomplish. Start with a question, an idea, or a
+                  concrete message.</p>
+              </div>
             {{/if}}
-          {{else}}
-            <div class='readonly-footer'>
-              <span>Read-only expert conversation</span>
-              {{#if this.item}}
-                <a class='button secondary' href='/conversations/{{this.item.foreman.session_id}}'>
-                  Return to foreman
-                  <Icon @icon={{ChevronRight}} @size={{15}} />
-                </a>
+            {{#if this.isForeman}}
+              <div class='sr-only' role='status'>{{if
+                  this.waiting
+                  'The foreman is waiting for your input.'
+                  (if this.busy 'The foreman is working.')
+                }}</div>
+              {{#if this.waiting}}
+                <div class='waiting-banner'>{{if
+                    (eq this.waiting.status TaskStatus.AuthRequired.value)
+                    'The foreman needs authentication. Review its message before continuing.'
+                    'The foreman is waiting for your input.'
+                  }}</div>
               {{/if}}
-            </div>
-          {{/if}}
+              {{#if this.waiting.question}}
+                {{#each (one this.waiting.question) key='id' as |request|}}
+                  <QuestionForm
+                    @request={{request}}
+                    @answer={{this.answer}}
+                    @disabled={{this.busy}}
+                  />
+                {{/each}}
+              {{else if this.waiting.input_unsupported}}
+                <div class='inline-warning'>This message needs an input action that this workspace
+                  cannot perform. Review its message in your agent’s input/approval surface.</div>
+              {{else}}
+                <Composer
+                  @contextId={{session.id}}
+                  @focus={{if this.selectedTask false true}}
+                  @send={{this.send}}
+                  @disabled={{this.busy}}
+                  @initialDraft={{this.initialDraft}}
+                  @recovery={{this.recoverable}}
+                  @recovered={{this.recovered}}
+                />
+              {{/if}}
+            {{else}}
+              <div class='readonly-footer'>
+                <span>Read-only expert conversation</span>
+                {{#if this.item}}
+                  <a
+                    class='button secondary'
+                    href='/conversations/{{this.item.foreman.session_id}}'
+                  >
+                    Return to foreman
+                    <Icon @icon={{ChevronRight}} @size={{15}} />
+                  </a>
+                {{/if}}
+              </div>
+            {{/if}}
+          {{/each}}
         </section>
         <aside class='context-panel' aria-label='Connected team and work'>
           {{#if this.itemQuery.isError}}
@@ -538,7 +573,7 @@ export class ConversationPage extends Component<{
           {{/if}}
         </aside>
         <Modal
-          @open={{this.contextOpen}}
+          @open={{this.session.contextOpen}}
           @change={{this.changeContext}}
           @title='Connected team'
           @description='Inspect related conversations and the work they belong to.'

@@ -8,8 +8,6 @@ import { Menu, MessageSquare, Layers, Plus } from 'lucide';
 import Reads from '../services/reads';
 import Navigation from '../services/navigation';
 import { Brand, Modal, Icon } from './ui';
-import { ConversationIndex, NewConversation, ConversationPage } from './conversation-pages';
-import { WorkPage, WorkDetail } from './work-pages';
 
 class NavigationContent extends Component {
   @service declare reads: Reads;
@@ -90,25 +88,11 @@ class NavigationContent extends Component {
   </template>
 }
 const same = (path: string, id: string) => path === '/conversations/' + id;
-export default class Workspace extends Component {
+export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   @service declare navigation: Navigation;
   @tracked menu = false;
   get path() {
     return this.navigation.pathname;
-  }
-  get route() {
-    const path = this.path;
-    return [
-      {
-        key: path + '?' + this.navigation.scope,
-        conversationIndex: path === '/conversations',
-        newConversation: path === '/conversations/new',
-        conversation: /^\/conversations\/[^/]+$/.test(path) && path !== '/conversations/new',
-        workIndex: path === '/work-items',
-        workDetail: /^\/work-items\/[^/]+$/.test(path),
-        id: decodeURIComponent(path.split('/')[2] ?? ''),
-      },
-    ];
   }
   open = () => {
     this.menu = true;
@@ -143,28 +127,7 @@ export default class Workspace extends Component {
           </button>
         </header>
         <main id='main-content' tabindex='-1'>
-          {{#each this.route key='key' as |route|}}
-            {{#if route.newConversation}}
-              <NewConversation />
-            {{else if route.conversationIndex}}
-              <ConversationIndex />
-            {{else if route.conversation}}
-              <ConversationPage
-                @id={{route.id}}
-                @scope={{this.navigation.scope}}
-                @selectedTask={{this.navigation.selectedTask}}
-              />
-            {{else if route.workIndex}}
-              <WorkPage />
-            {{else if route.workDetail}}
-              <WorkDetail @id={{route.id}} />
-            {{else}}
-              <div class='empty'>
-                <h1>Page not found</h1>
-                <a href='/conversations'>Return to conversations</a>
-              </div>
-            {{/if}}
-          {{/each}}
+          {{yield}}
         </main>
       </div>
       <Modal

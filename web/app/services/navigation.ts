@@ -13,9 +13,6 @@ export default class Navigation extends Service {
   get pathname() {
     return this.url.split('?')[0] || '/';
   }
-  get scope() {
-    return new URL(this.url, window.location.origin).searchParams.get('work_item_id') ?? '';
-  }
   get selectedTask() {
     try {
       return this.fragment.startsWith('#task-') ? decodeURIComponent(this.fragment.slice(6)) : '';
@@ -38,15 +35,21 @@ export default class Navigation extends Service {
   go = async (href: string, replace = false) => {
     const url = new URL(href, window.location.href);
     this.fragment = url.hash;
-    if (replace) await this.router.replaceWith(url.pathname + url.search);
-    else await this.router.transitionTo(url.pathname + url.search);
-    if (url.hash)
-      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    const path = url.pathname + url.search;
+    try {
+      await (replace ? this.router.replaceWith(path) : this.router.transitionTo(path));
+    } catch (error) {
+      // A superseding transition owns the address and its fragment.
+      if (error instanceof Error && error.name === 'TransitionAborted') return;
+      throw error;
+    }
+    if (url.hash) window.history.replaceState(window.history.state, '', path + url.hash);
   };
   click = (event: MouseEvent) => {
     const anchor = (event.target as Element).closest('a');
     if (
       !anchor ||
+      event.defaultPrevented ||
       event.button !== 0 ||
       event.metaKey ||
       event.ctrlKey ||

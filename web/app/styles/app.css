@@ -748,6 +748,8 @@ svg {
 .message-group {
   max-width: 880px;
   margin: 0 auto 14px;
+  contain-intrinsic-size: auto 10rem;
+  content-visibility: auto;
 }
 .transcript-entry {
   display: flex;
