@@ -23,7 +23,7 @@ import Composer, { transferDraft } from './composer';
 import Transcript from './transcript';
 import QuestionForm from './question-form';
 import Team from './team';
-import { AgentRole } from '../agent-role';
+import { agentAppearance, FOREMAN_ROLE } from '../agent-role';
 import { ConnectionState, TaskStatus } from '../status';
 import { findUserEntry } from '../transcript-entry';
 
@@ -197,7 +197,7 @@ export class NewConversation extends Component {
         {{#if this.local.length}}
           <Transcript
             @tasks={{this.tasks}}
-            @role={{AgentRole.Foreman.value}}
+            @role={{FOREMAN_ROLE}}
             @deliveries={{this.local}}
             @edit={{this.edit}}
             @retry={{this.retry}}
@@ -246,7 +246,7 @@ export class ConversationPage extends Component<{
         ? {
             id: this.session.id,
             name: this.session.local[0]!.creation?.name ?? 'New conversation',
-            role: AgentRole.Foreman.value,
+            role: FOREMAN_ROLE,
             tasks: [],
           }
         : undefined)
@@ -256,13 +256,13 @@ export class ConversationPage extends Component<{
     return this.session.item?.data;
   }
   get role() {
-    return this.detail?.role ?? AgentRole.Foreman.value;
+    return this.detail?.role ?? FOREMAN_ROLE;
   }
   get isForeman() {
-    return this.role === AgentRole.Foreman.value;
+    return this.role === FOREMAN_ROLE;
   }
   get roleName() {
-    return AgentRole.displayName(this.role);
+    return agentAppearance(this.role).label;
   }
   get title() {
     return this.isForeman
@@ -372,7 +372,7 @@ export class ConversationPage extends Component<{
               <h1>{{this.title}}</h1>
               <button
                 class='icon-button context-toggle'
-                aria-label='Show connected team'
+                aria-label='Show team'
                 {{on 'click' this.openContext}}
               >
                 <Icon @icon={{Users}} @size={{20}} />
@@ -420,7 +420,7 @@ export class ConversationPage extends Component<{
                 @blocked={{this.blocked}}
                 @checking={{this.query.isFetching}}
               />
-            {{else}}
+            {{else if this.isForeman}}
               <div class='empty'>
                 <div class='empty-icon' aria-hidden='true'>
                   <span class='foreman-emblem'>F</span>
@@ -428,6 +428,10 @@ export class ConversationPage extends Component<{
                 <h2>Your foreman is ready</h2>
                 <p>Describe what you want to accomplish. Start with a question, an idea, or a
                   concrete message.</p>
+              </div>
+            {{else}}
+              <div class='empty'>
+                <h2>No messages yet</h2>
               </div>
             {{/if}}
             {{#if this.isForeman}}
@@ -483,7 +487,7 @@ export class ConversationPage extends Component<{
             {{/if}}
           {{/each}}
         </section>
-        <aside class='context-panel' aria-label='Connected team and work'>
+        <aside class='context-panel' aria-label='Team and work'>
           {{#if this.session.item.isError}}
             <Failure @message='Work context unavailable' @retry={{this.session.item.refetch}} />
           {{else}}
@@ -497,7 +501,7 @@ export class ConversationPage extends Component<{
         <Modal
           @open={{this.session.contextOpen}}
           @change={{this.changeContext}}
-          @title='Connected team'
+          @title='Team'
           @description='Inspect related conversations and the work they belong to.'
         >
           <Team

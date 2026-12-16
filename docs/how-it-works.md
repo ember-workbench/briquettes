@@ -120,8 +120,10 @@ Formwright's POJO validation/submission lifecycle. Briquettes retains all-visibl
 questions, single-choice/free-text mutual exclusion, correlated answer wire
 identity and uncertainty warnings; failed submits do not reset the draft.
 
-Role swim lanes visualize parallel requests across the foreman and expert
-conversations, without adding stage ordering to the work-item model. Work
+The team panel, work cards, and swim lanes use the foreman and expert entries
+from the work item. Experts appear as pending when a request is recorded and
+link to their conversations once the work item contains the session ID. Swim
+lanes visualize parallel requests across those conversations. Work
 cancellation records durable intent in the workflow, then uses its existing
 provider cleanup and cancellation result. External Temporal Cancel remains
 supported. API acknowledgment and settled cleanup remain distinct.

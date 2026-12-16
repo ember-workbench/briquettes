@@ -19,10 +19,11 @@ import {
 } from 'lucide';
 import type Reads from '../services/reads';
 import { api } from '../api/client';
-import { Breadcrumb, Loading, Failure, Status, Markdown, Modal, Button, Icon } from './ui';
+import { Breadcrumb, Loading, Failure, Status, Markdown, Modal, Button, Icon, eq } from './ui';
 import { SandboxState } from './team';
 import SwimLanes from './swim-lanes';
 import { WorkStatus, workStatus } from '../status';
+import { workItemTeamMembers } from './work-item-team';
 
 const WORK_FILTERS = [WorkStatus.Open, WorkStatus.Completed, WorkStatus.Canceled, undefined];
 
@@ -54,14 +55,15 @@ export class WorkPage extends Component {
           (!this.filter || i.status === this.filter.value) &&
           (i.title + ' ' + i.repository.name).toLowerCase().includes(this.search.toLowerCase()),
       )
-      .map((item) => ({
-        ...item,
-        state: workStatus(item.status, item.cancellation_requested),
-        team: Object.entries(item.experts)
-          .filter(([, e]) => e.session_id)
-          .map(([role]) => ({ role, initial: role[0]!.toUpperCase() })),
-        count: 1 + Object.values(item.experts).filter((e) => e.session_id).length,
-      }));
+      .map((item) => {
+        const team = workItemTeamMembers(item);
+        return {
+          ...item,
+          state: workStatus(item.status, item.cancellation_requested),
+          team,
+          pendingCount: team.filter((member) => !member.id).length,
+        };
+      });
   }
   filterBy = (status: WorkStatus | undefined) => {
     this.filter = status;
@@ -140,11 +142,20 @@ export class WorkPage extends Component {
               <h2>{{item.title}}</h2>
               <p>{{item.description}}</p>
               <div class='work-card-bottom'>
-                <div class='mini-team' aria-label='{{item.count}} connected agents'>
-                  <span class='avatar-foreman'>F</span>
-                  {{#each item.team as |member|}}
-                    <span class='avatar-{{member.role}}'>{{member.initial}}</span>
+                <div
+                  class='mini-team'
+                  role='group'
+                  aria-label='{{item.team.length}} {{if (eq item.team.length 1) "agent" "agents"}}'
+                >
+                  {{#each item.team key='identity' as |member|}}
+                    <span
+                      class='avatar-{{member.style}}'
+                      title='{{member.label}}{{unless member.id " (Pending)"}}'
+                    >{{member.initial}}</span>
                   {{/each}}
+                  {{#if item.pendingCount}}
+                    <small class='mini-team-pending'>{{item.pendingCount}} pending</small>
+                  {{/if}}
                 </div>
                 <span>
                   Follow the work

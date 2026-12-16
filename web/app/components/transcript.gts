@@ -16,6 +16,7 @@ import ToolActivity from './tool-activity';
 import { TranscriptKind, TranscriptRole, type TranscriptEntry } from '../transcript-entry';
 import { DeliveryState, TaskStatus, taskStatus } from '../status';
 import { readTimestamp } from '../api/timestamp';
+import { agentAppearance } from '../agent-role';
 const TOOL_EXPANSION_KEY = 'briquettes:tools-expanded';
 const LIVE_EDGE_DISTANCE = 80;
 const EAGER_TAIL_TURNS = 8;
@@ -100,6 +101,7 @@ export default class Transcript extends Component<{
     },
   );
   @cached get turns() {
+    const agentStyle = agentAppearance(this.args.role).style;
     return this.args.tasks
       .map((task) => ({ task, timestamp: readTimestamp(task.created_at) }))
       .sort((a, b) =>
@@ -140,7 +142,7 @@ export default class Transcript extends Component<{
               id: first.id,
               sender,
               entryStyle: speaker.entryStyle,
-              avatar: speaker.icon ? speaker.value : this.args.role,
+              avatar: speaker.icon ? speaker.value : agentStyle,
               avatarIcon: speaker.icon,
               initial: sender.charAt(0),
               agent,

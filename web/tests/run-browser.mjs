@@ -165,7 +165,9 @@ try {
 
     const activeConversation = page.locator('.sidebar .recent-nav a.active');
     await activeConversation.getByText('Worker recovery', { exact: true }).waitFor();
-    const team = page.getByRole('complementary', { name: 'Connected team and work' });
+    const team = page.getByRole('complementary', { name: 'Team and work' });
+    await team.getByText('Pending', { exact: true }).waitFor();
+    assert.equal(await team.getByText('Platform', { exact: true }).count(), 0);
     await team.getByRole('link', { name: /Implementation/ }).click();
     await page.getByRole('heading', { name: 'Implementation conversation' }).waitFor();
     assert.equal(new URL(page.url()).pathname, '/conversations/implement-1');
@@ -291,6 +293,8 @@ try {
     await page.getByText('No work items here', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Open 1' }).click();
     await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
+    await page.locator('.mini-team [title="Review (Pending)"]').waitFor();
+    await page.locator('.mini-team').getByText('1 pending', { exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Search work items' }).fill('missing');
     await page.getByText('No matching work', { exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Search work items' }).fill('');
@@ -335,9 +339,10 @@ try {
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'hidden' });
     await trigger.and(page.locator(':focus')).waitFor();
-    await page.getByRole('button', { name: 'Show connected team' }).click();
+    await page.getByRole('button', { name: 'Show team' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();
+    await dialog.getByText('Pending', { exact: true }).waitFor();
     await dialog.getByRole('link', { name: /Specification/ }).click();
     await page.getByText('Read-only expert conversation').waitFor();
     assert.equal(await page.getByRole('dialog').count(), 0);
@@ -1022,19 +1027,64 @@ try {
     );
     assert(await trigger.evaluate((el) => el === document.activeElement));
   });
-  await test('new expert assignment replaces disabled lane observer and keeps scope', async (page) => {
+  await test('unfamiliar expert appears pending and gains a scoped conversation link', async (page) => {
     const fixture = await installFixture(page);
+    const pending = fixture.item.experts.review;
+    fixture.item.experts = {};
+    await page.goto(origin + '/work-items');
+    const agents = page.locator('.mini-team');
+    await agents.locator('[title="Foreman"]').waitFor();
+    assert.equal(await agents.locator('span').count(), 1);
+
+    const expertName = 'release-engineer';
+    const sessionID = 'release-session';
+    fixture.item.experts[expertName] = pending;
+    fixture.conversations.set(sessionID, { ...detail(sessionID), role: expertName, tasks: [] });
+    await page.reload();
+    await agents.locator('.avatar-expert[title="Release Engineer (Pending)"]').waitFor();
+    await agents.getByText('1 pending', { exact: true }).waitFor();
+
+    await page.goto(origin + '/conversations/owner-1');
+    const team = page.getByRole('complementary', { name: 'Team and work' });
+    const member = team.locator('.team-member').filter({ hasText: 'Release Engineer' });
+    await member.getByText('Pending', { exact: true }).waitFor();
+    await member.locator('.avatar-expert').waitFor();
+    assert.equal(await member.getByRole('link').count(), 0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Show team' }).click();
+    const mobileMember = page
+      .getByRole('dialog', { name: 'Team' })
+      .locator('.team-member')
+      .filter({ hasText: 'Release Engineer' });
+    await mobileMember.getByText('Pending', { exact: true }).waitFor();
+    await mobileMember.locator('.avatar-expert').waitFor();
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(origin + '/work-items/work-1');
-    await page.locator('.lane-review .recorded-request').waitFor();
-    fixture.item.experts.review.session_id = 'review-1';
-    await page.locator('.lane-review a.request-card').waitFor({ timeout: 12000 });
+    const lane = page.locator('.swim-lane').filter({ hasText: 'Release Engineer' });
+    await lane.getByText('Pending', { exact: true }).waitFor();
+    await lane.locator('.avatar-expert').waitFor();
+    assert.equal(await lane.getByRole('link').count(), 0);
+    assert.equal(await page.locator('.swim-lane').count(), 2);
+
+    pending.session_id = sessionID;
+    const conversation = lane.getByRole('link', { name: 'Release Engineer', exact: true });
+    await conversation.waitFor({ timeout: 12000 });
+    await lane.getByText('No agent message visible yet', { exact: true }).waitFor();
     assert(
       fixture.calls.some(
         (c) =>
-          c.path === '/api/conversations/review-1' &&
+          c.path === '/api/conversations/' + sessionID &&
           new URLSearchParams(c.search).get('work_item_id') === 'work-1',
       ),
     );
+    await conversation.click();
+    await page.getByRole('heading', { name: 'Release Engineer conversation' }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('work_item_id'), 'work-1');
+    await page.getByRole('heading', { name: 'No messages yet' }).waitFor();
+    await team.getByRole('link', { name: /Release Engineer/ }).waitFor();
+    assert.equal(await team.locator('.team-member').count(), 2);
   });
   await test('sandbox absent empty lifecycle and public error remain distinct', async (page) => {
     const fixture = await installFixture(page);

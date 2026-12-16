@@ -120,9 +120,10 @@ chart binds these to its foreman automatically.
 Select New conversation to open the workspace and describe your goal. The first
 send creates a foreman conversation with a short title derived from your request;
 there is no naming dialog. Enter sends your request; Shift+Enter inserts a newline.
-Inspect the connected spec, implementation, review, and platform conversations as the foreman
-delegates. Work items link to role swim lanes and cancellation. Expert transcripts are read-only;
-direct the team through the foreman. No work item is created merely by opening a
+Experts appear on a work item as the foreman delegates. A pending expert links to
+its conversation once the session is recorded. Work items link to swim lanes and
+cancellation. Expert transcripts are read-only. Direct the team through the
+foreman. No work item is created merely by opening a
 conversation. Work states, transcripts, tool activity, and request states come
 from Briquettes/provider records; the UI contains no sample work.
 

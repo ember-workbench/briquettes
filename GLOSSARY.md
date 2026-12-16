@@ -30,7 +30,23 @@ A user- or agent-authored exchange within a **Context** or **Task**,
 distinct from the execution itself.
 
 **Work item**:
-The shared goal that coordinates expert assignments, related **Tasks** and delivery.
+The shared goal that coordinates **Expert assignments**, related **Tasks** and delivery.
+
+**Foreman**:
+The agent that coordinates a **Work item** and serves as the **Operator**’s point of
+contact through its **Conversation**.
+
+**Agent team**:
+A **Foreman** and the experts available to that foreman for delegation. An agent team
+can consist of the foreman alone.
+
+**Expert assignment**:
+A request from the **Foreman** for an expert to contribute to a **Work item**. An
+assignment can exist before the expert has a **Context** for that work item.
+
+**Work item participant**:
+The **Foreman** or an expert whose **Context** is linked to a **Work item**. Participants
+remain part of the **Work item**’s history after completion or cancellation.
 
 **Platform expert**
 

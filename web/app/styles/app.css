@@ -840,7 +840,8 @@ svg {
   border: 1px solid #4c435c;
   margin-top: 2px;
 }
-.avatar-user {
+.avatar-user,
+.avatar-expert {
   background: #29292e;
   border-color: #424249;
   color: #d6d5de;
@@ -1332,7 +1333,7 @@ svg {
   gap: 9px;
 }
 .team-member > a,
-.team-unassigned {
+.team-pending {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -1367,6 +1368,7 @@ svg {
 .team-member-info > strong {
   font-size: 0.8125rem;
   font-weight: 550;
+  overflow-wrap: anywhere;
 }
 .team-member-info > span {
   font-size: 0.6875rem;
@@ -1379,12 +1381,6 @@ svg {
 .team-member-info .status svg {
   width: 11px;
   height: 11px;
-}
-.team-unassigned .team-avatar {
-  opacity: 0.45;
-}
-.team-unassigned strong {
-  color: #a5a0b1;
 }
 .team-chevron {
   margin-left: auto;
@@ -1573,6 +1569,7 @@ svg {
 }
 .mini-team {
   display: flex;
+  align-items: center;
   padding-left: 4px;
 }
 .mini-team > span {
@@ -1586,6 +1583,11 @@ svg {
   margin-left: -4px;
   font-size: 0.625rem;
   font-weight: 650;
+}
+.mini-team-pending {
+  margin-left: 8px;
+  font-size: 0.6875rem;
+  color: var(--muted);
 }
 .work-card-bottom > span {
   color: #b9abca;
@@ -1714,6 +1716,11 @@ svg {
 .lane-label h3 {
   font-size: 0.8125rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.lane-label h3 a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 .lane-label > div > span {
   display: block;

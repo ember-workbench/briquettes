@@ -44,7 +44,7 @@ try {
       if (width === 1440 || width === 390) {
         if (screen === 'conversation' && width === 390) {
           await page
-            .getByRole('button', { name: 'Show connected team' })
+            .getByRole('button', { name: /^Show (?:connected )?team$/ })
             .click({ force: width === 1440 });
           await page.getByRole('dialog').waitFor();
           await capture('connected-team');

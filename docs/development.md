@@ -184,17 +184,18 @@ checks emitted assets/cache rules and unbuffered POST SSE through the Vite proxy
 The web Prettier config loads the Ember template-tag plugin. From `web/`, run
 `npx prettier --check 'app/**/*.gts'` to check template formatting.
 
-The workspace uses Real Enums for statuses, agent roles, and transcript entries.
-Enum members supply badge and speaker labels, icons, and the checks for running
-and waiting tasks. API payloads, query data, and stored delivery records use
-strings. Convert those strings at the call site that needs an enum member.
+The workspace uses Real Enums for statuses and transcript entries. Enum members
+supply badge and speaker labels, icons, and the checks for running and waiting
+tasks. API payloads, query data, and stored delivery records use strings. Convert
+those strings at the call site that needs an enum member. Agent appearance uses
+optional presets keyed by the agent name from the work item.
 
 Millwork parses RFC 3339 timestamps at runtime for transcript ordering and
 display. Briquettes keeps the original strings in task views and reads their
 millisecond values where the workspace needs to sort or format them.
 
-Unit tests live beside the framework-independent A2A task projection and transport
-in `web/app/api/*.test.ts`. Vitest discovers `app/**/*.test.ts`; Embroider's
+Unit tests live beside framework-independent modules such as the A2A task
+projection and the work-item team list. Vitest discovers `app/**/*.test.ts`. Embroider's
 `staticAppPaths: ['api', 'components']` keeps explicitly imported API/components
 and colocated tests/harnesses out of the automatic application registry.
 `npm --prefix web run test:unit` runs the unit tests without a browser.

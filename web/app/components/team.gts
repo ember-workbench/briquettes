@@ -5,10 +5,10 @@ import { service } from '@ember/service';
 import { hash } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import { ChevronRight, CircleHelp } from 'lucide';
-import { Icon, Status } from './ui';
+import { eq, Icon, Status } from './ui';
 import Reads, { loadedTasks } from '../services/reads';
 import type { WorkItem } from '../api/client';
-import { AgentRole } from '../agent-role';
+import { workItemTeamMembers, type WorkItemTeamMember } from './work-item-team';
 import { SandboxStatus, TaskStatus, taskStatus, workStatus } from '../status';
 
 const sandboxStatus = (value: string) => SandboxStatus.valueFor(value) ?? value;
@@ -32,21 +32,22 @@ export const SandboxState: TOC<{ Args: { item: WorkItem } }> = <template>
     </p>
   {{/if}}
 </template>;
-type AgentLinkArgs = {
-  role: AgentRole;
-  id?: string;
+type TeamMemberArgs = {
+  member: WorkItemTeamMember;
   scope?: string;
-  count?: number;
   selected?: string;
 };
 
-class AgentLink extends Component<{ Args: AgentLinkArgs }> {
+class TeamMember extends Component<{ Args: TeamMemberArgs }> {
   @service declare reads: Reads;
   readonly query;
 
-  constructor(owner: Owner, args: AgentLinkArgs) {
+  constructor(owner: Owner, args: TeamMemberArgs) {
     super(owner, args);
-    const { id, scope } = args;
+    const {
+      member: { id },
+      scope,
+    } = args;
     this.query = id ? this.reads.conversation(this, id, scope) : undefined;
   }
   get latest() {
@@ -60,20 +61,20 @@ class AgentLink extends Component<{ Args: AgentLinkArgs }> {
   }
   <template>
     <div class='team-member'>
-      {{#if @id}}
+      {{#if @member.id}}
         <LinkTo
           @route='conversation'
-          @model={{@id}}
+          @model={{@member.id}}
           @query={{hash work_item_id=(if @scope @scope '')}}
-          @current-when={{isSelected @id @selected}}
+          @current-when={{eq @member.id @selected}}
           @activeClass='selected'
-          aria-current={{if (isSelected @id @selected) 'page'}}
+          aria-current={{if (eq @member.id @selected) 'page'}}
         >
-          <span class='team-avatar avatar-{{@role.value}}'>
-            <Icon @icon={{@role.icon}} @size={{17}} />
+          <span class='team-avatar avatar-{{@member.style}}' aria-hidden='true'>
+            <Icon @icon={{@member.icon}} @size={{17}} />
           </span>
           <span class='team-member-info'>
-            <strong>{{@role.label}}</strong>
+            <strong>{{@member.label}}</strong>
             <span>
               {{#if this.query.isError}}
                 Status unavailable
@@ -82,70 +83,51 @@ class AgentLink extends Component<{ Args: AgentLinkArgs }> {
               {{else if this.query.isPending}}
                 Connecting…
               {{else}}
-                No requests yet
+                No activity yet
               {{/if}}
             </span>
           </span>
           <Icon @icon={{ChevronRight}} @size={{14}} class='team-chevron' />
         </LinkTo>
       {{else}}
-        <div class='team-unassigned'>
-          <span class='team-avatar avatar-{{@role.value}}'>
-            <Icon @icon={{@role.icon}} @size={{17}} />
+        <div class='team-pending'>
+          <span class='team-avatar avatar-{{@member.style}}' aria-hidden='true'>
+            <Icon @icon={{@member.icon}} @size={{17}} />
           </span>
           <span class='team-member-info'>
-            <strong>{{@role.label}}</strong>
-            <span>No conversation yet</span>
+            <strong>{{@member.label}}</strong>
+            <span>Pending</span>
           </span>
         </div>
       {{/if}}
-      {{#if @count}}
+      {{#if @member.requests.length}}
         <span class='request-count'>
-          {{@count}}
-          {{if (isSelected @count 1) 'request' 'requests'}}
+          {{@member.requests.length}}
+          {{if (eq @member.requests.length 1) 'request' 'requests'}}
         </span>
       {{/if}}
     </div>
   </template>
 }
-const isSelected = (a: unknown, b: unknown) => a === b;
 export default class Team extends Component<{
   Args: { item?: WorkItem; foremanID?: string; selected?: string };
 }> {
   get members() {
-    return AgentRole.values.map((role) => {
-      const { item, foremanID } = this.args;
-      const expert = role === AgentRole.Foreman ? undefined : item?.experts[role.value];
-      const id =
-        role === AgentRole.Foreman ? (item?.foreman.session_id ?? foremanID) : expert?.session_id;
-      return {
-        role,
-        id,
-        count: expert?.tasks.length,
-        identity: JSON.stringify([role.value, item?.id, id]),
-      };
-    });
-  }
-  get count() {
-    return 1 + Object.values(this.args.item?.experts ?? {}).filter((e) => e.session_id).length;
+    return workItemTeamMembers(this.args.item, this.args.foremanID);
   }
   <template>
     <div class='context-content'>
-      <div class='panel-heading'>
-        <span>Connected team</span>
-        <span class='panel-count'>{{this.count}}</span>
-      </div>
-      <div class='team-list'>
-        {{#each this.members key='identity' as |m|}}
-          <AgentLink
-            @role={{m.role}}
-            @id={{m.id}}
-            @scope={{@item.id}}
-            @count={{m.count}}
-            @selected={{@selected}}
-          />
-        {{/each}}
-      </div>
+      {{#let this.members as |members|}}
+        <div class='panel-heading'>
+          <span>Team</span>
+          <span class='panel-count'>{{members.length}}</span>
+        </div>
+        <div class='team-list'>
+          {{#each members key='identity' as |member|}}
+            <TeamMember @member={{member}} @scope={{@item.id}} @selected={{@selected}} />
+          {{/each}}
+        </div>
+      {{/let}}
       {{#if @item}}
         <div class='context-divider'></div>
         <div class='panel-heading'>Work item</div>
