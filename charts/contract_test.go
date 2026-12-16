@@ -638,10 +638,14 @@ func TestChartPreservesStringScalars(t *testing.T) {
 	}
 }
 
-func TestChartCompactionPrompt(t *testing.T) {
+func TestChartForemanCompaction(t *testing.T) {
 	resources := render(t, "briquettes", "briquettes")
 	harness := find(t, resources, "Harness", "briquettes-foreman")
 	compaction := harness.Spec["kagent"].(map[string]any)["compaction"].(map[string]any)
+	require.Equal(t, 590000, compaction["tokenThreshold"])
+	require.Equal(t, 32, compaction["eventRetentionSize"])
+	require.NotContains(t, compaction, "compactionInterval", "routine turns should not wait for a summary after the answer")
+	require.NotContains(t, compaction, "overlapSize")
 	require.NotNil(t, compaction["summarizer"], "foreman must receive the bundled compaction prompt")
 	summarizer := compaction["summarizer"].(map[string]any)
 	source, err := os.ReadFile(filepath.Join("briquettes", "files", "agents", "compaction.md"))

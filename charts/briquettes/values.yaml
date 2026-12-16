@@ -118,8 +118,6 @@ harnesses:
     spec:
       kagent:
         compaction:
-          compactionInterval: 4
-          overlapSize: 1
           tokenThreshold: 590000
           eventRetentionSize: 32
     compactionPromptFile: compaction

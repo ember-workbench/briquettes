@@ -192,9 +192,12 @@ the packaged skills for a canonical role independently of the template key.
 Additional native `spec.skills` entries are supported. A duplicate skill name is
 rejected. `harnesses.<key>.compactionPromptFile` supplies a bundled summarizer prompt;
 an explicit `spec.kagent.compaction.summarizer.promptTemplate` takes precedence.
-The default foreman uses `compaction`; custom summary prompts must contain
-`{conversation_history}`. Disable compaction by setting both the native compaction
-field and `compactionPromptFile` to `null`; the Harness remains kagent.
+The default foreman compacts before a model call once the prompt reaches
+590,000 tokens and keeps the latest 32 events in full. This avoids a scheduled
+summary after the foreman has answered. Its bundled prompt is `compaction`.
+Custom summary prompts must contain `{conversation_history}`. Set both the
+native compaction field and `compactionPromptFile` to `null` to disable
+compaction while keeping the kagent Harness.
 
 A Harness without `spec.substrate` uses `poolAssignments.agents` and
 `snapshotLocation`. Supply native `spec.substrate` to choose a different worker
