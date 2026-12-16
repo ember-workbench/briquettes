@@ -98,11 +98,11 @@ export default class QuestionForm extends Component<{
       as |f|
     >
       <h2>The foreman needs your input</h2>
-      {{#each this.questions as |question|}}
+      {{#each this.questions key='name' as |question|}}
         <fieldset disabled={{or @disabled f.state.isSubmitting}}>
           <legend>{{question.text}}</legend>
           {{#if question.multiple}}
-            {{#each question.choices as |c|}}
+            {{#each question.choices key='name' as |c|}}
               <Checkbox
                 @name={{c.name}}
                 @checked={{c.checked}}
@@ -123,7 +123,7 @@ export default class QuestionForm extends Component<{
               aria-label={{question.text}}
               as |group|
             >
-              {{#each question.choices as |c|}}
+              {{#each question.choices key='name' as |c|}}
                 <group.Item @value={{c.choice}} class='question-choice'>
                   <span class='question-choice-mark' aria-hidden='true'></span>
                   {{c.choice}}

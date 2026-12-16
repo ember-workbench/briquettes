@@ -34,12 +34,18 @@ function subscribeToTask(
       )) {
         if (signal.aborted) break;
         snapshot = applyTaskEvent(snapshot, event, identity);
-        const task = snapshot;
+        const view = snapshot && taskView(snapshot);
         join(() => {
-          if (task) reads.applyLiveTask(taskView(task));
+          if (view) reads.applyLiveTask(view);
           publish(ConnectionState.Live);
           attempt = 0;
-          refresh();
+          const status = view && TaskStatus.valueFor(view.status);
+          if (status && (status.terminal || status.waiting)) {
+            // The view may stop observing this task as soon as the status changes.
+            void reads.reconcileTaskUpdates(identity.contextId);
+          } else {
+            refresh();
+          }
         });
       }
     } catch {

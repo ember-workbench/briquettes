@@ -6,6 +6,7 @@ import {
   QueryClient,
   QueryObserver,
   InfiniteQueryObserver,
+  replaceEqualDeep,
   type InfiniteData,
   type QueryObserverOptions,
 } from '@tanstack/query-core';
@@ -16,20 +17,56 @@ import {
   type ConversationCollection,
   type TaskView,
 } from '../api/client';
+import { TaskStatus } from '../status';
 
 const REFRESH_INTERVAL = 8000;
 const CONVERSATION_REFRESH_INTERVAL = 15000;
 const MAX_HISTORY_PAGES = 10;
+const CONVERSATION_QUERY = 'conversation';
+const TASK_QUERY = 'task';
 const keys = {
   conversations: ['conversations'] as const,
   work: ['work'] as const,
   conversation: (id: string, workItemID = '') =>
-    workItemID ? ['conversation', id, workItemID] : ['conversation', id],
+    workItemID ? [CONVERSATION_QUERY, id, workItemID] : [CONVERSATION_QUERY, id],
   item: (id: string) => ['item', id],
-  tasks: (id: string) => ['task', id] as const,
+  tasks: (id: string) => [TASK_QUERY, id] as const,
 };
 const retryRead = (count: number, error: Error) =>
   count < 1 && (!(error instanceof ApiError) || error.status >= 500);
+
+/** Keep the final task view when another read still reports a nonterminal state. */
+export function retainTerminalTask(previous: TaskView | undefined, incoming: TaskView) {
+  if (
+    previous?.id === incoming.id &&
+    previous.context_id === incoming.context_id &&
+    TaskStatus.valueFor(previous.status)?.terminal &&
+    !TaskStatus.valueFor(incoming.status)?.terminal
+  ) {
+    return previous;
+  }
+  return incoming;
+}
+
+function shareConversationHistory(
+  previous: InfiniteData<ConversationDetail> | undefined,
+  incoming: InfiniteData<ConversationDetail>,
+) {
+  const finished = new Map<string, TaskView>();
+  for (const task of loadedTasks(previous?.pages)) {
+    if (TaskStatus.valueFor(task.status)?.terminal) finished.set(task.id, task);
+  }
+  if (!finished.size) return replaceEqualDeep(previous, incoming);
+  const retain = (task: TaskView) => retainTerminalTask(finished.get(task.id), task);
+  return replaceEqualDeep(previous, {
+    ...incoming,
+    pages: incoming.pages.map((page) => ({
+      ...page,
+      tasks: page.tasks.map(retain),
+      ...(page.active_tasks ? { active_tasks: page.active_tasks.map(retain) } : {}),
+    })),
+  });
+}
 
 function observeQuery<Result>(
   owner: object,
@@ -204,6 +241,10 @@ export default class Reads extends Service {
   }
 
   applyLiveTask(task: TaskView) {
+    this.client.setQueriesData<TaskView>(
+      { queryKey: [...keys.tasks(task.context_id), task.id] },
+      (previous) => (previous ? task : previous),
+    );
     const matches = (previous: TaskView) => previous.id === task.id;
     const replace = (previous: TaskView) => (matches(previous) ? task : previous);
     this.client.setQueriesData<InfiniteData<ConversationDetail>>(
@@ -245,6 +286,20 @@ export default class Reads extends Service {
 
   constructor(...args: ConstructorParameters<typeof Service>) {
     super(...args);
+    this.client.setQueryDefaults([CONVERSATION_QUERY], {
+      structuralSharing: (previous, incoming) =>
+        shareConversationHistory(
+          previous as InfiniteData<ConversationDetail> | undefined,
+          incoming as InfiniteData<ConversationDetail>,
+        ),
+    });
+    this.client.setQueryDefaults([TASK_QUERY], {
+      structuralSharing: (previous, incoming) =>
+        replaceEqualDeep(
+          previous,
+          retainTerminalTask(previous as TaskView | undefined, incoming as TaskView),
+        ),
+    });
     this.client.mount();
     registerDestructor(this, () => {
       this.client.unmount();

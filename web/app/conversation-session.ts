@@ -9,7 +9,7 @@ import { cached, tracked } from '@glimmer/tracking';
 import { TaskObservation } from './api/events';
 import type { Delivery } from './services/delivery';
 import DeliveryService, { withDeliveries } from './services/delivery';
-import Reads, { loadedTasks } from './services/reads';
+import Reads, { loadedTasks, retainTerminalTask } from './services/reads';
 import { ConnectionState, TaskStatus } from './status';
 
 /** Owns the live reads and interaction state for one visit to a scoped conversation. */
@@ -55,7 +55,7 @@ export default class ConversationSession {
     if (selected) {
       const index = tasks.findIndex((task) => task.id === selected.id);
       if (index < 0) tasks.push(selected);
-      else tasks[index] = selected;
+      else tasks[index] = retainTerminalTask(tasks[index], selected);
     }
     return tasks;
   }

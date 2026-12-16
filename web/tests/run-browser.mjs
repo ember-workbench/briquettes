@@ -532,6 +532,53 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     assert.equal(fixture.calls.filter((c) => c.path === '/api/a2a').length, before);
   });
+  await test('a focused turn shows streamed completion through stale workspace reads', async (page) => {
+    const conversation = detail('owner-1');
+    conversation.tasks[0].status = 'working';
+    let finish;
+    const ready = new Promise((resolve) => {
+      finish = resolve;
+    });
+    await installFixture(page, {
+      conversation,
+      async onSubscribe() {
+        await ready;
+        return [
+          {
+            task: {
+              id: 'message-1',
+              contextId: 'owner-1',
+              status: { state: 'TASK_STATE_WORKING' },
+              artifacts: [{ artifactId: 'answer', parts: [{ text: 'The final answer' }] }],
+            },
+          },
+          {
+            statusUpdate: {
+              taskId: 'message-1',
+              contextId: 'owner-1',
+              status: { state: 'TASK_STATE_COMPLETED' },
+            },
+          },
+        ];
+      },
+    });
+    const isTurnRead = (response) =>
+      new URL(response.url()).pathname === '/api/conversations/owner-1/tasks/message-1/view';
+    const initial = page.waitForResponse(isTurnRead);
+    await page.goto(origin + '/conversations/owner-1/turns/message-1?work_item_id=work-1');
+    assert.equal((await (await initial).json()).status, 'working');
+    const turn = page.locator('#task-message-1');
+    await turn.getByText('Working', { exact: true }).waitFor();
+
+    // Both workspace reads deliberately lag behind the terminal event.
+    const refresh = page.waitForResponse(isTurnRead, { timeout: 3000 });
+    void refresh.catch(() => {});
+    finish();
+    await turn.getByText('Completed', { exact: true }).waitFor({ timeout: 3000 });
+    assert.equal((await (await refresh).json()).status, 'working');
+    await turn.getByText('The final answer', { exact: true }).waitFor();
+    assert.equal(await turn.getByText('Working', { exact: true }).count(), 0);
+  });
   await test('opaque history cursors scoped reads ten-window cap and refresh', async (page) => {
     const fixture = await installFixture(page, {
       conversationPage(url) {

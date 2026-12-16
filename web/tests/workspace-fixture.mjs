@@ -133,10 +133,13 @@ export async function installFixture(
     if (url.pathname === '/api/a2a') {
       const rpc = request.postDataJSON();
       if (rpc.method !== 'SendMessage') {
-        const event = onSubscribe?.(control, rpc);
+        const event = await onSubscribe?.(control, rpc);
+        const events = Array.isArray(event) ? event : event ? [event] : [];
         return route.fulfill({
           contentType: 'text/event-stream',
-          body: event ? 'data: ' + JSON.stringify({ jsonrpc: '2.0', result: event }) + '\n\n' : '',
+          body: events
+            .map((result) => 'data: ' + JSON.stringify({ jsonrpc: '2.0', result }) + '\n\n')
+            .join(''),
         });
       }
       if (blockSend) await sendGate;

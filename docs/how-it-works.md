@@ -84,9 +84,12 @@ service owns Query Core observers with scoped cache keys, opaque history cursors
 a ten-window cap, and background refresh. It records accepted tasks on the latest
 page for the current scope and applies live task updates across cached scopes.
 The session reconciles deliveries and updates active subscriptions when its
-reads change. Each task subscription checks A2A identity, coalesces refreshes
-with other subscriptions in the same session, and reads canonical state before
-reconnecting. The session cancels subscriptions on route exit or scope change.
+reads change. Live task events update both the conversation history and the
+selected turn. A workspace read still reporting a nonterminal state cannot
+replace a confirmed terminal task. Each task subscription checks A2A identity,
+coalesces refreshes during execution, refreshes promptly on completion or a pause,
+and reads canonical state before reconnecting. The session cancels subscriptions
+on route exit or scope change.
 The app-wide `delivery` service retains message identity and controls retry
 eligibility across navigation. Operators can check uncertain sends without
 repeating them. REST operations and wire types in `web/app/api/generated` come

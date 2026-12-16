@@ -34,6 +34,15 @@ export class TaskStatus extends BadgeStatus {
   get waiting() {
     return this === TaskStatus.InputRequired || this === TaskStatus.AuthRequired;
   }
+
+  get terminal() {
+    return (
+      this === TaskStatus.Completed ||
+      this === TaskStatus.Canceled ||
+      this === TaskStatus.Failed ||
+      this === TaskStatus.Rejected
+    );
+  }
 }
 
 export class WorkStatus extends BadgeStatus {

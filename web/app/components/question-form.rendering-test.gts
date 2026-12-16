@@ -10,6 +10,31 @@ import type { components } from '../api/schema';
 
 module('Question answers | Ember + Harnessed', function (hooks) {
   setupRenderingTest(hooks);
+
+  test('typing an answer keeps focus on the same textarea', async function (assert) {
+    const request = {
+      id: 'free-text-answer',
+      questions: [{ text: 'Describe the change', multiple: false, choices: [] }],
+    };
+    const answer = async () => {};
+    await render(
+      <template>
+        <QuestionForm @request={{request}} @answer={{answer}} @disabled={{false}} />
+      </template>,
+    );
+
+    const form = new QuestionFormHarness(ember());
+    const textarea = getRootElement().querySelector('textarea')!;
+    textarea.focus();
+    assert.true(document.activeElement === textarea, 'the textarea receives focus');
+
+    await form.write(0, 'a');
+    assert.true(document.activeElement === textarea, 'the first input keeps the textarea focused');
+    await form.write(0, 'ab');
+    assert.true(document.activeElement === textarea, 'subsequent input keeps the textarea focused');
+    assert.strictEqual(await form.draft(0), 'ab');
+  });
+
   test('all-visible choices preserve wire identity and drafts after uncertain delivery', async function (assert) {
     const request = {
       id: 'question-wire-1',
