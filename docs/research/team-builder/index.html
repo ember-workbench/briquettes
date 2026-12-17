@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team Builder · Briquettes</title>
+<style>
+:root {
+  color-scheme: dark;
+  font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  background: #111216;
+  color: #eeedf4;
+  --panel: #191a21;
+  --surface: #20212b;
+  --line: #2d2e3b;
+  --muted: #a7a8ba;
+  --accent: #c9baff;
+  --mint: #a5dfc6;
+  --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, select, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .42; }
+button:focus-visible, input:focus-visible, select:focus-visible, pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button, input, select { border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; font-weight: 650; font-size: 13px; white-space: nowrap; }
+button:hover:enabled { border-color: #655d82; background: #292839; }
+button.primary { background: var(--accent); color: #1c152f; border-color: var(--accent); }
+button.primary:hover { background: #ded4ff; }
+button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+button.icon { width: 35px; height: 35px; padding: 0; }
+svg.icon { width: 17px; height: 17px; flex: none; vertical-align: middle; stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+[hidden] { display: none !important; }
+.topbar { min-height: 65px; padding: 0 30px; display: flex; align-items: center; gap: 15px; border-bottom: 1px solid var(--line); background: #16171d; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 15px; letter-spacing: -.025em; white-space: nowrap; }
+.brand-mark { display: grid; place-items: center; width: 30px; height: 30px; background: #302642; color: var(--accent); border-radius: 8px; }
+.slash { color: #77778b; font-size: 17px; }
+.crumb { color: var(--muted); font-size: 13px; }
+.catalog-status { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); flex: none; }
+main { padding: 26px 30px 21px; max-width: 1900px; margin: auto; }
+.heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
+h1 { font-size: clamp(26px, 3vw, 36px); line-height: 1.1; letter-spacing: -.045em; margin: 0; }
+.heading p { margin: 7px 0 0; color: var(--muted); font-size: 14px; }
+.title-line { display: flex; align-items: center; flex-wrap: wrap; gap: 11px; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 660; border-radius: 5px; padding: 3px 7px; border: 1px solid #433858; background: #292338; color: #d5c7ff; white-space: nowrap; }
+.actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.editor { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel); }
+.editor-bar { min-height: 49px; padding: 0 13px 0 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; align-self: stretch; gap: 12px; }
+.tabs button { border-radius: 0; background: none; border: 0; padding: 0 8px; color: var(--muted); border-bottom: 2px solid transparent; }
+.tabs button:hover:enabled { background: none; }
+.tabs button[aria-pressed=true] { color: #eee7ff; border-bottom-color: var(--accent); }
+.body { display: grid; grid-template-columns: minmax(0,1fr) 312px; height: clamp(515px, calc(100svh - 249px), 1000px); }
+.canvas { position: relative; overflow: hidden; touch-action: none; background-color: #13141b; background-image: radial-gradient(circle, #323243 1px, transparent 1.15px); background-size: 19px 19px; cursor: grab; }
+.canvas:active { cursor: grabbing; }
+.canvas-breadcrumb { position: absolute; top: 18px; left: 18px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: #191a23; color: var(--muted); font-size: 11px; pointer-events: none; }
+.scene { position: absolute; top: 0; left: 0; width: 900px; height: 478px; transform-origin: 0 0; }
+.edges { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.edge { fill: none; stroke: #797198; stroke-width: 1.6; }
+.edge.major { stroke: #ac96e9; stroke-width: 2; }
+.edge-caption { fill: #c1b9d6; font-family: var(--mono); font-size: 10px; paint-order: stroke; stroke: #13141b; stroke-width: 8px; stroke-linejoin: round; }
+.lane { position: absolute; top: 18px; height: 430px; width: 246px; border: 1px dashed #343344; border-radius: 12px; background: #1c1d2a70; pointer-events: none; }
+.lane-label { position: absolute; color: #c0bbcf; font-size: 11px; font-weight: 700; left: 14px; top: 11px; }
+.node { position: absolute; width: 202px; height: 86px; padding: 11px; border: 1px solid #383749; border-radius: 10px; display: grid; grid-template-columns: 34px minmax(0,1fr); gap: 9px; align-content: center; text-align: left; white-space: normal; background: #20212b; color: #eeeef5; box-shadow: 0 5px 15px #0004; cursor: grab; }
+.node:hover:enabled { border-color: var(--tint); background: #252532; }
+.node[aria-pressed=true] { border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 18%, transparent), 0 5px 15px #0006; background: #282338; }
+.node-icon, .role-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 7px; color: var(--tint); background: color-mix(in srgb, var(--tint) 15%, #20212b); }
+.node-mark { display: block; font-size: 10px; font-weight: 600; color: var(--tint); margin-bottom: 2px; }
+.node-title { display: block; font-size: 13px; font-weight: 750; line-height: 1.2; }
+.node-detail { display: block; margin-top: 4px; color: var(--muted); font: 10px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.port { position: absolute; top: 50%; transform: translateY(-50%); width: 8px; height: 8px; border-radius: 50%; border: 2px solid #181820; background: var(--tint); }
+.port.in { left: -5px; } .port.out { right: -5px; }
+.gap-node { position: absolute; width: 202px; height: 43px; background: #1a1b25; border: 1px dashed #555069; color: #d1c4f2; }
+.canvas-tools { position: absolute; bottom: 16px; left: 16px; display: flex; align-items: center; gap: 3px; border: 1px solid var(--line); padding: 3px; border-radius: 8px; background: #191a23; cursor: default; }
+.canvas-tools button { width: 29px; height: 29px; }
+.zoom { color: var(--muted); min-width: 40px; text-align: center; font: 11px var(--mono); }
+.minimap { position: absolute; bottom: 16px; right: 16px; width: 132px; height: 76px; border: 1px solid #3a394a; border-radius: 8px; background: #191a23; cursor: default; }
+.inspector { border-left: 1px solid var(--line); min-width: 0; overflow: auto; }
+.inspector-head { padding: 15px 17px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.inspector-inner { padding: 19px 17px; }
+.role-heading { display: flex; align-items: center; gap: 11px; }
+.role-icon { width: 42px; height: 42px; }
+.role-icon .icon { width: 20px; height: 20px; }
+h2 { margin: 0; font-size: 20px; letter-spacing: -.035em; line-height: 1.22; }
+.role-heading p, .subtitle { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+section.details { border-top: 1px solid var(--line); margin-top: 19px; padding-top: 16px; }
+h3 { margin: 0 0 10px; font-size: 12px; }
+label.field { display: block; color: var(--muted); font-size: 12px; margin: 12px 0 0; }
+select, input { display: block; width: 100%; min-height: 36px; padding: 7px 9px; margin-top: 6px; font-size: 12px; }
+.resource { margin-top: 11px; padding: 10px; border: 1px solid var(--line); border-radius: 7px; background: #16171f; }
+.resource-top { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.ready { display: inline-flex; align-items: center; gap: 5px; color: var(--mint); }
+.ready .dot { width: 5px; height: 5px; }
+.resource code { display: block; margin-top: 7px; font: 11px var(--mono); overflow-wrap: anywhere; color: #ddd8ed; }
+.route { display: flex; align-items: center; gap: 8px; color: #dedbe9; font-size: 12px; margin: 10px 0 0; }
+.route .dot { width: 6px; height: 6px; background: var(--tint); }
+.danger { margin-top: 15px; color: #ffc1c9; }
+.footer { min-height: 42px; padding: 9px 13px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.footer span { display: inline-flex; align-items: center; gap: 7px; }
+.preview { height: clamp(515px, calc(100svh - 249px), 1000px); padding: 22px; overflow: auto; }
+.preview-header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+pre { margin: 17px 0 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: #13141b; color: #d7cff3; font: 12px/1.65 var(--mono); overflow: auto; }
+dialog { width: min(430px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 18px; background: var(--panel); color: inherit; border: 1px solid #514964; border-radius: 12px; }
+dialog::backdrop { background: #0c0d16bd; }
+.dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.resource-option { width: 100%; text-align: left; justify-content: flex-start; padding: 10px; margin-top: 7px; }
+.resource-option small { display: block; color: var(--muted); font: 10px var(--mono); margin-top: 3px; }
+.toast { position: fixed; z-index: 3; bottom: 23px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 28px); padding: 10px 14px; border: 1px solid #53466d; border-radius: 8px; background: #282238; color: #eee5ff; font-size: 13px; }
+@media(max-width: 900px) { main { padding-inline: 16px; } .topbar { padding-inline: 16px; } .body { grid-template-columns: minmax(0,1fr) 260px; } }
+@media(max-width: 680px) {
+  .heading { align-items: start; flex-direction: column; margin-bottom: 16px; }
+  .topbar { min-height: 52px; gap: 9px; }
+  .catalog-status { font-size: 0; } .catalog-status .icon { display: none; }
+  .body { display: flex; flex-direction: column; height: auto; }
+  .canvas { min-height: 380px; }
+  .inspector { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
+  .minimap { width: 92px; height: 55px; }
+  .preview { height: auto; min-height: 480px; padding: 14px; }
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark" data-icon="moon"></span> Briquettes</div>
+  <span class="slash" aria-hidden="true">/</span><span class="crumb">Team builder</span>
+  <div class="catalog-status"><span data-icon="layers"></span> Demo kagent catalog <span class="dot"></span></div>
+</header>
+<main>
+  <div class="heading">
+    <div>
+      <div class="title-line"><h1 id="title">Repository delivery</h1><span class="badge">Draft bundle</span></div>
+      <p>Build a reusable workflow for new work items.</p>
+    </div>
+    <div class="actions">
+      <button id="validate" data-icon="check">Validate</button>
+      <button class="primary" id="export" data-icon="download">Export bundle</button>
+    </div>
+  </div>
+  <div class="editor">
+    <div class="editor-bar">
+      <nav class="tabs" aria-label="Editor views">
+        <button id="canvas-tab" aria-pressed="true" aria-controls="editor-body" data-icon="flow">Canvas</button>
+        <button id="bundle-tab" aria-pressed="false" aria-controls="preview" data-icon="code">Bundle</button>
+      </nav>
+      <button id="add-expert" data-icon="plus">Add expert</button>
+    </div>
+    <div class="body" id="editor-body">
+      <div class="canvas" id="canvas" aria-label="Agent team canvas">
+        <div class="canvas-breadcrumb"><span data-icon="layers"></span> Workflow canvas</div>
+        <div class="scene" id="scene"></div>
+        <div class="canvas-tools" aria-label="Canvas controls">
+          <button id="zoom-out" class="icon ghost" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button>
+          <span class="zoom" id="zoom"></span>
+          <button id="zoom-in" class="icon ghost" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button>
+          <button id="fit" class="icon ghost" aria-label="Fit view" title="Fit view" data-icon="fit"></button>
+          <button id="arrange" class="icon ghost" aria-label="Reset node positions" title="Reset node positions" data-icon="layout"></button>
+        </div>
+        <svg class="minimap" id="minimap" viewBox="0 0 132 76" aria-hidden="true"></svg>
+      </div>
+      <aside class="inspector" aria-label="Configuration inspector">
+        <div class="inspector-head"><span data-icon="sliders"></span> Inspector</div>
+        <div class="inspector-inner" id="inspector"></div>
+      </aside>
+    </div>
+    <section class="preview" id="preview" aria-labelledby="preview-title" hidden>
+      <div class="preview-header">
+        <div><h2 id="preview-title">Briquettes bundle</h2><p class="subtitle">Example payload for Briquettes with the workflow input and team bindings.</p></div>
+        <button id="copy" data-icon="copy">Copy JSON</button>
+      </div>
+      <pre tabindex="0" id="json"></pre>
+    </section>
+    <footer class="footer">
+      <span id="team-count"></span>
+      <span><span data-icon="flow"></span> Delegation links show who the foreman can assign.</span>
+    </footer>
+  </div>
+</main>
+<dialog id="picker" aria-labelledby="picker-title">
+  <div class="dialog-head"><h2 id="picker-title">Add an expert</h2><button id="close-picker" class="icon ghost" aria-label="Close catalog" data-icon="close"></button></div>
+  <p class="subtitle">Choose an existing Agent from the demo kagent catalog.</p>
+  <label class="field">Search agents<input id="filter" type="search" placeholder="Name or namespace"></label>
+  <div id="options"></div>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+const $ = id => document.getElementById(id);
+const glyphs = {
+  moon: '<path d="M20.7 15.1A8.7 8.7 0 0 1 8.9 3.3 8.8 8.8 0 1 0 20.7 15.1Z"/><path d="M17.5 3v6M14.5 6h6"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+  flow: '<rect x="3" y="9" width="5" height="6" rx="1"/><rect x="16" y="3" width="5" height="5" rx="1"/><rect x="16" y="16" width="5" height="5" rx="1"/><path d="M8 12h4m4-6h-2a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  code: '<path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  download: '<path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  fit: '<path d="M9 4H4v5m11-5h5v5m0 6v5h-5m-6 0H4v-5"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+  layout: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m0-7h12"/>',
+  sliders: '<path d="M4 7h8m4 0h4M4 17h4m4 0h8"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  input: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h3"/>',
+  foreman: '<path d="m12 3 2.8 6.2L21 12l-6.2 2.8L12 21l-2.8-6.2L3 12l6.2-2.8L12 3Z"/><circle cx="12" cy="12" r="1.4"/>',
+  spec: '<path d="M4 5h16v14H4zM8 5v14m4-10h5m-5 4h5"/>',
+  implement: '<path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-12-2 14"/>',
+  review: '<path d="m12 3 7 3v5c0 4.2-3.2 7.2-7 10-3.8-2.8-7-5.8-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/>',
+  platform: '<path d="M3 12h4l3-7 4 14 3-7h4"/>'
+};
+const icon = name => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + glyphs[name] + '</svg>';
+document.querySelectorAll('[data-icon]').forEach(element => {
+  element.insertAdjacentHTML('afterbegin', icon(element.dataset.icon));
+});
+
+const namespace = 'briquettes';
+const catalog = {
+  foreman: { label: 'Foreman', color: '#c9baff', purpose: 'Coordinates work items and delegates assignments.' },
+  spec: { label: 'Specification', color: '#9fcdf9', purpose: 'Clarifies requirements and defines acceptance criteria.' },
+  implement: { label: 'Implementation', color: '#b9dea6', purpose: 'Makes the requested repository changes.' },
+  review: { label: 'Review', color: '#f3cba1', purpose: 'Reviews changes and returns findings to the foreman.' },
+  platform: { label: 'Platform', color: '#91ded4', purpose: 'Investigates infrastructure and observability.' }
+};
+const nodeWidth = 202;
+const nodeHeight = 86;
+const gapHeight = 43;
+const expertX = 670;
+const auxiliaryX = 648;
+const input = { id: 'input', x: 28, y: 199 };
+const foreman = { id: 'foreman', agent: 'foreman', role: 'foreman', x: 347, y: 199 };
+const experts = [
+  { id: 'spec', agent: 'spec', role: 'spec', x: expertX, y: 65 },
+  { id: 'implement', agent: 'implement', role: 'implement', x: expertX, y: 187 },
+  { id: 'review', agent: 'review', role: 'review', x: expertX, y: 309 }
+];
+let name = 'Repository delivery';
+let selected = foreman.id;
+let view = { x: 0, y: 0, scale: 1 };
+let gesture;
+let toastTimer;
+const canvas = $('canvas');
+const scene = $('scene');
+const picker = $('picker');
+
+const nodes = () => [input, foreman, ...experts];
+const find = id => nodes().find(node => node.id === id);
+const reference = agent => ({ namespace, name: agent });
+const uri = agent => namespace + '/' + agent;
+const available = () => Object.keys(catalog).filter(agent => agent !== 'foreman' && !experts.some(expert => expert.agent === agent));
+const addPosition = () => ({ x: expertX, y: 65 + experts.length * 122 });
+const bundle = () => ({
+  name: name.trim(),
+  input: { kind: 'work-item' },
+  team: {
+    foreman: reference(foreman.agent),
+    experts: experts.map(expert => ({ role: expert.role, agent: reference(expert.agent) }))
+  }
+});
+
+function edge(from, to, major = false, toHeight = nodeHeight) {
+  const x1 = from.x + nodeWidth;
+  const y1 = from.y + nodeHeight / 2;
+  const x2 = to.x;
+  const y2 = to.y + toHeight / 2;
+  const bend = Math.max(36, Math.abs(x2 - x1) * .5);
+  return '<path class="edge' + (major ? ' major' : '') + '" d="M ' + x1 + ' ' + y1
+    + ' C ' + (x1 + bend) + ' ' + y1 + ' ' + (x2 - bend) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '"/>';
+}
+
+function renderEdges() {
+  const svg = $('edges');
+  const openSlot = available().length ? edge(foreman, addPosition(), false, gapHeight) : '';
+  svg.innerHTML = edge(input, foreman, true) + experts.map(expert => edge(foreman, expert)).join('')
+    + (openSlot && '<g opacity=".45" stroke-dasharray="4 5">' + openSlot + '</g>')
+    + '<text class="edge-caption" x="' + ((input.x + nodeWidth + foreman.x) / 2) + '" y="'
+    + ((input.y + foreman.y) / 2 + 33) + '" text-anchor="middle">starts</text>';
+}
+
+function nodeCard(node) {
+  const isInput = node === input;
+  const role = isInput ? { label: 'Work item created', color: '#b3bacd' } : catalog[node.role];
+  const category = isInput ? 'Entry point' : node === foreman ? 'Coordinator' : 'Expert';
+  const detail = isInput ? 'Work item input' : 'Agent / ' + node.agent;
+  return '<button class="node" data-node="' + node.id + '" aria-pressed="' + (selected === node.id)
+    + '" style="left:' + node.x + 'px;top:' + node.y + 'px;--tint:' + role.color + '">'
+    + '<span class="node-icon">' + icon(node.role || 'input') + '</span><span><span class="node-mark">'
+    + category + '</span><span class="node-title">' + role.label + '</span><span class="node-detail">'
+    + detail + '</span></span>' + (isInput ? '' : '<span class="port in"></span>')
+    + (isInput || node === foreman ? '<span class="port out"></span>' : '') + '</button>';
+}
+
+function bounds() {
+  const cards = nodes();
+  return {
+    left: Math.min(...cards.map(node => node.x), auxiliaryX),
+    right: Math.max(...cards.map(node => node.x + nodeWidth), auxiliaryX + 246),
+    top: Math.min(...cards.map(node => node.y), 18),
+    bottom: Math.max(...cards.map(node => node.y + nodeHeight),
+      available().length ? addPosition().y + gapHeight + 15 : 448)
+  };
+}
+
+function renderMinimap() {
+  const area = bounds();
+  const scale = Math.min(120 / (area.right - area.left), 60 / (area.bottom - area.top));
+  const mapX = x => 6 + (x - area.left) * scale;
+  const mapY = y => 8 + (y - area.top) * scale;
+  const cards = nodes().map(node => '<rect x="' + mapX(node.x) + '" y="' + mapY(node.y)
+    + '" width="' + nodeWidth * scale + '" height="' + nodeHeight * scale + '" rx="2" fill="'
+    + (node.id === selected ? '#c9baff' : '#625a79') + '"/>').join('');
+  const frame = '<rect x="' + mapX(-view.x / view.scale) + '" y="' + mapY(-view.y / view.scale)
+    + '" width="' + canvas.clientWidth * scale / view.scale + '" height="' + canvas.clientHeight * scale / view.scale
+    + '" rx="3" fill="none" stroke="#9285b5" stroke-width="1"/>';
+  $('minimap').innerHTML = '<rect x="4" y="5" width="124" height="66" rx="4" fill="#211f30"/>'
+    + '<clipPath id="map-clip"><rect x="4" y="5" width="124" height="66" rx="4"/></clipPath>'
+    + '<g clip-path="url(#map-clip)">' + cards + frame + '</g>';
+}
+
+function renderGraph() {
+  const slot = addPosition();
+  const laneBottom = Math.max(414, available().length ? slot.y + gapHeight + 14 : 65 + (experts.length - 1) * 122 + nodeHeight + 16);
+  scene.innerHTML = '<div class="lane" style="left:' + auxiliaryX + 'px;height:' + (laneBottom - 18)
+    + 'px"><span class="lane-label">Delegation pool</span></div>'
+    + '<svg class="edges" id="edges" viewBox="0 0 900 478" aria-hidden="true"></svg>'
+    + nodes().map(nodeCard).join('')
+    + (available().length ? '<button class="gap-node" id="add-slot" style="left:' + slot.x + 'px;top:' + slot.y
+      + 'px">' + icon('plus') + ' Add expert</button>' : '');
+  renderEdges();
+  renderMinimap();
+  $('add-slot')?.addEventListener('click', openPicker);
+}
+
+function renderInspector() {
+  const node = find(selected);
+  const panel = $('inspector');
+  if (!node || node === input) {
+    panel.innerHTML = '<div class="role-heading"><span class="role-icon" style="--tint:#b3bacd">' + icon('input')
+      + '</span><div><h2>Work item created</h2><p>Workflow entry point</p></div></div>'
+      + '<section class="details"><h3>Workflow settings</h3><label class="field">Workflow name<input id="workflow-name" maxlength="80"></label>'
+      + '<p class="subtitle">Operators choose this workflow when creating a work item. Briquettes supplies that work item to the foreman.</p></section>'
+      + '<section class="details"><h3>Input</h3><div class="route">' + icon('input') + ' New work item</div></section>';
+    $('workflow-name').value = name;
+    $('workflow-name').addEventListener('input', event => {
+      name = event.target.value;
+      $('title').textContent = name.trim() || 'Untitled workflow';
+      refreshBundle();
+    });
+    return;
+  }
+
+  const role = catalog[node.role];
+  const isForeman = node === foreman;
+  const options = isForeman ? [node.agent] : [node.agent, ...available()];
+  panel.innerHTML = '<div class="role-heading"><span class="role-icon" style="--tint:' + role.color + '">'
+    + icon(node.role) + '</span><div><h2>' + role.label + '</h2><p>' + (isForeman ? 'Team coordinator' : 'Delegated expert') + '</p></div></div>'
+    + '<section class="details"><h3>Agent binding</h3><p class="subtitle">' + role.purpose + '</p>'
+    + '<label class="field">kagent resource<select id="binding">' + options.map(agent =>
+      '<option value="' + agent + '">' + catalog[agent].label + ' (' + agent + ')</option>').join('')
+    + '</select></label><div class="resource"><div class="resource-top"><span>Agent</span><span class="ready"><span class="dot"></span> Ready</span></div><code>'
+    + uri(node.agent) + '</code></div></section>'
+    + (isForeman
+      ? '<section class="details"><h3>Can delegate to</h3>' + (experts.length
+        ? experts.map(expert => '<div class="route" style="--tint:' + catalog[expert.role].color + '"><span class="dot"></span>' + catalog[expert.role].label + '</div>').join('')
+        : '<p class="subtitle">No expert roles have been added.</p>') + '</section>'
+      : '<section class="details"><h3>Delegated by</h3><div class="route" style="--tint:#c9baff"><span class="dot"></span> Foreman</div>'
+        + '<button class="ghost danger" id="remove-expert">' + icon('close') + ' Remove expert</button></section>');
+  $('binding').addEventListener('change', event => {
+    node.agent = event.target.value;
+    refresh();
+    $('binding').focus();
+  });
+  $('remove-expert')?.addEventListener('click', () => {
+    experts.splice(experts.indexOf(node), 1);
+    selected = foreman.id;
+    arrange();
+    $('add-expert').focus();
+    notify(role.label + ' removed');
+  });
+}
+
+function refreshBundle() {
+  $('json').textContent = JSON.stringify(bundle(), null, 2);
+}
+
+function refresh() {
+  renderGraph();
+  renderInspector();
+  refreshBundle();
+  $('add-expert').disabled = !available().length;
+  $('team-count').innerHTML = '<span class="dot"></span> 1 foreman &nbsp;·&nbsp; ' + experts.length
+    + (experts.length === 1 ? ' expert' : ' experts');
+}
+
+function applyView() {
+  scene.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')';
+  $('zoom').textContent = Math.round(view.scale * 100) + '%';
+  renderMinimap();
+}
+
+function fit() {
+  if (!canvas.clientWidth) return;
+  const area = bounds();
+  const height = area.bottom - area.top;
+  const width = area.right - area.left;
+  const scale = Math.min(1.18, (canvas.clientWidth - 32) / width, (canvas.clientHeight - 101) / height);
+  view = {
+    x: (canvas.clientWidth - width * scale) / 2 - area.left * scale,
+    y: (canvas.clientHeight - height * scale) / 2 - area.top * scale - 9,
+    scale
+  };
+  applyView();
+}
+
+function arrange() {
+  input.x = 28;
+  foreman.x = 347;
+  input.y = foreman.y = experts.length === 4 ? 235 : 199;
+  experts.forEach((node, index) => {
+    node.x = expertX;
+    node.y = 65 + index * 122;
+  });
+  refresh();
+  fit();
+}
+
+function zoom(factor, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
+  const scale = Math.min(2, Math.max(.24, view.scale * factor));
+  view = { x: x - (x - view.x) * scale / view.scale, y: y - (y - view.y) * scale / view.scale, scale };
+  applyView();
+}
+
+function selectNode(id) {
+  selected = id;
+  scene.querySelectorAll('[data-node]').forEach(card => card.setAttribute('aria-pressed', card.dataset.node === id));
+  renderInspector();
+  renderMinimap();
+}
+
+function openPicker() {
+  $('filter').value = '';
+  renderOptions();
+  picker.showModal();
+  $('filter').focus();
+}
+
+function renderOptions() {
+  const query = $('filter').value.trim().toLowerCase();
+  const options = available().filter(agent => (catalog[agent].label + ' ' + uri(agent)).toLowerCase().includes(query));
+  $('options').innerHTML = options.map(agent => '<button class="resource-option" data-agent="' + agent + '">'
+    + '<span class="node-icon" style="--tint:' + catalog[agent].color + '">' + icon(agent) + '</span><span>'
+    + catalog[agent].label + '<small>' + uri(agent) + '</small></span></button>').join('')
+    || '<p class="subtitle">No matching agents.</p>';
+}
+
+function addExpert(agent) {
+  const slot = addPosition();
+  const role = experts.some(expert => expert.role === agent) ? Object.keys(catalog).find(key =>
+    key !== 'foreman' && !experts.some(expert => expert.role === key)) : agent;
+  experts.push({ id: role, role, agent, ...slot });
+  selected = role;
+  picker.close();
+  setTab('canvas');
+  arrange();
+  scene.querySelector('[data-node="' + role + '"]').focus();
+  notify(catalog[role].label + ' added');
+}
+
+function setTab(tab) {
+  const canvasVisible = tab === 'canvas';
+  $('canvas-tab').setAttribute('aria-pressed', canvasVisible);
+  $('bundle-tab').setAttribute('aria-pressed', !canvasVisible);
+  $('editor-body').hidden = !canvasVisible;
+  $('preview').hidden = canvasVisible;
+  if (canvasVisible) applyView();
+  else refreshBundle();
+}
+
+function notify(message) {
+  const toast = $('toast');
+  toast.hidden = false;
+  toast.textContent = message;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 4200);
+}
+
+function validate() {
+  if (!name.trim()) {
+    setTab('canvas');
+    selectNode(input.id);
+    $('workflow-name').focus();
+    notify('Enter a workflow name.');
+    return false;
+  }
+  return true;
+}
+
+$('canvas-tab').addEventListener('click', () => setTab('canvas'));
+$('bundle-tab').addEventListener('click', () => setTab('bundle'));
+$('add-expert').addEventListener('click', openPicker);
+$('close-picker').addEventListener('click', () => picker.close());
+$('filter').addEventListener('input', renderOptions);
+$('options').addEventListener('click', event => {
+  const option = event.target.closest('[data-agent]');
+  if (option) addExpert(option.dataset.agent);
+});
+$('validate').addEventListener('click', () => {
+  if (validate()) notify('Bundle is valid. All selected agents are available in the demo catalog.');
+});
+$('export').addEventListener('click', () => {
+  if (!validate()) return;
+  const file = new Blob([JSON.stringify(bundle(), null, 2) + '\n'], { type: 'application/json' });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'briquettes-team-bundle.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  notify('Bundle exported');
+});
+$('copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText($('json').textContent);
+    notify('Bundle copied');
+  } catch {
+    notify('Clipboard unavailable. Select the JSON to copy it.');
+  }
+});
+$('fit').addEventListener('click', fit);
+$('arrange').addEventListener('click', arrange);
+$('zoom-in').addEventListener('click', () => zoom(1.2));
+$('zoom-out').addEventListener('click', () => zoom(1 / 1.2));
+scene.addEventListener('click', event => {
+  const card = event.target.closest('[data-node]');
+  if (card) selectNode(card.dataset.node);
+});
+canvas.addEventListener('wheel', event => {
+  event.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  zoom(Math.exp(-event.deltaY * .002), event.clientX - rect.left, event.clientY - rect.top);
+}, { passive: false });
+canvas.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || event.target.closest('.canvas-tools, .gap-node, .minimap')) return;
+  const card = event.target.closest('[data-node]');
+  const node = card ? find(card.dataset.node) : null;
+  if (node) selectNode(node.id);
+  gesture = { node, card, pointer: event.pointerId, clientX: event.clientX, clientY: event.clientY,
+    x: node ? node.x : view.x, y: node ? node.y : view.y, moved: false };
+});
+canvas.addEventListener('pointermove', event => {
+  if (!gesture || gesture.pointer !== event.pointerId) return;
+  const dx = event.clientX - gesture.clientX;
+  const dy = event.clientY - gesture.clientY;
+  if (!gesture.moved && Math.hypot(dx, dy) < 4) return;
+  if (!gesture.moved) {
+    canvas.setPointerCapture(event.pointerId);
+    gesture.moved = true;
+  }
+  if (gesture.node) {
+    gesture.node.x = Math.round(gesture.x + dx / view.scale);
+    gesture.node.y = Math.round(gesture.y + dy / view.scale);
+    gesture.card.style.left = gesture.node.x + 'px';
+    gesture.card.style.top = gesture.node.y + 'px';
+    renderEdges();
+    renderMinimap();
+  } else {
+    view.x = gesture.x + dx;
+    view.y = gesture.y + dy;
+    applyView();
+  }
+});
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(type => {
+  window.addEventListener(type, event => {
+    if (gesture?.pointer === event.pointerId) gesture = undefined;
+  });
+});
+refresh();
+new ResizeObserver(() => fit()).observe(canvas);
+</script>
+</body>
+</html>
