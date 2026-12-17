@@ -1,0 +1,1 @@
+Discover the experts available for delegation in this Briquettes deployment. Choose an expert by its description and pass its exact expert_id to br_send_expert_message. No work item or sandbox is required.

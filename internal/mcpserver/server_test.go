@@ -30,21 +30,26 @@ type fakeService struct {
 	item         workitems.WorkItem
 	calls        int
 	caller       workitems.Attribution
-	role         experts.Role
+	message      experts.MessageRequest
+	responseTask string
 	err          error
 }
 
-func (s *fakeService) SendExpertMessage(_ context.Context, role experts.Role, _ experts.MessageRequest, a workitems.Attribution) (experts.MessageResponse, error) {
+func (s *fakeService) SendExpertMessage(_ context.Context, r experts.MessageRequest, a workitems.Attribution) (experts.MessageResponse, error) {
 	s.calls++
 	s.caller = a
-	s.role = role
+	s.message = r
 	return experts.MessageResponse{TaskID: "response-1"}, s.err
 }
-func (s *fakeService) GetExpertResponse(_ context.Context, role experts.Role, _ experts.ResponseRequest, a workitems.Attribution) (experts.Response, error) {
+func (s *fakeService) GetExpertResponse(_ context.Context, r experts.ResponseRequest, a workitems.Attribution) (experts.Response, error) {
 	s.calls++
 	s.caller = a
-	s.role = role
+	s.responseTask = r.TaskID
 	return experts.Response{Status: "completed", Response: "An ordinary answer"}, s.err
+}
+func (s *fakeService) ListExperts(context.Context) ([]experts.Expert, error) {
+	s.calls++
+	return []experts.Expert{{ID: "release-spec", Description: "Spec clarifies requirements."}}, s.err
 }
 func (s *fakeService) ListRepositories(context.Context) ([]repositories.Repository, error) {
 	s.calls++
@@ -85,7 +90,7 @@ func fakeAuthentication(_ context.Context, headers http.Header) (Caller, error) 
 	if json.Unmarshal([]byte(headers.Get("Authorization")), &claim) != nil || claim.Actor.UID == "" {
 		return Caller{}, signedtoken.ErrInvalid
 	}
-	return Caller{Foreman: true, SandboxWriter: true, Attribution: workitems.Attribution{
+	return Caller{Foreman: claim.Actor.UID != "expert-uid", SandboxWriter: true, Attribution: workitems.Attribution{
 		ActorID: claim.Actor.UID, ActorName: claim.Actor.Name, SessionID: strings.TrimPrefix(claim.Actor.Name, "session-"),
 	}}, nil
 }
@@ -127,21 +132,23 @@ func TestMCPMessageToolsAndStrictSchemas(t *testing.T) {
 		require.Contains(t, string(b), `"additionalProperties":false`)
 	}
 	sort.Strings(names)
-	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_implement_response", "br_get_platform_response", "br_get_review_response", "br_get_sandbox", "br_get_spec_response", "br_get_work_item", "br_list_repositories", "br_request_sandbox", "br_sandbox_bash", "br_sandbox_cancel_command", "br_sandbox_edit_file", "br_sandbox_grep_file", "br_sandbox_list_files", "br_sandbox_read_command", "br_sandbox_read_file", "br_sandbox_write_file", "br_send_implement_message", "br_send_platform_message", "br_send_review_message", "br_send_spec_message"}, names)
-	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_spec_message", Arguments: map[string]any{"message": "Question"}})
+	require.Equal(t, []string{"br_complete_work_item", "br_create_work_item", "br_find_work_items", "br_get_expert_response", "br_get_sandbox", "br_get_work_item", "br_list_experts", "br_list_repositories", "br_request_sandbox", "br_sandbox_bash", "br_sandbox_cancel_command", "br_sandbox_edit_file", "br_sandbox_grep_file", "br_sandbox_list_files", "br_sandbox_read_command", "br_sandbox_read_file", "br_sandbox_write_file", "br_send_expert_message"}, names)
+	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_expert_message", Arguments: map[string]any{"expert_id": "release-spec", "message": "Question"}})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, 1, s.calls)
+	require.Equal(t, experts.MessageRequest{ExpertID: "release-spec", Message: "Question"}, s.message)
 	require.Equal(t, "uid", s.caller.ActorID)
 	require.Equal(t, "session-8ea51fb9-ef91-44f3-b27e-617266c69a5d", s.caller.ActorName)
-	response, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_get_spec_response", Arguments: map[string]any{"task_id": "response-1"}})
+	response, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_get_expert_response", Arguments: map[string]any{"task_id": "response-1"}})
 	require.NoError(t, err)
 	require.False(t, response.IsError)
+	require.Equal(t, "response-1", s.responseTask)
 	body, err := json.Marshal(response.StructuredContent)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"status":"completed","response":"An ordinary answer"}`, string(body))
-	for _, args := range []map[string]any{{}, {"message": " "}, {"message": "hello", "response_id": "old"}} {
-		result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_spec_message", Arguments: args})
+	for _, args := range []map[string]any{{}, {"message": "hello"}, {"expert_id": " ", "message": "hello"}, {"expert_id": "spec", "message": " "}, {"expert_id": "spec", "message": "hello", "response_id": "old"}} {
+		result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "br_send_expert_message", Arguments: args})
 		require.True(t, err != nil || result.IsError)
 	}
 	result, err = c.CallTool(ctx, &mcp.CallToolParams{Name: "br_find_work_items", Arguments: map[string]any{"repository": "demo"}})
@@ -180,40 +187,39 @@ func TestMCPApplicationErrorsAreToolErrors(t *testing.T) {
 	require.Contains(t, output.String(), `"tool":"br_find_work_items"`)
 }
 
-func TestDedicatedExpertToolRouting(t *testing.T) {
-	for _, row := range []struct {
-		role       experts.Role
-		send, read string
-	}{
-		{"spec", "br_send_spec_message", "br_get_spec_response"},
-		{"implement", "br_send_implement_message", "br_get_implement_response"},
-		{"review", "br_send_review_message", "br_get_review_response"},
-		{"platform", "br_send_platform_message", "br_get_platform_response"},
-	} {
-		t.Run(string(row.role), func(t *testing.T) {
-			s := &fakeService{}
-			ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
-			for _, call := range []*mcp.CallToolParams{
-				{Name: row.send, Arguments: map[string]any{"message": "Question"}},
-				{Name: row.read, Arguments: map[string]any{"task_id": "response-1"}},
-			} {
-				result, err := c.CallTool(ctx, call)
-				require.NoError(t, err)
-				require.False(t, result.IsError)
-				require.Equal(t, row.role, s.role)
-				require.Equal(t, "uid", s.caller.ActorID)
-			}
-			for _, args := range []map[string]any{{}, {"message": " "}, {"message": "Hello", "expert": "other"}} {
-				result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: row.send, Arguments: args})
-				require.True(t, err != nil || result.IsError)
-			}
-			for _, args := range []map[string]any{{}, {"task_id": " "}, {"task_id": "handle", "expert": "other"}} {
-				result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: row.read, Arguments: args})
-				require.True(t, err != nil || result.IsError)
-			}
-			require.Equal(t, 2, s.calls)
-		})
+func TestMCPExpertDiscovery(t *testing.T) {
+	s := &fakeService{}
+	ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"uid"}}`))
+	result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_list_experts", Arguments: map[string]any{}})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	body, err := json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"experts":[{"expert_id":"release-spec","description":"Spec clarifies requirements."}]}`, string(body))
+	for _, args := range []any{json.RawMessage("null"), map[string]any{"work_item_id": "other"}} {
+		result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_list_experts", Arguments: args})
+		require.True(t, err != nil || result.IsError)
 	}
+	for _, args := range []map[string]any{{}, {"task_id": " "}, {"task_id": "handle", "expert_id": "other"}} {
+		result, err := c.CallTool(ctx, &mcp.CallToolParams{Name: "br_get_expert_response", Arguments: args})
+		require.True(t, err != nil || result.IsError)
+	}
+	require.Equal(t, 1, s.calls)
+}
+
+func TestMCPExpertToolsRequireForeman(t *testing.T) {
+	s := &fakeService{}
+	ctx, c := session(t, s, token(`{"actor.ate.dev":{"atespace":"team","actorName":"session-8ea51fb9-ef91-44f3-b27e-617266c69a5d","actorUID":"expert-uid"}}`))
+	for _, call := range []*mcp.CallToolParams{
+		{Name: "br_list_experts"},
+		{Name: "br_send_expert_message", Arguments: map[string]any{"expert_id": "spec", "message": "Delegation"}},
+		{Name: "br_get_expert_response", Arguments: map[string]any{"task_id": "task"}},
+	} {
+		result, err := c.CallTool(ctx, call)
+		require.NoError(t, err)
+		require.True(t, result.IsError)
+	}
+	require.Zero(t, s.calls)
 }
 
 func TestWorkItemToolsDoNotAcceptIDs(t *testing.T) {

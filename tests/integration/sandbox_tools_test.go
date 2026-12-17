@@ -282,8 +282,8 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 		t.Fatal("no readiness notice")
 	}
 	var sent experts.MessageResponse
-	require.NoError(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Write a proposal"}, &sent))
-	require.NoError(t, callTool(ctx, foreman, "br_send_review_message", map[string]any{"message": "Review it"}, &sent))
+	require.NoError(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": "spec", "message": "Write a proposal"}, &sent))
+	require.NoError(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": "review", "message": "Review it"}, &sent))
 	agent.waitForAcceptance(t, sent.TaskID)
 	var item workitems.WorkItem
 	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))

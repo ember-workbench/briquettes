@@ -19,7 +19,7 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- define "br.config" -}}
 foreman:
   namespace: {{ .Release.Namespace | quote }}
-  name: {{ printf "%s-foreman" (include "br.name" .) | quote }}
+  name: foreman
 repositories:
 {{- range $key, $repo := .Values.repositories }}
   {{ $key }}:
@@ -32,7 +32,7 @@ experts:
 {{- range $role := include "br.expertRoles" . | fromYamlArray }}
   {{ $role }}:
     namespace: {{ $.Release.Namespace | quote }}
-    name: {{ printf "%s-%s" (include "br.name" $) $role | quote }}
+    name: {{ $role | quote }}
 {{- end }}
 {{- end -}}
 {{- define "br.substrate" -}}

@@ -95,6 +95,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 			cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "briquettes-config").Data["briquettes.yaml"]))
 			require.NoError(t, err)
 			require.Len(t, cfg.Experts, 4)
+			require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: "foreman"}, cfg.Foreman)
 			require.Equal(t, "briquettes-sandbox", cfg.Repositories["demo"].Sandbox.Template)
 			require.Equal(t, "briquettes", cfg.Repositories["demo"].Sandbox.Namespace)
 			agents := 0
@@ -107,7 +108,9 @@ func TestChartTeamAndBindings(t *testing.T) {
 			require.Equal(t, 5, agents)
 			for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 				name := "briquettes-" + role
-				agent := find(t, resources, "Agent", name)
+				agent := find(t, resources, "Agent", role)
+				require.Equal(t, "briquettes", agent.Metadata.Namespace)
+				require.Equal(t, map[string]any{"ref": map[string]any{"name": name}}, agent.Spec["template"])
 				harnessName := name
 				if role == "spec" || role == "implement" || role == "review" {
 					harnessName = "briquettes-codex"
@@ -124,17 +127,17 @@ func TestChartTeamAndBindings(t *testing.T) {
 				substrate := harness.Spec["substrate"].(map[string]any)
 				require.Equal(t, map[string]any{"name": "briquettes-agents-pool"}, substrate["workerPoolRef"])
 				if role == "platform" {
-					require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: name}, cfg.Experts["platform"])
+					require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: role}, cfg.Experts["platform"])
 					continue
 				}
 				tools := template.Spec["tools"].([]any)[0].(map[string]any)["mcp"].(map[string]any)
 				require.Equal(t, map[string]any{"kind": "RemoteMCPServer", "name": "briquettes-briquettes"}, tools["server"])
 				if role == "foreman" {
-					require.Equal(t, []any{"br_list_repositories", "br_create_work_item", "br_find_work_items", "br_get_work_item", "br_send_spec_message", "br_get_spec_response", "br_send_implement_message", "br_get_implement_response", "br_send_review_message", "br_get_review_response", "br_send_platform_message", "br_get_platform_response", "br_complete_work_item", "br_request_sandbox", "br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file"}, tools["tools"])
+					require.Equal(t, []any{"br_list_repositories", "br_create_work_item", "br_find_work_items", "br_get_work_item", "br_list_experts", "br_send_expert_message", "br_get_expert_response", "br_complete_work_item", "br_request_sandbox", "br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file"}, tools["tools"])
 				} else {
 					require.Equal(t, []any{"br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file", "br_sandbox_write_file", "br_sandbox_edit_file", "br_sandbox_bash", "br_sandbox_read_command", "br_sandbox_cancel_command"}, tools["tools"])
 					require.Contains(t, harness.Spec, "codex")
-					require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: name}, cfg.Experts[experts.Role(role)])
+					require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: role}, cfg.Experts[experts.Role(role)])
 				}
 			}
 			find(t, resources, "Deployment", "briquettes")
@@ -172,7 +175,7 @@ func TestSandboxGitAuthentication(t *testing.T) {
 
 func TestPlatformAgentUsesOllamaAndReadOnlyPlatformTools(t *testing.T) {
 	resources := render(t, "trial", "other", "-f", "testdata/gateway.yaml")
-	agent := find(t, resources, "Agent", "trial-platform")
+	agent := find(t, resources, "Agent", "platform")
 	require.ElementsMatch(t, []any{
 		map[string]any{"name": "trial-ollama"},
 	}, agent.Spec["egressPolicyRefs"])
@@ -241,7 +244,8 @@ func TestChartOverrides(t *testing.T) {
 	cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "trial-config").Data["briquettes.yaml"]))
 	require.NoError(t, err)
 	require.Equal(t, "other", cfg.Experts[experts.Spec].Namespace)
-	require.Equal(t, "trial-spec", cfg.Experts[experts.Spec].Name)
+	require.Equal(t, "spec", cfg.Experts[experts.Spec].Name)
+	require.Equal(t, config.AgentRef{Namespace: "other", Name: "foreman"}, cfg.Foreman)
 	require.Equal(t, "Custom instructions", find(t, resources, "AgentTemplate", "trial-spec").Spec["systemPrompt"])
 	require.Equal(t, "another-model", find(t, resources, "ModelConfig", "trial-coding").Spec["model"])
 	for _, r := range resources {
@@ -320,7 +324,7 @@ func TestChartSandboxEgress(t *testing.T) {
 				},
 			}}, find(t, resources, "EgressPolicy", "trial-git").Spec["destinations"])
 			for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
-				agentRefs, _ := find(t, resources, "Agent", "trial-"+role).Spec["egressPolicyRefs"].([]any)
+				agentRefs, _ := find(t, resources, "Agent", role).Spec["egressPolicyRefs"].([]any)
 				require.NotContains(t, agentRefs, map[string]any{"name": "trial-sandbox-egress"})
 			}
 		})
@@ -710,7 +714,7 @@ func TestChartGitHubAccess(t *testing.T) {
 		for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 			template := find(t, resources, "AgentTemplate", "trial-"+role)
 			bindings := template.Spec["tools"].([]any)
-			policies, _ := find(t, resources, "Agent", "trial-"+role).Spec["egressPolicyRefs"].([]any)
+			policies, _ := find(t, resources, "Agent", role).Spec["egressPolicyRefs"].([]any)
 			githubPolicy := map[string]any{"name": "trial-github"}
 			if role == "platform" {
 				require.NotContains(t, policies, githubPolicy)

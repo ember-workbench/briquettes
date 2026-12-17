@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -95,17 +96,28 @@ func callTool(ctx context.Context, c *mcp.ClientSession, name string, args any, 
 type toolAgent struct {
 	a2asrv.RequestHandler
 	apiv1.UnimplementedSessionServiceServer
-	mu       sync.Mutex
-	tasks    map[string]map[a2a.TaskID]*a2a.Task
-	sessions map[string]*apiv1.ResourceReference
-	accepted map[string]a2a.TaskID
-	reads    int
-	requests []*a2a.SendMessageRequest
-	onSend   func(context.Context, *a2a.SendMessageRequest) error
+	mu            sync.Mutex
+	tasks         map[string]map[a2a.TaskID]*a2a.Task
+	sessions      map[string]*apiv1.ResourceReference
+	accepted      map[string]a2a.TaskID
+	reads         int
+	requests      []*a2a.SendMessageRequest
+	onSend        func(context.Context, *a2a.SendMessageRequest) error
+	expertTenants map[string]bool
+}
+
+func (a *toolAgent) acceptsTenant(tenant string) bool {
+	if tenant == "briquettes/foreman" {
+		return true
+	}
+	if a.expertTenants != nil {
+		return a.expertTenants[tenant]
+	}
+	return experts.ValidRole(experts.Role(strings.TrimPrefix(tenant, "briquettes/")))
 }
 
 func (a *toolAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
-	if (r.Tenant != "briquettes/foreman" && !experts.ValidRole(experts.Role(strings.TrimPrefix(r.Tenant, "briquettes/")))) || r.Config == nil || !r.Config.ReturnImmediately || r.Config.PushConfig != nil {
+	if !a.acceptsTenant(r.Tenant) || r.Config == nil || !r.Config.ReturnImmediately || r.Config.PushConfig != nil {
 		return nil, a2a.ErrInvalidParams
 	}
 	if a.onSend != nil {
@@ -145,7 +157,7 @@ func (a *toolAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest) 
 	return task, nil
 }
 func (a *toolAgent) GetTask(_ context.Context, r *a2a.GetTaskRequest) (*a2a.Task, error) {
-	if r.Tenant != "briquettes/foreman" && !experts.ValidRole(experts.Role(strings.TrimPrefix(r.Tenant, "briquettes/"))) {
+	if !a.acceptsTenant(r.Tenant) {
 		return nil, a2a.ErrTaskNotFound
 	}
 	a.mu.Lock()
@@ -166,15 +178,16 @@ func (a *toolAgent) waitForAcceptance(t *testing.T, responseID string) {
 	}, time.Second, time.Millisecond)
 }
 
-func (a *toolAgent) finishFor(t *testing.T, role, responseID, answer string) {
+func (a *toolAgent) finishFor(t *testing.T, agentName, responseID, answer string) {
 	t.Helper()
 	a.waitForAcceptance(t, responseID)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	task := *a.tasks["briquettes/"+role][a.accepted[responseID]]
+	tasks := a.tasks["briquettes/"+agentName]
+	task := *tasks[a.accepted[responseID]]
 	task.Status.State = a2a.TaskStateCompleted
 	task.Artifacts = []*a2a.Artifact{{ID: "answer", Parts: []*a2a.Part{a2a.NewTextPart(answer)}}}
-	a.tasks["briquettes/"+role][task.ID] = &task
+	tasks[task.ID] = &task
 }
 func agentGateway(t *testing.T, agent *toolAgent, register ...func(*grpc.Server)) string {
 	t.Helper()
@@ -210,7 +223,17 @@ func testConfig() *config.Config {
 func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	agent := &toolAgent{}
+	notices := make(chan *a2a.Message, 1)
+	agent := &toolAgent{onSend: func(ctx context.Context, r *a2a.SendMessageRequest) error {
+		if r.Tenant == "briquettes/foreman" {
+			select {
+			case notices <- r.Message:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}}
 	remote, err := kagent.New(agentGateway(t, agent))
 	require.NoError(t, err)
 	defer remote.Close()
@@ -225,7 +248,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.NoError(t, err)
 	defer foreman.Close()
 	var sent experts.MessageResponse
-	require.Error(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Too early"}, &sent))
+	require.Error(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": "spec", "message": "Too early"}, &sent))
 	agent.mu.Lock()
 	require.Empty(t, agent.requests)
 	agent.mu.Unlock()
@@ -235,7 +258,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	args := map[string]any{"title": "Messaging", "description": "Get an expert answer", "repository": "demo"}
 	require.NoError(t, callTool(ctx, foreman, "br_create_work_item", args, &created))
 	require.NotEmpty(t, created.ID)
-	require.NoError(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Say hello in ordinary prose"}, &sent))
+	require.NoError(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": "spec", "message": "Say hello in ordinary prose"}, &sent))
 	first := sent.TaskID
 	require.NotEmpty(t, first)
 	var item workitems.WorkItem
@@ -245,13 +268,54 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.Equal(t, first, item.Experts["spec"].Tasks[0].TaskID)
 	require.Equal(t, "demo", item.Repository.Name)
 	var response experts.Response
-	require.NoError(t, callTool(ctx, foreman, "br_get_spec_response", map[string]any{"task_id": first}, &response))
+	require.NoError(t, callTool(ctx, foreman, "br_get_expert_response", map[string]any{"task_id": first}, &response))
 	require.Equal(t, "pending", response.Status)
 	require.Empty(t, response.Response)
+	agent.waitForAcceptance(t, first)
+	agent.mu.Lock()
+	nativeID := agent.accepted[first]
+	tasks := agent.tasks["briquettes/spec"]
+	task := *tasks[nativeID]
+	task.Status = a2a.TaskStatus{
+		State:   a2a.TaskStateInputRequired,
+		Message: a2a.NewMessage(a2a.MessageRoleAgent, a2a.NewTextPart("Which greeting should I use?")),
+	}
+	tasks[nativeID] = &task
+	agent.mu.Unlock()
+
+	body := fmt.Sprintf(`{"statusUpdate":{"taskId":%q,"contextId":%q,"status":{"state":"TASK_STATE_INPUT_REQUIRED"}}}`, nativeID, task.ContextID)
+	callback, err := http.NewRequestWithContext(ctx, http.MethodPost, app.URL+"/api/work-items/"+created.ID+"/tasks/"+first+"/responses", strings.NewReader(body))
+	require.NoError(t, err)
+	callback.Header.Set("Content-Type", "application/json")
+	receipt, err := app.Client().Do(callback)
+	require.NoError(t, err)
+	require.NoError(t, receipt.Body.Close())
+	require.Equal(t, http.StatusNoContent, receipt.StatusCode)
+	var taskIDFromNotice string
+	select {
+	case notice := <-notices:
+		require.Equal(t, foremanSession, notice.ContextID)
+		match := regexp.MustCompile(`task_id "([^"]+)" has a response available\. Read it using br_get_expert_response`).FindStringSubmatch(notice.Parts[0].Text())
+		require.Len(t, match, 2, notice.Parts[0].Text())
+		taskIDFromNotice = match[1]
+		require.Equal(t, first, taskIDFromNotice)
+	case <-ctx.Done():
+		t.Fatal("no response-ready notice received")
+	}
+	require.NoError(t, callTool(ctx, foreman, "br_get_expert_response", map[string]any{"task_id": taskIDFromNotice}, &response))
+	require.Equal(t, "needs_input", response.Status)
+	require.Equal(t, "Which greeting should I use?", response.Response)
+	require.NoError(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": "spec", "task_id": taskIDFromNotice, "message": "Use hello"}, &sent))
+	require.Equal(t, first, sent.TaskID)
+	require.Eventually(t, func() bool {
+		agent.mu.Lock()
+		defer agent.mu.Unlock()
+		return len(agent.tasks["briquettes/spec"][nativeID].History) == 2
+	}, time.Second, time.Millisecond)
 	agent.finishFor(t, "spec", first, "Hello foreman. This answer is not JSON.")
-	require.NoError(t, callTool(ctx, foreman, "br_get_spec_response", map[string]any{"task_id": first}, &response))
+	require.NoError(t, callTool(ctx, foreman, "br_get_expert_response", map[string]any{"task_id": first}, &response))
 	require.Equal(t, "completed", response.Status)
-	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
+
 	// A fresh application/MCP transport uses the same durable references.
 	changedConfig := testConfig()
 	changedConfig.Experts[experts.Spec] = config.AgentRef{Namespace: "briquettes", Name: "changed-spec"}
@@ -263,29 +327,38 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	resumed, err := connectMCP(ctx, restarted.URL+"/mcp", foremanSession)
 	require.NoError(t, err)
 	defer resumed.Close()
-	require.NoError(t, callTool(ctx, resumed, "br_send_spec_message", map[string]any{"message": "Now say goodbye"}, &sent))
+	require.NoError(t, callTool(ctx, resumed, "br_send_expert_message", map[string]any{"expert_id": "spec", "message": "Now say goodbye"}, &sent))
 	second := sent.TaskID
 	require.NotEqual(t, first, second)
 	agent.finishFor(t, "spec", second, "Goodbye.")
-	require.NoError(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"task_id": first}, &response))
+	require.NoError(t, callTool(ctx, resumed, "br_get_expert_response", map[string]any{"task_id": first}, &response))
 	require.Equal(t, "Hello foreman. This answer is not JSON.", response.Response)
-	require.Error(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"task_id": "unknown"}, &response))
+	require.Error(t, callTool(ctx, resumed, "br_get_expert_response", map[string]any{"task_id": "unknown"}, &response))
 	require.NoError(t, callTool(ctx, resumed, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "open", item.Status)
 	require.Len(t, item.Experts["spec"].Tasks, 2)
 	agent.mu.Lock()
-	require.Len(t, agent.requests, 2)
-	require.Equal(t, item.Experts["spec"].SessionID, agent.requests[0].Message.ContextID)
-	require.Equal(t, item.Experts["spec"].SessionID, agent.requests[1].Message.ContextID)
-	require.Equal(t, "Say hello in ordinary prose", agent.requests[0].Message.Parts[0].Text())
-	require.Equal(t, "Now say goodbye", agent.requests[1].Message.Parts[0].Text())
+	var expertSends []*a2a.Message
+	for _, request := range agent.requests {
+		if request.Tenant == "briquettes/spec" {
+			expertSends = append(expertSends, request.Message)
+		}
+	}
 	agent.mu.Unlock()
+	require.Len(t, expertSends, 3)
+	for _, message := range expertSends {
+		require.Equal(t, item.Experts["spec"].SessionID, message.ContextID)
+	}
+	require.Equal(t, "Say hello in ordinary prose", expertSends[0].Parts[0].Text())
+	require.Equal(t, nativeID, expertSends[1].TaskID)
+	require.Equal(t, "Use hello", expertSends[1].Parts[0].Text())
+	require.Equal(t, "Now say goodbye", expertSends[2].Parts[0].Text())
 	complete := map[string]any{"summary": "Received the requested answers"}
 	require.NoError(t, callTool(ctx, resumed, "br_complete_work_item", complete, &item))
 	require.Equal(t, "completed", item.Status)
 	require.NoError(t, callTool(ctx, resumed, "br_complete_work_item", complete, &item))
-	require.Error(t, callTool(ctx, resumed, "br_send_spec_message", map[string]any{"message": "After completion"}, &sent))
-	require.NoError(t, callTool(ctx, resumed, "br_get_spec_response", map[string]any{"task_id": second}, &response))
+	require.Error(t, callTool(ctx, resumed, "br_send_expert_message", map[string]any{"expert_id": "spec", "message": "After completion"}, &sent))
+	require.NoError(t, callTool(ctx, resumed, "br_get_expert_response", map[string]any{"task_id": second}, &response))
 	require.Equal(t, "Goodbye.", response.Response)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, app.URL+"/api/work-items/"+created.ID, nil)
 	require.NoError(t, err)
@@ -361,7 +434,7 @@ func TestTemporalCancellationStopsForemanAndExpertTasks(t *testing.T) {
 	id, err := service.CreateWorkItem(ctx, workitems.CreateRequest{Title: "Cancel me", Description: "Stop all work", Repository: "demo"}, owner)
 	require.NoError(t, err)
 	for _, role := range []experts.Role{experts.Spec, experts.Review} {
-		sent, err := service.SendExpertMessage(ctx, role, experts.MessageRequest{Message: "Work"}, owner)
+		sent, err := service.SendExpertMessage(ctx, experts.MessageRequest{ExpertID: string(role), Message: "Work"}, owner)
 		require.NoError(t, err)
 		agent.waitForAcceptance(t, sent.TaskID)
 	}

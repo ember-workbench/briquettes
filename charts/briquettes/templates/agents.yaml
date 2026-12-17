@@ -8,7 +8,7 @@
 apiVersion: {{ include "br.kagentAPI" $ }}
 kind: Agent
 metadata:
-  name: {{ printf "%s-%s" (include "br.name" $) $key | quote }}
+  name: {{ $key | quote }}
   namespace: {{ $.Release.Namespace | quote }}
   labels:
     {{- include "br.labels" $ | nindent 4 }}

@@ -7,8 +7,11 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
-// ValidateMessage requires nonblank, bounded message content.
+// ValidateMessage requires an expert identifier and nonblank, bounded message content.
 func ValidateMessage(r MessageRequest) error {
+	if strings.TrimSpace(r.ExpertID) == "" {
+		return fmt.Errorf("expert_id required: %w", workitems.ErrInvalid)
+	}
 	if strings.TrimSpace(r.Message) == "" || len(r.Message) > MessageLimit {
 		return fmt.Errorf("message must be nonblank and bounded: %w", workitems.ErrInvalid)
 	}

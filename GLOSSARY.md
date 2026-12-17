@@ -40,8 +40,15 @@ contact through its **Conversation**.
 A **Foreman** and the experts available to that foreman for delegation. An agent team
 can consist of the foreman alone.
 
+**Expert**:
+An agent on an **Agent team** that the **Foreman** can ask to contribute to a
+**Work item**.
+
+**Expert ID**:
+The name that identifies an **Expert** within its **Agent team** for delegation.
+
 **Expert assignment**:
-A request from the **Foreman** for an expert to contribute to a **Work item**. An
+A request from the **Foreman** for an **Expert** to contribute to a **Work item**. An
 assignment can exist before the expert has a **Context** for that work item.
 
 **Work item participant**:

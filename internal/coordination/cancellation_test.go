@@ -77,14 +77,14 @@ func TestCancellationDuringDispatchSettlesSendAndStopsQueuedRequest(t *testing.T
 		return nil
 	}, activity.RegisterOptions{Name: "CancelRequests"})
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "one", &updateResult{}, experts.Spec, experts.MessageRequest{Message: "First"}, caller(), "first")
-		env.UpdateWorkflow("send_expert_message", "two", &updateResult{}, experts.Spec, experts.MessageRequest{Message: "Queued"}, caller(), "second")
+		env.UpdateWorkflow("send_expert_message", "one", &updateResult{}, experts.MessageRequest{ExpertID: "spec", Message: "First"}, caller(), "first")
+		env.UpdateWorkflow("send_expert_message", "two", &updateResult{}, experts.MessageRequest{ExpertID: "spec", Message: "Queued"}, caller(), "second")
 	}, time.Second)
 	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{experts.Spec: {Namespace: "team", Name: "spec"}}})
 	require.True(t, temporal.IsCanceledError(env.GetWorkflowError()))
 	require.Equal(t, 1, sends)
 	require.Equal(t, map[string]bool{caller().SessionID: true, "spec-session": true}, canceled)
-	value, err := env.QueryWorkflow("expert_response", experts.Spec, "second")
+	value, err := env.QueryWorkflow("expert_response", "second")
 	require.NoError(t, err)
 	var outcome expertResponse
 	require.NoError(t, value.Get(&outcome))
@@ -134,7 +134,7 @@ func TestCancellationDuringForemanNoticeWaitsForAcceptance(t *testing.T) {
 				if noticeType == "NotifySandboxOutcome" {
 					env.UpdateWorkflow("request_sandbox", "sandbox", &updateResult{}, caller())
 				} else {
-					env.UpdateWorkflow("send_expert_message", "send", &updateResult{}, experts.Spec, experts.MessageRequest{Message: "Go"}, caller(), "request")
+					env.UpdateWorkflow("send_expert_message", "send", &updateResult{}, experts.MessageRequest{ExpertID: "spec", Message: "Go"}, caller(), "request")
 					env.SignalWorkflow("expert_response_ready", ResponseReady{TaskID: "request", ProviderTaskID: "expert-task", SessionID: "spec-session"})
 				}
 			}, time.Second)

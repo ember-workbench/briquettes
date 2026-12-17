@@ -68,7 +68,7 @@ agentTemplates:
 				delete(after, "logs")
 			}
 			require.Equal(t, before, after, "inherited role permissions must survive additions")
-			policies := find(t, resources, "Agent", name).Spec["egressPolicyRefs"]
+			policies := find(t, resources, "Agent", role).Spec["egressPolicyRefs"]
 			if role == "review" {
 				require.Contains(t, policies, map[string]any{"name": "docs-auth"})
 			} else {
@@ -109,7 +109,7 @@ agentTemplates:
 `)
 	binding := templateMCPBindings(t, resources, "trial-review")["shared-docs"]
 	require.Equal(t, []any{"read", "search", "explain"}, binding["tools"])
-	require.ElementsMatch(t, []any{map[string]any{"name": "first-auth"}, map[string]any{"name": "second-auth"}}, find(t, resources, "Agent", "trial-review").Spec["egressPolicyRefs"])
+	require.ElementsMatch(t, []any{map[string]any{"name": "first-auth"}, map[string]any{"name": "second-auth"}}, find(t, resources, "Agent", "review").Spec["egressPolicyRefs"])
 	require.NotContains(t, templateMCPBindings(t, resources, "trial-spec"), "shared-docs", "additions must not change another template's permissions")
 }
 
@@ -128,7 +128,7 @@ agentTemplates:
           tools: [br_sandbox_read_file]
 `)
 	require.Equal(t, []any{"br_get_sandbox", "br_sandbox_read_file"}, templateMCPBindings(t, resources, "trial-review")["trial-briquettes"]["tools"])
-	require.NotContains(t, find(t, resources, "Agent", "trial-review").Spec, "egressPolicyRefs")
+	require.NotContains(t, find(t, resources, "Agent", "review").Spec, "egressPolicyRefs")
 }
 
 func TestChartParentToolAdditionsDoNotApplyToChildTemplates(t *testing.T) {
@@ -161,14 +161,14 @@ agents:
 	require.Empty(t, templateMCPBindings(t, resources, "trial-child"), "children must not inherit parent tools")
 	require.Empty(t, find(t, resources, "AgentTemplate", "trial-child").Spec["tools"], "children must not inherit the parent's subagent binding")
 	require.Equal(t, []any{"read"}, templateMCPBindings(t, resources, "trial-platform")["docs"]["tools"])
-	require.Contains(t, find(t, resources, "Agent", "trial-platform").Spec["egressPolicyRefs"], map[string]any{"name": "docs-auth"})
-	require.Equal(t, map[string]any{"ref": map[string]any{"name": "external-template"}}, find(t, resources, "Agent", "trial-review").Spec["template"])
+	require.Contains(t, find(t, resources, "Agent", "platform").Spec["egressPolicyRefs"], map[string]any{"name": "docs-auth"})
+	require.Equal(t, map[string]any{"ref": map[string]any{"name": "external-template"}}, find(t, resources, "Agent", "review").Spec["template"])
 	for _, r := range resources {
 		if r.Kind == "AgentTemplate" {
 			require.NotEqual(t, "trial-external", r.Metadata.Name)
 		}
 	}
-	require.NotContains(t, find(t, resources, "Agent", "trial-review").Spec, "egressPolicyRefs", "external templates must not acquire additions or their policies")
+	require.NotContains(t, find(t, resources, "Agent", "review").Spec, "egressPolicyRefs", "external templates must not acquire additions or their policies")
 	validateTemplateSchemas(t, resources)
 }
 
@@ -274,7 +274,7 @@ agentTemplates:
 	bindings := templateMCPBindings(t, resources, "trial-foreman")
 	require.Len(t, bindings, 1)
 	require.Equal(t, []any{"br_get_sandbox"}, bindings["trial-briquettes"]["tools"])
-	require.NotContains(t, find(t, resources, "Agent", "trial-foreman").Spec, "egressPolicyRefs", "cleared GitHub bindings must not retain credentials")
+	require.NotContains(t, find(t, resources, "Agent", "foreman").Spec, "egressPolicyRefs", "cleared GitHub bindings must not retain credentials")
 }
 
 func TestChartSameMCPNameInDifferentNamespacesDoesNotMerge(t *testing.T) {

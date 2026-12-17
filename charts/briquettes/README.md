@@ -53,7 +53,9 @@ and point `BRIQUETTES_ACTOR_CA_FILE` or `BRIQUETTES_CALLBACK_CA_FILE` to them us
 ## Agent resources and composition
 
 [Commented values](values.yaml) expose the existing kagent resource specs in this
-single chart. Each map entry creates one resource named `<release>-<key>`:
+single chart. Each managed map entry creates one resource. Agents use their map
+keys as names in the release namespace. The other managed resources use
+`<release>-<key>` as their names.
 
 | Values | Kubernetes resource |
 | --- | --- |
@@ -77,7 +79,10 @@ EgressPolicy references are namespace-local. Existing ModelConfig and
 RemoteMCPServer references may include `namespace`; the external resource must
 permit access from the release namespace.
 
-The five canonical Agents remain Briquettes's role bindings. Extra named resources
+Briquettes binds to `foreman`, `spec`, `implement`, `review`, and `platform` in the
+release namespace. On upgrade from a release with prefixed Agent names, start
+new conversations and work items for the new Agents. Existing bindings retain
+the Agent names they were created with. Extra named resources
 and Agents may be defined without adding application roles. An Agent can select
 any compatible Harness and AgentTemplate, and multiple Agents can share them.
 The defaults share one `codex` Harness for spec/implement/review and use separate

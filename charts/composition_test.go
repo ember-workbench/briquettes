@@ -37,12 +37,12 @@ agents:
   spec:
     harnessRef: {name: plain}
 `)
-	require.Equal(t, map[string]any{"name": "trial-codex"}, find(t, resources, "Agent", "trial-platform").Spec["harnessRef"])
+	require.Equal(t, map[string]any{"name": "trial-codex"}, find(t, resources, "Agent", "platform").Spec["harnessRef"])
 	require.Equal(t, map[string]any{"name": "trial-coding"}, find(t, resources, "AgentTemplate", "trial-platform").Spec["modelConfig"])
-	require.Equal(t, map[string]any{"name": "trial-plain"}, find(t, resources, "Agent", "trial-spec").Spec["harnessRef"])
+	require.Equal(t, map[string]any{"name": "trial-plain"}, find(t, resources, "Agent", "spec").Spec["harnessRef"])
 	require.Contains(t, find(t, resources, "Harness", "trial-plain").Spec, "kagent")
 	require.NotContains(t, find(t, resources, "Harness", "trial-plain").Spec["kagent"], "compaction")
-	require.Contains(t, find(t, resources, "Agent", "trial-spec").Spec["egressPolicyRefs"], map[string]any{"name": "trial-ollama"})
+	require.Contains(t, find(t, resources, "Agent", "spec").Spec["egressPolicyRefs"], map[string]any{"name": "trial-ollama"})
 }
 
 func TestChartCustomMCPAndSharedTemplate(t *testing.T) {
@@ -90,11 +90,11 @@ agents:
 	require.Equal(t, []any{map[string]any{"mcp": map[string]any{"server": map[string]any{"kind": "RemoteMCPServer", "name": "trial-tickets"}, "tools": []any{"get_issue", "search_issues"}}}}, template.Spec["tools"])
 	require.Contains(t, find(t, resources, "Harness", "trial-investigation").Spec, "kagent")
 	for _, role := range []string{"spec", "review"} {
-		require.Equal(t, map[string]any{"name": "trial-investigation"}, find(t, resources, "Agent", "trial-"+role).Spec["harnessRef"])
-		require.Equal(t, map[string]any{"ref": map[string]any{"name": "trial-investigation"}}, find(t, resources, "Agent", "trial-"+role).Spec["template"])
+		require.Equal(t, map[string]any{"name": "trial-investigation"}, find(t, resources, "Agent", role).Spec["harnessRef"])
+		require.Equal(t, map[string]any{"ref": map[string]any{"name": "trial-investigation"}}, find(t, resources, "Agent", role).Spec["template"])
 	}
-	require.NotContains(t, find(t, resources, "Agent", "trial-spec").Spec, "egressPolicyRefs", "unused GitHub tools must not grant GitHub credentials")
-	require.Contains(t, find(t, resources, "Agent", "trial-implement").Spec["egressPolicyRefs"], map[string]any{"name": "trial-github"})
+	require.NotContains(t, find(t, resources, "Agent", "spec").Spec, "egressPolicyRefs", "unused GitHub tools must not grant GitHub credentials")
+	require.Contains(t, find(t, resources, "Agent", "implement").Spec["egressPolicyRefs"], map[string]any{"name": "trial-github"})
 	count := 0
 	for _, r := range resources {
 		if r.Kind == "AgentTemplate" && r.Metadata.Name == "trial-investigation" {
@@ -137,13 +137,13 @@ agents:
   review:
     template: {ref: {name: local}}
 `)
-	require.Equal(t, map[string]any{"name": "platform-runtime"}, find(t, resources, "Agent", "trial-platform").Spec["harnessRef"])
-	require.Equal(t, map[string]any{"ref": map[string]any{"name": "platform-behavior"}}, find(t, resources, "Agent", "trial-platform").Spec["template"])
+	require.Equal(t, map[string]any{"name": "platform-runtime"}, find(t, resources, "Agent", "platform").Spec["harnessRef"])
+	require.Equal(t, map[string]any{"ref": map[string]any{"name": "platform-behavior"}}, find(t, resources, "Agent", "platform").Spec["template"])
 	template := find(t, resources, "AgentTemplate", "trial-local")
 	require.Equal(t, map[string]any{"name": "shared-model", "namespace": "shared"}, template.Spec["modelConfig"])
 	binding := template.Spec["tools"].([]any)[0].(map[string]any)["mcp"].(map[string]any)
 	require.Equal(t, map[string]any{"kind": "RemoteMCPServer", "name": "shared-tools", "namespace": "shared"}, binding["server"])
-	require.Equal(t, []any{map[string]any{"name": "shared-auth"}}, find(t, resources, "Agent", "trial-review").Spec["egressPolicyRefs"])
+	require.Equal(t, []any{map[string]any{"name": "shared-auth"}}, find(t, resources, "Agent", "review").Spec["egressPolicyRefs"])
 	for _, r := range resources {
 		require.NotEqual(t, "trial-external", r.Metadata.Name)
 		require.NotEqual(t, "trial-credentials", r.Metadata.Name)
@@ -167,7 +167,7 @@ harnesses:
 `)
 	require.Contains(t, find(t, resources, "Harness", "trial-foreman").Spec, "kagent")
 	require.NotContains(t, find(t, resources, "Harness", "trial-foreman").Spec["kagent"], "compaction")
-	require.ElementsMatch(t, []any{map[string]any{"name": "trial-ollama"}, map[string]any{"name": "summary-auth"}}, find(t, resources, "Agent", "trial-platform").Spec["egressPolicyRefs"])
+	require.ElementsMatch(t, []any{map[string]any{"name": "trial-ollama"}, map[string]any{"name": "summary-auth"}}, find(t, resources, "Agent", "platform").Spec["egressPolicyRefs"])
 }
 
 func TestChartRemovingGitHubMCPPreservesGitAuthentication(t *testing.T) {
@@ -242,7 +242,7 @@ mcpServers:
     spec: null
     existingRef: {name: shared-github}
 `)
-	require.Equal(t, map[string]any{"name": "existing-codex"}, find(t, resources, "Agent", "trial-review").Spec["harnessRef"])
+	require.Equal(t, map[string]any{"name": "existing-codex"}, find(t, resources, "Agent", "review").Spec["harnessRef"])
 	require.Equal(t, map[string]any{"name": "shared-coding", "namespace": "models"}, find(t, resources, "AgentTemplate", "trial-review").Spec["modelConfig"])
 	for _, r := range resources {
 		if r.Kind == "Harness" {
@@ -285,7 +285,7 @@ agentTemplates:
 	template := find(t, resources, "AgentTemplate", "trial-platform")
 	binding := template.Spec["tools"].([]any)[0].(map[string]any)["subAgent"].(map[string]any)
 	require.Equal(t, map[string]any{"name": "trial-child"}, binding["templateRef"])
-	require.ElementsMatch(t, []any{map[string]any{"name": "trial-ollama"}, map[string]any{"name": "search-auth"}}, find(t, resources, "Agent", "trial-platform").Spec["egressPolicyRefs"])
+	require.ElementsMatch(t, []any{map[string]any{"name": "trial-ollama"}, map[string]any{"name": "search-auth"}}, find(t, resources, "Agent", "platform").Spec["egressPolicyRefs"])
 }
 
 func TestChartAnonymousGitDoesNotSendPlaceholder(t *testing.T) {
@@ -309,7 +309,7 @@ agents:
   foreman:
     harnessRef: {name: codex}
 `)
-	require.Equal(t, map[string]any{"name": "trial-codex"}, find(t, resources, "Agent", "trial-foreman").Spec["harnessRef"])
+	require.Equal(t, map[string]any{"name": "trial-codex"}, find(t, resources, "Agent", "foreman").Spec["harnessRef"])
 	options := find(t, resources, "ModelConfig", "trial-coordinator").Spec["openAI"]
 	require.NotContains(t, options, "reasoningEffort")
 }

@@ -69,7 +69,7 @@ func TestWebConversationUsesNativeA2AAndRecordedExpertLinks(t *testing.T) {
 	}
 	require.NoError(t, callTool(ctx, foreman, "br_create_work_item", map[string]any{"title": "Recovery", "description": "Restore interrupted work", "repository": "demo"}, &work))
 	var request experts.MessageResponse
-	require.NoError(t, callTool(ctx, foreman, "br_send_spec_message", map[string]any{"message": "Investigate recovery"}, &request))
+	require.NoError(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": "spec", "message": "Investigate recovery"}, &request))
 	agent.waitForAcceptance(t, request.TaskID)
 	item, err := service.GetWorkItem(ctx, work.WorkItemID)
 	require.NoError(t, err)

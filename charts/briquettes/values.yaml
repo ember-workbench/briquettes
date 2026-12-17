@@ -117,7 +117,8 @@ temporal:
 
 # Logical repository names and HTTPS URLs. The chart supplies sandbox bindings.
 repositories: {}
-# Native kagent resource specs. Map keys become <release>-<key> resource names.
+# Native kagent resource specs. Agents use their map keys as names within the
+# release namespace. Other managed resources use <release>-<key> names.
 # References inside specs use keys in the corresponding map. existingRef entries
 # select resources managed elsewhere; their names are literal Kubernetes names.
 # See README.md for shared resources, authentication and existing-resource examples.
@@ -205,14 +206,9 @@ agentTemplates:
           - br_create_work_item
           - br_find_work_items
           - br_get_work_item
-          - br_send_spec_message
-          - br_get_spec_response
-          - br_send_implement_message
-          - br_get_implement_response
-          - br_send_review_message
-          - br_get_review_response
-          - br_send_platform_message
-          - br_get_platform_response
+          - br_list_experts
+          - br_send_expert_message
+          - br_get_expert_response
           - br_complete_work_item
           - br_request_sandbox
           - br_get_sandbox

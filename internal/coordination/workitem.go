@@ -60,9 +60,9 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		return item, err
 	}
 	tasks := make(map[string]*expertTask)
-	if err := workflow.SetQueryHandler(ctx, expertResponseQuery, func(role experts.Role, responseID string) (expertResponse, error) {
-		request := tasks[responseID]
-		if request == nil || request.role != role {
+	if err := workflow.SetQueryHandler(ctx, expertResponseQuery, func(taskID string) (expertResponse, error) {
+		request := tasks[taskID]
+		if request == nil {
 			return expertResponse{}, nil
 		}
 		return request.outcome, nil
@@ -82,11 +82,7 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		defer func() { noticesStopped = true }()
 		runResponseNotices(ctx, &item, noticeLock, tasks)
 	})
-	if err := workflow.SetUpdateHandler(ctx, messageExpertUpdate, func(_ workflow.Context, role experts.Role, r experts.MessageRequest, caller workitems.Attribution, responseID string) (experts.MessageResponse, error) {
-		target, ok := input.Experts[role]
-		if !experts.ValidRole(role) || !ok {
-			return experts.MessageResponse{}, invalid("unknown expert binding")
-		}
+	if err := workflow.SetUpdateHandler(ctx, messageExpertUpdate, func(_ workflow.Context, r experts.MessageRequest, caller workitems.Attribution, messageID string) (experts.MessageResponse, error) {
 		if err := experts.ValidateMessage(r); err != nil {
 			return experts.MessageResponse{}, invalid(err.Error())
 		}
@@ -96,7 +92,11 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 		if item.Status != workitems.StatusOpen || item.CancellationRequested {
 			return experts.MessageResponse{}, invalid("work item is not open")
 		}
-		if !workitems.ValidID(responseID) || tasks[responseID] != nil {
+		role, ok := resolveExpert(input.Experts, r.ExpertID)
+		if !ok {
+			return experts.MessageResponse{}, invalid("expert_id must match exactly one expert on this work item")
+		}
+		if !workitems.ValidID(messageID) || tasks[messageID] != nil {
 			return experts.MessageResponse{}, invalid("invalid or duplicate response ID")
 		}
 		if r.TaskID != "" {
@@ -108,27 +108,27 @@ func WorkItemWorkflow(ctx workflow.Context, input WorkItemInput) (workitems.Work
 			workflow.Go(operationsCtx, func(ctx workflow.Context) {
 				defer func() { activeTasks-- }()
 				continuation := &expertTask{role: role, outcome: original.outcome}
-				dispatchExpertTask(ctx, &item, dispatchLock, continuation, r.TaskID, r.Message, responseID)
+				dispatchExpertTask(ctx, &item, dispatchLock, continuation, r.TaskID, r.Message, messageID)
 				if continuation.outcome.Status != experts.StatusPending {
-					deliverResponseNotice(ctx, item, noticeLock, role, r.TaskID, continuation.outcome, responseID)
+					deliverResponseNotice(ctx, item, noticeLock, role, r.TaskID, continuation.outcome, messageID)
 				}
 			})
 			return experts.MessageResponse{TaskID: r.TaskID}, nil
 		}
-		request := &expertTask{role: role, outcome: expertResponse{Status: experts.StatusPending, Target: target}}
-		tasks[responseID] = request
+		request := &expertTask{role: role, outcome: expertResponse{Status: experts.StatusPending, Target: input.Experts[role]}}
+		tasks[messageID] = request
 		session := item.Experts[string(role)]
-		session.Tasks = append(session.Tasks, workitems.ExpertTask{TaskID: responseID, Caller: caller})
+		session.Tasks = append(session.Tasks, workitems.ExpertTask{TaskID: messageID, Caller: caller})
 		item.Experts[string(role)] = session
 		activeTasks++
 		workflow.Go(operationsCtx, func(ctx workflow.Context) {
 			defer func() { activeTasks-- }()
-			dispatchExpertTask(ctx, &item, dispatchLock, request, responseID, r.Message)
+			dispatchExpertTask(ctx, &item, dispatchLock, request, messageID, r.Message)
 			if ctx.Err() == nil && request.outcome.Status != experts.StatusPending {
-				deliverResponseNotice(ctx, item, noticeLock, request.role, responseID, request.outcome)
+				deliverResponseNotice(ctx, item, noticeLock, request.role, messageID, request.outcome)
 			}
 		})
-		return experts.MessageResponse{TaskID: responseID}, nil
+		return experts.MessageResponse{TaskID: messageID}, nil
 	}); err != nil {
 		return item, err
 	}

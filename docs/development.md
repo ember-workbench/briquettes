@@ -30,10 +30,10 @@ deterministic and independent of a deployed agent system.
 
 The default messaging tests compose native MCP, an official local A2A
 server/client, application services, and production workflows/activities in
-Temporal SDK test environments. They verify all four dedicated tool pairs,
-separate expert sessions, cross-expert and cross-item response isolation, frozen
-targets after configuration changes, and the missing-item guard, JWT-derived
-foreman binding, references recorded before return, pending and free-form
+Temporal SDK test environments. They verify discovery and unified send and read
+tools across all four experts, separate expert sessions, task isolation across
+work items, frozen targets after configuration changes, the missing-item guard,
+JWT-derived foreman binding, references recorded before return, pending and free-form
 completed answers, correct expert-session reuse after rebuilding the
 HTTP/application layer, selected old-response retrieval, and explicit
 completion.

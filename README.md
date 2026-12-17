@@ -148,10 +148,8 @@ All Briquettes MCP tools use the `br_` prefix.
 | `br_create_work_item` | Yes | | |
 | `br_find_work_items` | Yes | | |
 | `br_get_work_item` | Yes | | |
-| `br_send_spec_message` / `br_get_spec_response` | Yes | | |
-| `br_send_implement_message` / `br_get_implement_response` | Yes | | |
-| `br_send_review_message` / `br_get_review_response` | Yes | | |
-| `br_send_platform_message` / `br_get_platform_response` | Yes | | |
+| `br_list_experts` | Yes | | |
+| `br_send_expert_message` / `br_get_expert_response` | Yes | | |
 | `br_complete_work_item` | Yes | | |
 | `br_request_sandbox` | Yes | | |
 | `br_get_sandbox` | Yes | Yes | Yes |

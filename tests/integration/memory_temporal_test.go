@@ -160,7 +160,7 @@ func newMemoryTemporal(t *testing.T) *memoryTemporal {
 	}
 	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", "work_item").Return(query)
 	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", "sandbox_binding", mock.Anything).Return(query)
-	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", "expert_response", mock.Anything, mock.Anything).Return(query)
+	m.client.On("QueryWorkflow", mock.Anything, mock.Anything, "", "expert_response", mock.Anything).Return(query)
 	m.client.On("SignalWorkflow", mock.Anything, mock.Anything, "", mock.Anything, mock.Anything).Return(func(_ context.Context, id, _ string, name string, arg any) error {
 		m.mu.Lock()
 		r := m.runs[id]

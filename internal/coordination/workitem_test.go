@@ -50,7 +50,7 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 	}, activity.RegisterOptions{Name: "Send"})
 	var first, second, done updateResult
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "one", &first, experts.Spec, experts.MessageRequest{Message: "First question"}, caller(), "message-1")
+		env.UpdateWorkflow("send_expert_message", "one", &first, experts.MessageRequest{ExpertID: "spec", Message: "First question"}, caller(), "message-1")
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
 		require.NoError(t, first.err)
@@ -61,7 +61,7 @@ func TestWorkItemMessagesReuseSessionAndRecordBeforeReturning(t *testing.T) {
 		require.NoError(t, v.Get(&item))
 		require.Equal(t, "spec-session", item.Experts["spec"].SessionID)
 		require.Equal(t, "message-1", item.Experts["spec"].Tasks[0].TaskID)
-		env.UpdateWorkflow("send_expert_message", "two", &second, experts.Spec, experts.MessageRequest{Message: "Follow up"}, caller(), "message-2")
+		env.UpdateWorkflow("send_expert_message", "two", &second, experts.MessageRequest{ExpertID: "spec", Message: "Follow up"}, caller(), "message-2")
 	}, 2*time.Second)
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
@@ -98,6 +98,29 @@ func TestWorkItemRejectsInvalidCompletion(t *testing.T) {
 	require.Error(t, bad.err)
 }
 
+func TestWorkItemRejectsAmbiguousExpertID(t *testing.T) {
+	var suite testsuite.WorkflowTestSuite
+	env := suite.NewTestWorkflowEnvironment()
+	registerExpertCreation(env)
+	var send, complete updateResult
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow("send_expert_message", "send", &send, experts.MessageRequest{ExpertID: "shared", Message: "Hello"}, caller(), "task")
+	}, time.Second)
+	env.RegisterDelayedCallback(func() {
+		env.UpdateWorkflow("complete_work_item", "complete", &complete, workitems.CompleteRequest{Summary: "Finished"}, caller())
+	}, 2*time.Second)
+	shared := config.AgentRef{Namespace: "briquettes", Name: "shared"}
+	env.ExecuteWorkflow(WorkItemWorkflow, WorkItemInput{Item: openItem(), Experts: map[experts.Role]config.AgentRef{
+		experts.Spec: shared, experts.Review: shared,
+	}})
+	require.NoError(t, env.GetWorkflowError())
+	require.ErrorContains(t, send.err, "expert_id must match exactly one expert")
+	require.NoError(t, complete.err)
+	var item workitems.WorkItem
+	require.NoError(t, env.GetWorkflowResult(&item))
+	require.Empty(t, item.Experts)
+}
+
 func TestQueuedRequestsReturnBeforeDispatchAndReuseSession(t *testing.T) {
 	var suite testsuite.WorkflowTestSuite
 	env := suite.NewTestWorkflowEnvironment()
@@ -112,17 +135,17 @@ func TestQueuedRequestsReturnBeforeDispatchAndReuseSession(t *testing.T) {
 	env.OnActivity("Send", mock.Anything, mock.MatchedBy(func(r kagent.SendRequest) bool { return r.SessionID == "spec-session" && r.Message == "Second" })).Return(kagent.TaskRef{}, fmt.Errorf("session busy")).Once()
 	var first, second, done updateResult
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "first", &first, experts.Spec, experts.MessageRequest{Message: "First"}, caller(), "one")
+		env.UpdateWorkflow("send_expert_message", "first", &first, experts.MessageRequest{ExpertID: "spec", Message: "First"}, caller(), "one")
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
 		require.Equal(t, experts.MessageResponse{TaskID: "one"}, first.value)
-		value, err := env.QueryWorkflow("expert_response", experts.Spec, "one")
+		value, err := env.QueryWorkflow("expert_response", "one")
 		require.NoError(t, err)
 		var response expertResponse
 		require.NoError(t, value.Get(&response))
 		require.Equal(t, "pending", response.Status)
 		require.Empty(t, response.Ref.TaskID)
-		env.UpdateWorkflow("send_expert_message", "second", &second, experts.Spec, experts.MessageRequest{Message: "Second"}, caller(), "two")
+		env.UpdateWorkflow("send_expert_message", "second", &second, experts.MessageRequest{ExpertID: "spec", Message: "Second"}, caller(), "two")
 	}, 1500*time.Millisecond)
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
@@ -134,7 +157,7 @@ func TestQueuedRequestsReturnBeforeDispatchAndReuseSession(t *testing.T) {
 	require.Equal(t, experts.MessageResponse{TaskID: "two"}, second.value)
 	require.Contains(t, notice.Message, `task_id "two" could not be confirmed`)
 	require.NotContains(t, notice.Message, "session busy")
-	value, err := env.QueryWorkflow("expert_response", experts.Spec, "two")
+	value, err := env.QueryWorkflow("expert_response", "two")
 	require.NoError(t, err)
 	var response expertResponse
 	require.NoError(t, value.Get(&response))
@@ -162,7 +185,7 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 	results := make([]updateResult, len(roles)*2)
 	var unknown, done updateResult
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "unknown", &unknown, experts.Role("unknown"), experts.MessageRequest{Message: "Hello"}, caller(), "unknown")
+		env.UpdateWorkflow("send_expert_message", "unknown", &unknown, experts.MessageRequest{ExpertID: "unknown", Message: "Hello"}, caller(), "unknown")
 	}, time.Millisecond)
 	for i := range results {
 		env.RegisterDelayedCallback(func() {
@@ -171,7 +194,7 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 				require.NoError(t, results[i-1].rejected)
 			}
 			role := roles[i%len(roles)]
-			env.UpdateWorkflow("send_expert_message", fmt.Sprint(i), &results[i], role, experts.MessageRequest{Message: fmt.Sprintf("Question %d", i)}, caller(), fmt.Sprint(i))
+			env.UpdateWorkflow("send_expert_message", fmt.Sprint(i), &results[i], experts.MessageRequest{ExpertID: string(role), Message: fmt.Sprintf("Question %d", i)}, caller(), fmt.Sprint(i))
 		}, time.Duration(i+1)*time.Second)
 	}
 	env.RegisterDelayedCallback(func() {
@@ -186,7 +209,7 @@ func TestAllExpertsKeepSeparateContinuingSessions(t *testing.T) {
 			require.Len(t, session.Tasks, 2)
 			require.Equal(t, fmt.Sprint(i), session.Tasks[0].TaskID)
 			require.Equal(t, fmt.Sprint(i+len(roles)), session.Tasks[1].TaskID)
-			v, err := env.QueryWorkflow("expert_response", role, fmt.Sprint(i))
+			v, err := env.QueryWorkflow("expert_response", fmt.Sprint(i))
 			require.NoError(t, err)
 			var response expertResponse
 			require.NoError(t, v.Get(&response))
@@ -255,7 +278,7 @@ func TestExpertSessionIsRecordedBeforeFirstDispatch(t *testing.T) {
 	}, activity.RegisterOptions{Name: "Send"})
 	var sent, done updateResult
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "one", &sent, experts.Spec, experts.MessageRequest{Message: "Go"}, caller(), "message")
+		env.UpdateWorkflow("send_expert_message", "one", &sent, experts.MessageRequest{ExpertID: "spec", Message: "Go"}, caller(), "message")
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Done"}, caller())
@@ -290,7 +313,7 @@ func TestResponseReadyNoticeDeliversOnceAfterBusyForeman(t *testing.T) {
 	}, activity.RegisterOptions{Name: "DeliverResponseNotice"})
 	var sent, done updateResult
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "send", &sent, experts.Spec, experts.MessageRequest{Message: "Question"}, caller(), "message-1")
+		env.UpdateWorkflow("send_expert_message", "send", &sent, experts.MessageRequest{ExpertID: "spec", Message: "Question"}, caller(), "message-1")
 		event := ResponseReady{TaskID: "message-1", ProviderTaskID: "task-1", SessionID: "spec-session"}
 		env.SignalWorkflow("expert_response_ready", ResponseReady{TaskID: event.TaskID, ProviderTaskID: "different-task", SessionID: event.SessionID})
 		env.SignalWorkflow("expert_response_ready", event)
@@ -310,6 +333,7 @@ func TestResponseReadyNoticeDeliversOnceAfterBusyForeman(t *testing.T) {
 	require.Equal(t, caller().SessionID, notices[0].SessionID)
 	require.Equal(t, experts.MessageResponse{TaskID: "message-1"}, sent.value)
 	require.Contains(t, notices[0].Message, `task_id "message-1"`)
+	require.Contains(t, notices[0].Message, "br_get_expert_response")
 	require.NotContains(t, notices[0].Message, "task-1")
 }
 
@@ -329,7 +353,7 @@ func TestBusyDispatchRetriesUnderOriginalRequestIDAndReportsFailure(t *testing.T
 	}, activity.RegisterOptions{Name: "DeliverResponseNotice"})
 	var sent, done updateResult
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "send", &sent, experts.Spec, experts.MessageRequest{Message: "Question"}, caller(), "original-id")
+		env.UpdateWorkflow("send_expert_message", "send", &sent, experts.MessageRequest{ExpertID: "spec", Message: "Question"}, caller(), "original-id")
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
@@ -346,7 +370,7 @@ func TestBusyDispatchRetriesUnderOriginalRequestIDAndReportsFailure(t *testing.T
 	require.Len(t, notices, 1)
 	require.Contains(t, notices[0].Message, `task_id "original-id" could not be sent`)
 	require.Contains(t, notices[0].Message, "The destination conversation is busy. This message was not accepted; try again when the conversation is available.")
-	value, err := env.QueryWorkflow("expert_response", experts.Spec, "original-id")
+	value, err := env.QueryWorkflow("expert_response", "original-id")
 	require.NoError(t, err)
 	var response expertResponse
 	require.NoError(t, value.Get(&response))
@@ -370,7 +394,7 @@ func TestContinuationRetainsRequestAndDeliversSuccessiveNotices(t *testing.T) {
 	}, activity.RegisterOptions{Name: "DeliverResponseNotice"})
 	var first, second, third, wrong, unknown, done updateResult
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "one", &first, experts.Spec, experts.MessageRequest{Message: "Question"}, caller(), "request-1")
+		env.UpdateWorkflow("send_expert_message", "one", &first, experts.MessageRequest{ExpertID: "spec", Message: "Question"}, caller(), "request-1")
 	}, time.Second)
 	for i := 0; i < 3; i++ {
 		env.RegisterDelayedCallback(func() {
@@ -380,14 +404,14 @@ func TestContinuationRetainsRequestAndDeliversSuccessiveNotices(t *testing.T) {
 		}, time.Duration(i*2+2)*time.Second)
 	}
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "two", &second, experts.Spec, experts.MessageRequest{Message: "First reply", TaskID: "request-1"}, caller(), "reply-1")
+		env.UpdateWorkflow(messageExpertUpdate, "two", &second, experts.MessageRequest{ExpertID: "spec", Message: "First reply", TaskID: "request-1"}, caller(), "reply-1")
 	}, 3*time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "three", &third, experts.Spec, experts.MessageRequest{Message: "Second reply", TaskID: "request-1"}, caller(), "reply-2")
+		env.UpdateWorkflow(messageExpertUpdate, "three", &third, experts.MessageRequest{ExpertID: "spec", Message: "Second reply", TaskID: "request-1"}, caller(), "reply-2")
 	}, 5*time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "wrong", &wrong, experts.Review, experts.MessageRequest{Message: "reply", TaskID: "request-1"}, caller(), "wrong")
-		env.UpdateWorkflow(messageExpertUpdate, "unknown", &unknown, experts.Spec, experts.MessageRequest{Message: "reply", TaskID: "missing"}, caller(), "unknown")
+		env.UpdateWorkflow(messageExpertUpdate, "wrong", &wrong, experts.MessageRequest{ExpertID: "review", Message: "reply", TaskID: "request-1"}, caller(), "wrong")
+		env.UpdateWorkflow(messageExpertUpdate, "unknown", &unknown, experts.MessageRequest{ExpertID: "spec", Message: "reply", TaskID: "missing"}, caller(), "unknown")
 	}, 7*time.Second)
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow(completeWorkItemUpdate, "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
@@ -433,17 +457,17 @@ func TestFailedContinuationsHaveDistinctNotices(t *testing.T) {
 	}, activity.RegisterOptions{Name: "DeliverResponseNotice"})
 	var first, second, third, wrong, unknown, done updateResult
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "one", &first, experts.Spec, experts.MessageRequest{Message: "Question"}, caller(), "request-1")
+		env.UpdateWorkflow("send_expert_message", "one", &first, experts.MessageRequest{ExpertID: "spec", Message: "Question"}, caller(), "request-1")
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "two", &second, experts.Spec, experts.MessageRequest{Message: "First reply", TaskID: "request-1"}, caller(), "reply-1")
+		env.UpdateWorkflow(messageExpertUpdate, "two", &second, experts.MessageRequest{ExpertID: "spec", Message: "First reply", TaskID: "request-1"}, caller(), "reply-1")
 	}, 3*time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "three", &third, experts.Spec, experts.MessageRequest{Message: "Second reply", TaskID: "request-1"}, caller(), "reply-2")
+		env.UpdateWorkflow(messageExpertUpdate, "three", &third, experts.MessageRequest{ExpertID: "spec", Message: "Second reply", TaskID: "request-1"}, caller(), "reply-2")
 	}, 5*time.Second)
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow(messageExpertUpdate, "wrong", &wrong, experts.Review, experts.MessageRequest{Message: "reply", TaskID: "request-1"}, caller(), "wrong")
-		env.UpdateWorkflow(messageExpertUpdate, "unknown", &unknown, experts.Spec, experts.MessageRequest{Message: "reply", TaskID: "missing"}, caller(), "unknown")
+		env.UpdateWorkflow(messageExpertUpdate, "wrong", &wrong, experts.MessageRequest{ExpertID: "review", Message: "reply", TaskID: "request-1"}, caller(), "wrong")
+		env.UpdateWorkflow(messageExpertUpdate, "unknown", &unknown, experts.MessageRequest{ExpertID: "spec", Message: "reply", TaskID: "missing"}, caller(), "unknown")
 	}, 7*time.Second)
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow(completeWorkItemUpdate, "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
@@ -488,7 +512,7 @@ func TestBusyThenUncertainDispatchDoesNotClaimNonacceptance(t *testing.T) {
 	}, activity.RegisterOptions{Name: "DeliverResponseNotice"})
 	var sent, done updateResult
 	env.RegisterDelayedCallback(func() {
-		env.UpdateWorkflow("send_expert_message", "send", &sent, experts.Spec, experts.MessageRequest{Message: "Question"}, caller(), "original-id")
+		env.UpdateWorkflow("send_expert_message", "send", &sent, experts.MessageRequest{ExpertID: "spec", Message: "Question"}, caller(), "original-id")
 	}, time.Second)
 	env.RegisterDelayedCallback(func() {
 		env.UpdateWorkflow("complete_work_item", "done", &done, workitems.CompleteRequest{Summary: "Finished"}, caller())
@@ -505,7 +529,7 @@ func TestBusyThenUncertainDispatchDoesNotClaimNonacceptance(t *testing.T) {
 	require.Len(t, notices, 1)
 	require.Contains(t, notices[0].Message, "could not be confirmed")
 	require.NotContains(t, notices[0].Message, "was not accepted")
-	value, err := env.QueryWorkflow("expert_response", experts.Spec, "original-id")
+	value, err := env.QueryWorkflow("expert_response", "original-id")
 	require.NoError(t, err)
 	var response expertResponse
 	require.NoError(t, value.Get(&response))

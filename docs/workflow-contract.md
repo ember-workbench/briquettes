@@ -12,14 +12,9 @@ domain models remain independent of generated transports.
 | `br_create_work_item` | `title`, `description`, `repository` | `work_item_id` | Foreman |
 | `br_find_work_items` | None | All retained `items` | Foreman |
 | `br_get_work_item` | None | Current conversation's current/retained item | Foreman |
-| `br_send_spec_message` | `message`, optional `task_id` | `task_id` | Foreman |
-| `br_get_spec_response` | `task_id` | `status`, available `response` | Foreman |
-| `br_send_implement_message` | `message`, optional `task_id` | `task_id` | Foreman |
-| `br_get_implement_response` | `task_id` | `status`, available `response` | Foreman |
-| `br_send_review_message` | `message`, optional `task_id` | `task_id` | Foreman |
-| `br_get_review_response` | `task_id` | `status`, available `response` | Foreman |
-| `br_send_platform_message` | `message`, optional `task_id` | `task_id` | Foreman |
-| `br_get_platform_response` | `task_id` | `status`, available `response` | Foreman |
+| `br_list_experts` | Empty object | `experts` array of `expert_id` and `description` | Foreman |
+| `br_send_expert_message` | `expert_id`, `message`, optional `task_id` | `task_id` | Foreman |
+| `br_get_expert_response` | `task_id` | `status`, available `response` and `error` | Foreman |
 | `br_complete_work_item` | `summary` | Full completed item | Foreman |
 | `br_request_sandbox` | None | `status`, optional `error` | Foreman |
 | `br_get_sandbox` | None | `status`, optional `expires_at`, `error` | Foreman and all experts |
@@ -62,14 +57,25 @@ in message text.
 
 ## Messaging and responses
 
+`br_list_experts` lists the deployment's built-in expert bindings and delegation
+guidance. It works before work-item creation. Pass the exact `expert_id` from
+the list to `br_send_expert_message`. The ID is the deployed Agent name without
+its namespace. Send resolves the name against the bindings frozen when the item
+was created and rejects missing or ambiguous names.
+
 Sending returns Briquettes's `task_id` when Temporal records the queued request.
 Dispatch runs in the background and records the accepted provider references
-privately. Each expert keeps a continuing session on the work item. Its binding
-is frozen at creation.
+privately. Each expert keeps a continuing session on the work item.
 
-Use the matching read tool with the task ID from the send result or the
-[notice](events.md). The ID must belong to the selected expert on the caller's
-work item. The read tool returns one of these statuses:
+Omit `task_id` to start a new task in the expert's session. To continue an
+eligible task, supply its `task_id` and original `expert_id`. Briquettes checks the
+provider state before dispatch, continues the original A2A task in the same
+session, and returns the original Briquettes task ID. Terminal tasks cannot be
+continued.
+
+Use `br_get_expert_response` with the task ID from the send result or the
+[notice](events.md). The ID must belong to the caller's work item. The read tool
+returns one of these statuses:
 
 | Status | Meaning |
 | --- | --- |
@@ -83,9 +89,10 @@ work item. The read tool returns one of these statuses:
 | `needs_authentication` | Native task requires authentication |
 
 `response` is free-form text when available. The adapter extracts the selected
-task's answer, excluding tool/thought parts, rather than returning the entire
-session. Task continuations target the original task through the matching send tool. Transport failures and missing/mismatched references are errors. A
-response does not automatically change or complete a ticket.
+task's answer and excludes tool and thought parts. For `needs_input`, the
+question comes from the current A2A status message. Transport failures and
+missing or mismatched references are errors. A response does not automatically
+change or complete a ticket.
 
 ## Stored record, completion and cancellation
 
@@ -289,8 +296,6 @@ resolves the work item's shared sandbox from the owning foreman or recorded
 expert conversation; native kagent
 sandbox tools take an explicit sandbox ID. Deploy matching Briquettes tool names and
 kagent allowlists, then use fresh conversations after rollout.
-
-Expert send tools accept optional `task_id`. Omit it to create a new task; supply a previously returned handle to continue that request on its original A2A task and conversation. Continuations return the original handle. Unknown or wrong-expert handles are rejected. Briquettes checks native state before sending and never reopens terminal tasks. An INPUT_REQUIRED question comes from the current status message; it is not replaced by an earlier artifact. Results remain free-form.
 
 Sandbox tools resolve the caller through the owning foreman conversation or a
 recorded expert conversation on a unique open work item.

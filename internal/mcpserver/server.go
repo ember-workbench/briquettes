@@ -26,9 +26,10 @@ const (
 // Service is the application boundary consumed by the MCP transport.
 type Service interface {
 	ListRepositories(context.Context) ([]repositories.Repository, error)
+	ListExperts(context.Context) ([]experts.Expert, error)
 	RequestSandbox(context.Context, workitems.Attribution) (sandboxes.RequestResponse, error)
-	SendExpertMessage(context.Context, experts.Role, experts.MessageRequest, workitems.Attribution) (experts.MessageResponse, error)
-	GetExpertResponse(context.Context, experts.Role, experts.ResponseRequest, workitems.Attribution) (experts.Response, error)
+	SendExpertMessage(context.Context, experts.MessageRequest, workitems.Attribution) (experts.MessageResponse, error)
+	GetExpertResponse(context.Context, experts.ResponseRequest, workitems.Attribution) (experts.Response, error)
 	FindWorkItems(context.Context) ([]workitems.WorkItem, error)
 	GetConversationWorkItem(context.Context, workitems.Attribution) (workitems.WorkItem, error)
 	CreateWorkItem(context.Context, workitems.CreateRequest, workitems.Attribution) (string, error)
@@ -49,8 +50,8 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(conte
 	mcp.AddTool(server, tool, func(ctx context.Context, r *mcp.CallToolRequest, input In) (*mcp.CallToolResult, Out, error) {
 		var output Out
 		// The SDK treats explicit null like omitted arguments during schema validation.
-		// Repository discovery permits omission but requires any supplied value to be an object.
-		if tool.Name == toolListRepositories && bytes.Equal(bytes.TrimSpace(r.Params.Arguments), []byte("null")) {
+		// Discovery permits omission but requires any supplied value to be an object.
+		if (tool.Name == toolListRepositories || tool.Name == toolListExperts) && bytes.Equal(bytes.TrimSpace(r.Params.Arguments), []byte("null")) {
 			return nil, output, workitems.ErrInvalid
 		}
 		ctx, caller, err := attributedContext(ctx, tool.Name)

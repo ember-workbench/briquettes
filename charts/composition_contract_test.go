@@ -30,7 +30,7 @@ harnesses:
 	memory := find(t, resources, "Harness", "trial-foreman").Spec["kagent"].(map[string]any)["memory"]
 	require.Equal(t, map[string]any{"modelConfigRef": map[string]any{"name": "recall-model", "namespace": "memory"}, "ttlDays": 7}, memory)
 	for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
-		policies, _ := find(t, resources, "Agent", "trial-"+role).Spec["egressPolicyRefs"].([]any)
+		policies, _ := find(t, resources, "Agent", role).Spec["egressPolicyRefs"].([]any)
 		if role == "foreman" {
 			require.Contains(t, policies, map[string]any{"name": "recall-auth"})
 		} else {
@@ -86,7 +86,7 @@ func TestChartPromptOverridesSuppressPackagedSources(t *testing.T) {
 func TestChartGlobalAgentPolicyNamesRemainLiteral(t *testing.T) {
 	resources := renderOverrides(t, "egressPolicyRefs:\n  agents: [corp-proxy]\n")
 	for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
-		policies := find(t, resources, "Agent", "trial-"+role).Spec["egressPolicyRefs"]
+		policies := find(t, resources, "Agent", role).Spec["egressPolicyRefs"]
 		require.Contains(t, policies, map[string]any{"name": "corp-proxy"})
 		require.NotContains(t, policies, map[string]any{"name": "trial-corp-proxy"})
 	}
@@ -122,7 +122,7 @@ func TestChartAggregatePolicyLimitAcrossDependencies(t *testing.T) {
 				return
 			}
 			resources := renderOverrides(t, string(values))
-			refs := find(t, resources, "Agent", "trial-review").Spec["egressPolicyRefs"]
+			refs := find(t, resources, "Agent", "review").Spec["egressPolicyRefs"]
 			require.Len(t, refs, 16)
 			for key := range policies {
 				require.Contains(t, refs, map[string]any{"name": key})

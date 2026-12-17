@@ -78,10 +78,7 @@ func (s *Service) callerItem(ctx context.Context, caller workitems.Attribution) 
 // SendExpertMessage durably queues a request for the owning item's expert.
 // Cancellation stops waiting for the update. An already recorded request can
 // continue in the background.
-func (s *Service) SendExpertMessage(ctx context.Context, role experts.Role, r experts.MessageRequest, caller workitems.Attribution) (experts.MessageResponse, error) {
-	if !experts.ValidRole(role) {
-		return experts.MessageResponse{}, workitems.ErrInvalid
-	}
+func (s *Service) SendExpertMessage(ctx context.Context, r experts.MessageRequest, caller workitems.Attribution) (experts.MessageResponse, error) {
 	if err := experts.ValidateMessage(r); err != nil {
 		return experts.MessageResponse{}, err
 	}
@@ -93,7 +90,7 @@ func (s *Service) SendExpertMessage(ctx context.Context, role experts.Role, r ex
 		return experts.MessageResponse{}, workitems.ErrInvalid
 	}
 	responseID := uuid.NewString()
-	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(item.ID), UpdateName: messageExpertUpdate, UpdateID: responseID, Args: []any{role, r, caller, responseID}, WaitForStage: client.WorkflowUpdateStageCompleted})
+	handle, err := s.Client.UpdateWorkflow(ctx, client.UpdateWorkflowOptions{WorkflowID: workflowID(item.ID), UpdateName: messageExpertUpdate, UpdateID: responseID, Args: []any{r, caller, responseID}, WaitForStage: client.WorkflowUpdateStageCompleted})
 	if err != nil {
 		return experts.MessageResponse{}, classifyError(err)
 	}
@@ -106,10 +103,7 @@ func (s *Service) SendExpertMessage(ctx context.Context, role experts.Role, r ex
 
 // GetExpertResponse retrieves exactly the selected task's status and answer.
 // It does not persist transcripts, start new work, or mutate ticket business state.
-func (s *Service) GetExpertResponse(ctx context.Context, role experts.Role, r experts.ResponseRequest, caller workitems.Attribution) (experts.Response, error) {
-	if !experts.ValidRole(role) {
-		return experts.Response{}, workitems.ErrInvalid
-	}
+func (s *Service) GetExpertResponse(ctx context.Context, r experts.ResponseRequest, caller workitems.Attribution) (experts.Response, error) {
 	if err := experts.ValidateResponse(r); err != nil {
 		return experts.Response{}, err
 	}
@@ -117,7 +111,7 @@ func (s *Service) GetExpertResponse(ctx context.Context, role experts.Role, r ex
 	if err != nil {
 		return experts.Response{}, err
 	}
-	value, err := s.Client.QueryWorkflow(ctx, workflowID(item.ID), "", expertResponseQuery, role, r.TaskID)
+	value, err := s.Client.QueryWorkflow(ctx, workflowID(item.ID), "", expertResponseQuery, r.TaskID)
 	if err != nil {
 		return experts.Response{}, classifyError(err)
 	}
@@ -126,7 +120,7 @@ func (s *Service) GetExpertResponse(ctx context.Context, role experts.Role, r ex
 		return experts.Response{}, classifyError(err)
 	}
 	if result.Status == "" {
-		return experts.Response{}, fmt.Errorf("response does not belong to this expert on this work item: %w", workitems.ErrInvalid)
+		return experts.Response{}, fmt.Errorf("task does not belong to this work item: %w", workitems.ErrInvalid)
 	}
 	if result.Ref.TaskID == "" {
 		return experts.Response{Status: result.Status, Error: result.Error}, nil

@@ -25,10 +25,18 @@ const (
 	StatusNeedsAuthentication = "needs_authentication"
 )
 
-// MessageRequest supplies foreman-selected content and optionally targets an existing task.
+// Expert describes a delegation target in the foreman's team.
+type Expert struct {
+	ID          string `json:"expert_id"`
+	Description string `json:"description"`
+}
+
+// MessageRequest selects an expert and supplies foreman-selected content.
+// TaskID optionally continues an existing task owned by that expert.
 type MessageRequest struct {
-	Message string `json:"message"`
-	TaskID  string `json:"task_id,omitempty"`
+	ExpertID string `json:"expert_id"`
+	Message  string `json:"message"`
+	TaskID   string `json:"task_id,omitempty"`
 }
 
 // MessageResponse identifies a durably queued task by its task identifier.

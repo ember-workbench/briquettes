@@ -1,6 +1,11 @@
 {
   "type": "object",
   "properties": {
+    "expert_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Exact expert_id from br_list_experts. For a continuation, use the expert_id that owns the task."
+    },
     "message": {
       "type": "string",
       "minLength": 1,
@@ -15,6 +20,7 @@
     }
   },
   "required": [
+    "expert_id",
     "message"
   ],
   "additionalProperties": false

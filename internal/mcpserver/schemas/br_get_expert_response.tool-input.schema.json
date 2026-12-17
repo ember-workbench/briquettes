@@ -5,7 +5,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 1024,
-      "description": "Handle returned by the matching expert send tool or response notice. Must belong to this expert on your conversation's work item; not an expert session ID."
+      "description": "Handle returned by br_send_expert_message or the response notice. Must belong to your conversation's work item; not an expert session ID."
     }
   },
   "required": [
