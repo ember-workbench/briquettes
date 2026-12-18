@@ -14,6 +14,10 @@ validation, missing-resource, and cancellation errors do not emit error records.
 SSE owns failures after streaming starts: subscription failures emit a generic
 stream event and retain diagnostics in logs; write failures stop the stream.
 
+New pushes to an open pull request cancel older queued or running CI runs for
+that pull request. Each push to `main` runs independently, including release
+publication.
+
 CI uses a lightweight change check for pull requests and pushes to `main`.
 When every changed path is under `.scratch/` or `docs/`, or is the root
 `README.md`, `AGENTS.md`, or `.gitignore`, it skips the Go/chart and frontend
