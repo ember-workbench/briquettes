@@ -193,10 +193,7 @@ agentTemplates:
 }
 
 func TestChartRejectsInvalidResourceComposition(t *testing.T) {
-	binary := os.Getenv("HELM_BIN")
-	if binary == "" {
-		t.Skip("set HELM_BIN")
-	}
+	binary := helmBinary
 	for _, tc := range []struct{ name, values, want string }{
 		{"missing managed model", `{"agentTemplates":{"spec":{"spec":{"modelConfig":null}}}}`, "agent spec requires a modelConfig for its managed harness"},
 		{"Codex Ollama provider", `{"agentTemplates":{"spec":{"spec":{"modelConfig":{"name":"glm-5-3-flash"}}}}}`, "Codex agent spec requires an OpenAI or Bedrock model"},

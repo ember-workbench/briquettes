@@ -1,15 +1,15 @@
 {
   "type": "object",
   "properties": {
-    "task_id": {
+    "delegation_id": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 1024,
+      "maxLength": 128,
       "description": "Handle returned by br_send_expert_message or the response notice. Must belong to your conversation's work item; not an expert session ID."
     }
   },
   "required": [
-    "task_id"
+    "delegation_id"
   ],
   "additionalProperties": false
 }

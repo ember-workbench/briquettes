@@ -1,7 +1,7 @@
 # How Briquettes works
 
-The foreman owns one work item in one conversation. It creates the item before
-consulting experts, sends the context each expert needs, retrieves their results,
+Briquettes creates a repository work item and binds a Foreman conversation from the
+repository’s team. The Foreman sends the context each expert needs, retrieves their results,
 and explicitly completes the item when its delivery criteria are satisfied.
 Repository and user instructions define artifact versioning and delivery. Code
 changes default to a PR when neither specifies another path. Supporting specs
@@ -36,12 +36,39 @@ configured independently. GitHub remains part of Briquettes's product
 contract; repository URLs, credentials references, node placement and budgets
 are installation values. See the [chart guide](../charts/briquettes/README.md#deployment-configuration).
 
-## Operator workspace and client boundary
+## Request middleware
 
-Browser operators sign in through the organization-owned GitHub App. Briquettes
+`internal/server.New` registers routes separately for the browser and machine
+listeners. Request logging wraps both listeners. Each exposes a public health
+check. API and MCP routes bound request bodies before decoding.
+
+| Route | Middleware and identity |
+| --- | --- |
+| Workspace documents, REST, A2A and streams | `browserSession` verifies the signed session, checks origin and user identity on writes, and limits the request lifetime to the session expiry. It adds the actor to the request context. |
+| Sign-in, OAuth login and callback, agent card | `publicPage` sets cache and referrer headers. OAuth completion verifies the login challenge. |
+| Machine MCP | `mcpserver.New` wraps the MCP transport with `auth.ProtectAgent`. It verifies agent credentials and resolves the calling agent and session. |
+| Machine response webhook | `authenticateCallback` verifies the signed delivery against the work item and delegation in the route. The handler checks the provider task ID against the body. |
+
+REST and webhook requests pass through OpenAPI validation after authentication.
+The generated strict server routes those requests to handlers that translate
+application results into OpenAPI response types. Its error handler maps shared
+application errors to HTTP responses and keeps internal diagnostics in the logs.
+MCP tools return application results directly. A2A uses its own JSON-RPC binding.
+
+Briquettes reads `BRIQUETTES_NAMESPACE` once at startup. The kagent adapters use it
+to resolve agent and sandbox template names. The kagent identity lookup
+rejects agents outside that namespace before the work-item service runs.
+Work items retain the assigned names. Authentication never loads a work item.
+The work-item service matches the authenticated agent and conversation against
+the saved assignment and checks foreman ownership for owner-only operations.
+Kagent tool bindings determine which tools each agent can invoke.
+
+## Workspace and client boundary
+
+Browser users sign in through the organization-owned GitHub App. Briquettes
 checks direct membership in the configured team and issues a signed session
 cookie with an absolute expiry. The shared workspace uses GitHub user identity
-for operator action logs. Operators can see their GitHub handle and sign out
+for user action logs. Users can see their GitHub handle and sign out
 from Account at the bottom of the desktop sidebar. On mobile, the handle and
 sign-out action are visible at the bottom of the navigation drawer. Browser
 authentication also covers REST, A2A, and task streams. Expiry ends observation
@@ -72,12 +99,12 @@ pinned SDK's JSON-RPC binding. The kagent task gateway translates provider routi
 and enforces the same scope policy on sends, reads, subscriptions and task
 cancellation. Session creation/discovery stays in the provider integration.
 Ember, mobile, CLI and agent surfaces use messages, tasks and context IDs; no
-provider credentials or Temporal dependency enter a client.
+provider credentials or database dependency enter a client.
 
 Configured foreman provenance scopes contexts, including those without work
 items. Retained expert membership takes precedence over changed configuration;
-operators may inspect experts but may send/cancel only foreman tasks. Both
-operator authentication and context scope apply. Expert bindings remain frozen
+users may inspect experts but may send/cancel only foreman tasks. Both
+browser authentication and context scope apply. Expert bindings remain frozen
 at work creation.
 
 Provider task history remains authoritative for executions. Standard subscriptions
@@ -86,7 +113,7 @@ them as transcript entries, while optional bounded workspace views provide histo
 truncation notices and normalized tool labels. A disconnected subscription stops
 observation, not execution. `returnImmediately` controls whether a send waits for
 completion/input; expert coordination remains durably queued and asynchronous.
-Briquettes-owned expert task IDs still map privately to provider execution references.
+Briquettes delegation IDs map privately to provider execution references.
 The Ember router renders each page through the workspace outlet. The parent
 conversation route owns the session for its context ID and work-item query
 parameter. Switching conversations keeps the surrounding view mounted and
@@ -105,7 +132,7 @@ coalesces refreshes during execution, refreshes promptly on completion or a paus
 and reads canonical state before reconnecting. The session cancels subscriptions
 on route exit or scope change.
 The app-wide `delivery` service retains message identity and controls retry
-eligibility across navigation. Operators can check uncertain sends without
+eligibility across navigation. Users can check uncertain sends without
 repeating them. REST operations and wire types in `web/app/api/generated` come
 from `api/openapi.yaml`. Briquettes generates the Go contract separately. The app
 retains its native POST SSE transport and task projection. Joinery’s Message
@@ -114,8 +141,8 @@ preserving the reading position when history is prepended. Briquettes owns group
 tool activity, unread identity and focus on the turn selected by the Ember route.
 Older transcript rows defer offscreen layout. The newest turns and the task
 opened by a link use their actual heights to stabilize the opening scroll
-position. The sidebar highlights the owning foreman conversation while viewing
-a linked expert. Question forms use Joinery RadioGroup/Checkbox primitives and
+position. The sidebar lists recent work items and highlights the current item while
+viewing its Foreman or expert conversations. Question forms use Joinery RadioGroup/Checkbox primitives and
 Formwright's POJO validation/submission lifecycle. Briquettes retains all-visible
 questions, single-choice/free-text mutual exclusion, correlated answer wire
 identity and uncertainty warnings; failed submits do not reset the draft.
@@ -124,24 +151,85 @@ The team panel, work cards, and swim lanes use the foreman and expert entries
 from the work item. Experts appear as pending when a request is recorded and
 link to their conversations once the work item contains the session ID. Swim
 lanes visualize parallel requests across those conversations. Work
-cancellation records durable intent in the workflow, then uses its existing
-provider cleanup and cancellation result. External Temporal Cancel remains
-supported. API acknowledgment and settled cleanup remain distinct.
+cancellation records intent and queues cleanup atomically. The API can
+acknowledge cancellation before the provider finishes stopping work.
 
 ## Ownership and tools
 
-One HTTP process hosts native MCP, generated read-only REST routes, and a
-Temporal worker. Transports translate requests; application services own
-operations; activities perform expert dispatch I/O. Replicas share a Temporal
-task queue.
+One process hosts HTTP, MCP and River workers. Replicas share one PostgreSQL
+database. The main application boundaries are listed below.
 
-The `workitems` package owns ticket fields, ownership, conversation references,
-attribution, and completion. `experts` owns shared message/response contracts
-and the expert role identifiers. The kagent adapter owns A2A conversion and
-final-answer extraction. Provider protocol types stay outside application
-contracts.
+| Package | Responsibility |
+| --- | --- |
+| `auth` | Authenticates callers. Its GitHub and kagent adapters handle provider credentials. |
+| `config` | Loads repository and team settings and lists the repository choices for HTTP and MCP. |
+| `actors` | Records identities for attribution independently of login credentials. |
+| `workitems` | Owns creation, the retained roster, conversation bindings, expert discovery and closure. |
+| `delegations` | Accepts expert messages, delivers them in order and processes saved response events and schedules foreman notifications. |
+| `sandboxes` | Prepares and deletes sandboxes, records clone progress and controls access to the shared checkout. |
+| `conversations` | Checks membership, reads conversation history, delivers foreman notices and cancels active conversations. |
+| `jobs` | Defines durable operations, scheduling and provider lock contracts. |
+| `jobs/postgres` | Registers River workers, inserts jobs in the current transaction and serializes provider calls across replicas. |
+| `pkg/pgxtx` | Carries a pgx transaction across calls sharing one connection pool. |
+| `postgres` | Opens the connection pool, manages transactions and runs ordered migrations. |
 
-The foreman has creation, discovery, read, messaging, response retrieval,
+`cmd/api` selects the concrete dependencies, passes them to the feature
+constructors and registers job handlers. HTTP and MCP handlers define the
+service interfaces they consume. Application services define their repository
+interfaces so tests can substitute in-memory implementations. The delegation
+service handles dispatch. The sandbox worker prepares and deletes checkouts.
+Conversation delivery routes notices and cancellation requests to the saved
+sessions.
+
+HTTP and MCP receive separate command and query interfaces. Work item commands
+load only the state needed to enforce assignment and closure rules. Queries
+build workspace details across aggregates or read individual bindings directly.
+HTTP creation and MCP completion query the detail after commit. If the read
+fails, the change remains committed. Reuse the creation request ID on retry.
+
+Application services decide which operations commit together. The initiating
+service calls `Begin` for creation or `BeginWorkItem` to lock an existing item
+and check whether it accepts work. It immediately defers `Rollback`, passes the
+returned context through participating services and calls `Commit` on success.
+Rollback after commit is harmless. Participating services use that context
+sequentially without starting nested transactions.
+
+PostgreSQL adapters resolve the connection through `pkg/pgxtx`. Reads join a
+transaction when present. Atomic writes and queue inserts reject a missing
+transaction or one from a different pool. Provider calls run outside the
+transaction. Background jobs start with a fresh context.
+
+Creating an item saves its actor, team members
+and optional sandbox template together. Message submission, sandbox requests
+and closure lock the item before changing it. If queue insertion fails, the
+change rolls back and the caller can retry.
+
+### kagent adapters
+
+`cmd/api` opens the control API and A2A gateway connections once through
+`internal/kagent`. Each feature defines the interfaces it consumes. Its
+`kagent` subpackage translates between those contracts and the provider.
+
+| Package | Responsibilities |
+| --- | --- |
+| `workitems/kagent` | Creates sessions for both the foreman and experts. Work item creation and delegation dispatch share this adapter. |
+| `delegations/kagent` | Sends messages, reads task outcomes and handles response webhook URLs and payloads. |
+| `conversations/kagent` | Reads history, delivers notices, cancels active requests and authorizes browser A2A operations through the conversation service. |
+| `sandboxes/kagent` | Manages runtime preparation and deletion. A separate tools adapter runs file and process operations on the assigned checkout. |
+
+Each adapter borrows only the SDK clients it needs. The operation that opens
+an agent or session connection releases it. Shutdown drains workers before
+closing the shared connections and the database pool. Conversation history
+stays in kagent.
+
+Creation saves the full team with the work item. The user-facing conversation
+stays separate from delegated tasks in the API. `br_list_experts` takes no
+arguments and returns the other members of the assigned team. The foreman
+cannot delegate to itself.
+
+Workers call providers outside database transactions.
+
+In the default chart, the foreman has discovery, read, messaging, response retrieval,
 sandbox request, and completion tools. Experts receive the foreman's message.
 The foreman and Platform can check sandbox status and read, list, or search
 files. Spec, Implement, and Review can also change files and run commands.
@@ -152,7 +240,7 @@ requested, rather than injecting its contents into every message. There is no
 mandatory expert stage order, automatic PR creation, or merge operation.
 
 The default Platform configuration selects a kagent Harness and native Ollama.
-These are installation choices; the role does not require that runtime or provider. It receives
+The installation can select a different runtime or provider. Platform receives
 investigation context from the foreman and gathers read-only infrastructure
 and observability evidence through Kubernetes, Helm, Prometheus, and Grafana.
 
@@ -161,9 +249,9 @@ Canonical identities live in [the chart’s prompt files](../charts/briquettes/f
 bindings, harnesses, model configurations, and the dedicated pool and sandbox
 template. Installation values configure native Harness, ModelConfig, RemoteMCPServer,
 AgentTemplate and EgressPolicy specs. Shared and per-template tool additions
-extend bundled role permissions without copying their tool lists. Agents
-explicitly pair reusable Harnesses
-and templates; model/provider choice and MCP bindings are independent of role.
+extend the bundled permissions without copying tool lists. Each agent pairs a
+reusable Harness with a template. Installations choose models, providers and
+MCP bindings independently.
 Kagent infers integration access, and the chart attaches selected supplemental
 policies. Git credentials remain independent of GitHub MCP bindings. Resources use the release namespace, conventionally briquettes.
 Kagent pins the prepared identity for a conversation; incompatible tool changes
@@ -184,10 +272,10 @@ Skills run in the agent runtime; the Briquettes API pod and shared coding sandbo
 not receive the skill files.
 Expert responsibilities and guidance selection are defined in the
 [agent prompts](../charts/briquettes/files/agents/).
-The roles share technical/reference guidance so coordination, specification,
+The bundled agents share technical guidance so coordination, specification,
 implementation, and review reason from the same standards. Workflow selections
 follow responsibility: access to expertise does not transfer ownership of another
-stage. Each role keeps its own conversation; independent review does not inherit
+stage. Each expert keeps its own conversation; independent review does not inherit
 the implementation conversation merely because both can discover the same skills.
 
 Binding a skill makes it discoverable, not fully preloaded. The runtime advertises
@@ -199,12 +287,12 @@ and [context-engineering guidance](https://www.anthropic.com/research/effective-
 neither establishes an optimal skill count for Briquettes.
 
 Preserve upstream methods and supporting files. Limit adaptations to autonomous
-discovery and generic cross-role handoffs. Agent prompts own role names, routing,
+discovery and handoffs between agents. Agent prompts describe responsibilities, routing,
 and execution-tool access, so changing the execution environment does not require
 rewriting the skill collection. Implementation hands off independent review;
 [Pocock's implementation guide](https://www.aihero.dev/skills-implement) explicitly
 accepts separate-session review. The selection folders remain authoritative for
-which skills each role receives.
+which skills each agent receives.
 
 The [per-agent selections](../skills/agents/) contain relative symlinks to canonical
 skill folders. Chart packaging derives a compact index of names from these links;
@@ -220,39 +308,40 @@ rather than skipped.
 
 ## Durable coordination
 
-Creation derives the caller's session from the incoming JWT actor name inside
-the identity adapter. Briquettes records the foreman's actor/session
-binding and freezes the configured repository and all expert bindings. The
-item ID derives from the owning session, so equal creation retries resolve the
-same item. Conflicting fields fail. A new foreman conversation is needed for a
-different work item.
+Work-item creation records the repository and team before
+allocating its active Foreman conversation. The item ID is independent of the
+conversation ID and lets an equal retry recover the same item and assignment.
+Briquettes records the conversation relationship before the client can submit the
+first message.
 
-A work-item workflow records expert requests through Temporal Updates. Separate
-activities dispatch requests and deliver notices. Briquettes records each expert
-conversation before sending its first message, so the expert can resolve
-repository tools as soon as it starts. Each expert reuses its conversation.
+Briquettes records each expert request and enqueues dispatch in one transaction.
+The worker records the expert conversation before sending the first message.
+Subsequent messages reuse that conversation. The worker preserves submission
+order within a work item and records send intent before contacting kagent.
+Only a confirmed busy rejection allows an automatic resend.
 
-The MCP read and completion tools resolve the caller's item from its conversation,
-without accepting an item ID. Briquettes verifies the recorded foreman actor and
-session in the application service, and the workflow independently checks
-completion ownership. The list tool and ID-based REST detail reads remain global.
-
-Completion records a summary and caller, marks the item completed, and closes
-its workflow after accepted handlers, dispatches, notices and sandbox cleanup finish.
-The completion update can return before sandbox deletion. Equal completion
-summaries return retained state; conflicting summaries fail. Expert task completion never closes
-the item.
+MCP resolves the caller's conversation to one work item. The service reads
+the item and frozen team together, verifies the pinned agent and checks foreman
+ownership for commands. Completion records the summary and caller and queues
+sandbox deletion. Repeating the same summary succeeds. A different summary
+conflicts. An expert's response never closes the work item.
 
 ## Discovery and recovery boundaries
 
-REST and MCP collection reads return all retained work items. Backend visibility
-paging is internal and eventually consistent; exact reads work after creation.
-There are no public filters or cursors and no REST creation endpoint.
+REST and MCP list assigned work items, newest first. The unique conversation
+index makes a newly assigned item immediately discoverable from any replica.
+The create request ID is scoped to the creator's issuer and actor ID. A retry
+reuses the stored assignment and stable session creation request.
 
-The machine listener verifies the issuer, signature, Briquettes audience, and
-lifetime of Substrate actor JWTs. It resolves the actor against kagent's pinned
-context and checks the agent's tool grant. Work-item operations also check the
-recorded assignment or owning foreman. kagent response callbacks use separate
+`internal/auth/github` authenticates browser users. `internal/auth/kagent`
+verifies signed callbacks and resolves the pinned agent for a Substrate actor.
+Both machine credentials use `internal/auth/signedtoken` for JWT verification. Browser and agent
+authentication both put an `auth.Actor` in the request context. Only an
+agent carries a session binding. Creation, completion and cancellation record the
+actor and time of the transition. Background updates leave these fields intact.
+MCP uses its conversation ID to locate the work item. Coordination checks the
+identity against the frozen assignment. kagent controls tool availability.
+kagent response callbacks use separate
 controller-issued JWTs bound to the registered callback and provider task.
 
 See the [tool contract](workflow-contract.md), [webhook delivery](events.md),
@@ -262,31 +351,16 @@ and [storage and recovery](operations/storage-and-recovery.md).
 
 Repository configuration optionally selects a sandbox template. Its binding is
 frozen privately when the work item is created. Creating an item never creates
-a sandbox. The foreman's argument-free `br_request_sandbox` tool submits the
-`request_sandbox` Update, which records preparation and returns while a workflow coroutine creates the sandbox, starts
-Git clone inside it, and observes that process to completion. Public work-item
-state exposes only status, expiration and bounded failure; provider references
-remain private Temporal state.
+a sandbox. The foreman's argument-free `br_request_sandbox` tool records
+preparation and queues a job. The worker persists the sandbox ID and expiration,
+marks the clone start before calling the provider, and saves the process ID for
+reconnection. An uncertain start is never repeated automatically. The outcome
+and its foreman notification job commit together.
 
-The existing worker hosts separate preparation activities using the official
-kagent sandbox API. The application root owns both API and gateway connections.
-Creation retries reuse one request identity; uncertain process starts do not
-retry. After recording readiness/failure, a notification activity sends
-into the existing foreman session using A2A.
-
-The private lifecycle policy in `internal/coordination/sandbox_lifecycle.go`
-owns sandbox status/error transitions and their guarded no-ops, using the existing
-optional sandbox summary as its only state. Workflow orchestration owns activity
-scheduling, retries, cancellation, identity/expiry observations and notices.
-
-The work-item lifecycle owns sandbox cleanup on completion and cancellation.
-Closure stops preparation retries and notifications while each active bounded
-attempt settles in a disconnected scope, preserving late creation identities.
-Only then does a narrow deletion activity invoke the existing provider adapter.
-One recorded activity schedule supplies a two-minute total retry budget, with
-thirty-second attempts; worker restarts do not reset it. Cleanup runs independently
-of item cancellation and keeps the workflow alive until its outcome is retained.
-Conversation cancellation keeps its existing bounded session cleanup.
+Completion and cancellation stop admission and schedule deletion. Preparation
+and deletion use the same PostgreSQL advisory lock so a late creation can
+record its identity before cleanup. Deletion has a persisted two-minute budget
+with thirty-second attempts. A failure leaves the recorded item outcome intact.
 
 Public `sandbox.status` reports one lifecycle: preparing, prepared, deleting,
 deleted, or error. Closure moves it to deleting before draining preparation; late
@@ -298,22 +372,17 @@ The UI shows “Not requested” when that summary is absent. An existing sandbo
 summary with a missing, null, or empty status shows “Unknown” with a neutral
 question-mark icon in both the work-item and conversation views.
 Expert completion while the item remains open does not delete its shared workspace.
-Previously closed workflows keep their existing expiration behavior. There is no
+There is no
 separate cleanup service or guest-command registry. Environment deletion can
 interrupt accepted commands/file operations while work-item and conversation
 history remain available.
 
-Sandbox routing scans retained visibility memos and queries only conversation
-candidates, matching the owning foreman
-(with its recorded actor identity) or a recorded expert conversation on a
-unique retained work item. It fails closed on absent/ambiguous membership or a
-completed item. Authoritative state rechecks memo membership, and all visibility
-pages are scanned before accepting a unique match. Unrelated workflow histories
-are not queried. This prototype inherits eventual
-visibility; a newly invisible association can yield temporary unavailability.
+Briquettes records each conversation on the work item before dispatch to an assigned
+participant. Sandbox routing resolves the unique conversation binding and checks
+the open work item and its frozen team.
 File/process operations additionally check live sandbox readiness and expiration.
 Briquettes resolves each sandbox from the authenticated caller's recorded work-item
-membership and applies the server-side tool grant before sandbox I/O.
+membership before sandbox I/O. kagent tool bindings determine tool availability.
 
 The sandbox's own egress and injected Git credentials bound its external authority;
 expert integrations stay in their sessions. The chart attaches repository-origin
@@ -366,14 +435,13 @@ agent byline, including turns that begin with tools. Briquettes-authored interna
 notices still reach the foreman, but are omitted from client task history and
 transcripts. Sandbox and expert progress remain visible through structured
 work-item state.
-See [operator workspace recovery](operations/storage-and-recovery.md#operator-workspace-recovery)
+See [workspace recovery](operations/storage-and-recovery.md#workspace-recovery)
 for rejection, uncertainty, and browser-storage limits.
 
-A new operator request creates a task; subsequent messages can continue that
+A new user request creates a task; subsequent messages can continue that
 task. The public API uses standard tasks and explicit continuation IDs. Briquettes validates typed
-question answers to the pending native execution. Lightweight conversation-role
-memo in Temporal visibility supports discovery, and an optional owning-work-item
-hint provides direct membership validation without querying unrelated workflows.
+question answers to the pending native execution. PostgreSQL indexes the conversation bindings. Work-item-scoped REST reads
+validate membership against the named work item.
 Latest history windows use metadata scans/refresh cursors because the pinned
 provider’s pages are ascending; bounded content excerpts and independent active
 task discovery keep long conversations usable.

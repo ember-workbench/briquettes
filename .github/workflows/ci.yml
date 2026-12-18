@@ -78,6 +78,8 @@ jobs:
           git diff --exit-code -- api pkg/briquettesapi
       - name: Vet, test, and race check
         run: scripts/ci-go.sh
+      - name: Exercise PostgreSQL with Testcontainers
+        run: go test -race -count=1 -tags=integration ./tests/integration
       - name: Verify chart rendering and packaging
         run: scripts/ci-helm.sh
       - name: Build Briquettes

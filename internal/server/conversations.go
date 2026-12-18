@@ -2,60 +2,15 @@ package server
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"log/slog"
-	"net/http"
 
+	"github.com/ember-workbench/briquettes/internal/apperr"
+	"github.com/ember-workbench/briquettes/internal/conversations"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
 )
 
-// WorkCanceler requests application cancellation without bypassing cleanup.
-type WorkCanceler interface {
-	CancelWorkItem(context.Context, string) error
-}
-
-type operatorError struct {
-	status int
-	body   briquettesapi.Error
-}
-
-func operatorFailure(ctx context.Context, err error) operatorError {
-	status := http.StatusServiceUnavailable
-	if errors.Is(err, workitems.ErrInvalid) {
-		status = http.StatusBadRequest
-	}
-	if errors.Is(err, workitems.ErrNotFound) {
-		status = http.StatusNotFound
-	}
-	logApplicationError(ctx, err)
-	body := applicationError(err)
-	if status == http.StatusNotFound {
-		body.Message = "Resource not found."
-	}
-	return operatorError{status: status, body: body}
-}
-func (e operatorError) write(w http.ResponseWriter) error {
-	w.Header().Set(headerContentType, jsonContentType)
-	w.WriteHeader(e.status)
-	return json.NewEncoder(w).Encode(e.body)
-}
-func (e operatorError) VisitListConversationsResponse(w http.ResponseWriter) error { return e.write(w) }
-func (e operatorError) VisitCreateConversationResponse(w http.ResponseWriter) error {
-	return e.write(w)
-}
-func (e operatorError) VisitGetConversationResponse(w http.ResponseWriter) error { return e.write(w) }
-func (e operatorError) VisitCancelWorkItemResponse(w http.ResponseWriter) error  { return e.write(w) }
-func wireValue[T any](value any) (T, error) {
-	var result T
-	body, err := json.Marshal(value)
-	if err == nil {
-		err = json.Unmarshal(body, &result)
-	}
-	return result, err
-}
 func token(value *briquettesapi.PageToken) string {
 	if value == nil {
 		return ""
@@ -63,95 +18,117 @@ func token(value *briquettesapi.PageToken) string {
 	return *value
 }
 
-// ListConversations returns one bounded page from the configured foreman agent.
-func (h *handlers) ListConversations(ctx context.Context, r briquettesapi.ListConversationsRequestObject) (briquettesapi.ListConversationsResponseObject, error) {
+// ListWorkItemConversations returns the conversations linked to the requested item.
+func (h *handlers) ListWorkItemConversations(ctx context.Context, r briquettesapi.ListWorkItemConversationsRequestObject) (briquettesapi.ListWorkItemConversationsResponseObject, error) {
 	if h.options.Conversations == nil {
-		return operatorFailure(ctx, workitems.ErrUnavailable), nil
+		return nil, apperr.ErrUnavailable
 	}
-	page, err := h.options.Conversations.List(ctx, token(r.Params.PageToken))
+	itemID, err := workitems.ParseID(r.ID)
 	if err != nil {
-		return operatorFailure(ctx, err), nil
+		return nil, err
 	}
-	v, err := wireValue[briquettesapi.ConversationCollection](page)
-	return briquettesapi.ListConversations200JSONResponse(v), err
+	page, err := h.options.Conversations.List(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	result := briquettesapi.ListWorkItemConversations200JSONResponse{Items: make([]briquettesapi.Conversation, len(page.Items))}
+	for i, c := range page.Items {
+		result.Items[i] = briquettesapi.Conversation{ID: c.ID, Name: c.Name, ExpertID: c.ExpertID, IsForeman: c.IsForeman, WorkItemID: optional(c.WorkItemID), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+	}
+	return result, nil
 }
 
-// CreateConversation allocates a foreman conversation independently of work creation.
-func (h *handlers) CreateConversation(ctx context.Context, r briquettesapi.CreateConversationRequestObject) (briquettesapi.CreateConversationResponseObject, error) {
+// GetWorkItemConversation reads a conversation after checking work-item membership.
+func (h *handlers) GetWorkItemConversation(ctx context.Context, r briquettesapi.GetWorkItemConversationRequestObject) (briquettesapi.GetWorkItemConversationResponseObject, error) {
+	ctx = logging.Enrich(ctx, slog.String(logging.ContextID, r.ContextID), slog.String(logging.WorkItemID, r.ID))
 	if h.options.Conversations == nil {
-		return operatorFailure(ctx, workitems.ErrUnavailable), nil
+		return nil, apperr.ErrUnavailable
 	}
-	if r.Body == nil {
-		return operatorFailure(ctx, workitems.ErrInvalid), nil
-	}
-	c, err := h.options.Conversations.Create(ctx, r.Body.RequestID, r.Body.Name)
-	target := c.ID
-	if target == "" {
-		target = r.Body.RequestID
-	}
-	auditOperator(ctx, "create_conversation", target, err)
+	itemID, err := workitems.ParseID(r.ID)
 	if err != nil {
-		return operatorFailure(ctx, err), nil
+		return nil, err
 	}
-	v, err := wireValue[briquettesapi.Conversation](c)
-	return briquettesapi.CreateConversation201JSONResponse(v), err
+	contextID, err := conversations.ParseContextID(r.ContextID)
+	if err != nil {
+		return nil, err
+	}
+	conversation, err := h.options.Conversations.Get(ctx, contextID, token(r.Params.PageToken), itemID)
+	if err != nil {
+		return nil, err
+	}
+	return conversationResponse(conversation), nil
 }
 
-// GetConversation returns canonical history after resolving its work-item scope.
-func (h *handlers) GetConversation(ctx context.Context, r briquettesapi.GetConversationRequestObject) (briquettesapi.GetConversationResponseObject, error) {
-	if workitems.ValidID(r.ID) {
-		ctx = logging.Enrich(ctx, slog.String(logging.ContextID, r.ID))
-	}
+// GetWorkItemTaskView reads one turn within a work-item participant's context.
+func (h *handlers) GetWorkItemTaskView(ctx context.Context, r briquettesapi.GetWorkItemTaskViewRequestObject) (briquettesapi.GetWorkItemTaskViewResponseObject, error) {
+	ctx = logging.Enrich(ctx, slog.String(logging.ContextID, r.ContextID), slog.String(logging.WorkItemID, r.ID))
 	if h.options.Conversations == nil {
-		return operatorFailure(ctx, workitems.ErrUnavailable), nil
+		return nil, apperr.ErrUnavailable
 	}
-	c, err := h.options.Conversations.Get(ctx, r.ID, token(r.Params.PageToken), itemHint(r.Params.WorkItemID))
+	itemID, err := workitems.ParseID(r.ID)
 	if err != nil {
-		return operatorFailure(ctx, err), nil
+		return nil, err
 	}
-	v, err := wireValue[briquettesapi.ConversationDetail](c)
-	return briquettesapi.GetConversation200JSONResponse(v), err
-}
-
-// CancelWorkItem requests graceful cancellation, preserving the retained record.
-func (h *handlers) CancelWorkItem(ctx context.Context, r briquettesapi.CancelWorkItemRequestObject) (briquettesapi.CancelWorkItemResponseObject, error) {
-	if workitems.ValidID(r.ID) {
-		ctx = logging.Enrich(ctx, slog.String(logging.WorkItemID, r.ID))
-	}
-	if h.options.Canceler == nil {
-		return operatorFailure(ctx, workitems.ErrUnavailable), nil
-	}
-	err := h.options.Canceler.CancelWorkItem(ctx, r.ID)
-	auditOperator(ctx, "cancel_work_item", r.ID, err)
+	contextID, err := conversations.ParseContextID(r.ContextID)
 	if err != nil {
-		return operatorFailure(ctx, err), nil
+		return nil, err
 	}
-	return briquettesapi.CancelWorkItem202JSONResponse{Status: briquettesapi.CancellationRequested}, nil
-}
-
-func (e operatorError) VisitGetTaskViewResponse(w http.ResponseWriter) error {
-	return e.write(w)
-}
-
-// GetTaskView retrieves one scoped task independently of pagination.
-func (h *handlers) GetTaskView(ctx context.Context, r briquettesapi.GetTaskViewRequestObject) (briquettesapi.GetTaskViewResponseObject, error) {
-	if workitems.ValidID(r.ID) {
-		ctx = logging.Enrich(ctx, slog.String(logging.ContextID, r.ID))
-	}
-	if h.options.Conversations == nil {
-		return operatorFailure(ctx, workitems.ErrUnavailable), nil
-	}
-	task, err := h.options.Conversations.GetTaskView(ctx, r.ID, r.TaskID, itemHint(r.Params.WorkItemID))
+	task, err := h.options.Conversations.GetTaskView(ctx, contextID, r.TaskID, itemID)
 	if err != nil {
-		return operatorFailure(ctx, err), nil
+		return nil, err
 	}
-	v, err := wireValue[briquettesapi.TaskView](task)
-	return briquettesapi.GetTaskView200JSONResponse(v), err
+	return briquettesapi.GetWorkItemTaskView200JSONResponse(taskResponse(task)), nil
 }
 
-func itemHint(value *string) string {
-	if value == nil {
-		return ""
+func conversationResponse(detail conversations.Detail) briquettesapi.GetWorkItemConversation200JSONResponse {
+	result := briquettesapi.GetWorkItemConversation200JSONResponse{
+		ID: detail.ID, Name: detail.Name, ExpertID: detail.ExpertID, IsForeman: detail.IsForeman, WorkItemID: optional(detail.WorkItemID),
+		CreatedAt: detail.CreatedAt, UpdatedAt: detail.UpdatedAt,
+		ActiveIncomplete: optional(detail.ActiveIncomplete),
+		NextPageToken:    optional(detail.NextPageToken), RefreshPageToken: optional(detail.RefreshPageToken),
+		Tasks: taskResponses(detail.Tasks),
 	}
-	return *value
+	if len(detail.ActiveTasks) > 0 {
+		active := taskResponses(detail.ActiveTasks)
+		result.ActiveTasks = &active
+	}
+	return result
+}
+
+func taskResponses(tasks []conversations.TaskView) []briquettesapi.TaskView {
+	result := make([]briquettesapi.TaskView, len(tasks))
+	for i, task := range tasks {
+		result[i] = taskResponse(task)
+	}
+	return result
+}
+
+func taskResponse(task conversations.TaskView) briquettesapi.TaskView {
+	result := briquettesapi.TaskView{
+		ID: task.ID, ContextID: task.ContextID, Status: briquettesapi.TaskViewStatus(task.Status),
+		CreatedAt: task.CreatedAt, ContentError: optional(task.ContentError),
+		ContentTruncated: optional(task.ContentTruncated), InputUnsupported: optional(task.InputUnsupported),
+		Entries: make([]briquettesapi.TranscriptEntry, len(task.Entries)),
+	}
+	for i, entry := range task.Entries {
+		result.Entries[i] = briquettesapi.TranscriptEntry{
+			ID: entry.ID, Kind: entry.Kind, Role: entry.Role, Text: entry.Text, CreatedAt: entry.CreatedAt, ToolName: optional(entry.ToolName),
+		}
+	}
+	if request := task.Question; request != nil {
+		result.Question = questionResponse(*request)
+	}
+	return result
+}
+
+func questionResponse(request conversations.QuestionRequest) *briquettesapi.QuestionRequest {
+	questions := make([]briquettesapi.Question, len(request.Questions))
+	for i, question := range request.Questions {
+		questions[i] = briquettesapi.Question{
+			Text:     question.Text,
+			Choices:  question.Choices,
+			Multiple: question.Multiple,
+		}
+	}
+	return &briquettesapi.QuestionRequest{ID: request.ID, Questions: questions}
 }

@@ -1,10 +1,10 @@
 {{- if eq (int .Values.service.port) (int .Values.service.machinePort) -}}
 {{- fail "service.port and service.machinePort must differ" -}}
 {{- end -}}
-{{- $operatorOrigin := trimSuffix ":443" (lower .Values.briquettes.authentication.operatorOrigin) -}}
+{{- $browserOrigin := trimSuffix ":443" (lower .Values.briquettes.authentication.browserOrigin) -}}
 {{- $machineOrigin := trimSuffix ":443" (lower .Values.briquettes.origin) -}}
-{{- if eq $operatorOrigin $machineOrigin -}}
-{{- fail "briquettes.origin and briquettes.authentication.operatorOrigin must be distinct HTTPS origins" -}}
+{{- if eq $browserOrigin $machineOrigin -}}
+{{- fail "briquettes.origin and briquettes.authentication.browserOrigin must be distinct HTTPS origins" -}}
 {{- end -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -46,20 +46,29 @@ spec:
       securityContext:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      containers:
-        - name: briquettes
-          image: {{ printf "%s:%s" .Values.briquettes.image.repository (.Values.briquettes.image.tag | default .Chart.AppVersion) | quote }}
-          imagePullPolicy: {{ .Values.briquettes.image.pullPolicy }}
-          {{- with .Values.briquettes.securityContext }}
-          securityContext:
+      initContainers:
+        - name: migrate
+          {{- include "br.briquettesContainer" . | nindent 10 }}
+          args: ["migrate"]
+          env:
+            {{- include "br.databaseEnv" . | nindent 12 }}
+          {{- with .Values.briquettes.volumeMounts }}
+          volumeMounts:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+      containers:
+        - name: briquettes
+          {{- include "br.briquettesContainer" . | nindent 10 }}
           ports:
             - name: http
               containerPort: {{ .Values.service.port }}
             - name: machine
               containerPort: {{ .Values.service.machinePort }}
           env:
+            - name: BRIQUETTES_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
             - name: KAGENT_URL
               value: {{ .Values.kagent.url | quote }}
             - name: BRIQUETTES_WEBHOOK_BASE_URL
@@ -68,8 +77,8 @@ spec:
               value: {{ printf ":%v" .Values.service.port | quote }}
             - name: BRIQUETTES_MACHINE_LISTEN_ADDRESS
               value: {{ printf ":%v" .Values.service.machinePort | quote }}
-            - name: BRIQUETTES_OPERATOR_ORIGIN
-              value: {{ .Values.briquettes.authentication.operatorOrigin | quote }}
+            - name: BRIQUETTES_BROWSER_ORIGIN
+              value: {{ .Values.briquettes.authentication.browserOrigin | quote }}
             - name: BRIQUETTES_GITHUB_ORGANIZATION
               value: {{ .Values.briquettes.authentication.githubOrganization | quote }}
             - name: BRIQUETTES_GITHUB_TEAM
@@ -94,10 +103,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.briquettes.authentication.credentialsSecret | quote }}
                   key: session-signing-key
-            - name: TEMPORAL_ADDRESS
-              value: {{ .Values.temporal.address | quote }}
-            - name: TEMPORAL_NAMESPACE
-              value: {{ .Values.temporal.namespace | quote }}
+            {{- include "br.databaseEnv" . | nindent 12 }}
             {{- with .Values.briquettes.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -105,8 +111,6 @@ spec:
           envFrom:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          resources:
-            {{- toYaml .Values.briquettes.resources | nindent 12 }}
           {{- range $field := list "startupProbe" "readinessProbe" "livenessProbe" }}
           {{- with get $.Values.briquettes $field }}
           {{ $field }}:

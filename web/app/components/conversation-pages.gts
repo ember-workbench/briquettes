@@ -1,226 +1,140 @@
 import Component from '@glimmer/component';
-import { asInput } from '@ember-joinery/ember/components/input';
 import { service } from '@ember/service';
-import { array, hash } from '@ember/helper';
+import { array } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import RouterService from '@ember/routing/router-service';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { isDestroying } from '@ember/destroyable';
-import { MessageSquare, Plus, Search, ChevronRight, Users } from 'lucide';
+import { ChevronRight, Users } from 'lucide';
 import type ConversationSession from '../conversation-session';
 import type Reads from '../services/reads';
-import DraftTransfer from '../services/draft-transfer';
-import DeliveryService, {
-  NEW_CONVERSATION,
-  withDeliveries,
-  type Delivery,
-} from '../services/delivery';
-import { api, type ConversationDetail } from '../api/client';
+import DeliveryService, { type Delivery } from '../services/delivery';
+import { api, ApiError, type ConversationDetail } from '../api/client';
 import type { components } from '../api/schema';
 import { Breadcrumb, Icon, Loading, Failure, Modal, time as formatTime, eq } from './ui';
-import Composer, { transferDraft } from './composer';
+import Composer from './composer';
 import Transcript from './transcript';
 import QuestionForm from './question-form';
 import Team from './team';
-import { agentAppearance, FOREMAN_ROLE } from '../agent-role';
+import { agentAppearance } from '../agent-appearance';
 import { ConnectionState, TaskStatus } from '../status';
 import { findUserEntry } from '../transcript-entry';
 
-export class ConversationIndex extends Component {
+const WORK_TITLE_LIMIT = 16 * 1024;
+const WORK_DESCRIPTION_LIMIT = 1024 * 1024;
+
+export class NewWorkItem extends Component {
+  @service declare delivery: DeliveryService;
+  @service declare router: RouterService;
   @service declare reads: Reads;
-  readonly query;
-  readonly work;
-  @tracked search = '';
+  @tracked repositories?: { name: string; url: string }[];
+  @tracked repository = '';
+  @tracked submitting = false;
+  @tracked error = '';
+  readonly titleLimit = WORK_TITLE_LIMIT;
+  readonly descriptionLimit = WORK_DESCRIPTION_LIMIT;
+  private attempt?: { fields: string; id: string };
 
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);
-    this.query = this.reads.conversations(this);
-    this.work = this.reads.work(this);
+    void this.loadRepositories();
   }
-  change = (event: Event) => {
-    this.search = (event.target as HTMLInputElement).value;
+
+  loadRepositories = async () => {
+    this.error = '';
+    try {
+      this.repositories = (await api.repositories()).repositories;
+      if (this.repositories.length === 1) this.repository = this.repositories[0]!.name;
+    } catch {
+      this.error = 'Repositories could not be loaded.';
+    }
   };
-  get items() {
-    return (this.query.data?.pages.flatMap((p) => p.items) ?? [])
-      .filter((c) => c.name.toLowerCase().includes(this.search.toLowerCase()))
-      .map((c) => ({
-        ...c,
-        linked: this.work.data?.items.find((i) => i.foreman.session_id === c.id),
-      }));
-  }
+
+  selectRepository = (event: Event) => {
+    this.repository = (event.target as HTMLSelectElement).value;
+  };
+
+  create = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (this.submitting) return;
+    const values = new FormData(event.currentTarget as HTMLFormElement);
+    const title = String(values.get('title') ?? '');
+    const description = String(values.get('description') ?? '');
+    const repository = this.repository;
+    if (!title.trim() || !description.trim() || !repository) return;
+    const encoder = new TextEncoder();
+    if (encoder.encode(title).length > WORK_TITLE_LIMIT || encoder.encode(description).length > WORK_DESCRIPTION_LIMIT) {
+      this.error = 'The title or description is too long.';
+      return;
+    }
+    const fields = JSON.stringify([title, description, repository]);
+    if (this.attempt?.fields !== fields) this.attempt = { fields, id: crypto.randomUUID() };
+    this.submitting = true;
+    this.error = '';
+    try {
+      const item = await api.createWork({
+        request_id: this.attempt.id,
+        repository,
+        title,
+        description,
+      });
+      void this.reads.refreshWorkItem(item.id);
+      const context = item.foreman.session_id;
+      const send = this.delivery.send(context, description, { workItemID: item.id });
+      if (!this.isDestroying) await this.router.replaceWith('work-item.conversation', item.id, context);
+      await send;
+    } catch (error) {
+      this.error =
+        error instanceof Error ? error.message : 'Work item creation could not be confirmed.';
+    } finally {
+      this.submitting = false;
+    }
+  };
+
   <template>
-    <div class='page index-page'>
-      <div class='page-topline'>
-        <span class='eyebrow'>YOUR WORKSPACE</span>
-        <span class='quiet-label'>Briquettes</span>
-      </div>
-      <div class='page-heading'>
-        <div>
-          <h1>Conversations<span class='heading-period'>.</span></h1>
-          <p>Direct the foreman. Keep the whole team in view.</p>
-        </div>
-        <LinkTo class='button primary' @route='new-conversation'>
-          <Icon @icon={{Plus}} @size={{17}} />
-          New conversation
-        </LinkTo>
-      </div>
-      <div class='index-toolbar'>
-        <div class='section-label'>
-          <Icon @icon={{MessageSquare}} @size={{16}} />
-          Foreman conversations
-        </div>
-        <label class='search-field'>
-          <Icon @icon={{Search}} @size={{16}} />
-          <input
-            {{asInput name='conversation-search'}}
-            aria-label='Search conversations'
-            placeholder='Search conversations…'
-            value={{this.search}}
-            {{on 'input' this.change}}
-          />
-        </label>
-      </div>
-      {{#if this.query.isPending}}
-        <Loading />
-      {{else if this.query.isError}}
-        <Failure @retry={{this.query.refetch}} />
-      {{else if this.items.length}}
-        <div class='conversation-list'>
-          {{#each this.items key='id' as |c|}}
-            <LinkTo
-              class='conversation-row'
-              @route='conversation'
-              @model={{c.id}}
-              @query={{hash work_item_id=''}}
-            >
-              <span class='conversation-icon'>
-                <Icon @icon={{MessageSquare}} @size={{20}} @strokeWidth={{1.5}} />
-              </span>
-              <span class='conversation-row-main'>
-                <strong>{{if c.name c.name 'Untitled conversation'}}</strong>
-                <span>
-                  {{if c.linked c.linked.title 'Foreman conversation'}}
-                  {{#if c.linked}}
-                    <span class='repository-inline'>{{c.linked.repository.name}}</span>
-                  {{/if}}
-                </span>
-              </span>
-              {{#if c.updated_at}}
-                <time datetime={{c.updated_at}}>{{formatTime c.updated_at}}</time>
-              {{/if}}
-              <Icon @icon={{ChevronRight}} @size={{17}} />
-            </LinkTo>
-          {{/each}}
-        </div>
-      {{else}}
-        <div class='empty'>
-          <div class='empty-icon' aria-hidden='true'>
-            <Icon @icon={{MessageSquare}} @size={{32}} />
-          </div>
-          <h2>{{if this.search 'No matching conversations' 'What are we building?'}}</h2>
-          <p>{{if
-              this.search
-              'Try a different search.'
-              'Start with your goal. Your foreman will bring in the right experts and coordinate the work.'
-            }}</p>
-          {{#unless this.search}}
-            <LinkTo class='button primary' @route='new-conversation'>
-              <Icon @icon={{Plus}} @size={{17}} />
-              Start a conversation
-            </LinkTo>
-          {{/unless}}
-        </div>
-      {{/if}}
-      {{#if this.query.hasNextPage}}
-        <button
-          class='button secondary load-more'
-          disabled={{this.query.isFetchingNextPage}}
-          {{on 'click' this.query.fetchNextPage}}
-        >Load more conversations</button>
-      {{/if}}
-    </div>
-  </template>
-}
-export class NewConversation extends Component {
-  @service declare delivery: DeliveryService;
-  @service declare router: RouterService;
-  @service declare draftTransfer: DraftTransfer;
-  @tracked recovery?: Delivery;
-  editingMessageID?: string;
-  draft = '';
-  get local() {
-    return this.delivery.deliveries.filter((d) => d.contextID === NEW_CONVERSATION);
-  }
-  get tasks() {
-    return withDeliveries([], this.local);
-  }
-  get recoverable() {
-    return this.delivery.retryable(NEW_CONVERSATION, this.recovery?.messageID)
-      ? this.recovery
-      : undefined;
-  }
-  created = (id: string) => {
-    const text = transferDraft(NEW_CONVERSATION, id, this.draft);
-    this.draftTransfer.carried = { conversationID: id, text };
-    if (!this.isDestroying) void this.router.replaceWith('conversation', id);
-  };
-  draftChanged = (text: string) => {
-    this.draft = text;
-  };
-  edit = (d: Delivery) => {
-    this.recovery = { ...d };
-  };
-  retry = (d: Delivery) => {
-    void this.delivery.retry(d, this.created);
-  };
-  recovered = () => {
-    this.editingMessageID = this.recoverable?.messageID;
-    this.recovery = undefined;
-  };
-  check = () => this.router.transitionTo('conversations');
-  send = (text: string) => {
-    const promise = this.delivery.send(NEW_CONVERSATION, text, {
-      onCreated: this.created,
-      retryMessageID: this.editingMessageID,
-    });
-    this.editingMessageID = undefined;
-    this.recovery = undefined;
-    return promise;
-  };
-  <template>
-    <div class='conversation-workspace new-conversation-workspace'>
-      <section class='conversation-main' aria-label='New conversation workspace'>
+    <div class='conversation-workspace'>
+      <section class='conversation-main' aria-label='New work item workspace'>
         <header class='workspace-header'>
-          <Breadcrumb @section='Conversations' @route='conversations' @title='New conversation' />
+          <Breadcrumb @section='Work items' @route='work-items' @title='New work item' />
         </header>
-        {{#if this.local.length}}
-          <Transcript
-            @tasks={{this.tasks}}
-            @role={{FOREMAN_ROLE}}
-            @deliveries={{this.local}}
-            @edit={{this.edit}}
-            @retry={{this.retry}}
-            @blocked={{this.delivery.inFlight}}
-            @check={{this.check}}
-          />
-        {{/if}}
-        <div class='new-conversation-body {{if this.local.length "has-messages"}}'>
-          {{#unless this.local.length}}
-            <div class='new-conversation-intro'>
-              <span class='eyebrow'>YOUR FOREMAN</span>
-              <h1>What are we building?</h1>
-              <p>Describe the work. Your foreman will take it from here.</p>
-            </div>
-          {{/unless}}
-          <Composer
-            @contextId={{NEW_CONVERSATION}}
-            @send={{this.send}}
-            @disabled={{this.delivery.inFlight}}
-            @draftChanged={{this.draftChanged}}
-            @recovery={{this.recoverable}}
-            @recovered={{this.recovered}}
-          />
+        <div class='new-work-item-body'>
+          <form class='work-creation-form' {{on 'submit' this.create}}>
+            <h1>New work item</h1>
+            {{#if this.error}}<p role='alert'>{{this.error}}</p>{{/if}}
+            {{#if this.repositories}}
+              <label>Repository
+                <select name='repository' required {{on 'change' this.selectRepository}}>
+                  <option value='' selected={{eq this.repository ''}}>Choose a repository</option>
+                  {{#each this.repositories as |repository|}}
+                    <option
+                      value={{repository.name}}
+                      selected={{eq this.repository repository.name}}
+                    >
+                      {{repository.name}}
+                    </option>
+                  {{/each}}
+                </select>
+              </label>
+              <label>Title<input name='title' required maxlength={{this.titleLimit}} /></label>
+              <label>Description<textarea
+                  name='description'
+                  required
+                  maxlength={{this.descriptionLimit}}
+                ></textarea></label>
+              <button class='button primary' type='submit' disabled={{this.submitting}}>
+                {{if this.submitting 'Creating work item…' 'Create work item'}}
+              </button>
+            {{else if this.error}}
+              <button
+                class='button secondary'
+                type='button'
+                {{on 'click' this.loadRepositories}}
+              >Retry</button>
+            {{else}}
+              <Loading @label='Loading repositories' />
+            {{/if}}
+          </form>
         </div>
       </section>
     </div>
@@ -232,7 +146,6 @@ export class ConversationPage extends Component<{
   @service declare reads: Reads;
   @service declare delivery: DeliveryService;
   @service declare router: RouterService;
-  @service declare draftTransfer: DraftTransfer;
   get session() {
     return this.args.session;
   }
@@ -240,13 +153,16 @@ export class ConversationPage extends Component<{
     return this.session.query;
   }
   get detail(): ConversationDetail | undefined {
+    const error = this.query.error;
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return undefined;
     return (
       this.query.data?.pages[0] ??
       (this.session.local.length
         ? {
             id: this.session.id,
-            name: this.session.local[0]!.creation?.name ?? 'New conversation',
-            role: FOREMAN_ROLE,
+            name: this.session.item?.data?.title ?? 'Foreman',
+            expert_id: this.item?.foreman.expert_id ?? '',
+            is_foreman: this.item?.foreman.session_id === this.session.id,
             tasks: [],
           }
         : undefined)
@@ -255,19 +171,19 @@ export class ConversationPage extends Component<{
   get item() {
     return this.session.item?.data;
   }
-  get role() {
-    return this.detail?.role ?? FOREMAN_ROLE;
+  get expertID() {
+    return this.detail?.expert_id ?? '';
   }
   get isForeman() {
-    return this.role === FOREMAN_ROLE;
+    return this.detail?.is_foreman ?? false;
   }
-  get roleName() {
-    return agentAppearance(this.role).label;
+  get agentLabel() {
+    return agentAppearance(this.expertID, this.isForeman).label;
   }
   get title() {
     return this.isForeman
       ? this.detail?.name || 'Untitled conversation'
-      : `${this.roleName} conversation`;
+      : `${this.agentLabel} conversation`;
   }
   get waiting() {
     return this.session.tasks.findLast((t) => TaskStatus.valueFor(t.status)?.waiting);
@@ -303,10 +219,6 @@ export class ConversationPage extends Component<{
       return undefined;
     return recovery;
   }
-  get initialDraft() {
-    const carried = this.draftTransfer.carried;
-    return carried?.conversationID === this.session.id ? carried.text : '';
-  }
   openContext = () => {
     this.session.contextOpen = true;
   };
@@ -323,18 +235,19 @@ export class ConversationPage extends Component<{
     this.session.editingMessageID = this.recoverable?.messageID;
     this.session.recovery = undefined;
   };
+  private openConversation(session: ConversationSession) {
+    return this.router.replaceWith('work-item.conversation', session.workItemID, session.id);
+  }
   send = async (text: string) => {
     const session = this.session;
     const promise = this.delivery.send(session.id, text, {
-      workHint: session.scope,
+      workItemID: session.workItemID,
       targetTaskID: this.waiting?.id,
       retryMessageID: session.editingMessageID,
     });
     session.editingMessageID = undefined;
     session.recovery = undefined;
-    void this.router.replaceWith('conversation', session.id, {
-      queryParams: { work_item_id: session.scope },
-    });
+    void this.openConversation(session);
     await promise;
   };
   answer = async (value: components['schemas']['QuestionAnswer']) => {
@@ -350,11 +263,8 @@ export class ConversationPage extends Component<{
       text,
       answer: value,
     });
-    this.reads.recordTaskAcceptance(task, session.scope, { cacheDetail: true });
-    if (!isDestroying(session))
-      await this.router.replaceWith('conversation', session.id, {
-        queryParams: { work_item_id: session.scope },
-      });
+    this.reads.recordTaskAcceptance(task, session.workItemID, { cacheDetail: true });
+    if (!isDestroying(session)) await this.openConversation(session);
     void this.reads.refreshConversation(session.id);
   };
   <template>
@@ -367,7 +277,7 @@ export class ConversationPage extends Component<{
       <div class='conversation-workspace'>
         <section class='conversation-main' aria-label='Conversation workspace'>
           <header class='workspace-header'>
-            <Breadcrumb @section='Conversations' @route='conversations' @title={{this.roleName}} />
+            <Breadcrumb @section='Work items' @route='work-items' @title={{this.agentLabel}} />
             <div class='workspace-title-row'>
               <h1>{{this.title}}</h1>
               <button
@@ -411,7 +321,8 @@ export class ConversationPage extends Component<{
             {{#if session.tasks.length}}
               <Transcript
                 @tasks={{session.tasks}}
-                @role={{this.role}}
+                @expertID={{this.expertID}}
+                @isForeman={{this.isForeman}}
                 @focusTask={{session.selectedTask}}
                 @deliveries={{session.local}}
                 @edit={{this.edit}}
@@ -464,7 +375,6 @@ export class ConversationPage extends Component<{
                   @focus={{if session.selectedTask false true}}
                   @send={{this.send}}
                   @disabled={{this.busy}}
-                  @initialDraft={{this.initialDraft}}
                   @recovery={{this.recoverable}}
                   @recovered={{this.recovered}}
                 />
@@ -475,9 +385,8 @@ export class ConversationPage extends Component<{
                 {{#if this.item}}
                   <LinkTo
                     class='button secondary'
-                    @route='conversation'
-                    @model={{this.item.foreman.session_id}}
-                    @query={{hash work_item_id=''}}
+                    @route='work-item.conversation'
+                    @models={{array this.item.id this.item.foreman.session_id}}
                   >
                     Return to foreman
                     <Icon @icon={{ChevronRight}} @size={{15}} />
@@ -493,7 +402,6 @@ export class ConversationPage extends Component<{
           {{else}}
             <Team
               @item={{this.item}}
-              @foremanID={{if this.isForeman this.session.id}}
               @selected={{this.session.id}}
             />
           {{/if}}
@@ -506,7 +414,6 @@ export class ConversationPage extends Component<{
         >
           <Team
             @item={{this.item}}
-            @foremanID={{if this.isForeman this.session.id}}
             @selected={{this.session.id}}
           />
         </Modal>

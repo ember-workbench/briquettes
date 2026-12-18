@@ -252,36 +252,24 @@ type Artifact struct {
 	Parts       []Part                  `json:"parts"`
 }
 
-// Attribution defines model for Attribution.
-type Attribution struct {
-	ActorID   string  `json:"actor_id"`
-	ActorName string  `json:"actor_name"`
-	Issuer    *string `json:"issuer,omitempty"`
-	SessionID *string `json:"session_id,omitempty"`
-	Subject   *string `json:"subject,omitempty"`
-}
-
-// Completion defines model for Completion.
-type Completion struct {
-	Caller  Attribution `json:"caller"`
-	Summary string      `json:"summary"`
-}
-
 // Conversation defines model for Conversation.
 type Conversation struct {
-	CreatedAt  *time.Time `json:"created_at,omitempty"`
-	ID         string     `json:"id"`
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+
+	// ExpertID Agent name assigned to this conversation.
+	ExpertID string `json:"expert_id"`
+	ID       string `json:"id"`
+
+	// IsForeman Whether this expert coordinates the work item.
+	IsForeman  bool       `json:"is_foreman"`
 	Name       string     `json:"name"`
-	Role       string     `json:"role"`
 	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
 	WorkItemID *string    `json:"work_item_id,omitempty"`
 }
 
 // ConversationCollection defines model for ConversationCollection.
 type ConversationCollection struct {
-	Items            []Conversation `json:"items"`
-	NextPageToken    *string        `json:"next_page_token,omitempty"`
-	RefreshPageToken *string        `json:"refresh_page_token,omitempty"`
+	Items []Conversation `json:"items"`
 }
 
 // ConversationDetail defines model for ConversationDetail.
@@ -289,14 +277,25 @@ type ConversationDetail struct {
 	ActiveIncomplete *bool       `json:"active_incomplete,omitempty"`
 	ActiveTasks      *[]TaskView `json:"active_tasks,omitempty"`
 	CreatedAt        *time.Time  `json:"created_at,omitempty"`
-	ID               string      `json:"id"`
-	Name             string      `json:"name"`
-	NextPageToken    *string     `json:"next_page_token,omitempty"`
-	RefreshPageToken *string     `json:"refresh_page_token,omitempty"`
-	Role             string      `json:"role"`
-	Tasks            []TaskView  `json:"tasks"`
-	UpdatedAt        *time.Time  `json:"updated_at,omitempty"`
-	WorkItemID       *string     `json:"work_item_id,omitempty"`
+
+	// ExpertID Agent name assigned to this conversation.
+	ExpertID string `json:"expert_id"`
+	ID       string `json:"id"`
+
+	// IsForeman Whether this expert coordinates the work item.
+	IsForeman        bool       `json:"is_foreman"`
+	Name             string     `json:"name"`
+	NextPageToken    *string    `json:"next_page_token,omitempty"`
+	RefreshPageToken *string    `json:"refresh_page_token,omitempty"`
+	Tasks            []TaskView `json:"tasks"`
+	UpdatedAt        *time.Time `json:"updated_at,omitempty"`
+	WorkItemID       *string    `json:"work_item_id,omitempty"`
+}
+
+// DelegationRef defines model for DelegationRef.
+type DelegationRef struct {
+	// DelegationID Briquettes-owned delegation ID. Dispatch is durable and asynchronous.
+	DelegationID string `json:"delegation_id"`
 }
 
 // Error defines model for Error.
@@ -307,21 +306,13 @@ type Error struct {
 
 // ExpertSession defines model for ExpertSession.
 type ExpertSession struct {
-	SessionID string       `json:"session_id"`
-	Tasks     []ExpertTask `json:"tasks"`
-}
-
-// ExpertTask defines model for ExpertTask.
-type ExpertTask struct {
-	Caller Attribution `json:"caller"`
-
-	// TaskID Briquettes-owned task ID; dispatch is durable and asynchronous.
-	TaskID string `json:"task_id"`
+	Delegations []DelegationRef `json:"delegations"`
+	SessionID   string          `json:"session_id"`
 }
 
 // Foreman defines model for Foreman.
 type Foreman struct {
-	ActorID   string `json:"actor_id"`
+	ExpertID  string `json:"expert_id"`
 	SessionID string `json:"session_id"`
 }
 
@@ -353,6 +344,13 @@ type Part struct {
 	URL       *string                 `json:"url,omitempty"`
 }
 
+// Question defines model for Question.
+type Question struct {
+	Choices  []string `json:"choices"`
+	Multiple bool     `json:"multiple"`
+	Text     string   `json:"text"`
+}
+
 // QuestionAnswer defines model for QuestionAnswer.
 type QuestionAnswer struct {
 	Answers [][]string `json:"answers"`
@@ -363,12 +361,8 @@ type QuestionAnswer struct {
 
 // QuestionRequest defines model for QuestionRequest.
 type QuestionRequest struct {
-	ID        string `json:"id"`
-	Questions []struct {
-		Choices  []string `json:"choices"`
-		Multiple bool     `json:"multiple"`
-		Text     string   `json:"text"`
-	} `json:"questions"`
+	ID        string     `json:"id"`
+	Questions []Question `json:"questions"`
 }
 
 // Repository defines model for Repository.
@@ -376,6 +370,12 @@ type Repository struct {
 	BaseBranch string `json:"base_branch"`
 	Name       string `json:"name"`
 	URL        string `json:"url"`
+}
+
+// RepositoryOption defines model for RepositoryOption.
+type RepositoryOption struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
 }
 
 // Sandbox defines model for Sandbox.
@@ -460,20 +460,22 @@ type TranscriptEntry struct {
 
 // WorkItem defines model for WorkItem.
 type WorkItem struct {
-	Caller Attribution `json:"caller"`
+	// CancellationRequested Durable user cancellation intent; cleanup may still be settling.
+	CancellationRequested *bool  `json:"cancellation_requested,omitempty"`
+	Description           string `json:"description"`
 
-	// CancellationRequested Durable operator cancellation intent; cleanup may still be settling.
-	CancellationRequested *bool                    `json:"cancellation_requested,omitempty"`
-	Completion            *Completion              `json:"completion,omitempty"`
-	Description           string                   `json:"description"`
-	Experts               map[string]ExpertSession `json:"experts"`
-	Foreman               Foreman                  `json:"foreman"`
-	ID                    string                   `json:"id"`
-	Repository            Repository               `json:"repository"`
-	Sandbox               *Sandbox                 `json:"sandbox,omitempty"`
-	Status                WorkItemStatus           `json:"status"`
-	Summary               *string                  `json:"summary,omitempty"`
-	Title                 string                   `json:"title"`
+	// Experts Delegated sessions keyed by expert ID.
+	Experts    map[string]ExpertSession `json:"experts"`
+	Foreman    Foreman                  `json:"foreman"`
+	ID         string                   `json:"id"`
+	Repository Repository               `json:"repository"`
+	Sandbox    *Sandbox                 `json:"sandbox,omitempty"`
+	Status     WorkItemStatus           `json:"status"`
+	Summary    *string                  `json:"summary,omitempty"`
+
+	// Team Configured team ID captured when the item was created.
+	Team  *string `json:"team,omitempty"`
+	Title string  `json:"title"`
 }
 
 // WorkItemStatus defines model for WorkItem.Status.
@@ -487,14 +489,11 @@ type WorkItemCollection struct {
 // ConversationID defines model for ConversationID.
 type ConversationID = string
 
-// OperatorContinuity defines model for OperatorContinuity.
-type OperatorContinuity = string
+// ExpectedUserID defines model for ExpectedUserID.
+type ExpectedUserID = string
 
 // PageToken At most 4096 UTF-8 bytes.
 type PageToken = string
-
-// WorkItemHint defines model for WorkItemHint.
-type WorkItemHint = string
 
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
@@ -505,8 +504,8 @@ type Forbidden = Error
 // NotFound defines model for NotFound.
 type NotFound = Error
 
-// OperatorChanged defines model for OperatorChanged.
-type OperatorChanged = Error
+// SessionChanged defines model for SessionChanged.
+type SessionChanged = Error
 
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = Error
@@ -516,12 +515,12 @@ type Unavailable = Error
 
 // CallAgentParams defines parameters for CallAgent.
 type CallAgentParams struct {
-	// XBriquettesOperator Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesOperator *OperatorContinuity `json:"X-Briquettes-Operator,omitempty"`
-	A2AVersion          *string             `json:"A2A-Version,omitempty"`
-	A2AExtensions       *string             `json:"A2A-Extensions,omitempty"`
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+	A2AVersion        *string         `json:"A2A-Version,omitempty"`
+	A2AExtensions     *string         `json:"A2A-Extensions,omitempty"`
 
-	// XBriquettesContextID Optional routing hint for retained expert reads; membership is still verified.
+	// XBriquettesContextID Selects the conversation for methods addressed by task ID; membership is verified.
 	XBriquettesContextID *string `json:"X-Briquettes-Context-ID,omitempty"`
 }
 
@@ -536,78 +535,78 @@ type BeginGitHubLoginParams struct {
 	ReturnTo *string `form:"return_to,omitempty" json:"return_to,omitempty"`
 }
 
-// EndOperatorSessionParams defines parameters for EndOperatorSession.
-type EndOperatorSessionParams struct {
-	// XBriquettesOperator Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesOperator *OperatorContinuity `json:"X-Briquettes-Operator,omitempty"`
+// EndBrowserSessionParams defines parameters for EndBrowserSession.
+type EndBrowserSessionParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
 }
 
-// GetOperatorSessionParams defines parameters for GetOperatorSession.
-type GetOperatorSessionParams struct {
-	// XBriquettesOperator Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesOperator *OperatorContinuity `json:"X-Briquettes-Operator,omitempty"`
+// GetBrowserSessionParams defines parameters for GetBrowserSession.
+type GetBrowserSessionParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
 }
 
-// ListConversationsParams defines parameters for ListConversations.
-type ListConversationsParams struct {
-	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
-
-	// XBriquettesOperator Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesOperator *OperatorContinuity `json:"X-Briquettes-Operator,omitempty"`
-}
-
-// CreateConversationJSONBody defines parameters for CreateConversation.
-type CreateConversationJSONBody struct {
-	// Name At most 16384 UTF-8 bytes before trimming.
-	Name      string `json:"name"`
-	RequestID string `json:"request_id"`
-}
-
-// CreateConversationParams defines parameters for CreateConversation.
-type CreateConversationParams struct {
-	// XBriquettesOperator Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesOperator *OperatorContinuity `json:"X-Briquettes-Operator,omitempty"`
-}
-
-// GetConversationParams defines parameters for GetConversation.
-type GetConversationParams struct {
-	// WorkItemID Optional owning work-item ID for direct association validation.
-	WorkItemID *WorkItemHint `form:"work_item_id,omitempty" json:"work_item_id,omitempty"`
-	PageToken  *PageToken    `form:"page_token,omitempty" json:"page_token,omitempty"`
-
-	// XBriquettesOperator Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesOperator *OperatorContinuity `json:"X-Briquettes-Operator,omitempty"`
-}
-
-// GetTaskViewParams defines parameters for GetTaskView.
-type GetTaskViewParams struct {
-	// WorkItemID Optional owning work-item ID for direct association validation.
-	WorkItemID *WorkItemHint `form:"work_item_id,omitempty" json:"work_item_id,omitempty"`
-
-	// XBriquettesOperator Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesOperator *OperatorContinuity `json:"X-Briquettes-Operator,omitempty"`
+// ListRepositoriesParams defines parameters for ListRepositories.
+type ListRepositoriesParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
 }
 
 // FindWorkItemsParams defines parameters for FindWorkItems.
 type FindWorkItemsParams struct {
-	// XBriquettesOperator Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesOperator *OperatorContinuity `json:"X-Briquettes-Operator,omitempty"`
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
+// CreateWorkItemJSONBody defines parameters for CreateWorkItem.
+type CreateWorkItemJSONBody struct {
+	Description string `json:"description"`
+	Repository  string `json:"repository"`
+	RequestID   string `json:"request_id"`
+	Title       string `json:"title"`
+}
+
+// CreateWorkItemParams defines parameters for CreateWorkItem.
+type CreateWorkItemParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
 }
 
 // GetWorkItemParams defines parameters for GetWorkItem.
 type GetWorkItemParams struct {
-	// XBriquettesOperator Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesOperator *OperatorContinuity `json:"X-Briquettes-Operator,omitempty"`
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
 }
 
 // CancelWorkItemParams defines parameters for CancelWorkItem.
 type CancelWorkItemParams struct {
-	// XBriquettesOperator Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesOperator *OperatorContinuity `json:"X-Briquettes-Operator,omitempty"`
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
 }
 
 // CancelWorkItem202JSONResponseBodyStatus defines parameters for CancelWorkItem.
 type CancelWorkItem202JSONResponseBodyStatus string
+
+// ListWorkItemConversationsParams defines parameters for ListWorkItemConversations.
+type ListWorkItemConversationsParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
+// GetWorkItemConversationParams defines parameters for GetWorkItemConversation.
+type GetWorkItemConversationParams struct {
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
+// GetWorkItemTaskViewParams defines parameters for GetWorkItemTaskView.
+type GetWorkItemTaskViewParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
 
 // ReceiveResponseJSONBody defines parameters for ReceiveResponse.
 type ReceiveResponseJSONBody map[string]interface{}
@@ -615,8 +614,8 @@ type ReceiveResponseJSONBody map[string]interface{}
 // CallAgentJSONRequestBody defines body for CallAgent for application/json ContentType.
 type CallAgentJSONRequestBody = AgentRequest
 
-// CreateConversationJSONRequestBody defines body for CreateConversation for application/json ContentType.
-type CreateConversationJSONRequestBody CreateConversationJSONBody
+// CreateWorkItemJSONRequestBody defines body for CreateWorkItem for application/json ContentType.
+type CreateWorkItemJSONRequestBody CreateWorkItemJSONBody
 
 // ReceiveResponseJSONRequestBody defines body for ReceiveResponse for application/json ContentType.
 type ReceiveResponseJSONRequestBody ReceiveResponseJSONBody
@@ -716,33 +715,25 @@ type ClientInterface interface {
 	// BeginGitHubLogin performs a GET /api/auth/github/login (the `BeginGitHubLogin` operationId) request.
 	BeginGitHubLogin(ctx context.Context, params *BeginGitHubLoginParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// EndOperatorSession performs a DELETE /api/auth/session (the `EndOperatorSession` operationId) request.
-	EndOperatorSession(ctx context.Context, params *EndOperatorSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// EndBrowserSession performs a DELETE /api/auth/session (the `EndBrowserSession` operationId) request.
+	EndBrowserSession(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// GetOperatorSession performs a GET /api/auth/session (the `GetOperatorSession` operationId) request.
-	GetOperatorSession(ctx context.Context, params *GetOperatorSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// GetBrowserSession performs a GET /api/auth/session (the `GetBrowserSession` operationId) request.
+	GetBrowserSession(ctx context.Context, params *GetBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ListConversations performs a GET /api/conversations (the `ListConversations` operationId) request.
-	ListConversations(ctx context.Context, params *ListConversationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// CreateConversationWithBody performs a POST /api/conversations (the `CreateConversation` operationId) request,
-	// with any type of body and a specified content type.
-	CreateConversationWithBody(ctx context.Context, params *CreateConversationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// CreateConversation performs a POST /api/conversations (the `CreateConversation` operationId) request.
-	// Takes a body of the `application/json` content type.
-	CreateConversation(ctx context.Context, params *CreateConversationParams, body CreateConversationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetConversation performs a GET /api/conversations/{id} (the `GetConversation` operationId) request.
-	GetConversation(ctx context.Context, id ConversationID, params *GetConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	// GetTaskView performs a GET /api/conversations/{id}/tasks/{taskId}/view (the `GetTaskView` operationId) request.
-	//
-	// Optional bounded transcript projection for a task in an authorized context.
-	GetTaskView(ctx context.Context, id ConversationID, taskID string, params *GetTaskViewParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// ListRepositories performs a GET /api/repositories (the `ListRepositories` operationId) request.
+	ListRepositories(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	FindWorkItems(ctx context.Context, params *FindWorkItemsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWorkItemWithBody performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
+	// with any type of body and a specified content type.
+	CreateWorkItemWithBody(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateWorkItem performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CreateWorkItem(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkItem performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
 	GetWorkItem(ctx context.Context, id string, params *GetWorkItemParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -750,13 +741,24 @@ type ClientInterface interface {
 	// CancelWorkItem performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
 	CancelWorkItem(ctx context.Context, id ConversationID, params *CancelWorkItemParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ReceiveResponseWithBody performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request,
-	// with any type of body and a specified content type.
-	ReceiveResponseWithBody(ctx context.Context, id string, taskID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// ListWorkItemConversations performs a GET /api/work-items/{id}/conversations (the `ListWorkItemConversations` operationId) request.
+	ListWorkItemConversations(ctx context.Context, id ConversationID, params *ListWorkItemConversationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ReceiveResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request.
+	// GetWorkItemConversation performs a GET /api/work-items/{id}/conversations/{contextId} (the `GetWorkItemConversation` operationId) request.
+	GetWorkItemConversation(ctx context.Context, id string, contextID string, params *GetWorkItemConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetWorkItemTaskView performs a GET /api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view (the `GetWorkItemTaskView` operationId) request.
+	//
+	// Optional bounded transcript projection for a task in an authorized context.
+	GetWorkItemTaskView(ctx context.Context, id string, contextID string, taskID string, params *GetWorkItemTaskViewParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReceiveResponseWithBody performs a POST /api/work-items/{id}/delegations/{delegationId}/responses (the `ReceiveResponse` operationId) request,
+	// with any type of body and a specified content type.
+	ReceiveResponseWithBody(ctx context.Context, id string, delegationID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReceiveResponse performs a POST /api/work-items/{id}/delegations/{delegationId}/responses (the `ReceiveResponse` operationId) request.
 	// Takes a body of the `application/json` content type.
-	ReceiveResponse(ctx context.Context, id string, taskID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ReceiveResponse(ctx context.Context, id string, delegationID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GetAgentCard performs a GET /.well-known/agent-card.json (the `GetAgentCard` operationId) request.
@@ -830,9 +832,9 @@ func (c *Client) BeginGitHubLogin(ctx context.Context, params *BeginGitHubLoginP
 	return c.Client.Do(req)
 }
 
-// EndOperatorSession performs a DELETE /api/auth/session (the `EndOperatorSession` operationId) request.
-func (c *Client) EndOperatorSession(ctx context.Context, params *EndOperatorSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewEndOperatorSessionRequest(c.Server, params)
+// EndBrowserSession performs a DELETE /api/auth/session (the `EndBrowserSession` operationId) request.
+func (c *Client) EndBrowserSession(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEndBrowserSessionRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -843,9 +845,9 @@ func (c *Client) EndOperatorSession(ctx context.Context, params *EndOperatorSess
 	return c.Client.Do(req)
 }
 
-// GetOperatorSession performs a GET /api/auth/session (the `GetOperatorSession` operationId) request.
-func (c *Client) GetOperatorSession(ctx context.Context, params *GetOperatorSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetOperatorSessionRequest(c.Server, params)
+// GetBrowserSession performs a GET /api/auth/session (the `GetBrowserSession` operationId) request.
+func (c *Client) GetBrowserSession(ctx context.Context, params *GetBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetBrowserSessionRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -856,65 +858,9 @@ func (c *Client) GetOperatorSession(ctx context.Context, params *GetOperatorSess
 	return c.Client.Do(req)
 }
 
-// ListConversations performs a GET /api/conversations (the `ListConversations` operationId) request.
-func (c *Client) ListConversations(ctx context.Context, params *ListConversationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewListConversationsRequest(c.Server, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// CreateConversationWithBody performs a POST /api/conversations (the `CreateConversation` operationId) request,
-// with any type of body and a specified content type.
-func (c *Client) CreateConversationWithBody(ctx context.Context, params *CreateConversationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateConversationRequestWithBody(c.Server, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// CreateConversation performs a POST /api/conversations (the `CreateConversation` operationId) request.
-// Takes a body of the `application/json` content type.
-func (c *Client) CreateConversation(ctx context.Context, params *CreateConversationParams, body CreateConversationJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCreateConversationRequest(c.Server, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// GetConversation performs a GET /api/conversations/{id} (the `GetConversation` operationId) request.
-func (c *Client) GetConversation(ctx context.Context, id ConversationID, params *GetConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetConversationRequest(c.Server, id, params)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-// GetTaskView performs a GET /api/conversations/{id}/tasks/{taskId}/view (the `GetTaskView` operationId) request.
-//
-// Optional bounded transcript projection for a task in an authorized context.
-func (c *Client) GetTaskView(ctx context.Context, id ConversationID, taskID string, params *GetTaskViewParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetTaskViewRequest(c.Server, id, taskID, params)
+// ListRepositories performs a GET /api/repositories (the `ListRepositories` operationId) request.
+func (c *Client) ListRepositories(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListRepositoriesRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -928,6 +874,34 @@ func (c *Client) GetTaskView(ctx context.Context, id ConversationID, taskID stri
 // FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 func (c *Client) FindWorkItems(ctx context.Context, params *FindWorkItemsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewFindWorkItemsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWorkItemWithBody performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CreateWorkItemWithBody(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWorkItemRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateWorkItem performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CreateWorkItem(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateWorkItemRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -964,10 +938,9 @@ func (c *Client) CancelWorkItem(ctx context.Context, id ConversationID, params *
 	return c.Client.Do(req)
 }
 
-// ReceiveResponseWithBody performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request,
-// with any type of body and a specified content type.
-func (c *Client) ReceiveResponseWithBody(ctx context.Context, id string, taskID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReceiveResponseRequestWithBody(c.Server, id, taskID, contentType, body)
+// ListWorkItemConversations performs a GET /api/work-items/{id}/conversations (the `ListWorkItemConversations` operationId) request.
+func (c *Client) ListWorkItemConversations(ctx context.Context, id ConversationID, params *ListWorkItemConversationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListWorkItemConversationsRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -978,10 +951,52 @@ func (c *Client) ReceiveResponseWithBody(ctx context.Context, id string, taskID 
 	return c.Client.Do(req)
 }
 
-// ReceiveResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request.
+// GetWorkItemConversation performs a GET /api/work-items/{id}/conversations/{contextId} (the `GetWorkItemConversation` operationId) request.
+func (c *Client) GetWorkItemConversation(ctx context.Context, id string, contextID string, params *GetWorkItemConversationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkItemConversationRequest(c.Server, id, contextID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetWorkItemTaskView performs a GET /api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view (the `GetWorkItemTaskView` operationId) request.
+//
+// Optional bounded transcript projection for a task in an authorized context.
+func (c *Client) GetWorkItemTaskView(ctx context.Context, id string, contextID string, taskID string, params *GetWorkItemTaskViewParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetWorkItemTaskViewRequest(c.Server, id, contextID, taskID, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReceiveResponseWithBody performs a POST /api/work-items/{id}/delegations/{delegationId}/responses (the `ReceiveResponse` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) ReceiveResponseWithBody(ctx context.Context, id string, delegationID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReceiveResponseRequestWithBody(c.Server, id, delegationID, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReceiveResponse performs a POST /api/work-items/{id}/delegations/{delegationId}/responses (the `ReceiveResponse` operationId) request.
 // Takes a body of the `application/json` content type.
-func (c *Client) ReceiveResponse(ctx context.Context, id string, taskID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReceiveResponseRequest(c.Server, id, taskID, body)
+func (c *Client) ReceiveResponse(ctx context.Context, id string, delegationID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReceiveResponseRequest(c.Server, id, delegationID, body)
 	if err != nil {
 		return nil, err
 	}
@@ -1058,15 +1073,15 @@ func NewCallAgentRequestWithBody(server string, params *CallAgentParams, content
 
 	if params != nil {
 
-		if params.XBriquettesOperator != nil {
+		if params.XBriquettesUserID != nil {
 			var headerParam0 string
 
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Operator", *params.XBriquettesOperator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
 			if err != nil {
 				return nil, err
 			}
 
-			req.Header.Set("X-Briquettes-Operator", headerParam0)
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
 		}
 
 		if params.A2AVersion != nil {
@@ -1227,8 +1242,8 @@ func NewBeginGitHubLoginRequest(server string, params *BeginGitHubLoginParams) (
 	return req, nil
 }
 
-// NewEndOperatorSessionRequest constructs an http.Request for the EndOperatorSession method
-func NewEndOperatorSessionRequest(server string, params *EndOperatorSessionParams) (*http.Request, error) {
+// NewEndBrowserSessionRequest constructs an http.Request for the EndBrowserSession method
+func NewEndBrowserSessionRequest(server string, params *EndBrowserSessionParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -1253,15 +1268,15 @@ func NewEndOperatorSessionRequest(server string, params *EndOperatorSessionParam
 
 	if params != nil {
 
-		if params.XBriquettesOperator != nil {
+		if params.XBriquettesUserID != nil {
 			var headerParam0 string
 
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Operator", *params.XBriquettesOperator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
 			if err != nil {
 				return nil, err
 			}
 
-			req.Header.Set("X-Briquettes-Operator", headerParam0)
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
 		}
 
 	}
@@ -1269,8 +1284,8 @@ func NewEndOperatorSessionRequest(server string, params *EndOperatorSessionParam
 	return req, nil
 }
 
-// NewGetOperatorSessionRequest constructs an http.Request for the GetOperatorSession method
-func NewGetOperatorSessionRequest(server string, params *GetOperatorSessionParams) (*http.Request, error) {
+// NewGetBrowserSessionRequest constructs an http.Request for the GetBrowserSession method
+func NewGetBrowserSessionRequest(server string, params *GetBrowserSessionParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -1295,15 +1310,15 @@ func NewGetOperatorSessionRequest(server string, params *GetOperatorSessionParam
 
 	if params != nil {
 
-		if params.XBriquettesOperator != nil {
+		if params.XBriquettesUserID != nil {
 			var headerParam0 string
 
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Operator", *params.XBriquettesOperator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
 			if err != nil {
 				return nil, err
 			}
 
-			req.Header.Set("X-Briquettes-Operator", headerParam0)
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
 		}
 
 	}
@@ -1311,8 +1326,8 @@ func NewGetOperatorSessionRequest(server string, params *GetOperatorSessionParam
 	return req, nil
 }
 
-// NewListConversationsRequest constructs an http.Request for the ListConversations method
-func NewListConversationsRequest(server string, params *ListConversationsParams) (*http.Request, error) {
+// NewListRepositoriesRequest constructs an http.Request for the ListRepositories method
+func NewListRepositoriesRequest(server string, params *ListRepositoriesParams) (*http.Request, error) {
 	var err error
 
 	serverURL, err := url.Parse(server)
@@ -1320,7 +1335,7 @@ func NewListConversationsRequest(server string, params *ListConversationsParams)
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/conversations")
+	operationPath := fmt.Sprintf("/api/repositories")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1328,33 +1343,6 @@ func NewListConversationsRequest(server string, params *ListConversationsParams)
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.PageToken != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -1364,241 +1352,15 @@ func NewListConversationsRequest(server string, params *ListConversationsParams)
 
 	if params != nil {
 
-		if params.XBriquettesOperator != nil {
+		if params.XBriquettesUserID != nil {
 			var headerParam0 string
 
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Operator", *params.XBriquettesOperator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
 			if err != nil {
 				return nil, err
 			}
 
-			req.Header.Set("X-Briquettes-Operator", headerParam0)
-		}
-
-	}
-
-	return req, nil
-}
-
-// NewCreateConversationRequest calls the generic CreateConversation builder with application/json body
-func NewCreateConversationRequest(server string, params *CreateConversationParams, body CreateConversationJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewCreateConversationRequestWithBody(server, params, "application/json", bodyReader)
-}
-
-// NewCreateConversationRequestWithBody constructs an http.Request for the CreateConversation method, with any body, and a specified content type
-func NewCreateConversationRequestWithBody(server string, params *CreateConversationParams, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/conversations")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	if params != nil {
-
-		if params.XBriquettesOperator != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Operator", *params.XBriquettesOperator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("X-Briquettes-Operator", headerParam0)
-		}
-
-	}
-
-	return req, nil
-}
-
-// NewGetConversationRequest constructs an http.Request for the GetConversation method
-func NewGetConversationRequest(server string, id ConversationID, params *GetConversationParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/conversations/%s", pathParam0)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.WorkItemID != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "work_item_id", *params.WorkItemID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if params.PageToken != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-
-		if params.XBriquettesOperator != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Operator", *params.XBriquettesOperator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("X-Briquettes-Operator", headerParam0)
-		}
-
-	}
-
-	return req, nil
-}
-
-// NewGetTaskViewRequest constructs an http.Request for the GetTaskView method
-func NewGetTaskViewRequest(server string, id ConversationID, taskID string, params *GetTaskViewParams) (*http.Request, error) {
-	var err error
-
-	var pathParam0 string
-
-	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	var pathParam1 string
-
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskId", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
-	if err != nil {
-		return nil, err
-	}
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/conversations/%s/tasks/%s/view", pathParam0, pathParam1)
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-		// queryValues collects non-styled parameters (passthrough, JSON)
-		// that are safe to round-trip through url.Values.Encode().
-		queryValues := queryURL.Query()
-		// rawQueryFragments collects pre-encoded query fragments from
-		// styled parameters, preserving literal commas as delimiters
-		// per the OpenAPI spec (e.g. "color=blue,black,brown").
-		var rawQueryFragments []string
-
-		if params.WorkItemID != nil {
-
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "work_item_id", *params.WorkItemID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			} else {
-				for _, qp := range strings.Split(queryFrag, "&") {
-					rawQueryFragments = append(rawQueryFragments, qp)
-				}
-			}
-
-		}
-
-		if encoded := queryValues.Encode(); encoded != "" {
-			rawQueryFragments = append(rawQueryFragments, encoded)
-		}
-		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
-	}
-
-	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-
-		if params.XBriquettesOperator != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Operator", *params.XBriquettesOperator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("X-Briquettes-Operator", headerParam0)
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
 		}
 
 	}
@@ -1632,15 +1394,70 @@ func NewFindWorkItemsRequest(server string, params *FindWorkItemsParams) (*http.
 
 	if params != nil {
 
-		if params.XBriquettesOperator != nil {
+		if params.XBriquettesUserID != nil {
 			var headerParam0 string
 
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Operator", *params.XBriquettesOperator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
 			if err != nil {
 				return nil, err
 			}
 
-			req.Header.Set("X-Briquettes-Operator", headerParam0)
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewCreateWorkItemRequest calls the generic CreateWorkItem builder with application/json body
+func NewCreateWorkItemRequest(server string, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateWorkItemRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewCreateWorkItemRequestWithBody constructs an http.Request for the CreateWorkItem method, with any body, and a specified content type
+func NewCreateWorkItemRequestWithBody(server string, params *CreateWorkItemParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/work-items")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
 		}
 
 	}
@@ -1681,15 +1498,15 @@ func NewGetWorkItemRequest(server string, id string, params *GetWorkItemParams) 
 
 	if params != nil {
 
-		if params.XBriquettesOperator != nil {
+		if params.XBriquettesUserID != nil {
 			var headerParam0 string
 
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Operator", *params.XBriquettesOperator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
 			if err != nil {
 				return nil, err
 			}
 
-			req.Header.Set("X-Briquettes-Operator", headerParam0)
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
 		}
 
 	}
@@ -1730,15 +1547,15 @@ func NewCancelWorkItemRequest(server string, id ConversationID, params *CancelWo
 
 	if params != nil {
 
-		if params.XBriquettesOperator != nil {
+		if params.XBriquettesUserID != nil {
 			var headerParam0 string
 
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-Operator", *params.XBriquettesOperator, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
 			if err != nil {
 				return nil, err
 			}
 
-			req.Header.Set("X-Briquettes-Operator", headerParam0)
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
 		}
 
 	}
@@ -1746,19 +1563,57 @@ func NewCancelWorkItemRequest(server string, id ConversationID, params *CancelWo
 	return req, nil
 }
 
-// NewReceiveResponseRequest calls the generic ReceiveResponse builder with application/json body
-func NewReceiveResponseRequest(server string, id string, taskID string, body ReceiveResponseJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
+// NewListWorkItemConversationsRequest constructs an http.Request for the ListWorkItemConversations method
+func NewListWorkItemConversationsRequest(server string, id ConversationID, params *ListWorkItemConversationsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
-	bodyReader = bytes.NewReader(buf)
-	return NewReceiveResponseRequestWithBody(server, id, taskID, "application/json", bodyReader)
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/work-items/%s/conversations", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
 }
 
-// NewReceiveResponseRequestWithBody constructs an http.Request for the ReceiveResponse method, with any body, and a specified content type
-func NewReceiveResponseRequestWithBody(server string, id string, taskID string, contentType string, body io.Reader) (*http.Request, error) {
+// NewGetWorkItemConversationRequest constructs an http.Request for the GetWorkItemConversation method
+func NewGetWorkItemConversationRequest(server string, id string, contextID string, params *GetWorkItemConversationParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -1770,7 +1625,7 @@ func NewReceiveResponseRequestWithBody(server string, id string, taskID string, 
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "taskId", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "contextId", contextID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
 	if err != nil {
 		return nil, err
 	}
@@ -1780,7 +1635,164 @@ func NewReceiveResponseRequestWithBody(server string, id string, taskID string, 
 		return nil, err
 	}
 
-	operationPath := fmt.Sprintf("/api/work-items/%s/tasks/%s/responses", pathParam0, pathParam1)
+	operationPath := fmt.Sprintf("/api/work-items/%s/conversations/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.PageToken != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "page_token", *params.PageToken, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetWorkItemTaskViewRequest constructs an http.Request for the GetWorkItemTaskView method
+func NewGetWorkItemTaskViewRequest(server string, id string, contextID string, taskID string, params *GetWorkItemTaskViewParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "contextId", contextID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "taskId", taskID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/work-items/%s/conversations/%s/tasks/%s/view", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewReceiveResponseRequest calls the generic ReceiveResponse builder with application/json body
+func NewReceiveResponseRequest(server string, id string, delegationID string, body ReceiveResponseJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReceiveResponseRequestWithBody(server, id, delegationID, "application/json", bodyReader)
+}
+
+// NewReceiveResponseRequestWithBody constructs an http.Request for the ReceiveResponse method, with any body, and a specified content type
+func NewReceiveResponseRequestWithBody(server string, id string, delegationID string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "delegationId", delegationID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/work-items/%s/delegations/%s/responses", pathParam0, pathParam1)
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -1873,47 +1885,35 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	BeginGitHubLoginWithResponse(ctx context.Context, params *BeginGitHubLoginParams, reqEditors ...RequestEditorFn) (*BeginGitHubLoginResponse, error)
 
-	// EndOperatorSessionWithResponse performs a DELETE /api/auth/session (the `EndOperatorSession` operationId) request.
+	// EndBrowserSessionWithResponse performs a DELETE /api/auth/session (the `EndBrowserSession` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	EndOperatorSessionWithResponse(ctx context.Context, params *EndOperatorSessionParams, reqEditors ...RequestEditorFn) (*EndOperatorSessionResponse, error)
+	EndBrowserSessionWithResponse(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*EndBrowserSessionResponse, error)
 
-	// GetOperatorSessionWithResponse performs a GET /api/auth/session (the `GetOperatorSession` operationId) request.
+	// GetBrowserSessionWithResponse performs a GET /api/auth/session (the `GetBrowserSession` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	GetOperatorSessionWithResponse(ctx context.Context, params *GetOperatorSessionParams, reqEditors ...RequestEditorFn) (*GetOperatorSessionResponse, error)
+	GetBrowserSessionWithResponse(ctx context.Context, params *GetBrowserSessionParams, reqEditors ...RequestEditorFn) (*GetBrowserSessionResponse, error)
 
-	// ListConversationsWithResponse performs a GET /api/conversations (the `ListConversations` operationId) request.
+	// ListRepositoriesWithResponse performs a GET /api/repositories (the `ListRepositories` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	ListConversationsWithResponse(ctx context.Context, params *ListConversationsParams, reqEditors ...RequestEditorFn) (*ListConversationsResponse, error)
-
-	// CreateConversationWithBodyWithResponse performs a POST /api/conversations (the `CreateConversation` operationId) request,
-	// with any type of body and a specified content type.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	CreateConversationWithBodyWithResponse(ctx context.Context, params *CreateConversationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateConversationResponse, error)
-
-	// CreateConversationWithResponse performs a POST /api/conversations (the `CreateConversation` operationId) request.
-	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	CreateConversationWithResponse(ctx context.Context, params *CreateConversationParams, body CreateConversationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateConversationResponse, error)
-
-	// GetConversationWithResponse performs a GET /api/conversations/{id} (the `GetConversation` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	GetConversationWithResponse(ctx context.Context, id ConversationID, params *GetConversationParams, reqEditors ...RequestEditorFn) (*GetConversationResponse, error)
-
-	// GetTaskViewWithResponse performs a GET /api/conversations/{id}/tasks/{taskId}/view (the `GetTaskView` operationId) request.
-	//
-	// Optional bounded transcript projection for a task in an authorized context.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	GetTaskViewWithResponse(ctx context.Context, id ConversationID, taskID string, params *GetTaskViewParams, reqEditors ...RequestEditorFn) (*GetTaskViewResponse, error)
+	ListRepositoriesWithResponse(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*ListRepositoriesResponse, error)
 
 	// FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	FindWorkItemsWithResponse(ctx context.Context, params *FindWorkItemsParams, reqEditors ...RequestEditorFn) (*FindWorkItemsResponse, error)
+
+	// CreateWorkItemWithBodyWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateWorkItemWithBodyWithResponse(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error)
+
+	// CreateWorkItemWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CreateWorkItemWithResponse(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error)
 
 	// GetWorkItemWithResponse performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
 	//
@@ -1925,15 +1925,32 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	CancelWorkItemWithResponse(ctx context.Context, id ConversationID, params *CancelWorkItemParams, reqEditors ...RequestEditorFn) (*CancelWorkItemResponse, error)
 
-	// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request,
+	// ListWorkItemConversationsWithResponse performs a GET /api/work-items/{id}/conversations (the `ListWorkItemConversations` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListWorkItemConversationsWithResponse(ctx context.Context, id ConversationID, params *ListWorkItemConversationsParams, reqEditors ...RequestEditorFn) (*ListWorkItemConversationsResponse, error)
+
+	// GetWorkItemConversationWithResponse performs a GET /api/work-items/{id}/conversations/{contextId} (the `GetWorkItemConversation` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkItemConversationWithResponse(ctx context.Context, id string, contextID string, params *GetWorkItemConversationParams, reqEditors ...RequestEditorFn) (*GetWorkItemConversationResponse, error)
+
+	// GetWorkItemTaskViewWithResponse performs a GET /api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view (the `GetWorkItemTaskView` operationId) request.
+	//
+	// Optional bounded transcript projection for a task in an authorized context.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetWorkItemTaskViewWithResponse(ctx context.Context, id string, contextID string, taskID string, params *GetWorkItemTaskViewParams, reqEditors ...RequestEditorFn) (*GetWorkItemTaskViewResponse, error)
+
+	// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/delegations/{delegationId}/responses (the `ReceiveResponse` operationId) request,
 	// with any type of body and a specified content type.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	ReceiveResponseWithBodyWithResponse(ctx context.Context, id string, taskID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
+	ReceiveResponseWithBodyWithResponse(ctx context.Context, id string, delegationID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
 
-	// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request.
+	// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/delegations/{delegationId}/responses (the `ReceiveResponse` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-	ReceiveResponseWithResponse(ctx context.Context, id string, taskID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
+	ReceiveResponseWithResponse(ctx context.Context, id string, delegationID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error)
 }
 
 type GetAgentCardResponse struct {
@@ -1992,7 +2009,7 @@ type CallAgentResponse struct {
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *Forbidden
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *OperatorChanged
+	JSON409 *SessionChanged
 	// Headers409 the parsed response headers for an HTTP 409 response
 	Headers409 *CallAgentResponse409Headers
 }
@@ -2013,7 +2030,7 @@ func (r CallAgentResponse) GetJSON403() *Forbidden {
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r CallAgentResponse) GetJSON409() *OperatorChanged {
+func (r CallAgentResponse) GetJSON409() *SessionChanged {
 	return r.JSON409
 }
 
@@ -2129,17 +2146,17 @@ func (r BeginGitHubLoginResponse) ContentType() string {
 	return ""
 }
 
-// EndOperatorSessionResponse204Headers the declared response headers of an HTTP 204 response for EndOperatorSession
-type EndOperatorSessionResponse204Headers struct {
+// EndBrowserSessionResponse204Headers the declared response headers of an HTTP 204 response for EndBrowserSession
+type EndBrowserSessionResponse204Headers struct {
 	SetCookie string
 }
 
-// EndOperatorSessionResponse409Headers the declared response headers of an HTTP 409 response for EndOperatorSession
-type EndOperatorSessionResponse409Headers struct {
+// EndBrowserSessionResponse409Headers the declared response headers of an HTTP 409 response for EndBrowserSession
+type EndBrowserSessionResponse409Headers struct {
 	XBriquettesSessionChanged string
 }
 
-type EndOperatorSessionResponse struct {
+type EndBrowserSessionResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON401 the response for an HTTP 401 `application/json` response
@@ -2147,35 +2164,35 @@ type EndOperatorSessionResponse struct {
 	// JSON403 the response for an HTTP 403 `application/json` response
 	JSON403 *Forbidden
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *OperatorChanged
+	JSON409 *SessionChanged
 	// Headers204 the parsed response headers for an HTTP 204 response
-	Headers204 *EndOperatorSessionResponse204Headers
+	Headers204 *EndBrowserSessionResponse204Headers
 	// Headers409 the parsed response headers for an HTTP 409 response
-	Headers409 *EndOperatorSessionResponse409Headers
+	Headers409 *EndBrowserSessionResponse409Headers
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r EndOperatorSessionResponse) GetJSON401() *Unauthorized {
+func (r EndBrowserSessionResponse) GetJSON401() *Unauthorized {
 	return r.JSON401
 }
 
 // GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r EndOperatorSessionResponse) GetJSON403() *Forbidden {
+func (r EndBrowserSessionResponse) GetJSON403() *Forbidden {
 	return r.JSON403
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r EndOperatorSessionResponse) GetJSON409() *OperatorChanged {
+func (r EndBrowserSessionResponse) GetJSON409() *SessionChanged {
 	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
-func (r EndOperatorSessionResponse) GetBody() []byte {
+func (r EndBrowserSessionResponse) GetBody() []byte {
 	return r.Body
 }
 
 // Status returns HTTPResponse.Status
-func (r EndOperatorSessionResponse) Status() string {
+func (r EndBrowserSessionResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -2183,7 +2200,7 @@ func (r EndOperatorSessionResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r EndOperatorSessionResponse) StatusCode() int {
+func (r EndBrowserSessionResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -2191,19 +2208,19 @@ func (r EndOperatorSessionResponse) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r EndOperatorSessionResponse) ContentType() string {
+func (r EndBrowserSessionResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
 	return ""
 }
 
-// GetOperatorSessionResponse409Headers the declared response headers of an HTTP 409 response for GetOperatorSession
-type GetOperatorSessionResponse409Headers struct {
+// GetBrowserSessionResponse409Headers the declared response headers of an HTTP 409 response for GetBrowserSession
+type GetBrowserSessionResponse409Headers struct {
 	XBriquettesSessionChanged string
 }
 
-type GetOperatorSessionResponse struct {
+type GetBrowserSessionResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
@@ -2214,13 +2231,13 @@ type GetOperatorSessionResponse struct {
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *Unauthorized
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *OperatorChanged
+	JSON409 *SessionChanged
 	// Headers409 the parsed response headers for an HTTP 409 response
-	Headers409 *GetOperatorSessionResponse409Headers
+	Headers409 *GetBrowserSessionResponse409Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetOperatorSessionResponse) GetJSON200() *struct {
+func (r GetBrowserSessionResponse) GetJSON200() *struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Login     string    `json:"login"`
 } {
@@ -2228,22 +2245,22 @@ func (r GetOperatorSessionResponse) GetJSON200() *struct {
 }
 
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r GetOperatorSessionResponse) GetJSON401() *Unauthorized {
+func (r GetBrowserSessionResponse) GetJSON401() *Unauthorized {
 	return r.JSON401
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetOperatorSessionResponse) GetJSON409() *OperatorChanged {
+func (r GetBrowserSessionResponse) GetJSON409() *SessionChanged {
 	return r.JSON409
 }
 
 // GetBody returns the raw response body bytes
-func (r GetOperatorSessionResponse) GetBody() []byte {
+func (r GetBrowserSessionResponse) GetBody() []byte {
 	return r.Body
 }
 
 // Status returns HTTPResponse.Status
-func (r GetOperatorSessionResponse) Status() string {
+func (r GetBrowserSessionResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -2251,7 +2268,7 @@ func (r GetOperatorSessionResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r GetOperatorSessionResponse) StatusCode() int {
+func (r GetBrowserSessionResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -2259,67 +2276,64 @@ func (r GetOperatorSessionResponse) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetOperatorSessionResponse) ContentType() string {
+func (r GetBrowserSessionResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
 	return ""
 }
 
-// ListConversationsResponse409Headers the declared response headers of an HTTP 409 response for ListConversations
-type ListConversationsResponse409Headers struct {
+// ListRepositoriesResponse409Headers the declared response headers of an HTTP 409 response for ListRepositories
+type ListRepositoriesResponse409Headers struct {
 	XBriquettesSessionChanged string
 }
 
-type ListConversationsResponse struct {
+type ListRepositoriesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *ConversationCollection
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *BadRequest
+	JSON200 *struct {
+		Repositories []RepositoryOption `json:"repositories"`
+	}
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *Unauthorized
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *OperatorChanged
+	JSON409 *SessionChanged
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *Unavailable
 	// Headers409 the parsed response headers for an HTTP 409 response
-	Headers409 *ListConversationsResponse409Headers
+	Headers409 *ListRepositoriesResponse409Headers
 }
 
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r ListConversationsResponse) GetJSON200() *ConversationCollection {
+func (r ListRepositoriesResponse) GetJSON200() *struct {
+	Repositories []RepositoryOption `json:"repositories"`
+} {
 	return r.JSON200
 }
 
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r ListConversationsResponse) GetJSON400() *BadRequest {
-	return r.JSON400
-}
-
 // GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r ListConversationsResponse) GetJSON401() *Unauthorized {
+func (r ListRepositoriesResponse) GetJSON401() *Unauthorized {
 	return r.JSON401
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r ListConversationsResponse) GetJSON409() *OperatorChanged {
+func (r ListRepositoriesResponse) GetJSON409() *SessionChanged {
 	return r.JSON409
 }
 
 // GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r ListConversationsResponse) GetJSON503() *Unavailable {
+func (r ListRepositoriesResponse) GetJSON503() *Unavailable {
 	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
-func (r ListConversationsResponse) GetBody() []byte {
+func (r ListRepositoriesResponse) GetBody() []byte {
 	return r.Body
 }
 
 // Status returns HTTPResponse.Status
-func (r ListConversationsResponse) Status() string {
+func (r ListRepositoriesResponse) Status() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Status
 	}
@@ -2327,7 +2341,7 @@ func (r ListConversationsResponse) Status() string {
 }
 
 // StatusCode returns HTTPResponse.StatusCode
-func (r ListConversationsResponse) StatusCode() int {
+func (r ListRepositoriesResponse) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -2335,256 +2349,7 @@ func (r ListConversationsResponse) StatusCode() int {
 }
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r ListConversationsResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-// CreateConversationResponse409Headers the declared response headers of an HTTP 409 response for CreateConversation
-type CreateConversationResponse409Headers struct {
-	XBriquettesSessionChanged string
-}
-
-type CreateConversationResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON201 the response for an HTTP 201 `application/json` response
-	JSON201 *Conversation
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *BadRequest
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Unauthorized
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *Forbidden
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *OperatorChanged
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Unavailable
-	// Headers409 the parsed response headers for an HTTP 409 response
-	Headers409 *CreateConversationResponse409Headers
-}
-
-// GetJSON201 returns the response for an HTTP 201 `application/json` response
-func (r CreateConversationResponse) GetJSON201() *Conversation {
-	return r.JSON201
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r CreateConversationResponse) GetJSON400() *BadRequest {
-	return r.JSON400
-}
-
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r CreateConversationResponse) GetJSON401() *Unauthorized {
-	return r.JSON401
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r CreateConversationResponse) GetJSON403() *Forbidden {
-	return r.JSON403
-}
-
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r CreateConversationResponse) GetJSON409() *OperatorChanged {
-	return r.JSON409
-}
-
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r CreateConversationResponse) GetJSON503() *Unavailable {
-	return r.JSON503
-}
-
-// GetBody returns the raw response body bytes
-func (r CreateConversationResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r CreateConversationResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r CreateConversationResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r CreateConversationResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-// GetConversationResponse409Headers the declared response headers of an HTTP 409 response for GetConversation
-type GetConversationResponse409Headers struct {
-	XBriquettesSessionChanged string
-}
-
-type GetConversationResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *ConversationDetail
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *BadRequest
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Unauthorized
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *OperatorChanged
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Unavailable
-	// Headers409 the parsed response headers for an HTTP 409 response
-	Headers409 *GetConversationResponse409Headers
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetConversationResponse) GetJSON200() *ConversationDetail {
-	return r.JSON200
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetConversationResponse) GetJSON400() *BadRequest {
-	return r.JSON400
-}
-
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r GetConversationResponse) GetJSON401() *Unauthorized {
-	return r.JSON401
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetConversationResponse) GetJSON404() *NotFound {
-	return r.JSON404
-}
-
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetConversationResponse) GetJSON409() *OperatorChanged {
-	return r.JSON409
-}
-
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r GetConversationResponse) GetJSON503() *Unavailable {
-	return r.JSON503
-}
-
-// GetBody returns the raw response body bytes
-func (r GetConversationResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GetConversationResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetConversationResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetConversationResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
-// GetTaskViewResponse409Headers the declared response headers of an HTTP 409 response for GetTaskView
-type GetTaskViewResponse409Headers struct {
-	XBriquettesSessionChanged string
-}
-
-type GetTaskViewResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON200 the response for an HTTP 200 `application/json` response
-	JSON200 *TaskView
-	// JSON400 the response for an HTTP 400 `application/json` response
-	JSON400 *BadRequest
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Unauthorized
-	// JSON404 the response for an HTTP 404 `application/json` response
-	JSON404 *NotFound
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *OperatorChanged
-	// JSON503 the response for an HTTP 503 `application/json` response
-	JSON503 *Unavailable
-	// Headers409 the parsed response headers for an HTTP 409 response
-	Headers409 *GetTaskViewResponse409Headers
-}
-
-// GetJSON200 returns the response for an HTTP 200 `application/json` response
-func (r GetTaskViewResponse) GetJSON200() *TaskView {
-	return r.JSON200
-}
-
-// GetJSON400 returns the response for an HTTP 400 `application/json` response
-func (r GetTaskViewResponse) GetJSON400() *BadRequest {
-	return r.JSON400
-}
-
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r GetTaskViewResponse) GetJSON401() *Unauthorized {
-	return r.JSON401
-}
-
-// GetJSON404 returns the response for an HTTP 404 `application/json` response
-func (r GetTaskViewResponse) GetJSON404() *NotFound {
-	return r.JSON404
-}
-
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetTaskViewResponse) GetJSON409() *OperatorChanged {
-	return r.JSON409
-}
-
-// GetJSON503 returns the response for an HTTP 503 `application/json` response
-func (r GetTaskViewResponse) GetJSON503() *Unavailable {
-	return r.JSON503
-}
-
-// GetBody returns the raw response body bytes
-func (r GetTaskViewResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r GetTaskViewResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r GetTaskViewResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r GetTaskViewResponse) ContentType() string {
+func (r ListRepositoriesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -2604,7 +2369,7 @@ type FindWorkItemsResponse struct {
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *Unauthorized
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *OperatorChanged
+	JSON409 *SessionChanged
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *Unavailable
 	// Headers409 the parsed response headers for an HTTP 409 response
@@ -2622,7 +2387,7 @@ func (r FindWorkItemsResponse) GetJSON401() *Unauthorized {
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r FindWorkItemsResponse) GetJSON409() *OperatorChanged {
+func (r FindWorkItemsResponse) GetJSON409() *SessionChanged {
 	return r.JSON409
 }
 
@@ -2660,6 +2425,89 @@ func (r FindWorkItemsResponse) ContentType() string {
 	return ""
 }
 
+// CreateWorkItemResponse201Headers the declared response headers of an HTTP 201 response for CreateWorkItem
+type CreateWorkItemResponse201Headers struct {
+	Location string
+}
+
+type CreateWorkItemResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *WorkItem
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Error
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateWorkItemResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateWorkItemResponse) GetJSON201() *WorkItem {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateWorkItemResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateWorkItemResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CreateWorkItemResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateWorkItemResponse) GetJSON409() *Error {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateWorkItemResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateWorkItemResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateWorkItemResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateWorkItemResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateWorkItemResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetWorkItemResponse409Headers the declared response headers of an HTTP 409 response for GetWorkItem
 type GetWorkItemResponse409Headers struct {
 	XBriquettesSessionChanged string
@@ -2677,7 +2525,7 @@ type GetWorkItemResponse struct {
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *OperatorChanged
+	JSON409 *SessionChanged
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *Unavailable
 	// Headers409 the parsed response headers for an HTTP 409 response
@@ -2705,7 +2553,7 @@ func (r GetWorkItemResponse) GetJSON404() *NotFound {
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r GetWorkItemResponse) GetJSON409() *OperatorChanged {
+func (r GetWorkItemResponse) GetJSON409() *SessionChanged {
 	return r.JSON409
 }
 
@@ -2764,7 +2612,7 @@ type CancelWorkItemResponse struct {
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *OperatorChanged
+	JSON409 *SessionChanged
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *Unavailable
 	// Headers409 the parsed response headers for an HTTP 409 response
@@ -2799,7 +2647,7 @@ func (r CancelWorkItemResponse) GetJSON404() *NotFound {
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r CancelWorkItemResponse) GetJSON409() *OperatorChanged {
+func (r CancelWorkItemResponse) GetJSON409() *SessionChanged {
 	return r.JSON409
 }
 
@@ -2831,6 +2679,255 @@ func (r CancelWorkItemResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CancelWorkItemResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListWorkItemConversationsResponse409Headers the declared response headers of an HTTP 409 response for ListWorkItemConversations
+type ListWorkItemConversationsResponse409Headers struct {
+	XBriquettesSessionChanged string
+}
+
+type ListWorkItemConversationsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConversationCollection
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *ListWorkItemConversationsResponse409Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListWorkItemConversationsResponse) GetJSON200() *ConversationCollection {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListWorkItemConversationsResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListWorkItemConversationsResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r ListWorkItemConversationsResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListWorkItemConversationsResponse) GetJSON409() *SessionChanged {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListWorkItemConversationsResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListWorkItemConversationsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListWorkItemConversationsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListWorkItemConversationsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListWorkItemConversationsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetWorkItemConversationResponse409Headers the declared response headers of an HTTP 409 response for GetWorkItemConversation
+type GetWorkItemConversationResponse409Headers struct {
+	XBriquettesSessionChanged string
+}
+
+type GetWorkItemConversationResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConversationDetail
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *GetWorkItemConversationResponse409Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkItemConversationResponse) GetJSON200() *ConversationDetail {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWorkItemConversationResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetWorkItemConversationResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWorkItemConversationResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetWorkItemConversationResponse) GetJSON409() *SessionChanged {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetWorkItemConversationResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkItemConversationResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkItemConversationResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkItemConversationResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkItemConversationResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetWorkItemTaskViewResponse409Headers the declared response headers of an HTTP 409 response for GetWorkItemTaskView
+type GetWorkItemTaskViewResponse409Headers struct {
+	XBriquettesSessionChanged string
+}
+
+type GetWorkItemTaskViewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TaskView
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *GetWorkItemTaskViewResponse409Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetWorkItemTaskViewResponse) GetJSON200() *TaskView {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetWorkItemTaskViewResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetWorkItemTaskViewResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetWorkItemTaskViewResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetWorkItemTaskViewResponse) GetJSON409() *SessionChanged {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetWorkItemTaskViewResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetWorkItemTaskViewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetWorkItemTaskViewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetWorkItemTaskViewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetWorkItemTaskViewResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -2965,83 +3062,37 @@ func (c *ClientWithResponses) BeginGitHubLoginWithResponse(ctx context.Context, 
 	return ParseBeginGitHubLoginResponse(rsp)
 }
 
-// EndOperatorSessionWithResponse performs a DELETE /api/auth/session (the `EndOperatorSession` operationId) request.
+// EndBrowserSessionWithResponse performs a DELETE /api/auth/session (the `EndBrowserSession` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) EndOperatorSessionWithResponse(ctx context.Context, params *EndOperatorSessionParams, reqEditors ...RequestEditorFn) (*EndOperatorSessionResponse, error) {
-	rsp, err := c.EndOperatorSession(ctx, params, reqEditors...)
+func (c *ClientWithResponses) EndBrowserSessionWithResponse(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*EndBrowserSessionResponse, error) {
+	rsp, err := c.EndBrowserSession(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseEndOperatorSessionResponse(rsp)
+	return ParseEndBrowserSessionResponse(rsp)
 }
 
-// GetOperatorSessionWithResponse performs a GET /api/auth/session (the `GetOperatorSession` operationId) request.
+// GetBrowserSessionWithResponse performs a GET /api/auth/session (the `GetBrowserSession` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetOperatorSessionWithResponse(ctx context.Context, params *GetOperatorSessionParams, reqEditors ...RequestEditorFn) (*GetOperatorSessionResponse, error) {
-	rsp, err := c.GetOperatorSession(ctx, params, reqEditors...)
+func (c *ClientWithResponses) GetBrowserSessionWithResponse(ctx context.Context, params *GetBrowserSessionParams, reqEditors ...RequestEditorFn) (*GetBrowserSessionResponse, error) {
+	rsp, err := c.GetBrowserSession(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseGetOperatorSessionResponse(rsp)
+	return ParseGetBrowserSessionResponse(rsp)
 }
 
-// ListConversationsWithResponse performs a GET /api/conversations (the `ListConversations` operationId) request.
+// ListRepositoriesWithResponse performs a GET /api/repositories (the `ListRepositories` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ListConversationsWithResponse(ctx context.Context, params *ListConversationsParams, reqEditors ...RequestEditorFn) (*ListConversationsResponse, error) {
-	rsp, err := c.ListConversations(ctx, params, reqEditors...)
+func (c *ClientWithResponses) ListRepositoriesWithResponse(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*ListRepositoriesResponse, error) {
+	rsp, err := c.ListRepositories(ctx, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
-	return ParseListConversationsResponse(rsp)
-}
-
-// CreateConversationWithBodyWithResponse performs a POST /api/conversations (the `CreateConversation` operationId) request,
-// with any type of body and a specified content type.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) CreateConversationWithBodyWithResponse(ctx context.Context, params *CreateConversationParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateConversationResponse, error) {
-	rsp, err := c.CreateConversationWithBody(ctx, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateConversationResponse(rsp)
-}
-
-// CreateConversationWithResponse performs a POST /api/conversations (the `CreateConversation` operationId) request.
-// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) CreateConversationWithResponse(ctx context.Context, params *CreateConversationParams, body CreateConversationJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateConversationResponse, error) {
-	rsp, err := c.CreateConversation(ctx, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseCreateConversationResponse(rsp)
-}
-
-// GetConversationWithResponse performs a GET /api/conversations/{id} (the `GetConversation` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetConversationWithResponse(ctx context.Context, id ConversationID, params *GetConversationParams, reqEditors ...RequestEditorFn) (*GetConversationResponse, error) {
-	rsp, err := c.GetConversation(ctx, id, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetConversationResponse(rsp)
-}
-
-// GetTaskViewWithResponse performs a GET /api/conversations/{id}/tasks/{taskId}/view (the `GetTaskView` operationId) request.
-//
-// Optional bounded transcript projection for a task in an authorized context.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) GetTaskViewWithResponse(ctx context.Context, id ConversationID, taskID string, params *GetTaskViewParams, reqEditors ...RequestEditorFn) (*GetTaskViewResponse, error) {
-	rsp, err := c.GetTaskView(ctx, id, taskID, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseGetTaskViewResponse(rsp)
+	return ParseListRepositoriesResponse(rsp)
 }
 
 // FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
@@ -3053,6 +3104,28 @@ func (c *ClientWithResponses) FindWorkItemsWithResponse(ctx context.Context, par
 		return nil, err
 	}
 	return ParseFindWorkItemsResponse(rsp)
+}
+
+// CreateWorkItemWithBodyWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateWorkItemWithBodyWithResponse(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error) {
+	rsp, err := c.CreateWorkItemWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWorkItemResponse(rsp)
+}
+
+// CreateWorkItemWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateWorkItemWithResponse(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error) {
+	rsp, err := c.CreateWorkItem(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateWorkItemResponse(rsp)
 }
 
 // GetWorkItemWithResponse performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
@@ -3077,22 +3150,57 @@ func (c *ClientWithResponses) CancelWorkItemWithResponse(ctx context.Context, id
 	return ParseCancelWorkItemResponse(rsp)
 }
 
-// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request,
+// ListWorkItemConversationsWithResponse performs a GET /api/work-items/{id}/conversations (the `ListWorkItemConversations` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListWorkItemConversationsWithResponse(ctx context.Context, id ConversationID, params *ListWorkItemConversationsParams, reqEditors ...RequestEditorFn) (*ListWorkItemConversationsResponse, error) {
+	rsp, err := c.ListWorkItemConversations(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListWorkItemConversationsResponse(rsp)
+}
+
+// GetWorkItemConversationWithResponse performs a GET /api/work-items/{id}/conversations/{contextId} (the `GetWorkItemConversation` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkItemConversationWithResponse(ctx context.Context, id string, contextID string, params *GetWorkItemConversationParams, reqEditors ...RequestEditorFn) (*GetWorkItemConversationResponse, error) {
+	rsp, err := c.GetWorkItemConversation(ctx, id, contextID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkItemConversationResponse(rsp)
+}
+
+// GetWorkItemTaskViewWithResponse performs a GET /api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view (the `GetWorkItemTaskView` operationId) request.
+//
+// Optional bounded transcript projection for a task in an authorized context.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetWorkItemTaskViewWithResponse(ctx context.Context, id string, contextID string, taskID string, params *GetWorkItemTaskViewParams, reqEditors ...RequestEditorFn) (*GetWorkItemTaskViewResponse, error) {
+	rsp, err := c.GetWorkItemTaskView(ctx, id, contextID, taskID, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetWorkItemTaskViewResponse(rsp)
+}
+
+// ReceiveResponseWithBodyWithResponse performs a POST /api/work-items/{id}/delegations/{delegationId}/responses (the `ReceiveResponse` operationId) request,
 // with any type of body and a specified content type.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ReceiveResponseWithBodyWithResponse(ctx context.Context, id string, taskID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error) {
-	rsp, err := c.ReceiveResponseWithBody(ctx, id, taskID, contentType, body, reqEditors...)
+func (c *ClientWithResponses) ReceiveResponseWithBodyWithResponse(ctx context.Context, id string, delegationID string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error) {
+	rsp, err := c.ReceiveResponseWithBody(ctx, id, delegationID, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseReceiveResponseResponse(rsp)
 }
 
-// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/tasks/{taskId}/responses (the `ReceiveResponse` operationId) request.
+// ReceiveResponseWithResponse performs a POST /api/work-items/{id}/delegations/{delegationId}/responses (the `ReceiveResponse` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) ReceiveResponseWithResponse(ctx context.Context, id string, taskID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error) {
-	rsp, err := c.ReceiveResponse(ctx, id, taskID, body, reqEditors...)
+func (c *ClientWithResponses) ReceiveResponseWithResponse(ctx context.Context, id string, delegationID string, body ReceiveResponseJSONRequestBody, reqEditors ...RequestEditorFn) (*ReceiveResponseResponse, error) {
+	rsp, err := c.ReceiveResponse(ctx, id, delegationID, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -3161,7 +3269,7 @@ func ParseCallAgentResponse(rsp *http.Response) (*CallAgentResponse, error) {
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest OperatorChanged
+		var dest SessionChanged
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -3256,15 +3364,15 @@ func ParseBeginGitHubLoginResponse(rsp *http.Response) (*BeginGitHubLoginRespons
 	return response, nil
 }
 
-// ParseEndOperatorSessionResponse parses an HTTP response from a EndOperatorSessionWithResponse call
-func ParseEndOperatorSessionResponse(rsp *http.Response) (*EndOperatorSessionResponse, error) {
+// ParseEndBrowserSessionResponse parses an HTTP response from a EndBrowserSessionWithResponse call
+func ParseEndBrowserSessionResponse(rsp *http.Response) (*EndBrowserSessionResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &EndOperatorSessionResponse{
+	response := &EndBrowserSessionResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -3288,7 +3396,7 @@ func ParseEndOperatorSessionResponse(rsp *http.Response) (*EndOperatorSessionRes
 		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest OperatorChanged
+		var dest SessionChanged
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -3298,7 +3406,7 @@ func ParseEndOperatorSessionResponse(rsp *http.Response) (*EndOperatorSessionRes
 
 	switch {
 	case rsp.StatusCode == 204:
-		var headers EndOperatorSessionResponse204Headers
+		var headers EndBrowserSessionResponse204Headers
 		if values := rsp.Header.Values("Set-Cookie"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "Set-Cookie", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
@@ -3308,7 +3416,7 @@ func ParseEndOperatorSessionResponse(rsp *http.Response) (*EndOperatorSessionRes
 		}
 		response.Headers204 = &headers
 	case rsp.StatusCode == 409:
-		var headers EndOperatorSessionResponse409Headers
+		var headers EndBrowserSessionResponse409Headers
 		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
@@ -3322,15 +3430,15 @@ func ParseEndOperatorSessionResponse(rsp *http.Response) (*EndOperatorSessionRes
 	return response, nil
 }
 
-// ParseGetOperatorSessionResponse parses an HTTP response from a GetOperatorSessionWithResponse call
-func ParseGetOperatorSessionResponse(rsp *http.Response) (*GetOperatorSessionResponse, error) {
+// ParseGetBrowserSessionResponse parses an HTTP response from a GetBrowserSessionWithResponse call
+func ParseGetBrowserSessionResponse(rsp *http.Response) (*GetBrowserSessionResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &GetOperatorSessionResponse{
+	response := &GetBrowserSessionResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
@@ -3354,7 +3462,7 @@ func ParseGetOperatorSessionResponse(rsp *http.Response) (*GetOperatorSessionRes
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest OperatorChanged
+		var dest SessionChanged
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -3364,7 +3472,7 @@ func ParseGetOperatorSessionResponse(rsp *http.Response) (*GetOperatorSessionRes
 
 	switch {
 	case rsp.StatusCode == 409:
-		var headers GetOperatorSessionResponse409Headers
+		var headers GetBrowserSessionResponse409Headers
 		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
@@ -3378,34 +3486,29 @@ func ParseGetOperatorSessionResponse(rsp *http.Response) (*GetOperatorSessionRes
 	return response, nil
 }
 
-// ParseListConversationsResponse parses an HTTP response from a ListConversationsWithResponse call
-func ParseListConversationsResponse(rsp *http.Response) (*ListConversationsResponse, error) {
+// ParseListRepositoriesResponse parses an HTTP response from a ListRepositoriesWithResponse call
+func ParseListRepositoriesResponse(rsp *http.Response) (*ListRepositoriesResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
 	defer func() { _ = rsp.Body.Close() }()
 	if err != nil {
 		return nil, err
 	}
 
-	response := &ListConversationsResponse{
+	response := &ListRepositoriesResponse{
 		Body:         bodyBytes,
 		HTTPResponse: rsp,
 	}
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ConversationCollection
+		var dest struct {
+			Repositories []RepositoryOption `json:"repositories"`
+		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest Unauthorized
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -3414,7 +3517,7 @@ func ParseListConversationsResponse(rsp *http.Response) (*ListConversationsRespo
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest OperatorChanged
+		var dest SessionChanged
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -3431,229 +3534,7 @@ func ParseListConversationsResponse(rsp *http.Response) (*ListConversationsRespo
 
 	switch {
 	case rsp.StatusCode == 409:
-		var headers ListConversationsResponse409Headers
-		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.XBriquettesSessionChanged = value
-		}
-		response.Headers409 = &headers
-	}
-
-	return response, nil
-}
-
-// ParseCreateConversationResponse parses an HTTP response from a CreateConversationWithResponse call
-func ParseCreateConversationResponse(rsp *http.Response) (*CreateConversationResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &CreateConversationResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
-		var dest Conversation
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON201 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthorized
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
-		var dest Forbidden
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON403 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest OperatorChanged
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest Unavailable
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	switch {
-	case rsp.StatusCode == 409:
-		var headers CreateConversationResponse409Headers
-		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.XBriquettesSessionChanged = value
-		}
-		response.Headers409 = &headers
-	}
-
-	return response, nil
-}
-
-// ParseGetConversationResponse parses an HTTP response from a GetConversationWithResponse call
-func ParseGetConversationResponse(rsp *http.Response) (*GetConversationResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetConversationResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest ConversationDetail
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthorized
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest OperatorChanged
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest Unavailable
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	switch {
-	case rsp.StatusCode == 409:
-		var headers GetConversationResponse409Headers
-		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.XBriquettesSessionChanged = value
-		}
-		response.Headers409 = &headers
-	}
-
-	return response, nil
-}
-
-// ParseGetTaskViewResponse parses an HTTP response from a GetTaskViewWithResponse call
-func ParseGetTaskViewResponse(rsp *http.Response) (*GetTaskViewResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetTaskViewResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest TaskView
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
-		var dest BadRequest
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON400 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthorized
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
-		var dest NotFound
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON404 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest OperatorChanged
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
-		var dest Unavailable
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON503 = &dest
-
-	}
-
-	switch {
-	case rsp.StatusCode == 409:
-		var headers GetTaskViewResponse409Headers
+		var headers ListRepositoriesResponse409Headers
 		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
@@ -3696,7 +3577,7 @@ func ParseFindWorkItemsResponse(rsp *http.Response) (*FindWorkItemsResponse, err
 		response.JSON401 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest OperatorChanged
+		var dest SessionChanged
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -3722,6 +3603,80 @@ func ParseFindWorkItemsResponse(rsp *http.Response) (*FindWorkItemsResponse, err
 			headers.XBriquettesSessionChanged = value
 		}
 		response.Headers409 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateWorkItemResponse parses an HTTP response from a CreateWorkItemWithResponse call
+func ParseCreateWorkItemResponse(rsp *http.Response) (*CreateWorkItemResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateWorkItemResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest WorkItem
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Error
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateWorkItemResponse201Headers
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = value
+		}
+		response.Headers201 = &headers
 	}
 
 	return response, nil
@@ -3770,7 +3725,7 @@ func ParseGetWorkItemResponse(rsp *http.Response) (*GetWorkItemResponse, error) 
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest OperatorChanged
+		var dest SessionChanged
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -3853,7 +3808,7 @@ func ParseCancelWorkItemResponse(rsp *http.Response) (*CancelWorkItemResponse, e
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest OperatorChanged
+		var dest SessionChanged
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -3871,6 +3826,228 @@ func ParseCancelWorkItemResponse(rsp *http.Response) (*CancelWorkItemResponse, e
 	switch {
 	case rsp.StatusCode == 409:
 		var headers CancelWorkItemResponse409Headers
+		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XBriquettesSessionChanged = value
+		}
+		response.Headers409 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListWorkItemConversationsResponse parses an HTTP response from a ListWorkItemConversationsWithResponse call
+func ParseListWorkItemConversationsResponse(rsp *http.Response) (*ListWorkItemConversationsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListWorkItemConversationsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConversationCollection
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SessionChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 409:
+		var headers ListWorkItemConversationsResponse409Headers
+		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XBriquettesSessionChanged = value
+		}
+		response.Headers409 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkItemConversationResponse parses an HTTP response from a GetWorkItemConversationWithResponse call
+func ParseGetWorkItemConversationResponse(rsp *http.Response) (*GetWorkItemConversationResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkItemConversationResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConversationDetail
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SessionChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 409:
+		var headers GetWorkItemConversationResponse409Headers
+		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XBriquettesSessionChanged = value
+		}
+		response.Headers409 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetWorkItemTaskViewResponse parses an HTTP response from a GetWorkItemTaskViewWithResponse call
+func ParseGetWorkItemTaskViewResponse(rsp *http.Response) (*GetWorkItemTaskViewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetWorkItemTaskViewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TaskView
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SessionChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 409:
+		var headers GetWorkItemTaskViewResponse409Headers
 		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
@@ -3957,25 +4134,19 @@ type ServerInterface interface {
 	BeginGitHubLogin(w http.ResponseWriter, r *http.Request, params BeginGitHubLoginParams)
 
 	// (DELETE /api/auth/session)
-	EndOperatorSession(w http.ResponseWriter, r *http.Request, params EndOperatorSessionParams)
+	EndBrowserSession(w http.ResponseWriter, r *http.Request, params EndBrowserSessionParams)
 
 	// (GET /api/auth/session)
-	GetOperatorSession(w http.ResponseWriter, r *http.Request, params GetOperatorSessionParams)
+	GetBrowserSession(w http.ResponseWriter, r *http.Request, params GetBrowserSessionParams)
 
-	// (GET /api/conversations)
-	ListConversations(w http.ResponseWriter, r *http.Request, params ListConversationsParams)
-
-	// (POST /api/conversations)
-	CreateConversation(w http.ResponseWriter, r *http.Request, params CreateConversationParams)
-
-	// (GET /api/conversations/{id})
-	GetConversation(w http.ResponseWriter, r *http.Request, id ConversationID, params GetConversationParams)
-
-	// (GET /api/conversations/{id}/tasks/{taskId}/view)
-	GetTaskView(w http.ResponseWriter, r *http.Request, id ConversationID, taskID string, params GetTaskViewParams)
+	// (GET /api/repositories)
+	ListRepositories(w http.ResponseWriter, r *http.Request, params ListRepositoriesParams)
 
 	// (GET /api/work-items)
 	FindWorkItems(w http.ResponseWriter, r *http.Request, params FindWorkItemsParams)
+
+	// (POST /api/work-items)
+	CreateWorkItem(w http.ResponseWriter, r *http.Request, params CreateWorkItemParams)
 
 	// (GET /api/work-items/{id})
 	GetWorkItem(w http.ResponseWriter, r *http.Request, id string, params GetWorkItemParams)
@@ -3983,8 +4154,17 @@ type ServerInterface interface {
 	// (POST /api/work-items/{id}/cancel)
 	CancelWorkItem(w http.ResponseWriter, r *http.Request, id ConversationID, params CancelWorkItemParams)
 
-	// (POST /api/work-items/{id}/tasks/{taskId}/responses)
-	ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, taskID string)
+	// (GET /api/work-items/{id}/conversations)
+	ListWorkItemConversations(w http.ResponseWriter, r *http.Request, id ConversationID, params ListWorkItemConversationsParams)
+
+	// (GET /api/work-items/{id}/conversations/{contextId})
+	GetWorkItemConversation(w http.ResponseWriter, r *http.Request, id string, contextID string, params GetWorkItemConversationParams)
+
+	// (GET /api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view)
+	GetWorkItemTaskView(w http.ResponseWriter, r *http.Request, id string, contextID string, taskID string, params GetWorkItemTaskViewParams)
+
+	// (POST /api/work-items/{id}/delegations/{delegationId}/responses)
+	ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, delegationID string)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -4021,22 +4201,22 @@ func (siw *ServerInterfaceWrapper) CallAgent(w http.ResponseWriter, r *http.Requ
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "X-Briquettes-Operator" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Operator")]; found {
-		var XBriquettesOperator OperatorContinuity
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Operator", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Operator", valueList[0], &XBriquettesOperator, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Operator", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
 			return
 		}
 
-		params.XBriquettesOperator = &XBriquettesOperator
+		params.XBriquettesUserID = &XBriquettesUserID
 
 	}
 
@@ -4187,38 +4367,38 @@ func (siw *ServerInterfaceWrapper) BeginGitHubLogin(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
-// EndOperatorSession operation middleware
-func (siw *ServerInterfaceWrapper) EndOperatorSession(w http.ResponseWriter, r *http.Request) {
+// EndBrowserSession operation middleware
+func (siw *ServerInterfaceWrapper) EndBrowserSession(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params EndOperatorSessionParams
+	var params EndBrowserSessionParams
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "X-Briquettes-Operator" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Operator")]; found {
-		var XBriquettesOperator OperatorContinuity
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Operator", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Operator", valueList[0], &XBriquettesOperator, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Operator", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
 			return
 		}
 
-		params.XBriquettesOperator = &XBriquettesOperator
+		params.XBriquettesUserID = &XBriquettesUserID
 
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.EndOperatorSession(w, r, params)
+		siw.Handler.EndBrowserSession(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4228,38 +4408,38 @@ func (siw *ServerInterfaceWrapper) EndOperatorSession(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
-// GetOperatorSession operation middleware
-func (siw *ServerInterfaceWrapper) GetOperatorSession(w http.ResponseWriter, r *http.Request) {
+// GetBrowserSession operation middleware
+func (siw *ServerInterfaceWrapper) GetBrowserSession(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params GetOperatorSessionParams
+	var params GetBrowserSessionParams
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "X-Briquettes-Operator" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Operator")]; found {
-		var XBriquettesOperator OperatorContinuity
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Operator", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Operator", valueList[0], &XBriquettesOperator, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Operator", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
 			return
 		}
 
-		params.XBriquettesOperator = &XBriquettesOperator
+		params.XBriquettesUserID = &XBriquettesUserID
 
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetOperatorSession(w, r, params)
+		siw.Handler.GetBrowserSession(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4269,240 +4449,38 @@ func (siw *ServerInterfaceWrapper) GetOperatorSession(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
-// ListConversations operation middleware
-func (siw *ServerInterfaceWrapper) ListConversations(w http.ResponseWriter, r *http.Request) {
+// ListRepositories operation middleware
+func (siw *ServerInterfaceWrapper) ListRepositories(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
 
 	// Parameter object where we will unmarshal all parameters from the context
-	var params ListConversationsParams
-
-	// ------------- Optional query parameter "page_token" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
-		}
-		return
-	}
+	var params ListRepositoriesParams
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "X-Briquettes-Operator" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Operator")]; found {
-		var XBriquettesOperator OperatorContinuity
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Operator", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Operator", valueList[0], &XBriquettesOperator, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Operator", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
 			return
 		}
 
-		params.XBriquettesOperator = &XBriquettesOperator
+		params.XBriquettesUserID = &XBriquettesUserID
 
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListConversations(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateConversation operation middleware
-func (siw *ServerInterfaceWrapper) CreateConversation(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params CreateConversationParams
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "X-Briquettes-Operator" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Operator")]; found {
-		var XBriquettesOperator OperatorContinuity
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Operator", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Operator", valueList[0], &XBriquettesOperator, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Operator", Err: err})
-			return
-		}
-
-		params.XBriquettesOperator = &XBriquettesOperator
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateConversation(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetConversation operation middleware
-func (siw *ServerInterfaceWrapper) GetConversation(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ConversationID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetConversationParams
-
-	// ------------- Optional query parameter "work_item_id" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "work_item_id", r.URL.Query(), &params.WorkItemID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "work_item_id"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "work_item_id", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "page_token" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
-		}
-		return
-	}
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "X-Briquettes-Operator" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Operator")]; found {
-		var XBriquettesOperator OperatorContinuity
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Operator", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Operator", valueList[0], &XBriquettesOperator, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Operator", Err: err})
-			return
-		}
-
-		params.XBriquettesOperator = &XBriquettesOperator
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetConversation(w, r, id, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetTaskView operation middleware
-func (siw *ServerInterfaceWrapper) GetTaskView(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ConversationID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "taskId" -------------
-	var taskID string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "taskId", r.PathValue("taskId"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params GetTaskViewParams
-
-	// ------------- Optional query parameter "work_item_id" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "work_item_id", r.URL.Query(), &params.WorkItemID, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "work_item_id"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "work_item_id", Err: err})
-		}
-		return
-	}
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "X-Briquettes-Operator" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Operator")]; found {
-		var XBriquettesOperator OperatorContinuity
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Operator", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Operator", valueList[0], &XBriquettesOperator, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Operator", Err: err})
-			return
-		}
-
-		params.XBriquettesOperator = &XBriquettesOperator
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetTaskView(w, r, id, taskID, params)
+		siw.Handler.ListRepositories(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4523,27 +4501,68 @@ func (siw *ServerInterfaceWrapper) FindWorkItems(w http.ResponseWriter, r *http.
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "X-Briquettes-Operator" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Operator")]; found {
-		var XBriquettesOperator OperatorContinuity
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Operator", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Operator", valueList[0], &XBriquettesOperator, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Operator", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
 			return
 		}
 
-		params.XBriquettesOperator = &XBriquettesOperator
+		params.XBriquettesUserID = &XBriquettesUserID
 
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.FindWorkItems(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateWorkItem operation middleware
+func (siw *ServerInterfaceWrapper) CreateWorkItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateWorkItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateWorkItem(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4573,22 +4592,22 @@ func (siw *ServerInterfaceWrapper) GetWorkItem(w http.ResponseWriter, r *http.Re
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "X-Briquettes-Operator" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Operator")]; found {
-		var XBriquettesOperator OperatorContinuity
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Operator", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Operator", valueList[0], &XBriquettesOperator, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Operator", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
 			return
 		}
 
-		params.XBriquettesOperator = &XBriquettesOperator
+		params.XBriquettesUserID = &XBriquettesUserID
 
 	}
 
@@ -4623,27 +4642,217 @@ func (siw *ServerInterfaceWrapper) CancelWorkItem(w http.ResponseWriter, r *http
 
 	headers := r.Header
 
-	// ------------- Optional header parameter "X-Briquettes-Operator" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-Operator")]; found {
-		var XBriquettesOperator OperatorContinuity
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
 		n := len(valueList)
 		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-Operator", Count: n})
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Operator", valueList[0], &XBriquettesOperator, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
 		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-Operator", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
 			return
 		}
 
-		params.XBriquettesOperator = &XBriquettesOperator
+		params.XBriquettesUserID = &XBriquettesUserID
 
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CancelWorkItem(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListWorkItemConversations operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkItemConversations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ConversationID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListWorkItemConversationsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkItemConversations(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkItemConversation operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkItemConversation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "contextId" -------------
+	var contextID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "contextId", r.PathValue("contextId"), &contextID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "contextId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWorkItemConversationParams
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkItemConversation(w, r, id, contextID, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkItemTaskView operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkItemTaskView(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "contextId" -------------
+	var contextID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "contextId", r.PathValue("contextId"), &contextID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "contextId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "taskId" -------------
+	var taskID string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "taskId", r.PathValue("taskId"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWorkItemTaskViewParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkItemTaskView(w, r, id, contextID, taskID, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4668,17 +4877,17 @@ func (siw *ServerInterfaceWrapper) ReceiveResponse(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// ------------- Path parameter "taskId" -------------
-	var taskID string
+	// ------------- Path parameter "delegationId" -------------
+	var delegationID string
 
-	err = runtime.BindStyledParameterWithOptions("simple", "taskId", r.PathValue("taskId"), &taskID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	err = runtime.BindStyledParameterWithOptions("simple", "delegationId", r.PathValue("delegationId"), &delegationID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "taskId", Err: err})
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "delegationId", Err: err})
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReceiveResponse(w, r, id, taskID)
+		siw.Handler.ReceiveResponse(w, r, id, delegationID)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4810,18 +5019,19 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/github/login", wrapper.BeginGitHubLogin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/github/callback", wrapper.FinishGitHubLogin)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/auth/session", wrapper.EndOperatorSession)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/session", wrapper.GetOperatorSession)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations", wrapper.ListConversations)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/conversations", wrapper.CreateConversation)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}", wrapper.GetConversation)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}/tasks/{taskId}/view", wrapper.GetTaskView)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/auth/session", wrapper.EndBrowserSession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/session", wrapper.GetBrowserSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/a2a", wrapper.CallAgent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/.well-known/agent-card.json", wrapper.GetAgentCard)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}/conversations", wrapper.ListWorkItemConversations)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}/conversations/{contextId}", wrapper.GetWorkItemConversation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view", wrapper.GetWorkItemTaskView)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/cancel", wrapper.CancelWorkItem)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/repositories", wrapper.ListRepositories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items", wrapper.FindWorkItems)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items", wrapper.CreateWorkItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}", wrapper.GetWorkItem)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/tasks/{taskId}/responses", wrapper.ReceiveResponse)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/delegations/{delegationId}/responses", wrapper.ReceiveResponse)
 
 	return m
 }
@@ -4832,13 +5042,13 @@ type ForbiddenJSONResponse Error
 
 type NotFoundJSONResponse Error
 
-type OperatorChangedResponseHeaders struct {
+type SessionChangedResponseHeaders struct {
 	XBriquettesSessionChanged string
 }
-type OperatorChangedJSONResponse struct {
+type SessionChangedJSONResponse struct {
 	Body Error
 
-	Headers OperatorChangedResponseHeaders
+	Headers SessionChangedResponseHeaders
 }
 
 type UnauthorizedJSONResponse Error
@@ -4960,7 +5170,7 @@ func (response CallAgent403JSONResponse) VisitCallAgentResponse(w http.ResponseW
 	return err
 }
 
-type CallAgent409JSONResponse struct{ OperatorChangedJSONResponse }
+type CallAgent409JSONResponse struct{ SessionChangedJSONResponse }
 
 func (response CallAgent409JSONResponse) VisitCallAgentResponse(w http.ResponseWriter) error {
 
@@ -5029,31 +5239,31 @@ func (response BeginGitHubLogin303Response) VisitBeginGitHubLoginResponse(w http
 	return nil
 }
 
-type EndOperatorSessionRequestObject struct {
-	Params EndOperatorSessionParams
+type EndBrowserSessionRequestObject struct {
+	Params EndBrowserSessionParams
 }
 
-type EndOperatorSessionResponseObject interface {
-	VisitEndOperatorSessionResponse(w http.ResponseWriter) error
+type EndBrowserSessionResponseObject interface {
+	VisitEndBrowserSessionResponse(w http.ResponseWriter) error
 }
 
-type EndOperatorSession204ResponseHeaders struct {
+type EndBrowserSession204ResponseHeaders struct {
 	SetCookie string
 }
 
-type EndOperatorSession204Response struct {
-	Headers EndOperatorSession204ResponseHeaders
+type EndBrowserSession204Response struct {
+	Headers EndBrowserSession204ResponseHeaders
 }
 
-func (response EndOperatorSession204Response) VisitEndOperatorSessionResponse(w http.ResponseWriter) error {
+func (response EndBrowserSession204Response) VisitEndBrowserSessionResponse(w http.ResponseWriter) error {
 	w.Header().Set("Set-Cookie", fmt.Sprint(response.Headers.SetCookie))
 	w.WriteHeader(204)
 	return nil
 }
 
-type EndOperatorSession401JSONResponse struct{ UnauthorizedJSONResponse }
+type EndBrowserSession401JSONResponse struct{ UnauthorizedJSONResponse }
 
-func (response EndOperatorSession401JSONResponse) VisitEndOperatorSessionResponse(w http.ResponseWriter) error {
+func (response EndBrowserSession401JSONResponse) VisitEndBrowserSessionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -5065,9 +5275,9 @@ func (response EndOperatorSession401JSONResponse) VisitEndOperatorSessionRespons
 	return err
 }
 
-type EndOperatorSession403JSONResponse struct{ ForbiddenJSONResponse }
+type EndBrowserSession403JSONResponse struct{ ForbiddenJSONResponse }
 
-func (response EndOperatorSession403JSONResponse) VisitEndOperatorSessionResponse(w http.ResponseWriter) error {
+func (response EndBrowserSession403JSONResponse) VisitEndBrowserSessionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -5079,9 +5289,9 @@ func (response EndOperatorSession403JSONResponse) VisitEndOperatorSessionRespons
 	return err
 }
 
-type EndOperatorSession409JSONResponse struct{ OperatorChangedJSONResponse }
+type EndBrowserSession409JSONResponse struct{ SessionChangedJSONResponse }
 
-func (response EndOperatorSession409JSONResponse) VisitEndOperatorSessionResponse(w http.ResponseWriter) error {
+func (response EndBrowserSession409JSONResponse) VisitEndBrowserSessionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -5094,20 +5304,20 @@ func (response EndOperatorSession409JSONResponse) VisitEndOperatorSessionRespons
 	return err
 }
 
-type GetOperatorSessionRequestObject struct {
-	Params GetOperatorSessionParams
+type GetBrowserSessionRequestObject struct {
+	Params GetBrowserSessionParams
 }
 
-type GetOperatorSessionResponseObject interface {
-	VisitGetOperatorSessionResponse(w http.ResponseWriter) error
+type GetBrowserSessionResponseObject interface {
+	VisitGetBrowserSessionResponse(w http.ResponseWriter) error
 }
 
-type GetOperatorSession200JSONResponse struct {
+type GetBrowserSession200JSONResponse struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Login     string    `json:"login"`
 }
 
-func (response GetOperatorSession200JSONResponse) VisitGetOperatorSessionResponse(w http.ResponseWriter) error {
+func (response GetBrowserSession200JSONResponse) VisitGetBrowserSessionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -5119,9 +5329,9 @@ func (response GetOperatorSession200JSONResponse) VisitGetOperatorSessionRespons
 	return err
 }
 
-type GetOperatorSession401JSONResponse struct{ UnauthorizedJSONResponse }
+type GetBrowserSession401JSONResponse struct{ UnauthorizedJSONResponse }
 
-func (response GetOperatorSession401JSONResponse) VisitGetOperatorSessionResponse(w http.ResponseWriter) error {
+func (response GetBrowserSession401JSONResponse) VisitGetBrowserSessionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -5133,9 +5343,9 @@ func (response GetOperatorSession401JSONResponse) VisitGetOperatorSessionRespons
 	return err
 }
 
-type GetOperatorSession409JSONResponse struct{ OperatorChangedJSONResponse }
+type GetBrowserSession409JSONResponse struct{ SessionChangedJSONResponse }
 
-func (response GetOperatorSession409JSONResponse) VisitGetOperatorSessionResponse(w http.ResponseWriter) error {
+func (response GetBrowserSession409JSONResponse) VisitGetBrowserSessionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -5148,17 +5358,19 @@ func (response GetOperatorSession409JSONResponse) VisitGetOperatorSessionRespons
 	return err
 }
 
-type ListConversationsRequestObject struct {
-	Params ListConversationsParams
+type ListRepositoriesRequestObject struct {
+	Params ListRepositoriesParams
 }
 
-type ListConversationsResponseObject interface {
-	VisitListConversationsResponse(w http.ResponseWriter) error
+type ListRepositoriesResponseObject interface {
+	VisitListRepositoriesResponse(w http.ResponseWriter) error
 }
 
-type ListConversations200JSONResponse ConversationCollection
+type ListRepositories200JSONResponse struct {
+	Repositories []RepositoryOption `json:"repositories"`
+}
 
-func (response ListConversations200JSONResponse) VisitListConversationsResponse(w http.ResponseWriter) error {
+func (response ListRepositories200JSONResponse) VisitListRepositoriesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -5170,23 +5382,9 @@ func (response ListConversations200JSONResponse) VisitListConversationsResponse(
 	return err
 }
 
-type ListConversations400JSONResponse struct{ BadRequestJSONResponse }
+type ListRepositories401JSONResponse struct{ UnauthorizedJSONResponse }
 
-func (response ListConversations400JSONResponse) VisitListConversationsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListConversations401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response ListConversations401JSONResponse) VisitListConversationsResponse(w http.ResponseWriter) error {
+func (response ListRepositories401JSONResponse) VisitListRepositoriesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -5198,9 +5396,9 @@ func (response ListConversations401JSONResponse) VisitListConversationsResponse(
 	return err
 }
 
-type ListConversations409JSONResponse struct{ OperatorChangedJSONResponse }
+type ListRepositories409JSONResponse struct{ SessionChangedJSONResponse }
 
-func (response ListConversations409JSONResponse) VisitListConversationsResponse(w http.ResponseWriter) error {
+func (response ListRepositories409JSONResponse) VisitListRepositoriesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -5213,292 +5411,9 @@ func (response ListConversations409JSONResponse) VisitListConversationsResponse(
 	return err
 }
 
-type ListConversations503JSONResponse struct{ UnavailableJSONResponse }
+type ListRepositories503JSONResponse struct{ UnavailableJSONResponse }
 
-func (response ListConversations503JSONResponse) VisitListConversationsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(503)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateConversationRequestObject struct {
-	Params CreateConversationParams
-	Body   *CreateConversationJSONRequestBody
-}
-
-type CreateConversationResponseObject interface {
-	VisitCreateConversationResponse(w http.ResponseWriter) error
-}
-
-type CreateConversation201JSONResponse Conversation
-
-func (response CreateConversation201JSONResponse) VisitCreateConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateConversation400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response CreateConversation400JSONResponse) VisitCreateConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateConversation401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response CreateConversation401JSONResponse) VisitCreateConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateConversation403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response CreateConversation403JSONResponse) VisitCreateConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateConversation409JSONResponse struct{ OperatorChangedJSONResponse }
-
-func (response CreateConversation409JSONResponse) VisitCreateConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateConversation503JSONResponse struct{ UnavailableJSONResponse }
-
-func (response CreateConversation503JSONResponse) VisitCreateConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(503)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConversationRequestObject struct {
-	ID     ConversationID `json:"id"`
-	Params GetConversationParams
-}
-
-type GetConversationResponseObject interface {
-	VisitGetConversationResponse(w http.ResponseWriter) error
-}
-
-type GetConversation200JSONResponse ConversationDetail
-
-func (response GetConversation200JSONResponse) VisitGetConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConversation400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response GetConversation400JSONResponse) VisitGetConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConversation401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response GetConversation401JSONResponse) VisitGetConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConversation404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response GetConversation404JSONResponse) VisitGetConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConversation409JSONResponse struct{ OperatorChangedJSONResponse }
-
-func (response GetConversation409JSONResponse) VisitGetConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetConversation503JSONResponse struct{ UnavailableJSONResponse }
-
-func (response GetConversation503JSONResponse) VisitGetConversationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(503)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetTaskViewRequestObject struct {
-	ID     ConversationID `json:"id"`
-	TaskID string         `json:"taskId"`
-	Params GetTaskViewParams
-}
-
-type GetTaskViewResponseObject interface {
-	VisitGetTaskViewResponse(w http.ResponseWriter) error
-}
-
-type GetTaskView200JSONResponse TaskView
-
-func (response GetTaskView200JSONResponse) VisitGetTaskViewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetTaskView400JSONResponse struct{ BadRequestJSONResponse }
-
-func (response GetTaskView400JSONResponse) VisitGetTaskViewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetTaskView401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response GetTaskView401JSONResponse) VisitGetTaskViewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetTaskView404JSONResponse struct{ NotFoundJSONResponse }
-
-func (response GetTaskView404JSONResponse) VisitGetTaskViewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetTaskView409JSONResponse struct{ OperatorChangedJSONResponse }
-
-func (response GetTaskView409JSONResponse) VisitGetTaskViewResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetTaskView503JSONResponse struct{ UnavailableJSONResponse }
-
-func (response GetTaskView503JSONResponse) VisitGetTaskViewResponse(w http.ResponseWriter) error {
+func (response ListRepositories503JSONResponse) VisitListRepositoriesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -5546,7 +5461,7 @@ func (response FindWorkItems401JSONResponse) VisitFindWorkItemsResponse(w http.R
 	return err
 }
 
-type FindWorkItems409JSONResponse struct{ OperatorChangedJSONResponse }
+type FindWorkItems409JSONResponse struct{ SessionChangedJSONResponse }
 
 func (response FindWorkItems409JSONResponse) VisitFindWorkItemsResponse(w http.ResponseWriter) error {
 
@@ -5564,6 +5479,107 @@ func (response FindWorkItems409JSONResponse) VisitFindWorkItemsResponse(w http.R
 type FindWorkItems503JSONResponse struct{ UnavailableJSONResponse }
 
 func (response FindWorkItems503JSONResponse) VisitFindWorkItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkItemRequestObject struct {
+	Params CreateWorkItemParams
+	Body   *CreateWorkItemJSONRequestBody
+}
+
+type CreateWorkItemResponseObject interface {
+	VisitCreateWorkItemResponse(w http.ResponseWriter) error
+}
+
+type CreateWorkItem201ResponseHeaders struct {
+	Location string
+}
+
+type CreateWorkItem201JSONResponse struct {
+	Body    WorkItem
+	Headers CreateWorkItem201ResponseHeaders
+}
+
+func (response CreateWorkItem201JSONResponse) VisitCreateWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkItem400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateWorkItem400JSONResponse) VisitCreateWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkItem401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateWorkItem401JSONResponse) VisitCreateWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkItem403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateWorkItem403JSONResponse) VisitCreateWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkItem409JSONResponse Error
+
+func (response CreateWorkItem409JSONResponse) VisitCreateWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateWorkItem503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response CreateWorkItem503JSONResponse) VisitCreateWorkItemResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -5640,7 +5656,7 @@ func (response GetWorkItem404JSONResponse) VisitGetWorkItemResponse(w http.Respo
 	return err
 }
 
-type GetWorkItem409JSONResponse struct{ OperatorChangedJSONResponse }
+type GetWorkItem409JSONResponse struct{ SessionChangedJSONResponse }
 
 func (response GetWorkItem409JSONResponse) VisitGetWorkItemResponse(w http.ResponseWriter) error {
 
@@ -5750,7 +5766,7 @@ func (response CancelWorkItem404JSONResponse) VisitCancelWorkItemResponse(w http
 	return err
 }
 
-type CancelWorkItem409JSONResponse struct{ OperatorChangedJSONResponse }
+type CancelWorkItem409JSONResponse struct{ SessionChangedJSONResponse }
 
 func (response CancelWorkItem409JSONResponse) VisitCancelWorkItemResponse(w http.ResponseWriter) error {
 
@@ -5779,10 +5795,295 @@ func (response CancelWorkItem503JSONResponse) VisitCancelWorkItemResponse(w http
 	return err
 }
 
+type ListWorkItemConversationsRequestObject struct {
+	ID     ConversationID `json:"id"`
+	Params ListWorkItemConversationsParams
+}
+
+type ListWorkItemConversationsResponseObject interface {
+	VisitListWorkItemConversationsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkItemConversations200JSONResponse ConversationCollection
+
+func (response ListWorkItemConversations200JSONResponse) VisitListWorkItemConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkItemConversations400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListWorkItemConversations400JSONResponse) VisitListWorkItemConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkItemConversations401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListWorkItemConversations401JSONResponse) VisitListWorkItemConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkItemConversations404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListWorkItemConversations404JSONResponse) VisitListWorkItemConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkItemConversations409JSONResponse struct{ SessionChangedJSONResponse }
+
+func (response ListWorkItemConversations409JSONResponse) VisitListWorkItemConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkItemConversations503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response ListWorkItemConversations503JSONResponse) VisitListWorkItemConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemConversationRequestObject struct {
+	ID        string `json:"id"`
+	ContextID string `json:"contextId"`
+	Params    GetWorkItemConversationParams
+}
+
+type GetWorkItemConversationResponseObject interface {
+	VisitGetWorkItemConversationResponse(w http.ResponseWriter) error
+}
+
+type GetWorkItemConversation200JSONResponse ConversationDetail
+
+func (response GetWorkItemConversation200JSONResponse) VisitGetWorkItemConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemConversation400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetWorkItemConversation400JSONResponse) VisitGetWorkItemConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemConversation401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetWorkItemConversation401JSONResponse) VisitGetWorkItemConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemConversation404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetWorkItemConversation404JSONResponse) VisitGetWorkItemConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemConversation409JSONResponse struct{ SessionChangedJSONResponse }
+
+func (response GetWorkItemConversation409JSONResponse) VisitGetWorkItemConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemConversation503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response GetWorkItemConversation503JSONResponse) VisitGetWorkItemConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemTaskViewRequestObject struct {
+	ID        string `json:"id"`
+	ContextID string `json:"contextId"`
+	TaskID    string `json:"taskId"`
+	Params    GetWorkItemTaskViewParams
+}
+
+type GetWorkItemTaskViewResponseObject interface {
+	VisitGetWorkItemTaskViewResponse(w http.ResponseWriter) error
+}
+
+type GetWorkItemTaskView200JSONResponse TaskView
+
+func (response GetWorkItemTaskView200JSONResponse) VisitGetWorkItemTaskViewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemTaskView400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetWorkItemTaskView400JSONResponse) VisitGetWorkItemTaskViewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemTaskView401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetWorkItemTaskView401JSONResponse) VisitGetWorkItemTaskViewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemTaskView404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetWorkItemTaskView404JSONResponse) VisitGetWorkItemTaskViewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemTaskView409JSONResponse struct{ SessionChangedJSONResponse }
+
+func (response GetWorkItemTaskView409JSONResponse) VisitGetWorkItemTaskViewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkItemTaskView503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response GetWorkItemTaskView503JSONResponse) VisitGetWorkItemTaskViewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ReceiveResponseRequestObject struct {
-	ID     string `json:"id"`
-	TaskID string `json:"taskId"`
-	Body   *ReceiveResponseJSONRequestBody
+	ID           string `json:"id"`
+	DelegationID string `json:"delegationId"`
+	Body         *ReceiveResponseJSONRequestBody
 }
 
 type ReceiveResponseResponseObject interface {
@@ -5883,25 +6184,19 @@ type StrictServerInterface interface {
 	BeginGitHubLogin(ctx context.Context, request BeginGitHubLoginRequestObject) (BeginGitHubLoginResponseObject, error)
 
 	// (DELETE /api/auth/session)
-	EndOperatorSession(ctx context.Context, request EndOperatorSessionRequestObject) (EndOperatorSessionResponseObject, error)
+	EndBrowserSession(ctx context.Context, request EndBrowserSessionRequestObject) (EndBrowserSessionResponseObject, error)
 
 	// (GET /api/auth/session)
-	GetOperatorSession(ctx context.Context, request GetOperatorSessionRequestObject) (GetOperatorSessionResponseObject, error)
+	GetBrowserSession(ctx context.Context, request GetBrowserSessionRequestObject) (GetBrowserSessionResponseObject, error)
 
-	// (GET /api/conversations)
-	ListConversations(ctx context.Context, request ListConversationsRequestObject) (ListConversationsResponseObject, error)
-
-	// (POST /api/conversations)
-	CreateConversation(ctx context.Context, request CreateConversationRequestObject) (CreateConversationResponseObject, error)
-
-	// (GET /api/conversations/{id})
-	GetConversation(ctx context.Context, request GetConversationRequestObject) (GetConversationResponseObject, error)
-
-	// (GET /api/conversations/{id}/tasks/{taskId}/view)
-	GetTaskView(ctx context.Context, request GetTaskViewRequestObject) (GetTaskViewResponseObject, error)
+	// (GET /api/repositories)
+	ListRepositories(ctx context.Context, request ListRepositoriesRequestObject) (ListRepositoriesResponseObject, error)
 
 	// (GET /api/work-items)
 	FindWorkItems(ctx context.Context, request FindWorkItemsRequestObject) (FindWorkItemsResponseObject, error)
+
+	// (POST /api/work-items)
+	CreateWorkItem(ctx context.Context, request CreateWorkItemRequestObject) (CreateWorkItemResponseObject, error)
 
 	// (GET /api/work-items/{id})
 	GetWorkItem(ctx context.Context, request GetWorkItemRequestObject) (GetWorkItemResponseObject, error)
@@ -5909,7 +6204,16 @@ type StrictServerInterface interface {
 	// (POST /api/work-items/{id}/cancel)
 	CancelWorkItem(ctx context.Context, request CancelWorkItemRequestObject) (CancelWorkItemResponseObject, error)
 
-	// (POST /api/work-items/{id}/tasks/{taskId}/responses)
+	// (GET /api/work-items/{id}/conversations)
+	ListWorkItemConversations(ctx context.Context, request ListWorkItemConversationsRequestObject) (ListWorkItemConversationsResponseObject, error)
+
+	// (GET /api/work-items/{id}/conversations/{contextId})
+	GetWorkItemConversation(ctx context.Context, request GetWorkItemConversationRequestObject) (GetWorkItemConversationResponseObject, error)
+
+	// (GET /api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view)
+	GetWorkItemTaskView(ctx context.Context, request GetWorkItemTaskViewRequestObject) (GetWorkItemTaskViewResponseObject, error)
+
+	// (POST /api/work-items/{id}/delegations/{delegationId}/responses)
 	ReceiveResponse(ctx context.Context, request ReceiveResponseRequestObject) (ReceiveResponseResponseObject, error)
 }
 
@@ -6061,25 +6365,25 @@ func (sh *strictHandler) BeginGitHubLogin(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// EndOperatorSession operation middleware
-func (sh *strictHandler) EndOperatorSession(w http.ResponseWriter, r *http.Request, params EndOperatorSessionParams) {
-	var request EndOperatorSessionRequestObject
+// EndBrowserSession operation middleware
+func (sh *strictHandler) EndBrowserSession(w http.ResponseWriter, r *http.Request, params EndBrowserSessionParams) {
+	var request EndBrowserSessionRequestObject
 
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.EndOperatorSession(ctx, request.(EndOperatorSessionRequestObject))
+		return sh.ssi.EndBrowserSession(ctx, request.(EndBrowserSessionRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "EndOperatorSession")
+		handler = middleware(handler, "EndBrowserSession")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(EndOperatorSessionResponseObject); ok {
-		if err := validResponse.VisitEndOperatorSessionResponse(w); err != nil {
+	} else if validResponse, ok := response.(EndBrowserSessionResponseObject); ok {
+		if err := validResponse.VisitEndBrowserSessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6087,25 +6391,25 @@ func (sh *strictHandler) EndOperatorSession(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// GetOperatorSession operation middleware
-func (sh *strictHandler) GetOperatorSession(w http.ResponseWriter, r *http.Request, params GetOperatorSessionParams) {
-	var request GetOperatorSessionRequestObject
+// GetBrowserSession operation middleware
+func (sh *strictHandler) GetBrowserSession(w http.ResponseWriter, r *http.Request, params GetBrowserSessionParams) {
+	var request GetBrowserSessionRequestObject
 
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetOperatorSession(ctx, request.(GetOperatorSessionRequestObject))
+		return sh.ssi.GetBrowserSession(ctx, request.(GetBrowserSessionRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetOperatorSession")
+		handler = middleware(handler, "GetBrowserSession")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetOperatorSessionResponseObject); ok {
-		if err := validResponse.VisitGetOperatorSessionResponse(w); err != nil {
+	} else if validResponse, ok := response.(GetBrowserSessionResponseObject); ok {
+		if err := validResponse.VisitGetBrowserSessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6113,113 +6417,25 @@ func (sh *strictHandler) GetOperatorSession(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// ListConversations operation middleware
-func (sh *strictHandler) ListConversations(w http.ResponseWriter, r *http.Request, params ListConversationsParams) {
-	var request ListConversationsRequestObject
+// ListRepositories operation middleware
+func (sh *strictHandler) ListRepositories(w http.ResponseWriter, r *http.Request, params ListRepositoriesParams) {
+	var request ListRepositoriesRequestObject
 
 	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.ListConversations(ctx, request.(ListConversationsRequestObject))
+		return sh.ssi.ListRepositories(ctx, request.(ListRepositoriesRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListConversations")
+		handler = middleware(handler, "ListRepositories")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListConversationsResponseObject); ok {
-		if err := validResponse.VisitListConversationsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateConversation operation middleware
-func (sh *strictHandler) CreateConversation(w http.ResponseWriter, r *http.Request, params CreateConversationParams) {
-	var request CreateConversationRequestObject
-
-	request.Params = params
-
-	var body CreateConversationJSONRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CreateConversation(ctx, request.(CreateConversationRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateConversation")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateConversationResponseObject); ok {
-		if err := validResponse.VisitCreateConversationResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetConversation operation middleware
-func (sh *strictHandler) GetConversation(w http.ResponseWriter, r *http.Request, id ConversationID, params GetConversationParams) {
-	var request GetConversationRequestObject
-
-	request.ID = id
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetConversation(ctx, request.(GetConversationRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetConversation")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetConversationResponseObject); ok {
-		if err := validResponse.VisitGetConversationResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetTaskView operation middleware
-func (sh *strictHandler) GetTaskView(w http.ResponseWriter, r *http.Request, id ConversationID, taskID string, params GetTaskViewParams) {
-	var request GetTaskViewRequestObject
-
-	request.ID = id
-	request.TaskID = taskID
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.GetTaskView(ctx, request.(GetTaskViewRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetTaskView")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetTaskViewResponseObject); ok {
-		if err := validResponse.VisitGetTaskViewResponse(w); err != nil {
+	} else if validResponse, ok := response.(ListRepositoriesResponseObject); ok {
+		if err := validResponse.VisitListRepositoriesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6246,6 +6462,39 @@ func (sh *strictHandler) FindWorkItems(w http.ResponseWriter, r *http.Request, p
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(FindWorkItemsResponseObject); ok {
 		if err := validResponse.VisitFindWorkItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateWorkItem operation middleware
+func (sh *strictHandler) CreateWorkItem(w http.ResponseWriter, r *http.Request, params CreateWorkItemParams) {
+	var request CreateWorkItemRequestObject
+
+	request.Params = params
+
+	var body CreateWorkItemJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateWorkItem(ctx, request.(CreateWorkItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateWorkItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateWorkItemResponseObject); ok {
+		if err := validResponse.VisitCreateWorkItemResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6307,12 +6556,96 @@ func (sh *strictHandler) CancelWorkItem(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// ListWorkItemConversations operation middleware
+func (sh *strictHandler) ListWorkItemConversations(w http.ResponseWriter, r *http.Request, id ConversationID, params ListWorkItemConversationsParams) {
+	var request ListWorkItemConversationsRequestObject
+
+	request.ID = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListWorkItemConversations(ctx, request.(ListWorkItemConversationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkItemConversations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkItemConversationsResponseObject); ok {
+		if err := validResponse.VisitListWorkItemConversationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkItemConversation operation middleware
+func (sh *strictHandler) GetWorkItemConversation(w http.ResponseWriter, r *http.Request, id string, contextID string, params GetWorkItemConversationParams) {
+	var request GetWorkItemConversationRequestObject
+
+	request.ID = id
+	request.ContextID = contextID
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetWorkItemConversation(ctx, request.(GetWorkItemConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkItemConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkItemConversationResponseObject); ok {
+		if err := validResponse.VisitGetWorkItemConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkItemTaskView operation middleware
+func (sh *strictHandler) GetWorkItemTaskView(w http.ResponseWriter, r *http.Request, id string, contextID string, taskID string, params GetWorkItemTaskViewParams) {
+	var request GetWorkItemTaskViewRequestObject
+
+	request.ID = id
+	request.ContextID = contextID
+	request.TaskID = taskID
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetWorkItemTaskView(ctx, request.(GetWorkItemTaskViewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkItemTaskView")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkItemTaskViewResponseObject); ok {
+		if err := validResponse.VisitGetWorkItemTaskViewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ReceiveResponse operation middleware
-func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, taskID string) {
+func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request, id string, delegationID string) {
 	var request ReceiveResponseRequestObject
 
 	request.ID = id
-	request.TaskID = taskID
+	request.DelegationID = delegationID
 
 	var body ReceiveResponseJSONRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -6346,71 +6679,72 @@ func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"7Fx7b9u4lv8qhPYCCyxkO0m7FzPpX27idDzT142dmcUWWYOWjm1OZFIlqTi+hb/7gg9JlEVJdup2O4v7",
-	"nyxR5OHvPHnOkb8EEVunjAKVIrj8EqSY4zVI4PrXFaOPwAWWhNHxtbpDaHAZpFiugjCgeA3BZUDiIAw4",
-	"fM4Ihzi4lDyDMBDRCtZYvbHGT2+BLuUquDy/+CkM1oQWv0M1lQSuJv2fT7j3z2Hvv896P9+Xl7Pe/X/8",
-	"LQgDuU3VWkJyQpfBbhcGH1LgWDJ+xagkNCNyq1aLQUScpIrg4LIYg8bXaMHZGskVoA3jDyLFESCxgiTp",
-	"o1tLO1owjoTEEnrRCtMloUuk9gVCCoRpjKIVRA8Qo80KKDwCRykHAVT2g9AAswIcAy+h+a/ea04+ZyAl",
-	"iF5OTOCi4+5f7fzLeXj+886/4494CVP2ALRgxOcM+LZcLsVLmEk9wl2jislQojUTEr08+/nv6G560/sJ",
-	"zbcShNqEwyv12EfEH4w/jCWsfyFU+gBXFzhBbEMVfArrHpGw1hxgHMWEQyQRFoJFRMsVesQJifVlgePe",
-	"vtQsMzXLjMSVnX0b2dqFAQeRMipAa8FrHN8aMVC/IkYlmL3jNE1IpEkf/CmY5ktJ3N84LILL4N8GpYYN",
-	"zFMxGHHOuFmqCuCYajiQM3Uug/1gFwY3jM9JHAP99qRMV5AvjYhALJOCxKBVKMJJAvzfBUqBr4kQhFGh",
-	"yXvP5A3LaPztqVNyiLRkMV6QSZlEC7W+JqawEEqZIf4+iM052wiNTUxEmuAtxIjlZogylDC6BI7WWEYr",
-	"EBpNHEnyCEiAEFYJjB3RwlcxIRMzpOfsqNnwAs3WweWnQN0P7j1ivguDO4ozuWKc/PN74DM0uo4iDjFQ",
-	"SXCiBCvfgebZHcWPmCR4nsC3p+eKMR4TarQsK1fua0tnX1ezD5dApWMDUq5YKomxD0RD99Rbsp7FWNHX",
-	"v8WbdyAEXoLamLrF08hlzEX/zMOXMFiDXDE9Z+2Rds96URzHxNjajw4xRgbsa2z+J0QyCNtJ27nO+1NB",
-	"Z2j8uqXlfn/SXZiDYgxlHRXQqNduRywGZ2uESlgCV/PFWCpWagAMbXUE9ojVk5XjfVRq5hyHPweRJYrP",
-	"rdh4IeGSLHDkkRFsn4z9fK3Ipec5PEmg2syqx8rsCe84ewNzjrdWlLDF9QiJ2eWe1y+BskpEm+p9xFzW",
-	"6dqD1cEmn98LrpSczLMcI/92FjgREO6DH0nGZ8QPvXnYuF8iRAbc+8ga7KaJRWZI75Rih4KwpNUHwRVb",
-	"pwnkCOwplvbJXQxxQdQ0rteYb7tpzAeG+Tp+8srjgodADlhCPMMakgXja3Wl1B56kujN19H3Q9vILc4S",
-	"/4MsjY9evBJ2diKkzaVloiajC6ErliQQ+bEqlOsgLavg7rECFJ7kzDkceJGDBQexah+2v2VNXNc+r0Fi",
-	"kmg9TJIPi+Dy01G7+VJXZvIIM0Ijowwuv+eMJYCpVWs1TGLxcDiQUywefiew+aYghsGpiNpjh5m2zo77",
-	"XRiMDvLGbgxyOhc8elIr2ti1TkOHGT0OLLOWgqwTLmfdsBG7MHBmPI3NVUvZzVbDUSfQZxsKMVIj0fj6",
-	"lT5KqAODCpfjjKsYVScksNjSaMUZZZk+v7ezKl+41YbfMA5r7GFTqxNt5aHX3Wk6nNd8tLwrhXBfbKmE",
-	"p6Zg6vnBkl5uHPvyGvhzBkgAjYH3sBBkqRhk30BEH2fkdi+H4slJ+IL950VopwjEtMUCDjQCJeDj+EjE",
-	"cnebR9S3H96OZneT0W0Qmuvhm9H7af7j7v3k4+hqfDMeXXvjbqlJ6Bagkk+WgraoUW+8JkDlWWNBEmgM",
-	"J9YQEzzdpk1Pn8k6jjd+eOFJeh9kPPHDUpv6HxkIRceQig3wZsr8cbJ+qSEA6ZJjQsdm6LlHs/CTffji",
-	"omPoZ7sBr4U8KnfZSvCeSLmrhgUO9y0Ad2QDavjkK1RBrb4arRiJ4FirlSWSpElDGNQgUvueQY0Ki/Wd",
-	"SX0QtHpVDWC5Wd/7t5AyQSTj2zoEcyxgNueYRqvjIv9GFXGJs+G5GhtWlvKROcE0nrOnlsxGV7pcuaKU",
-	"cBBHHTuExDITrllNOaRYPw7tNSiUY1BnQbrML/VNQ9x9l8DbRXz79oc6+SH9cJdTJEM8QtvuwFdE5NJx",
-	"0EpOmm1/IRKf1nSXzOkK2SdmpFc/yu2HXZwYPdr8p58dd/pc63mepkDjhqORk6U6lIHtDEuwkFerjD74",
-	"F3w22odGBHZcFdhimz5onfPNgZJl+NSEdzs+31HcvhK0FmmU1i50UeIPTBwaa+A9jxmVyHM6nPw2m0yH",
-	"09Fscvf63Xg6HV0HoXv7jw+3v43fv6neHL//eDed3Y7+cTe+3X9heDf9peHR1Yd3H9+OakvcDMdva0OH",
-	"769Gtbu3o19HV7X3OwNksgYh8To91Jl4jD40WhqdY/ALNpWzwunVqMpHSJ7RCEtosDpWyppOkM/JDgKV",
-	"fD9h1iqdHFMTTo6o5Nsj/AWhaSZnGRVZmjLeuMc87ukiZD+I9Hp9kc3XRBqvrlKRxtMbSgquhoEq4Lm/",
-	"87SYvsY0gkRfLjAxFxwU0/VlRkUKEVkQiLsjBtdx2dO7Ibnkg1ey9jD/lmnhB0Lj1rTw3mlClz7FiqSI",
-	"LXQlVm1k20eZAG7P9AsCwpa7kYY+RHgJVLqPpS6Ui5TRWPU86OchEluhqtPOOCe/swQKXG0bUSZJBCLU",
-	"+ZyMPlC2oaavhD+CUFVJmz2CGFlN6/sgaTw7SsaSoryxV69mLClyF7o9Qw1Glp0hkpys16p+vUAi45xl",
-	"ZoObFZGgO2j66IMRUd0S45ZQXyFFEOKwxoQaiIiWNqmeohRvE4bj7pwVcQ75mr12pz5Ry1tTTpSnM8qT",
-	"6Dz0zHYYgOdQem0TckWV330REc2yVyhSNiJL0RpvkZAkSdAckAApE0KXDg4Vi+lWe9pT5sXIg4qJCpqW",
-	"KvIhKdY8nevz9Ysyh9g2UZ5qbFZoXjkpts3lnCmVMS2Pbm0v5Sc8r/llKdAmc+pzzs2lNOW4ZQIHlpCs",
-	"rJYo5q9XGVsBx7XFlrltCnK6ylM+Y3daoKFUpICDKONEbidqTkPEb9qGXuEkmeNIB51zwBz4Te4dfv1j",
-	"mjeCaaXRT0slWkmZuh1ATu1B95dFjD0QKBvMZrNfmJC9eWmgbWa6nBKn5DfYmi4SQhfM404UzSRCE7aQ",
-	"G8wB3eDIcsfy38nwB2GgilzmzfP+Wf9M0atkDqckuAxe9M/6L3RiU640JIP+BpKkp/3DQMPTizCP+3kr",
-	"zBK0+TdGSLVrxsFl8Abk0CDJjet3utouzs6O6rA54txS77QpN27dZ4RTPCcJUbNo16c8hJCYxpjH6NfJ",
-	"h/e9249XCGicMqJcnispweWne/V7gFMywBeavJQJTz/i8GKIzvtn5YRzon1YH02AxvZAEeofE8kBrwld",
-	"FnffgC77hOgtEfpKhGiSzdX8c5gydUeTfqXNgv6ZCWcXKWeSRdqhPkLCUhB9NHqCKDOOQSBCY1DHdAWI",
-	"jUDYXDl+4zoiRqlRU+UfqpxVuqFZG4SVnt2G2mo5ZODpm92FVi/2+1eHF8Pe71ZM3daymhlreX9UVmM6",
-	"pmhoJeUsU1kutCJU6iCFg8RElV+MrUMccCxeoTWs52DCOSKsj30ErsPbwzp0r0x02xtft5J6b0wbCPma",
-	"xduTtalVmsx2VQOq1Gz3lQp8wNpmdnOAhyc5AJV86gmtGdXJPD2zVfZNarps2qoG+iAZqq5NjITaLY1A",
-	"SX8xTi9qRwvEVJ/1ZDLS3YEvz86bdlJAM6j0NOqXXnS/VPbV6jd+7n5jv7tUvXf+om6CRjRiMcRFjyo8",
-	"RQCxCYnnKqSG2Jws0DyLl6BNXWncMrkaLIlcZfNB5LhDr7W/IZSI1Rsif8nmb9mS0Lpt8HVX2wq+t6v6",
-	"4uzlT2Gjuu9NZNILbf3ZXk1yRPrFmQfAW5AZp0iyve59xpEqw/YIRarfYq9v9i2Lij6k5h7Zek9so5tx",
-	"OJFocJvY8BqWhB7NBa53OZPsOFYchKA19aAwNIShXEWKvvuvhi4MJiB7VyayOiXoogzeTJmjDvmIxvuh",
-	"3inc4n3N4r70dW3ohu+8fRuZ2FKf9zjEe9A+H6If3PgpAptC0O/DmuOc4V5F7xllusIItJ/pEmsCnCXu",
-	"DwiYJ7rBRNm2Iq2QR8l4LliSyeKDAaSn3n6Ng3wex3MtjZyGPdFoFlUQfVUZeaLIteOt8quprxaaQ7sW",
-	"nfO1h7UfaOn4N4TGbJMH/wmWICSyB39UwTVEhEZJphNwcsUEoA2RK5ZJtMm/hBFWBM66uel80vR9pSYM",
-	"/vMQi+R+BqIhzI93e6cgnTt2oT+dcXlegH9Et40/J5u3uJz//cVPL90eFzQHJRgmKWtzhm58pcZ7P2bQ",
-	"G7Fll2/1MaZr8ZwVbXTjN3hdp5vzb6KbPo288SgcsnWJVwg+Z+oUasP38bXJV6iNCcQh0gcUnb3Aa+cj",
-	"ru+qid/rgPMc3fV6icEXEu/a0lYn1+luR1H5svWA8XsfR/+Yrsg23/sijIilpqZUyrzuKVZCDVQ6vqmo",
-	"ROYNr0XKjnBUbKOPRjhalT2x2l2poblFOzvLp5ZFUTAvNvXRdMWy5UrmRS79yalZ9Tsr08vul4rPXH8Y",
-	"XRroBvbBF9PUsRs82mK+1a+G1Foehjj8SDn708QuOteGTRM6UbKBSqSQLQTXE5M2aaqbCf4yeuv5V4Oi",
-	"O+a5/2zQdVI/pcaXn4h4Uu85jxUf7R8W6DVe6c+lK3l3PWZDOKA1iyH5l+LtK17xfwaiLQsX5yIpfoiz",
-	"7iEFvPYjyzBJyqy7c95AvxNBdBlnq+y1ztxmOEm2yj4IIky3wl/hhFFncGeIkkN30grMcX+t8n9mcMq6",
-	"r+er+oxzXdFyKjVRwoQVHY2u+ZuVf9mXDvEbmI4Dt765XwZUz08tiUc60LqgXXxFLq7eidHQiPP8HneP",
-	"zDpLoGIJ9ddAOK5aPkd8dYAUMbogKl+oTn3oI2ePJAbub/dJwTRQMY5UO94Pf0j8CyrMXhhckUu/Ct1C",
-	"BOQRiuKnv1pzQrv8/Hiz29yfMmnV2NrRlbjxFEneM9UDWfyfUcS4CknV+SLhgOMtIpxDAo+Yyv9vWvEM",
-	"6a5Uw+rdUJ/ud/e72qhar5Me9r8DAA==",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

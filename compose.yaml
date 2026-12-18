@@ -1,27 +1,42 @@
 services:
-  temporal:
-    image: temporalio/temporal:1.10.0
-    command: ["server", "start-dev", "--ip", "0.0.0.0", "--namespace", "briquettes", "--db-filename", "/data/temporal.db"]
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: briquettes
+      POSTGRES_PASSWORD: briquettes
     ports:
-      - "7233:7233"
-      - "8233:8233"
+      - "127.0.0.1:5432:5432"
     volumes:
-      - temporal-data:/data
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "briquettes"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    build: .
+    command: ["migrate"]
+    environment:
+      BRIQUETTES_DATABASE_URL: &database postgres://briquettes:briquettes@postgres:5432/briquettes?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   briquettes:
     build: .
     restart: on-failure
     depends_on:
-      - temporal
+      migrate:
+        condition: service_completed_successfully
     ports:
       - "8000:8000"
       - "127.0.0.1:8001:8001"
     environment:
-      TEMPORAL_ADDRESS: temporal:7233
-      TEMPORAL_NAMESPACE: briquettes
+      BRIQUETTES_DATABASE_URL: *database
       KAGENT_URL: ${KAGENT_URL:?Set KAGENT_URL to your kagent gateway}
       BRIQUETTES_WEBHOOK_BASE_URL: ${BRIQUETTES_WEBHOOK_BASE_URL:?Set BRIQUETTES_WEBHOOK_BASE_URL to a Briquettes origin reachable from kagent}
-      BRIQUETTES_OPERATOR_ORIGIN: ${BRIQUETTES_OPERATOR_ORIGIN:?Set the operator HTTPS origin}
+      BRIQUETTES_BROWSER_ORIGIN: ${BRIQUETTES_BROWSER_ORIGIN:?Set the browser HTTPS origin}
       BRIQUETTES_GITHUB_ORGANIZATION: ${BRIQUETTES_GITHUB_ORGANIZATION:?Set the GitHub organization}
       BRIQUETTES_GITHUB_TEAM: ${BRIQUETTES_GITHUB_TEAM:?Set the GitHub team}
       BRIQUETTES_GITHUB_CLIENT_ID: ${BRIQUETTES_GITHUB_CLIENT_ID:?Set the GitHub App client ID}
@@ -35,4 +50,4 @@ services:
       - ./config/briquettes.yaml:/app/config/briquettes.yaml:ro
 
 volumes:
-  temporal-data:
+  postgres-data:

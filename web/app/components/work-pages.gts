@@ -4,7 +4,7 @@ import { asInput } from '@ember-joinery/ember/components/input';
 import { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
-import { fn, hash } from '@ember/helper';
+import { array, fn } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import {
   GitBranch,
@@ -82,7 +82,7 @@ export class WorkPage extends Component {
     return this.search
       ? 'Try another title or repository.'
       : !this.all.length
-        ? 'Tell the foreman what you need. Work items appear here when it starts coordinating your team.'
+        ? 'Create a work item to start coordinating its team.'
         : 'Work matching this status will appear here.';
   }
   <template>
@@ -96,9 +96,9 @@ export class WorkPage extends Component {
           <h1>Work in motion<span class='heading-period'>.</span></h1>
           <p>Every work item. Every handoff. One place to follow it.</p>
         </div>
-        <LinkTo class='button primary' @route='new-conversation'>
+        <LinkTo class='button primary' @route='new-work-item'>
           <Icon @icon={{Plus}} @size={{17}} />
-          Start with the foreman
+          New work item
         </LinkTo>
       </div>
       <div class='work-toolbar'>
@@ -173,7 +173,7 @@ export class WorkPage extends Component {
           <h2>{{this.emptyTitle}}</h2>
           <p>{{this.emptyText}}</p>
           {{#unless this.all.length}}
-            <LinkTo class='button primary' @route='new-conversation'>Start a conversation</LinkTo>
+            <LinkTo class='button primary' @route='new-work-item'>New work item</LinkTo>
           {{/unless}}
         </div>
       {{/if}}
@@ -252,9 +252,8 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
           <div class='work-detail-actions'>
             <LinkTo
               class='button secondary'
-              @route='conversation'
-              @model={{this.item.foreman.session_id}}
-              @query={{hash work_item_id=''}}
+              @route='work-item.conversation'
+              @models={{array this.item.id this.item.foreman.session_id}}
             >
               <Icon @icon={{MessageSquare}} @size={{16}} />
               Talk to foreman
@@ -305,13 +304,13 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
             </div>
           </dl>
         </div>
-        {{#if this.item.completion}}
+        {{#if this.item.summary}}
           <section class='completion-summary'>
             <h2>
               <Icon @icon={{Check}} @size={{18}} />
               Completion summary
             </h2>
-            <Markdown @text={{this.item.completion.summary}} />
+            <Markdown @text={{this.item.summary}} />
           </section>
         {{/if}}
         <SwimLanes @item={{this.item}} />

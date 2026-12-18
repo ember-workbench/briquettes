@@ -18,7 +18,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/ember-workbench/briquettes/internal/config"
-	"github.com/ember-workbench/briquettes/internal/experts"
 )
 
 type resource struct {
@@ -36,10 +35,7 @@ type resource struct {
 
 func helm(t *testing.T, args ...string) []byte {
 	t.Helper()
-	binary := os.Getenv("HELM_BIN")
-	if binary == "" {
-		t.Skip("set HELM_BIN to run local Helm contract checks")
-	}
+	binary := helmBinary
 	cmd := exec.CommandContext(t.Context(), binary, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -94,10 +90,9 @@ func TestChartTeamAndBindings(t *testing.T) {
 			resources := render(t, "briquettes", "briquettes", flags...)
 			cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "briquettes-config").Data["briquettes.yaml"]))
 			require.NoError(t, err)
-			require.Len(t, cfg.Experts, 4)
-			require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: "foreman"}, cfg.Foreman)
-			require.Equal(t, "briquettes-sandbox", cfg.Repositories["demo"].Sandbox.Template)
-			require.Equal(t, "briquettes", cfg.Repositories["demo"].Sandbox.Namespace)
+			require.Len(t, cfg.Teams["repository-delivery"].Experts, 4)
+			require.Equal(t, "foreman", cfg.Teams["repository-delivery"].Foreman)
+			require.Equal(t, "briquettes-sandbox", cfg.Repositories["demo"].Sandbox)
 			agents := 0
 			for _, r := range resources {
 				if r.Kind == "Agent" {
@@ -127,17 +122,17 @@ func TestChartTeamAndBindings(t *testing.T) {
 				substrate := harness.Spec["substrate"].(map[string]any)
 				require.Equal(t, map[string]any{"name": "briquettes-agents-pool"}, substrate["workerPoolRef"])
 				if role == "platform" {
-					require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: role}, cfg.Experts["platform"])
+					require.Contains(t, cfg.Teams["repository-delivery"].Experts, role)
 					continue
 				}
 				tools := template.Spec["tools"].([]any)[0].(map[string]any)["mcp"].(map[string]any)
 				require.Equal(t, map[string]any{"kind": "RemoteMCPServer", "name": "briquettes-briquettes"}, tools["server"])
 				if role == "foreman" {
-					require.Equal(t, []any{"br_list_repositories", "br_create_work_item", "br_find_work_items", "br_get_work_item", "br_list_experts", "br_send_expert_message", "br_get_expert_response", "br_complete_work_item", "br_request_sandbox", "br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file"}, tools["tools"])
+					require.Equal(t, []any{"br_list_repositories", "br_find_work_items", "br_get_work_item", "br_list_experts", "br_send_expert_message", "br_get_expert_response", "br_complete_work_item", "br_request_sandbox", "br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file"}, tools["tools"])
 				} else {
 					require.Equal(t, []any{"br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file", "br_sandbox_write_file", "br_sandbox_edit_file", "br_sandbox_bash", "br_sandbox_read_command", "br_sandbox_cancel_command"}, tools["tools"])
 					require.Contains(t, harness.Spec, "codex")
-					require.Equal(t, config.AgentRef{Namespace: "briquettes", Name: role}, cfg.Experts[experts.Role(role)])
+					require.Contains(t, cfg.Teams["repository-delivery"].Experts, role)
 				}
 			}
 			find(t, resources, "Deployment", "briquettes")
@@ -157,7 +152,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 }
 
 func TestSandboxGitAuthentication(t *testing.T) {
-	resources := render(t, "trial", "other", "--set-string", "git.githubCredentials.key=git-auth", "--set-string", "repositories.other.url=https://git.example.com/team/repo.git")
+	resources := render(t, "trial", "other", "--set-string", "git.githubCredentials.key=git-auth", "--set-string", "repositories.other.url=https://git.example.com/team/repo.git", "--set-string", "repositories.other.team=repository-delivery")
 	destinations := find(t, resources, "EgressPolicy", "trial-git").Spec["destinations"].([]any)
 	require.ElementsMatch(t, []any{
 		map[string]any{"origin": "https://github.com", "authentication": map[string]any{
@@ -239,13 +234,26 @@ func TestPlatformAgentUsesOllamaAndReadOnlyPlatformTools(t *testing.T) {
 	require.Equal(t, map[string]any{"audiences": []any{"example-gateway"}}, grafana.Spec["actorJwt"])
 }
 
+func TestChartUsesTheRepositoryTeamsConfiguredExperts(t *testing.T) {
+	resources := render(t, "trial", "other",
+		"--set-string", "repositories.demo.team=incident-response",
+		"--set-string", "teams.incident-response.name=Incident response",
+		"--set-string", "teams.incident-response.foreman=incident-foreman",
+		"--set-string", "teams.incident-response.experts.security.description=Investigate security findings")
+	cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "trial-config").Data["briquettes.yaml"]))
+	require.NoError(t, err)
+	team, ok := cfg.RepositoryTeam("demo")
+	require.True(t, ok)
+	require.Equal(t, "incident-foreman", team.Foreman)
+	require.Equal(t, map[string]config.Expert{"security": {Description: "Investigate security findings"}}, team.Experts)
+}
+
 func TestChartOverrides(t *testing.T) {
 	resources := render(t, "trial", "other", "--set-string", "agentTemplates.spec.spec.systemPrompt=Custom instructions", "--set-string", "models.coding.spec.model=another-model")
 	cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "trial-config").Data["briquettes.yaml"]))
 	require.NoError(t, err)
-	require.Equal(t, "other", cfg.Experts[experts.Spec].Namespace)
-	require.Equal(t, "spec", cfg.Experts[experts.Spec].Name)
-	require.Equal(t, config.AgentRef{Namespace: "other", Name: "foreman"}, cfg.Foreman)
+	require.Contains(t, cfg.Teams["repository-delivery"].Experts, "spec")
+	require.Equal(t, "foreman", cfg.Teams["repository-delivery"].Foreman)
 	require.Equal(t, "Custom instructions", find(t, resources, "AgentTemplate", "trial-spec").Spec["systemPrompt"])
 	require.Equal(t, "another-model", find(t, resources, "ModelConfig", "trial-coding").Spec["model"])
 	for _, r := range resources {
@@ -510,14 +518,14 @@ func TestChartSkillsRegistryOverride(t *testing.T) {
 }
 
 func TestChartRejectsInvalidConfiguration(t *testing.T) {
-	binary := os.Getenv("HELM_BIN")
-	if binary == "" {
-		t.Skip("set HELM_BIN")
-	}
+	binary := helmBinary
 	for _, row := range []struct{ flag, want string }{
+		{"briquettes.databaseUrlSecret.name=", "/briquettes/databaseUrlSecret/name"},
+		{"briquettes.databaseUrlSecret.key=", "/briquettes/databaseUrlSecret/key"},
+		{"briquettes.databaseUrlSecret.key=invalid/key", "/briquettes/databaseUrlSecret/key"},
 		{"briquettes.origin=", "/briquettes/origin"},
 		{"briquettes.origin=http://briquettes.example.com", "/briquettes/origin"},
-		{"briquettes.authentication.operatorOrigin=", "/briquettes/authentication/operatorOrigin"},
+		{"briquettes.authentication.browserOrigin=", "/briquettes/authentication/browserOrigin"},
 		{"briquettes.authentication.githubOrganization=", "/briquettes/authentication/githubOrganization"},
 		{"briquettes.authentication.githubTeam=", "/briquettes/authentication/githubTeam"},
 		{"briquettes.authentication.githubClientID=", "/briquettes/authentication/githubClientID"},
@@ -525,7 +533,7 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 		{"briquettes.authentication.sessionLifetime=", "/briquettes/authentication/sessionLifetime"},
 		{"briquettes.authentication.actorIssuer=", "/briquettes/authentication/actorIssuer"},
 		{"briquettes.authentication.callbackIssuer=", "/briquettes/authentication/callbackIssuer"},
-		{"briquettes.authentication.operatorOrigin=https://BRIQUETTES.EXAMPLE.COM:443", "must be distinct HTTPS origins"},
+		{"briquettes.authentication.browserOrigin=https://BRIQUETTES.EXAMPLE.COM:443", "must be distinct HTTPS origins"},
 		{"poolAssignments.agents=missing", "unknown pool"},
 		{"poolAssignments.sandbox=missing", "unknown pool"},
 		{"sandbox.image=", "/sandbox/image"},
@@ -534,7 +542,7 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 		{"workerPools.agents.template.tolerations[0].operator=invalid", "operator"},
 		{"workerPools.agents.template.labels.ate\\.dev/reserved=value", "reserves ate.dev"},
 		{"workerPools.agents.template.serviceAccountName=shared,workerPools.sandboxes.template.serviceAccountName=shared", "duplicate managed ServiceAccount"},
-		{"briquettes.env[0].name=TEMPORAL_NAMESPACE,briquettes.env[0].value=other", "chart-owned variable"},
+		{"briquettes.env[0].name=BRIQUETTES_DATABASE_URL,briquettes.env[0].value=other", "chart-owned variable"},
 		{"briquettes.volumes[0].name=config", "reserves config"},
 		{"briquettes.volumeMounts[0].name=other,briquettes.volumeMounts[0].mountPath=/app", "configuration mount"},
 		{"briquettes.securityContext.unknown=true", "unknown"},
@@ -742,7 +750,7 @@ func TestChartGitHubAccess(t *testing.T) {
 }
 
 func TestChartWorkloadConfiguration(t *testing.T) {
-	resources := render(t, "trial", "other", "-f", "testdata/configurable.yaml")
+	resources := render(t, "trial", "other", "-f", "testdata/configurable.yaml", "--set", "briquettes.databaseUrlSecret.key=connection-string")
 	pool := find(t, resources, "WorkerPool", "trial-agents-pool")
 	require.Equal(t, 0, pool.Spec["replicas"])
 	template := pool.Spec["template"].(map[string]any)
@@ -788,6 +796,21 @@ func TestChartWorkloadConfiguration(t *testing.T) {
 	require.Equal(t, 7, container["readinessProbe"].(map[string]any)["periodSeconds"])
 	require.Equal(t, 30, container["livenessProbe"].(map[string]any)["periodSeconds"])
 	require.Equal(t, 1000, container["securityContext"].(map[string]any)["runAsUser"])
+	databaseEnv := map[string]any{
+		"name":      "BRIQUETTES_DATABASE_URL",
+		"valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "briquettes-cnpg-app", "key": "connection-string"}},
+	}
+	require.Contains(t, container["env"], databaseEnv)
+	initContainers := spec["initContainers"].([]any)
+	require.Len(t, initContainers, 1)
+	migrate := initContainers[0].(map[string]any)
+	require.Equal(t, "migrate", migrate["name"])
+	require.Equal(t, []any{"migrate"}, migrate["args"])
+	require.Equal(t, []any{databaseEnv}, migrate["env"])
+	require.NotContains(t, migrate, "envFrom")
+	for _, field := range []string{"image", "imagePullPolicy", "securityContext", "resources"} {
+		require.Equal(t, container[field], migrate[field], field)
+	}
 	require.Contains(t, container["env"], map[string]any{"name": "EXAMPLE_SETTING", "value": "enabled"})
 	require.Len(t, container["envFrom"], 1)
 	require.Len(t, spec["volumes"], 2)

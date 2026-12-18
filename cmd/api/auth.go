@@ -9,14 +9,14 @@ import (
 	"os"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/httporigin"
-	"github.com/ember-workbench/briquettes/internal/kagent"
-	"github.com/ember-workbench/briquettes/internal/operatorauth"
-	"github.com/ember-workbench/briquettes/internal/signedtoken"
+	"github.com/ember-workbench/briquettes/internal/auth/github"
+	"github.com/ember-workbench/briquettes/internal/auth/signedtoken"
+	"github.com/ember-workbench/briquettes/internal/config"
+	delegateadapter "github.com/ember-workbench/briquettes/internal/delegations/kagent"
 )
 
 const (
-	envOperatorOrigin     = "BRIQUETTES_OPERATOR_ORIGIN"
+	envBrowserOrigin      = "BRIQUETTES_BROWSER_ORIGIN"
 	envGitHubOrganization = "BRIQUETTES_GITHUB_ORGANIZATION"
 	envGitHubTeam         = "BRIQUETTES_GITHUB_TEAM"
 	envGitHubClientID     = "BRIQUETTES_GITHUB_CLIENT_ID"
@@ -33,30 +33,30 @@ const (
 	callbackJWKSPath      = "/.well-known/jwks.json"
 )
 
-func browserAuthentication() (*operatorauth.Service, error) {
+func browserAuthentication(record github.RecordLogin) (*github.Service, error) {
 	key, err := base64.StdEncoding.Strict().DecodeString(os.Getenv(envSessionKey))
 	if err != nil {
 		return nil, fmt.Errorf("%s must be base64 encoded", envSessionKey)
 	}
-	lifetime, err := time.ParseDuration(setting(envSessionLifetime, operatorauth.DefaultLifetime.String()))
+	lifetime, err := time.ParseDuration(setting(envSessionLifetime, github.DefaultLifetime.String()))
 	if err != nil {
 		return nil, fmt.Errorf("%s must be a duration", envSessionLifetime)
 	}
-	return operatorauth.New(operatorauth.Config{Origin: os.Getenv(envOperatorOrigin),
+	return github.New(github.Config{Origin: os.Getenv(envBrowserOrigin),
 		Organization: os.Getenv(envGitHubOrganization), Team: os.Getenv(envGitHubTeam),
 		ClientID: os.Getenv(envGitHubClientID), ClientSecret: os.Getenv(envGitHubClientSecret),
-		SigningKey: key, Lifetime: lifetime})
+		SigningKey: key, Lifetime: lifetime}, record)
 }
 
-func machineWebhooks(rawOrigin, operatorOrigin string) (*kagent.ResponseWebhooks, error) {
-	origin, err := httporigin.HTTPS(rawOrigin)
+func machineWebhooks(rawOrigin, browserOrigin string) (*delegateadapter.ResponseWebhooks, error) {
+	origin, err := config.HTTPSOrigin(rawOrigin)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", envWebhookBase, err)
 	}
-	if origin == operatorOrigin {
+	if origin == browserOrigin {
 		return nil, fmt.Errorf("%s must be a separate internal HTTPS origin", envWebhookBase)
 	}
-	return kagent.NewResponseWebhooks(origin)
+	return delegateadapter.NewResponseWebhooks(origin)
 }
 
 func machineVerifier(issuerEnv, caEnv, jwksPath string, algorithms ...string) (*signedtoken.Verifier, error) {

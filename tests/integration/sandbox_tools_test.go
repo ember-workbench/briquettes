@@ -1,3 +1,5 @@
+//go:build integration
+
 package integration
 
 import (
@@ -28,12 +30,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/ember-workbench/briquettes/internal/config"
-	"github.com/ember-workbench/briquettes/internal/coordination"
-	"github.com/ember-workbench/briquettes/internal/experts"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
-	"github.com/ember-workbench/briquettes/internal/sandboxexec"
+	sandboxadapter "github.com/ember-workbench/briquettes/internal/sandboxes/kagent"
+	"github.com/ember-workbench/briquettes/internal/sandboxes/sandboxexec"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -237,26 +238,22 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	agent := &toolAgent{}
 	guest := &sandboxGuest{root: t.TempDir()}
 	t.Cleanup(guest.close)
-	remote, err := kagent.New(agentGateway(t, agent, guest.register))
+	remote, err := kagent.NewConnections(agentGateway(t, agent, guest.register))
 	require.NoError(t, err)
 	defer remote.Close()
-	memory := newMemoryTemporal(t)
-	memory.remote = remote
+	pool := testPool(t)
 	cfg := testConfig()
-	cfg.Repositories["demo"] = config.RepositoryConfig{URL: "https://gateway.example/git/org/demo.git", Sandbox: &config.SandboxTemplateRef{Namespace: "briquettes", Template: "markdown"}}
-	service := &coordination.Service{Client: memory.client, Config: cfg, Remote: remote}
-	boxes := &sandboxes.Service{Runtime: remote, Resolver: service}
-	handler, err := fixtureHTTP(service, mcpserver.New(service, boxes, fixtureActor))
+	cfg.Repositories["demo"] = config.RepositoryConfig{URL: "https://gateway.example/git/org/demo.git", Team: "delivery", Sandbox: "markdown"}
+	service := startService(t, pool, cfg, remote)
+
+	handler, err := fixtureHTTP(service, mcpserver.New(service.tools(), fixtureActor))
 	require.NoError(t, err)
 	app := httptest.NewServer(handler)
 	defer app.Close()
-	foreman, err := connectMCP(ctx, app.URL+"/mcp", foremanSession)
+	created := createTestWorkItem(t, ctx, service, "Document", "Write a proposal")
+	foreman, err := connectMCP(ctx, app.URL+"/mcp", created.Foreman.SessionID)
 	require.NoError(t, err)
 	defer foreman.Close()
-	var created struct {
-		ID string `json:"work_item_id"`
-	}
-	require.NoError(t, callTool(ctx, foreman, "br_create_work_item", map[string]any{"title": "Document", "description": "Write a proposal", "repository": "demo"}, &created))
 	ready := make(chan struct{}, 2)
 	agent.onSend = func(_ context.Context, r *a2a.SendMessageRequest) error {
 		if r.Tenant == "briquettes/foreman" {
@@ -266,7 +263,7 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 		if r.Tenant != "briquettes/spec" {
 			return nil
 		}
-		expert, err := connectMCP(ctx, app.URL+"/mcp", r.Message.ContextID)
+		expert, err := connectAgent(ctx, app.URL+"/mcp", r.Message.ContextID, "spec")
 		if err != nil {
 			return err
 		}
@@ -281,13 +278,13 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("no readiness notice")
 	}
-	var sent experts.MessageResponse
+	var sent messageResponse
 	require.NoError(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": "spec", "message": "Write a proposal"}, &sent))
 	require.NoError(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": "review", "message": "Review it"}, &sent))
-	agent.waitForAcceptance(t, sent.TaskID)
-	var item workitems.WorkItem
+	agent.waitForAcceptance(t, ctx, sent.DelegationID)
+	var item workitems.Detail
 	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
-	reviewer, err := connectMCP(ctx, app.URL+"/mcp", item.Experts["review"].SessionID)
+	reviewer, err := connectAgent(ctx, app.URL+"/mcp", item.Experts["review"].SessionID, "review")
 	require.NoError(t, err)
 	defer reviewer.Close()
 	text, err := callTextTool(ctx, reviewer, "br_sandbox_read_file", map[string]any{"file_path": "SPEC.md"})
@@ -376,7 +373,10 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	defer other.Close()
 	_, err = callTextTool(ctx, other, "br_sandbox_read_file", map[string]any{"file_path": "SPEC.md"})
 	require.Error(t, err)
-	require.NoError(t, callTool(ctx, other, "br_create_work_item", map[string]any{"title": "Other", "description": "Separate sandbox", "repository": "demo"}, &created))
+	otherCreated := createTestWorkItem(t, ctx, service, "Other", "Separate sandbox")
+	other, err = connectMCP(ctx, app.URL+"/mcp", otherCreated.Foreman.SessionID)
+	require.NoError(t, err)
+	defer other.Close()
 	require.NoError(t, callTool(ctx, other, "br_request_sandbox", map[string]any{}, &requested))
 	select {
 	case <-ready:
@@ -389,14 +389,11 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	require.Empty(t, guest.deletes, "expert completion while the item is open keeps the shared sandbox")
 	guest.mu.Unlock()
 	require.NoError(t, callTool(ctx, foreman, "br_complete_work_item", map[string]any{"summary": "Reviewed"}, &item))
-	memory.mu.Lock()
-	closed := memory.runs["briquettes-work-item-"+item.ID]
-	memory.mu.Unlock()
-	select {
-	case <-closed.done:
-	case <-ctx.Done():
-		t.Fatal("sandbox cleanup did not finish")
-	}
+	require.Eventually(t, func() bool {
+		current, err := service.GetWorkItem(ctx, workitems.ID(item.ID))
+		return err == nil && current.Sandbox.Status == "deleted"
+	}, 5*time.Second, 10*time.Millisecond)
+
 	require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "completed", item.Status)
 	require.Equal(t, "deleted", item.Sandbox.Status)
@@ -419,32 +416,35 @@ func TestNativeGuestCommandHandlesAndCleanup(t *testing.T) {
 	guest := &sandboxGuest{root: t.TempDir()}
 	t.Cleanup(guest.close)
 	gateway := agentGateway(t, &toolAgent{}, guest.register)
-	remote, err := kagent.New(gateway)
+	remote, err := kagent.NewConnections(gateway)
 	require.NoError(t, err)
 	defer remote.Close()
-	box, err := remote.Create(t.Context(), sandboxes.CreateRequest{RequestID: "native-lifecycle", Namespace: "briquettes", Template: "test"})
+	runtime := sandboxadapter.NewRuntime("briquettes", remote.Sandboxes())
+	tools := sandboxadapter.NewTools(remote.Sandboxes())
+	box, err := runtime.Create(t.Context(), sandboxes.CreateRequest{RequestID: "native-lifecycle", Template: "test"})
 	require.NoError(t, err)
 	workspace := "/data/workspace/repository"
 	guest.mu.Lock()
-	root := filepath.Join(guest.roots[box.ID], "repository")
+	root := filepath.Join(guest.roots[string(box.ID)], "repository")
 	guest.mu.Unlock()
 
-	out, err := remote.ExecuteTool(t.Context(), box.ID, workspace, "bash", []byte(`{"command":"printf first; sleep 1; printf second; sleep 60","wait_seconds":0}`))
+	out, err := tools.ExecuteTool(t.Context(), string(box.ID), workspace, "bash", []byte(`{"command":"printf first; sleep 1; printf second; sleep 60","wait_seconds":0}`))
 	require.NoError(t, err)
 	var command sandboxexec.CommandResult
 	require.NoError(t, json.Unmarshal([]byte(out), &command))
 	require.Equal(t, "running", command.Status)
 	handle := command.Handle
 	// A new API client can observe the returned handle without starting work.
-	replacement, err := kagent.New(gateway)
+	replacement, err := kagent.NewConnections(gateway)
 	require.NoError(t, err)
 	defer replacement.Close()
+	replacementTools := sandboxadapter.NewTools(replacement.Sandboxes())
 	var combined strings.Builder
 	combined.WriteString(command.Output)
 	args, err := json.Marshal(sandboxexec.ReadCommandRequest{Handle: handle, StdoutOffset: command.StdoutOffset, StderrOffset: command.StderrOffset})
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
-	out, err = replacement.ExecuteTool(ctx, box.ID, workspace, "read_command", args)
+	out, err = replacementTools.ExecuteTool(ctx, string(box.ID), workspace, "read_command", args)
 	cancel()
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	// Re-read from the acknowledged offsets: an interrupted response cannot
@@ -454,7 +454,7 @@ func TestNativeGuestCommandHandlesAndCleanup(t *testing.T) {
 		zero := 0
 		args, err = json.Marshal(sandboxexec.ReadCommandRequest{Handle: handle, StdoutOffset: command.StdoutOffset, StderrOffset: command.StderrOffset, WaitSeconds: &zero})
 		require.NoError(t, err)
-		out, err = replacement.ExecuteTool(t.Context(), box.ID, workspace, "read_command", args)
+		out, err = replacementTools.ExecuteTool(t.Context(), string(box.ID), workspace, "read_command", args)
 		require.NoError(t, err)
 		require.NoError(t, json.Unmarshal([]byte(out), &observed))
 		return strings.Contains(command.Output+observed.Output, "firstsecond")
@@ -463,13 +463,13 @@ func TestNativeGuestCommandHandlesAndCleanup(t *testing.T) {
 	require.Equal(t, "firstsecond", combined.String())
 	require.Equal(t, "running", observed.Status)
 
-	other, err := remote.Create(t.Context(), sandboxes.CreateRequest{RequestID: "other", Namespace: "briquettes", Template: "test"})
+	other, err := runtime.Create(t.Context(), sandboxes.CreateRequest{RequestID: "other", Template: "test"})
 	require.NoError(t, err)
-	_, err = remote.ExecuteTool(t.Context(), other.ID, workspace, "read_command", args)
+	_, err = tools.ExecuteTool(t.Context(), string(other.ID), workspace, "read_command", args)
 	require.ErrorContains(t, err, "does not belong")
 	args, err = json.Marshal(sandboxexec.CommandRequest{Handle: handle})
 	require.NoError(t, err)
-	out, err = replacement.ExecuteTool(t.Context(), box.ID, workspace, "cancel_command", args)
+	out, err = replacementTools.ExecuteTool(t.Context(), string(box.ID), workspace, "cancel_command", args)
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal([]byte(out), &observed))
 	require.Equal(t, "exited", observed.Status)
@@ -477,9 +477,9 @@ func TestNativeGuestCommandHandlesAndCleanup(t *testing.T) {
 	require.NotZero(t, *observed.ExitCode)
 	guest.mu.Lock()
 	// Observation and cancellation never start another native process.
-	require.Len(t, guest.commands[box.ID], 1)
+	require.Len(t, guest.commands[string(box.ID)], 1)
 	userStarts := 0
-	for _, r := range guest.commands[box.ID] {
+	for _, r := range guest.commands[string(box.ID)] {
 		if len(r.Command) > 0 && r.Command[len(r.Command)-1] == "printf first; sleep 1; printf second; sleep 60" {
 			userStarts++
 			require.Nil(t, r.Timeout, "inherit the existing guest watchdog")
@@ -490,7 +490,7 @@ func TestNativeGuestCommandHandlesAndCleanup(t *testing.T) {
 	require.NoDirExists(t, filepath.Join(root, "..", ".mr-commands"))
 
 	t.Run("normal return cleans children", func(t *testing.T) {
-		out, err := remote.ExecuteTool(t.Context(), box.ID, workspace, "bash", []byte(`{"command":"(sleep 0.4; printf leaked > return-leak) & printf done"}`))
+		out, err := tools.ExecuteTool(t.Context(), string(box.ID), workspace, "bash", []byte(`{"command":"(sleep 0.4; printf leaked > return-leak) & printf done"}`))
 		require.NoError(t, err)
 		require.Equal(t, "done", out)
 		time.Sleep(600 * time.Millisecond)

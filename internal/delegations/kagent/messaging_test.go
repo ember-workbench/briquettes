@@ -1,0 +1,180 @@
+package kagent
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+
+	"github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/metadata"
+
+	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/delegations"
+	provider "github.com/ember-workbench/briquettes/internal/kagent"
+	"github.com/ember-workbench/briquettes/tests/fixtures/kagenttest"
+)
+
+func TestCompletedTaskWithoutAnswerReturnsError(t *testing.T) {
+	connections, err := provider.NewConnections(kagenttest.Serve(t, &kagenttest.Agent{Task: &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateCompleted}}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connections.Close()
+	c := NewMessaging("briquettes", connections.A2A())
+	_, err = c.Task(t.Context(), delegations.TaskRequest{Target: config.AgentRef{Name: "review"}, Ref: delegations.TaskRef{TaskID: "task-1", SessionID: "session-1"}})
+	if err == nil {
+		t.Fatal("completed task without structured report accepted")
+	}
+}
+
+func TestOfficialClientUsesA2AV1ImmediateReturnWithoutCallback(t *testing.T) {
+	var sends atomic.Int32
+	stub := &kagenttest.Agent{Send: func(ctx context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+		sends.Add(1)
+		headers, _ := metadata.FromIncomingContext(ctx)
+		if len(headers.Get("a2a-version")) != 1 || headers.Get("a2a-version")[0] != "1.0" {
+			t.Errorf("version=%v", headers.Get("a2a-version"))
+		}
+		if r.Tenant != "briquettes/review" || !r.Config.ReturnImmediately || r.Config.PushConfig != nil || r.Message.ID != "invocation-1" || r.Message.ContextID != "existing-session" {
+			t.Errorf("unexpected request: %+v", r)
+		}
+		return &a2a.Task{ID: "task-1", ContextID: "existing-session", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, nil
+	}}
+	connections, err := provider.NewConnections(kagenttest.Serve(t, stub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connections.Close()
+	c := NewMessaging("briquettes", connections.A2A())
+	target := config.AgentRef{Name: "review"}
+	ref, err := c.Send(t.Context(), delegations.SendRequest{Target: target, MessageID: "invocation-1", Message: "Task", SessionID: "existing-session"})
+	if err != nil || ref.TaskID != "task-1" || sends.Load() != 1 {
+		t.Fatalf("ref=%+v err=%v calls=%d", ref, err, sends.Load())
+	}
+}
+func TestSendDoesNotRetryUncertainResponse(t *testing.T) {
+	var calls atomic.Int32
+	connections, err := provider.NewConnections(kagenttest.Serve(t, &kagenttest.Agent{Send: func(context.Context, *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+		calls.Add(1)
+		return nil, a2a.ErrInternalError
+	}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connections.Close()
+	c := NewMessaging("briquettes", connections.A2A())
+	_, err = c.Send(t.Context(), delegations.SendRequest{Target: config.AgentRef{Name: "agent"}, MessageID: "i-1", Message: "Task"})
+	if err == nil || calls.Load() != 1 {
+		t.Fatalf("err=%v calls=%d", err, calls.Load())
+	}
+}
+
+func TestOfficialClientReturnsOrdinaryAnswerForApplicationValidation(t *testing.T) {
+	for _, answer := range []string{`{"summary":"Report"}`, "Not JSON"} {
+		t.Run(answer, func(t *testing.T) {
+			task := &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateCompleted}, Artifacts: []*a2a.Artifact{{ID: "answer", Parts: []*a2a.Part{a2a.NewTextPart(answer)}}}}
+			connections, err := provider.NewConnections(kagenttest.Serve(t, &kagenttest.Agent{Task: task}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer connections.Close()
+			c := NewMessaging("briquettes", connections.A2A())
+			result, err := c.Task(t.Context(), delegations.TaskRequest{Target: config.AgentRef{Name: "review"}, Ref: delegations.TaskRef{TaskID: "task-1", SessionID: "session-1"}})
+			if err != nil || result.Status != "completed" || string(result.Result) != answer {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+		})
+	}
+}
+
+func TestSendRegistersResponseWebhook(t *testing.T) {
+	const webhook = "https://briquettes.example/api/work-items/item-1/delegations/message-1/responses"
+	stub := &kagenttest.Agent{Send: func(_ context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+		require.NotNil(t, r.Config)
+		require.True(t, r.Config.ReturnImmediately)
+		require.NotNil(t, r.Config.PushConfig)
+		require.Equal(t, webhook, r.Config.PushConfig.URL)
+		return &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, nil
+	}}
+	connections, err := provider.NewConnections(kagenttest.Serve(t, stub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connections.Close()
+	c := NewMessaging("briquettes", connections.A2A())
+	_, err = c.Send(t.Context(), delegations.SendRequest{Target: config.AgentRef{Name: "agent"}, MessageID: "message-1", Message: "hello", ResponseWebhookURL: webhook})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTaskStatusAndReferenceIsolation(t *testing.T) {
+	for _, tc := range []struct {
+		state a2a.TaskState
+		want  string
+	}{
+		{a2a.TaskStateSubmitted, "pending"}, {a2a.TaskStateWorking, "pending"},
+		{a2a.TaskStateFailed, "failed"}, {a2a.TaskStateCanceled, "canceled"},
+		{a2a.TaskStateRejected, "rejected"}, {a2a.TaskStateInputRequired, "needs_input"},
+		{a2a.TaskStateAuthRequired, "needs_authentication"},
+	} {
+		t.Run(tc.want+string(tc.state), func(t *testing.T) {
+			connections, err := provider.NewConnections(kagenttest.Serve(t, &kagenttest.Agent{Task: &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: tc.state}}}))
+			require.NoError(t, err)
+			defer connections.Close()
+			c := NewMessaging("briquettes", connections.A2A())
+			request := delegations.TaskRequest{Target: config.AgentRef{Name: "spec"}, Ref: delegations.TaskRef{TaskID: "task-1", SessionID: "session-1"}}
+			result, err := c.Task(t.Context(), request)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, result.Status)
+			request.Ref.TaskID = "other-task"
+			_, err = c.Task(t.Context(), request)
+			require.Error(t, err)
+			request.Ref = delegations.TaskRef{TaskID: "task-1", SessionID: "other-session"}
+			_, err = c.Task(t.Context(), request)
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestResponseReadLimitsTaskHistory(t *testing.T) {
+	stub := &kagenttest.Agent{Task: &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, Get: func(r *a2a.GetTaskRequest) {
+		if r.HistoryLength == nil || *r.HistoryLength != 1 {
+			t.Errorf("expected one history message, got %v", r.HistoryLength)
+		}
+	}}
+	connections, err := provider.NewConnections(kagenttest.Serve(t, stub))
+	require.NoError(t, err)
+	defer connections.Close()
+	c := NewMessaging("briquettes", connections.A2A())
+	result, err := c.Task(t.Context(), delegations.TaskRequest{Target: config.AgentRef{Name: "spec"}, Ref: delegations.TaskRef{TaskID: "task-1", SessionID: "session-1"}})
+	require.NoError(t, err)
+	require.Equal(t, "pending", result.Status)
+}
+
+func TestTargetedContinuationUsesBothNativeIDsAndRejectsTerminalTasks(t *testing.T) {
+	for _, state := range []a2a.TaskState{a2a.TaskStateUnspecified, a2a.TaskStateInputRequired, a2a.TaskStateCompleted, a2a.TaskStateFailed, a2a.TaskStateCanceled, a2a.TaskStateRejected} {
+		t.Run(string(state), func(t *testing.T) {
+			var sends int
+			stub := &kagenttest.Agent{Task: &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: state}}, Send: func(_ context.Context, r *a2a.SendMessageRequest) (a2a.SendMessageResult, error) {
+				sends++
+				require.Equal(t, a2a.TaskID("task-1"), r.Message.TaskID)
+				require.Equal(t, "session-1", r.Message.ContextID)
+				return &a2a.Task{ID: "task-1", ContextID: "session-1", Status: a2a.TaskStatus{State: a2a.TaskStateWorking}}, nil
+			}}
+			connections, err := provider.NewConnections(kagenttest.Serve(t, stub))
+			require.NoError(t, err)
+			defer connections.Close()
+			c := NewMessaging("briquettes", connections.A2A())
+			_, err = c.Send(t.Context(), delegations.SendRequest{Target: config.AgentRef{Name: "spec"}, TaskID: "task-1", SessionID: "session-1", MessageID: "reply-1", Message: "Use main"})
+			if state.Terminal() || state == a2a.TaskStateUnspecified {
+				require.Error(t, err)
+				require.Zero(t, sends)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, 1, sends)
+			}
+		})
+	}
+}

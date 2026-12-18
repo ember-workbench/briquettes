@@ -4,7 +4,7 @@
     "expert_id": {
       "type": "string",
       "minLength": 1,
-      "description": "Exact expert_id from br_list_experts. For a continuation, use the expert_id that owns the task."
+      "description": "Exact expert_id from br_list_experts. For a continuation, use the expert_id that owns the delegation."
     },
     "message": {
       "type": "string",
@@ -12,10 +12,10 @@
       "maxLength": 1048576,
       "description": "Nonblank assignment or follow-up, at most 1 MiB in UTF-8 bytes. Include the goal, relevant context, and decisions the expert needs; only this message is sent."
     },
-    "task_id": {
+    "delegation_id": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 1024,
+      "maxLength": 128,
       "description": "Omit to start a new request in this expert's continuing conversation, including follow-up work after a completed request. Supply a previously returned handle only to continue that request's nonterminal task, such as answering needs_input. Terminal tasks cannot be continued."
     }
   },

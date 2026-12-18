@@ -1,3 +1,5 @@
+//go:build integration
+
 package integration
 
 import (
@@ -8,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ember-workbench/briquettes/internal/coordination"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/workitems"
@@ -18,13 +19,12 @@ func TestForemenReadAndCompleteOnlyTheirOwnWorkItems(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	agent := &toolAgent{}
-	remote, err := kagent.New(agentGateway(t, agent))
+	remote, err := kagent.NewConnections(agentGateway(t, agent))
 	require.NoError(t, err)
 	defer remote.Close()
-	memory := newMemoryTemporal(t)
-	memory.remote = remote
-	service := &coordination.Service{Client: memory.client, Config: testConfig(), Remote: remote}
-	handler, err := fixtureHTTP(service, mcpserver.New(service, nil, fixtureActor))
+	pool := testPool(t)
+	service := startService(t, pool, testConfig(), remote)
+	handler, err := fixtureHTTP(service, mcpserver.New(service.tools(), fixtureActor))
 	require.NoError(t, err)
 	app := httptest.NewServer(handler)
 	defer app.Close()
@@ -34,16 +34,19 @@ func TestForemenReadAndCompleteOnlyTheirOwnWorkItems(t *testing.T) {
 	second, err := connectMCP(ctx, app.URL+"/mcp", "41924c9a-005f-46dc-a3a0-5b556bba721d")
 	require.NoError(t, err)
 	defer second.Close()
-	var item workitems.WorkItem
+	var item workitems.Detail
 	require.Error(t, callTool(ctx, first, "br_get_work_item", map[string]any{}, &item))
 	require.Error(t, callTool(ctx, first, "br_complete_work_item", map[string]any{"summary": "Before creation"}, &item))
-	var created struct {
-		ID string `json:"work_item_id"`
-	}
-	require.NoError(t, callTool(ctx, first, "br_create_work_item", map[string]any{"title": "First", "description": "First goal", "repository": "demo"}, &created))
-	firstID := created.ID
-	require.NoError(t, callTool(ctx, second, "br_create_work_item", map[string]any{"title": "Second", "description": "Second goal", "repository": "demo"}, &created))
-	secondID := created.ID
+	firstItem := createTestWorkItem(t, ctx, service, "First", "First goal")
+	firstID, foremanSession := firstItem.ID, firstItem.Foreman.SessionID
+	first, err = connectMCP(ctx, app.URL+"/mcp", foremanSession)
+	require.NoError(t, err)
+	defer first.Close()
+	secondItem := createTestWorkItem(t, ctx, service, "Second", "Second goal")
+	secondID := secondItem.ID
+	second, err = connectMCP(ctx, app.URL+"/mcp", secondItem.Foreman.SessionID)
+	require.NoError(t, err)
+	defer second.Close()
 	require.NotEqual(t, firstID, secondID)
 	require.NoError(t, callTool(ctx, first, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, firstID, item.ID)
@@ -54,7 +57,7 @@ func TestForemenReadAndCompleteOnlyTheirOwnWorkItems(t *testing.T) {
 	require.Equal(t, secondID, item.ID)
 	require.Equal(t, "Second", item.Title)
 	var collection struct {
-		Items []workitems.WorkItem `json:"items"`
+		Items []workitems.Detail `json:"items"`
 	}
 	require.NoError(t, callTool(ctx, first, "br_find_work_items", map[string]any{}, &collection))
 	require.Len(t, collection.Items, 2)
@@ -64,19 +67,18 @@ func TestForemenReadAndCompleteOnlyTheirOwnWorkItems(t *testing.T) {
 	require.Equal(t, firstID, item.ID)
 	require.Equal(t, "First", item.Title)
 	require.Equal(t, "completed", item.Status)
-	require.Equal(t, "First goal satisfied", item.Completion.Summary)
-	require.Equal(t, foremanSession, item.Completion.Caller.SessionID)
+	require.Equal(t, "First goal satisfied", item.Summary)
 	require.NoError(t, callTool(ctx, first, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, "completed", item.Status)
 	require.NoError(t, callTool(ctx, first, "br_complete_work_item", map[string]any{"summary": "First goal satisfied"}, &item))
 	require.Error(t, callTool(ctx, first, "br_complete_work_item", map[string]any{"summary": "Different summary"}, &item))
-	item = workitems.WorkItem{}
+	item = workitems.Detail{}
 	require.NoError(t, callTool(ctx, second, "br_get_work_item", map[string]any{}, &item))
 	require.Equal(t, secondID, item.ID)
 	require.Equal(t, "open", item.Status)
-	require.Nil(t, item.Completion)
+	require.Empty(t, item.Summary)
 	// ID-based application reads remain available to the REST transport.
-	item, err = service.GetWorkItem(ctx, secondID)
+	item, err = service.GetWorkItem(ctx, workitems.ID(secondID))
 	require.NoError(t, err)
 	require.Equal(t, secondID, item.ID)
 }

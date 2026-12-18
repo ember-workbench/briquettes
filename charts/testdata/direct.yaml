@@ -3,16 +3,18 @@ kagent:
 briquettes:
   origin: https://briquettes.example.com
   authentication:
-    operatorOrigin: https://briquettes-operator.example.com
+    browserOrigin: https://briquettes-browser.example.com
     githubOrganization: example
-    githubTeam: briquettes-operators
+    githubTeam: briquettes-users
     githubClientID: example-client-id
     credentialsSecret: briquettes-auth
     callbackIssuer: https://kagent-controller.kagent.svc
-temporal:
-  address: temporal-frontend.temporal.svc:7233
+  databaseUrlSecret:
+    name: briquettes-cnpg-app
+    key: uri
 repositories:
   demo:
+    team: repository-delivery
     url: https://github.com/example/demo.git
 snapshotLocation: s3://example-snapshots/briquettes
 sandbox:

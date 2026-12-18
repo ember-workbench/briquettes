@@ -2,7 +2,6 @@ import Component from '@glimmer/component';
 import type { TOC } from '@ember/component/template-only';
 import type Owner from '@ember/owner';
 import { service } from '@ember/service';
-import { hash } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import { ChevronRight, CircleHelp } from 'lucide';
 import { eq, Icon, Status } from './ui';
@@ -34,7 +33,7 @@ export const SandboxState: TOC<{ Args: { item: WorkItem } }> = <template>
 </template>;
 type TeamMemberArgs = {
   member: WorkItemTeamMember;
-  scope?: string;
+  workItemID: string;
   selected?: string;
 };
 
@@ -46,9 +45,9 @@ class TeamMember extends Component<{ Args: TeamMemberArgs }> {
     super(owner, args);
     const {
       member: { id },
-      scope,
+      workItemID,
     } = args;
-    this.query = id ? this.reads.conversation(this, id, scope) : undefined;
+    this.query = id ? this.reads.conversation(this, id, workItemID) : undefined;
   }
   get latest() {
     const tasks = loadedTasks(this.query?.data?.pages);
@@ -63,9 +62,8 @@ class TeamMember extends Component<{ Args: TeamMemberArgs }> {
     <div class='team-member'>
       {{#if @member.id}}
         <LinkTo
-          @route='conversation'
-          @model={{@member.id}}
-          @query={{hash work_item_id=(if @scope @scope '')}}
+          @route='work-item.conversation'
+          @models={{array @workItemID @member.id}}
           @current-when={{eq @member.id @selected}}
           @activeClass='selected'
           aria-current={{if (eq @member.id @selected) 'page'}}
@@ -110,10 +108,10 @@ class TeamMember extends Component<{ Args: TeamMemberArgs }> {
   </template>
 }
 export default class Team extends Component<{
-  Args: { item?: WorkItem; foremanID?: string; selected?: string };
+  Args: { item?: WorkItem; selected?: string };
 }> {
   get members() {
-    return workItemTeamMembers(this.args.item, this.args.foremanID);
+    return workItemTeamMembers(this.args.item);
   }
   <template>
     <div class='context-content'>
@@ -122,11 +120,13 @@ export default class Team extends Component<{
           <span>Team</span>
           <span class='panel-count'>{{members.length}}</span>
         </div>
-        <div class='team-list'>
-          {{#each members key='identity' as |member|}}
-            <TeamMember @member={{member}} @scope={{@item.id}} @selected={{@selected}} />
-          {{/each}}
-        </div>
+        {{#if @item}}
+          <div class='team-list'>
+            {{#each members key='identity' as |member|}}
+              <TeamMember @member={{member}} @workItemID={{@item.id}} @selected={{@selected}} />
+            {{/each}}
+          </div>
+        {{/if}}
       {{/let}}
       {{#if @item}}
         <div class='context-divider'></div>

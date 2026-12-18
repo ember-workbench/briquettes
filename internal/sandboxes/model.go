@@ -1,7 +1,9 @@
 // Package sandboxes defines shared repository sandbox operations independently of their provider.
 package sandboxes
 
-import "time"
+import (
+	"time"
+)
 
 const (
 	// StatusPreparing means creation or repository cloning is in progress.
@@ -33,12 +35,16 @@ const (
 )
 
 // CreateRequest freezes the template selection and idempotent creation identity.
-type CreateRequest struct{ RequestID, Namespace, Template string }
+type CreateRequest struct{ RequestID, Template string }
+
+// ProviderID identifies a runtime allocated by the sandbox provider.
+type ProviderID string
 
 // RuntimeSandbox describes a provider instance without exposing protocol enums.
 type RuntimeSandbox struct {
-	ID, State, Operation string
-	ExpiresAt            time.Time
+	ID               ProviderID
+	State, Operation string
+	ExpiresAt        time.Time
 }
 
 // RequestResponse reports preparation acceptance or a previously recorded outcome.
@@ -49,8 +55,9 @@ type RequestResponse struct {
 
 // Binding is an application-private association between a caller and a sandbox.
 type Binding struct {
-	SandboxID, CheckoutPath, Status, Error string
-	ExpiresAt                              *time.Time
+	SandboxID                   ProviderID
+	CheckoutPath, Status, Error string
+	ExpiresAt                   *time.Time
 }
 
 // StartRequest supplies an executable and arguments, not implicit shell text.
@@ -72,4 +79,93 @@ type Snapshot struct {
 	Status    string     `json:"status"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	Error     string     `json:"error,omitempty"`
+}
+
+// Summary reports the current lifecycle without exposing provider references.
+// Error explains a failed preparation, expiration, or deletion; expiry bounds live access.
+type Summary struct {
+	Status    string
+	ExpiresAt *time.Time
+	Error     string
+}
+
+// CleanupOutcome records the result of a provider deletion attempt.
+type CleanupOutcome int
+
+const (
+	// DeletionConfirmed means the provider confirmed the sandbox is gone.
+	DeletionConfirmed CleanupOutcome = iota + 1
+	// IdentityMissing means the sandbox could not be addressed for deletion.
+	IdentityMissing
+	// DeletionUnconfirmed means the provider did not confirm deletion in time.
+	DeletionUnconfirmed
+)
+
+// SettlePreparation suppresses late results after closure. Metadata is
+// observed separately, before this event, so cleanup can retain a late identity.
+func (s *Summary) SettlePreparation(failure string) bool {
+	if s == nil || s.Status != StatusPreparing {
+		return false
+	}
+	if failure == "" {
+		s.Status = StatusPrepared
+	} else {
+		s.Status = StatusError
+		s.Error = failure
+	}
+	return true
+}
+
+// ExpireReadiness reports whether the sandbox expired before the readiness notice.
+func (s *Summary) ExpireReadiness(now time.Time) bool {
+	if s != nil && s.ExpiresAt != nil && s.Status == StatusPrepared && !s.ExpiresAt.After(now) {
+		s.Status = StatusError
+		s.Error = "Sandbox expired before its readiness message could be delivered."
+		return true
+	}
+	return false
+}
+
+// BeginCleanup closes admission and reports whether deletion is needed.
+func (s *Summary) BeginCleanup() bool {
+	if s == nil {
+		return false
+	}
+	switch s.Status {
+	case StatusPreparing, StatusPrepared, StatusError:
+		s.Status = StatusDeleting
+		s.Error = ""
+		return true
+	default:
+		return false
+	}
+}
+
+// SettleCleanup deliberately accepts empty and unknown incoming statuses.
+// Only cleanup entry has a terminal-state guard; confirmed deletion preserves any
+// error that begin-closure did not clear.
+func (s *Summary) SettleCleanup(outcome CleanupOutcome) {
+	var failure string
+	switch outcome {
+	case DeletionConfirmed:
+		s.Status = StatusDeleted
+		return
+	case IdentityMissing:
+		failure = "Sandbox creation returned no identity; deletion was not attempted. Recorded expiration still applies."
+	case DeletionUnconfirmed:
+		failure = "Sandbox deletion could not be confirmed within the cleanup policy. Recorded expiration still applies."
+	default:
+		return
+	}
+	s.Status = StatusError
+	s.Error = failure
+}
+
+// BeginPreparation starts preparation once and preserves the outcome on retries.
+func (s *Summary) BeginPreparation() bool {
+	if s.Status != "" {
+		return false
+	}
+	*s = Summary{Status: StatusPreparing}
+	return true
 }

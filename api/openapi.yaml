@@ -4,7 +4,7 @@ info:
   version: 1.0.0
   description: Agentic Software Factory
 security:
-  - OperatorSession: []
+  - BrowserSession: []
 paths:
   /api/auth/github/login:
     get:
@@ -32,13 +32,13 @@ paths:
             Location: {schema: {type: string}, required: true}
   /api/auth/session:
     get:
-      operationId: getOperatorSession
+      operationId: getBrowserSession
       parameters:
-        - {$ref: '#/components/parameters/OperatorContinuity'}
+        - {$ref: '#/components/parameters/ExpectedUserID'}
       responses:
-        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
         '200':
-          description: Signed-in operator and the absolute session expiry.
+          description: Signed-in user and the absolute session expiry.
           content:
             application/json:
               schema:
@@ -49,114 +49,33 @@ paths:
                   expires_at: {type: string, format: date-time}
         '401': {$ref: '#/components/responses/Unauthorized'}
     delete:
-      operationId: endOperatorSession
+      operationId: endBrowserSession
       parameters:
-        - {$ref: '#/components/parameters/OperatorContinuity'}
+        - {$ref: '#/components/parameters/ExpectedUserID'}
       responses:
-        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
         '204':
           description: Browser session cookie cleared.
           headers:
             Set-Cookie: {schema: {type: string}, required: true}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
-  /api/conversations:
-    get:
-      operationId: listConversations
-      parameters:
-        - {$ref: '#/components/parameters/OperatorContinuity'}
-        - {$ref: '#/components/parameters/PageToken'}
-      responses:
-        '409': {$ref: '#/components/responses/OperatorChanged'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '200':
-          description: One bounded window of the latest foreman conversations, including those without work items.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ConversationCollection'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-    post:
-      operationId: createConversation
-      parameters:
-        - {$ref: '#/components/parameters/OperatorContinuity'}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [request_id, name]
-              properties:
-                request_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
-                name: {type: string, maxLength: 16384, description: At most 16384 UTF-8 bytes before trimming.}
-      responses:
-        '409': {$ref: '#/components/responses/OperatorChanged'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '403': {$ref: '#/components/responses/Forbidden'}
-        '201':
-          description: Foreman conversation created; equal request IDs and names recover the same session.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Conversation'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /api/conversations/{id}:
-    get:
-      operationId: getConversation
-      parameters:
-        - {$ref: '#/components/parameters/OperatorContinuity'}
-        - {$ref: '#/components/parameters/WorkItemHint'}
-        - {$ref: '#/components/parameters/ConversationID'}
-        - {$ref: '#/components/parameters/PageToken'}
-      responses:
-        '409': {$ref: '#/components/responses/OperatorChanged'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '200':
-          description: Scoped conversation and a recent window of submitted messages and their responses. Each message includes at most 100 recent transcript entries. Thought content is omitted.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/ConversationDetail'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '503': {$ref: '#/components/responses/Unavailable'}
-  /api/conversations/{id}/tasks/{taskId}/view:
-    get:
-      operationId: getTaskView
-      description: Optional bounded transcript projection for a task in an authorized context.
-      parameters:
-        - {$ref: '#/components/parameters/OperatorContinuity'}
-        - {$ref: '#/components/parameters/WorkItemHint'}
-        - {$ref: '#/components/parameters/ConversationID'}
-        - {name: taskId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
-      responses:
-        '409': {$ref: '#/components/responses/OperatorChanged'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '200':
-          description: Bounded task presentation; not the standard task wire model.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/TaskView'}
-        '400': {$ref: '#/components/responses/BadRequest'}
-        '404': {$ref: '#/components/responses/NotFound'}
-        '503': {$ref: '#/components/responses/Unavailable'}
   /api/a2a:
     post:
       operationId: callAgent
       description: A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
       parameters:
-        - {$ref: '#/components/parameters/OperatorContinuity'}
+        - {$ref: '#/components/parameters/ExpectedUserID'}
         - {name: A2A-Version, in: header, schema: {type: string}}
         - {name: A2A-Extensions, in: header, schema: {type: string}}
-        - {name: X-Briquettes-Context-ID, in: header, description: Optional routing hint for retained expert reads; membership is still verified., schema: {type: string}}
+        - {name: X-Briquettes-Context-ID, in: header, description: Selects the conversation for methods addressed by task ID; membership is verified., schema: {type: string}}
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: '#/components/schemas/AgentRequest'}
       responses:
-        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '200':
@@ -177,14 +96,70 @@ paths:
           content:
             application/json:
               schema: {type: object, additionalProperties: true}
+  /api/work-items/{id}/conversations:
+    get:
+      operationId: listWorkItemConversations
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+        - {$ref: '#/components/parameters/ConversationID'}
+      responses:
+        '409': {$ref: '#/components/responses/SessionChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '200':
+          description: Available conversations linked to the work item.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationCollection'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/work-items/{id}/conversations/{contextId}:
+    get:
+      operationId: getWorkItemConversation
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+        - {name: id, in: path, required: true, schema: {type: string, minLength: 1}}
+        - {name: contextId, in: path, required: true, schema: {type: string, minLength: 1}}
+        - {$ref: '#/components/parameters/PageToken'}
+      responses:
+        '409': {$ref: '#/components/responses/SessionChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '200':
+          description: Scoped conversation and a recent window of submitted messages and their responses. Each message includes at most 100 recent transcript entries. Thought content is omitted.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConversationDetail'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view:
+    get:
+      operationId: getWorkItemTaskView
+      description: Optional bounded transcript projection for a task in an authorized context.
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+        - {name: id, in: path, required: true, schema: {type: string, minLength: 1}}
+        - {name: contextId, in: path, required: true, schema: {type: string, minLength: 1}}
+        - {name: taskId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+      responses:
+        '409': {$ref: '#/components/responses/SessionChanged'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '200':
+          description: Bounded task presentation; not the standard task wire model.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TaskView'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/work-items/{id}/cancel:
     post:
       operationId: cancelWorkItem
       parameters:
-        - {$ref: '#/components/parameters/OperatorContinuity'}
+        - {$ref: '#/components/parameters/ExpectedUserID'}
         - {$ref: '#/components/parameters/ConversationID'}
       responses:
-        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '202':
@@ -199,16 +174,70 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/repositories:
+    get:
+      operationId: listRepositories
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+      responses:
+        '200':
+          description: Configured repositories available for work-item creation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [repositories]
+                properties:
+                  repositories:
+                    type: array
+                    items: {$ref: '#/components/schemas/RepositoryOption'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/work-items:
+    post:
+      operationId: createWorkItem
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [request_id, repository, title, description]
+              properties:
+                request_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
+                repository: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
+                title: {type: string, minLength: 1, maxLength: 16384}
+                description: {type: string, minLength: 1, maxLength: 1048576}
+      responses:
+        '201':
+          description: Created work item and assigned Foreman context. Equal retries by the same caller recover the same item.
+          headers:
+            Location: {required: true, schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkItem'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409':
+          description: The request ID was used with different fields, or the browser session changed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503': {$ref: '#/components/responses/Unavailable'}
     get:
       operationId: findWorkItems
       parameters:
-        - {$ref: '#/components/parameters/OperatorContinuity'}
+        - {$ref: '#/components/parameters/ExpectedUserID'}
       responses:
-        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '200':
-          description: All retained work items. Visibility is eventually consistent.
+          description: All assigned work items, newest first.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WorkItemCollection'}
@@ -217,10 +246,10 @@ paths:
     get:
       operationId: getWorkItem
       parameters:
-        - {$ref: '#/components/parameters/OperatorContinuity'}
+        - {$ref: '#/components/parameters/ExpectedUserID'}
         - {name: id, in: path, required: true, schema: {type: string, minLength: 1}}
       responses:
-        '409': {$ref: '#/components/responses/OperatorChanged'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '200':
           description: Current or retained closed work-item state.
@@ -230,14 +259,14 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
-  /api/work-items/{id}/tasks/{taskId}/responses:
+  /api/work-items/{id}/delegations/{delegationId}/responses:
     post:
       operationId: receiveResponse
       security:
         - KagentCallback: []
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, minLength: 1}}
-        - {name: taskId, in: path, required: true, schema: {type: string, minLength: 1}}
+        - {name: delegationId, in: path, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
       requestBody:
         required: true
         content:
@@ -252,7 +281,7 @@ paths:
         '503': {$ref: '#/components/responses/Unavailable'}
 components:
   securitySchemes:
-    OperatorSession:
+    BrowserSession:
       type: apiKey
       in: cookie
       name: __Host-briquettes-session
@@ -261,16 +290,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
-    OperatorContinuity:
-      name: X-Briquettes-Operator
+    ExpectedUserID:
+      name: X-Briquettes-User-ID
       in: header
-      description: Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+      description: User ID from the workspace shell. Required for state-changing requests and checked whenever present.
       schema: {type: string, pattern: '^[0-9]{1,19}$'}
-    WorkItemHint:
-      name: work_item_id
-      in: query
-      description: Optional owning work-item ID for direct association validation.
-      schema: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
     ConversationID:
       name: id
       in: path
@@ -380,11 +404,12 @@ components:
             metadata: {type: object, additionalProperties: true}
     Conversation:
       type: object
-      required: [id, name, role]
+      required: [id, name, expert_id, is_foreman]
       properties:
         id: {type: string}
         name: {type: string}
-        role: {type: string}
+        expert_id: {type: string, description: Agent name assigned to this conversation.}
+        is_foreman: {type: boolean, description: Whether this expert coordinates the work item.}
         work_item_id: {type: string}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
@@ -393,8 +418,6 @@ components:
       required: [items]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/Conversation'}}
-        next_page_token: {type: string}
-        refresh_page_token: {type: string}
     ConversationDetail:
       allOf:
         - {$ref: '#/components/schemas/Conversation'}
@@ -433,6 +456,13 @@ components:
           type: string
           description: Tool identity for tool entries, trimmed of surrounding whitespace. Omitted when unavailable; text remains the inspectable payload.
         created_at: {type: string, format: date-time}
+    Question:
+      type: object
+      required: [text, choices, multiple]
+      properties:
+        text: {type: string}
+        choices: {type: array, items: {type: string}}
+        multiple: {type: boolean}
     QuestionRequest:
       type: object
       required: [id, questions]
@@ -440,13 +470,7 @@ components:
         id: {type: string}
         questions:
           type: array
-          items:
-            type: object
-            required: [text, choices, multiple]
-            properties:
-              text: {type: string}
-              choices: {type: array, items: {type: string}}
-              multiple: {type: boolean}
+          items: {$ref: '#/components/schemas/Question'}
     QuestionAnswer:
       type: object
       additionalProperties: false
@@ -458,6 +482,12 @@ components:
           minItems: 1
           maxItems: 32
           items: {type: array, minItems: 1, items: {type: string, minLength: 1}}
+    RepositoryOption:
+      type: object
+      required: [name, url]
+      properties:
+        name: {type: string}
+        url: {type: string}
     Repository:
       type: object
       required: [name, url, base_branch]
@@ -465,40 +495,23 @@ components:
         name: {type: string}
         url: {type: string}
         base_branch: {type: string}
-    Attribution:
-      type: object
-      additionalProperties: false
-      required: [actor_name, actor_id]
-      properties:
-        issuer: {type: string}
-        subject: {type: string}
-        actor_name: {type: string}
-        actor_id: {type: string}
-        session_id: {type: string}
     Foreman:
       type: object
-      required: [actor_id, session_id]
+      required: [expert_id, session_id]
       properties:
-        actor_id: {type: string}
+        expert_id: {type: string}
         session_id: {type: string}
-    ExpertTask:
+    DelegationRef:
       type: object
-      required: [task_id, caller]
+      required: [delegation_id]
       properties:
-        task_id: {type: string, description: Briquettes-owned task ID; dispatch is durable and asynchronous.}
-        caller: {$ref: '#/components/schemas/Attribution'}
+        delegation_id: {type: string, description: Briquettes-owned delegation ID. Dispatch is durable and asynchronous.}
     ExpertSession:
       type: object
-      required: [session_id, tasks]
+      required: [session_id, delegations]
       properties:
         session_id: {type: string}
-        tasks: {type: array, items: {$ref: '#/components/schemas/ExpertTask'}}
-    Completion:
-      type: object
-      required: [summary, caller]
-      properties:
-        summary: {type: string}
-        caller: {$ref: '#/components/schemas/Attribution'}
+        delegations: {type: array, items: {$ref: '#/components/schemas/DelegationRef'}}
     Sandbox:
       type: object
       required: [status]
@@ -508,21 +521,21 @@ components:
         error: {type: string, maxLength: 4096}
     WorkItem:
       type: object
-      required: [id, caller, foreman, title, description, repository, status, experts]
+      required: [id, foreman, title, description, repository, status, experts]
       properties:
         id: {type: string}
-        caller: {$ref: '#/components/schemas/Attribution'}
+        team: {type: string, description: Configured team ID captured when the item was created.}
         foreman: {$ref: '#/components/schemas/Foreman'}
         title: {type: string}
         description: {type: string}
         repository: {$ref: '#/components/schemas/Repository'}
         status: {type: string, enum: [open, completed, canceled]}
-        cancellation_requested: {type: boolean, description: Durable operator cancellation intent; cleanup may still be settling.}
+        cancellation_requested: {type: boolean, description: Durable user cancellation intent; cleanup may still be settling.}
         experts:
+          description: Delegated sessions keyed by expert ID.
           type: object
           additionalProperties: {$ref: '#/components/schemas/ExpertSession'}
         sandbox: {$ref: '#/components/schemas/Sandbox'}
-        completion: {$ref: '#/components/schemas/Completion'}
         summary: {type: string}
     WorkItemCollection:
       type: object
@@ -536,8 +549,8 @@ components:
         code: {type: string}
         message: {type: string}
   responses:
-    OperatorChanged:
-      description: The browser's displayed operator no longer matches the active session.
+    SessionChanged:
+      description: The browser's displayed user no longer matches the active session.
       headers:
         X-Briquettes-Session-Changed: {schema: {type: string, enum: ['true']}, required: true}
       content:

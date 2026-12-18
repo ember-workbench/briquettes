@@ -4,6 +4,6 @@ import RouterService from '@ember/routing/router-service';
 export default class IndexRoute extends Route {
   @service declare router: RouterService;
   beforeModel() {
-    this.router.replaceWith('conversations');
+    this.router.replaceWith('work-items');
   }
 }

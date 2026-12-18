@@ -1,4 +1,4 @@
-// Command api hosts Briquettes's HTTP endpoints and its Temporal worker in one process.
+// Command api hosts Briquettes's HTTP endpoints and its PostgreSQL workers in one process.
 package main
 
 import (
@@ -13,29 +13,39 @@ import (
 	"syscall"
 	"time"
 
-	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/worker"
-
+	actordb "github.com/ember-workbench/briquettes/internal/actors/postgres"
+	kagentauth "github.com/ember-workbench/briquettes/internal/auth/kagent"
+	"github.com/ember-workbench/briquettes/internal/auth/signedtoken"
 	"github.com/ember-workbench/briquettes/internal/buildinfo"
 	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/conversations"
-	"github.com/ember-workbench/briquettes/internal/coordination"
+	chatadapter "github.com/ember-workbench/briquettes/internal/conversations/kagent"
+	"github.com/ember-workbench/briquettes/internal/delegations"
+	delegateadapter "github.com/ember-workbench/briquettes/internal/delegations/kagent"
+	delegationdb "github.com/ember-workbench/briquettes/internal/delegations/postgres"
+	jobdb "github.com/ember-workbench/briquettes/internal/jobs/postgres"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
+	"github.com/ember-workbench/briquettes/internal/postgres"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
+	sandboxadapter "github.com/ember-workbench/briquettes/internal/sandboxes/kagent"
+	sandboxdb "github.com/ember-workbench/briquettes/internal/sandboxes/postgres"
 	"github.com/ember-workbench/briquettes/internal/server"
-	"github.com/ember-workbench/briquettes/internal/signedtoken"
-	"github.com/ember-workbench/briquettes/internal/temporalconfig"
 	"github.com/ember-workbench/briquettes/internal/webui"
+	"github.com/ember-workbench/briquettes/internal/workitems"
+	itemadapter "github.com/ember-workbench/briquettes/internal/workitems/kagent"
+	itemdb "github.com/ember-workbench/briquettes/internal/workitems/postgres"
 )
 
 const (
-	serviceName   = "briquettes"
-	listenNetwork = "tcp"
-	logAddress    = "address"
-	logVersion    = "version"
-	logRevision   = "revision"
+	envDatabase    = "BRIQUETTES_DATABASE_URL"
+	migrateCommand = "migrate"
+	serviceName    = "briquettes"
+	listenNetwork  = "tcp"
+	logAddress     = "address"
+	logVersion     = "version"
+	logRevision    = "revision"
 
 	shutdownTimeout       = 5 * time.Second
 	headerTimeout         = 5 * time.Second
@@ -43,6 +53,7 @@ const (
 	defaultMachineAddress = ":8001"
 	defaultConfigPath     = "config/briquettes.yaml"
 	envConfig             = "BRIQUETTES_CONFIG"
+	envNamespace          = "BRIQUETTES_NAMESPACE"
 	envListen             = "BRIQUETTES_LISTEN_ADDRESS"
 	envMachineListen      = "BRIQUETTES_MACHINE_LISTEN_ADDRESS"
 	envKagent             = "KAGENT_URL"
@@ -60,6 +71,20 @@ func main() {
 }
 
 func run(ctx context.Context) error {
+	url := os.Getenv(envDatabase)
+	if url == "" {
+		return fmt.Errorf("%s is required", envDatabase)
+	}
+	if len(os.Args) > 1 {
+		if len(os.Args) == 2 && os.Args[1] == migrateCommand {
+			return postgres.Migrate(ctx, url)
+		}
+		return errors.New("usage: briquettes [migrate]")
+	}
+	namespace := setting(envNamespace, config.DefaultNamespace)
+	if !config.ValidNamespace(namespace) {
+		return fmt.Errorf("invalid deployment namespace in %s", envNamespace)
+	}
 	file, err := os.Open(setting(envConfig, defaultConfigPath))
 	if err != nil {
 		return err
@@ -69,7 +94,13 @@ func run(ctx context.Context) error {
 	if err := errors.Join(loadErr, closeErr); err != nil {
 		return err
 	}
-	browser, err := browserAuthentication()
+	pool, err := postgres.Connect(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	actors := actordb.NewActorRepository(pool)
+	browser, err := browserAuthentication(actors.RecordLogin)
 	if err != nil {
 		return fmt.Errorf("configure browser authentication: %w", err)
 	}
@@ -89,51 +120,94 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	directory, err := kagent.NewAgentDirectory(os.Getenv(envCallbackIssuer), controllerRoots)
+	directory, err := kagentauth.NewAgentDirectory(os.Getenv(envCallbackIssuer), namespace, controllerRoots)
 	if err != nil {
 		return fmt.Errorf("configure kagent identity lookup: %w", err)
 	}
 	defer directory.Close()
-	remote, err := kagent.New(os.Getenv(envKagent))
+	connections, err := kagent.NewConnections(os.Getenv(envKagent))
 	if err != nil {
 		return fmt.Errorf("%s: %w", envKagent, err)
 	}
-	defer remote.Close()
-	temporalClient, err := client.DialContext(ctx, temporalconfig.Options())
+	defer connections.Close()
+	sessions := itemadapter.NewSessions(namespace, connections.Sessions())
+	messaging := delegateadapter.NewMessaging(namespace, connections.A2A())
+	reader := chatadapter.NewReader(connections.Sessions(), connections.A2A())
+	notices := chatadapter.NewDelivery(connections.A2A())
+	runtime := sandboxadapter.NewRuntime(namespace, connections.Sandboxes())
+	tools := sandboxadapter.NewTools(connections.Sandboxes())
+	transactions := postgres.NewTransactions(pool)
+	workers := jobdb.NewQueue(pool)
+	workQueries := itemdb.NewQueries(pool)
+	sandboxStore := sandboxdb.NewRepository(pool)
+	items := itemdb.NewRepository(pool)
+	if err := items.CheckSchema(ctx); err != nil {
+		return fmt.Errorf("check schema (run briquettes migrate): %w", err)
+	}
+	delegationStore := delegationdb.NewRepository(pool)
+	locks := jobdb.NewLocks(pool)
+	boxes := sandboxes.NewService(sandboxes.Dependencies{
+		Transactions: transactions, Queue: workers, Teams: workQueries,
+		Client: runtime, Tools: tools, Repository: sandboxStore,
+	})
+	workService := workitems.NewService(workitems.Dependencies{
+		Transactions: transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
+		Config: cfg, Client: sessions, Repository: items,
+	})
+	delegates := delegations.NewService(delegations.Dependencies{
+		DecodeResponseWebhook: delegateadapter.DecodeResponseWebhook,
+		Binder:                workService,
+		Transactions:          transactions, Queue: workers, Teams: workQueries,
+		Client: messaging, Sessions: sessions, Repository: delegationStore, Locks: locks, WebhookURL: webhooks.URL,
+	})
+
+	sandboxWorker := sandboxes.NewWorker(sandboxes.WorkerDependencies{
+		Transactions: transactions, Queue: workers,
+		Client: runtime, Repository: sandboxStore, Locks: locks,
+	})
+	delivery := conversations.NewDelivery(conversations.DeliveryDependencies{Client: notices, Assignments: workQueries, Experts: delegates, Sandboxes: boxes, Locks: locks})
+	err = workers.Configure(jobdb.Handlers{
+		ProcessExpertResponseEvent: delegates.ProcessExpertResponseEvent,
+		Dispatch:                   delegates.Dispatch,
+		NotifyForeman:              delivery.NotifyForeman,
+		PrepareSandbox:             sandboxWorker.PrepareSandbox,
+		DeleteSandbox:              sandboxWorker.DeleteSandbox,
+		CancelConversations:        delivery.CancelConversations,
+	}, sandboxes.WorkerTimeout)
 	if err != nil {
 		return err
 	}
-	defer temporalClient.Close()
-	w := worker.New(temporalClient, coordination.TaskQueue, worker.Options{WorkerStopTimeout: shutdownTimeout})
-	service := &coordination.Service{Client: temporalClient, Config: cfg, Remote: remote}
-	coordination.Register(w, remote, webhooks)
-	coordination.RegisterSandbox(w, remote, remote)
-	if err := w.Start(); err != nil {
+
+	if err = workers.Start(context.WithoutCancel(ctx)); err != nil {
 		return err
 	}
-	defer w.Stop()
-	provider := &kagent.ConversationProvider{Client: remote, Foreman: cfg.Foreman}
-	chats := &conversations.Service{Provider: provider, Items: service}
-	agent := server.NewAgentHandler(&kagent.TaskGateway{Client: remote, Foreman: cfg.Foreman, Scope: chats})
+	defer func() {
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		if err := workers.Stop(shutdown); err != nil {
+			slog.ErrorContext(ctx, "stop workers", logging.Error, err)
+		}
+	}()
+	chats := conversations.NewService(reader, workQueries)
+	agent := server.NewAgentHandler(chatadapter.NewTaskGateway(connections.A2A(), chats))
 	handler, err := server.New(
-		service,
 		nil,
 		server.Options{
+			Catalog: cfg, Commands: workService, Queries: workQueries,
 			Agent:         agent,
 			Conversations: chats,
-			Canceler:      service,
 			UI:            webui.New(os.DirFS(webui.DefaultDirectory)),
 			Browser:       browser,
-			Surface:       server.OperatorSurface,
+			Surface:       server.BrowserSurface,
 		},
 	)
 	if err != nil {
 		return err
 	}
-	machine, err := server.New(service, mcpserver.New(service, &sandboxes.Service{Runtime: remote, Resolver: service},
-		mcpserver.ActorAuthentication(actorVerifier, setting(envActorAudience, defaultActorAudience), directory, cfg)), server.Options{
-		Surface:  server.MachineSurface,
-		Callback: kagent.CallbackAuthentication{URLs: webhooks, Verifier: callbackVerifier},
+	machine, err := server.New(mcpserver.New(mcpserver.Services{Catalog: cfg, Commands: workService, Queries: workQueries, Experts: delegates, Sandboxes: boxes},
+		kagentauth.ActorAuthentication(actorVerifier, setting(envActorAudience, defaultActorAudience), directory)), server.Options{
+		Surface: server.MachineSurface, Responses: delegates,
+		Callback: kagentauth.NewCallbackAuthentication(callbackVerifier, webhooks.URL),
 	})
 	if err != nil {
 		return err

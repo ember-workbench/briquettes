@@ -1,7 +1,7 @@
 import Service, { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import { api, ApiError, type TaskView } from '../api/client';
-import { operatorStorageKey } from '../api/operator-session';
+import { userStorageKey } from '../api/session';
 import Reads from './reads';
 import { DeliveryState, TaskStatus } from '../status';
 import {
@@ -11,31 +11,29 @@ import {
   type TranscriptEntry,
 } from '../transcript-entry';
 
-export const NEW_CONVERSATION = 'new-conversation';
 const RECOVERY_KEY = 'briquettes:deliveries:v1';
-const TITLE_LENGTH = 72;
 const DEFINITE_REJECTION_STATUSES = new Set([400, 401, 403, 404, 409, 413, 422, 429]);
 export type Delivery = {
   messageID: string;
   contextID: string;
-  workHint: string;
+  workItemID: string;
   targetTaskID?: string;
   text: string;
   createdAt: string;
   state: DeliveryState;
   explanation?: string;
-  creation?: { messageID: string; name: string };
   task?: TaskView;
 };
 type SendOptions = {
-  workHint?: string;
-  onCreated?: (id: string) => void;
+  workItemID: string;
   targetTaskID?: string;
   retryMessageID?: string;
 };
 function recovered(): Delivery[] {
   try {
-    const values: unknown = JSON.parse(sessionStorage.getItem(operatorStorageKey(RECOVERY_KEY)) ?? '[]');
+    const values: unknown = JSON.parse(
+      sessionStorage.getItem(userStorageKey(RECOVERY_KEY)) ?? '[]',
+    );
     if (!Array.isArray(values)) return [];
     return values.flatMap((v) => {
       const state = typeof v?.state === 'string' ? DeliveryState.valueFor(v.state) : undefined;
@@ -44,11 +42,9 @@ function recovered(): Delivery[] {
         typeof v.messageID !== 'string' ||
         typeof v.contextID !== 'string' ||
         typeof v.text !== 'string' ||
-        typeof v.workHint !== 'string' ||
+        typeof v.workItemID !== 'string' || !v.workItemID ||
         typeof v.createdAt !== 'string' ||
-        (v.explanation && typeof v.explanation !== 'string') ||
-        (v.creation &&
-          (typeof v.creation.messageID !== 'string' || typeof v.creation.name !== 'string'))
+        (v.explanation && typeof v.explanation !== 'string')
       ) {
         return [];
       }
@@ -82,7 +78,7 @@ export default class DeliveryService extends Service {
     this.deliveries = next;
     try {
       sessionStorage.setItem(
-        operatorStorageKey(RECOVERY_KEY),
+        userStorageKey(RECOVERY_KEY),
         JSON.stringify(
           this.deliveries
             .filter((d) => !findUserEntry(d.task?.entries, d.messageID))
@@ -117,7 +113,7 @@ export default class DeliveryService extends Service {
         taskId: delivery.targetTaskID,
       });
       this.update(delivery.messageID, { state: DeliveryState.Sent, task, explanation: undefined });
-      this.reads.recordTaskAcceptance(task, delivery.workHint);
+      this.reads.recordTaskAcceptance(task, delivery.workItemID);
     } catch (error) {
       // Only definite pre-dispatch rejections are safe to offer for retry.
       const rejected = error instanceof ApiError && DEFINITE_REJECTION_STATUSES.has(error.status);
@@ -130,7 +126,7 @@ export default class DeliveryService extends Service {
     }
   }
 
-  private async dispatch(delivery: Delivery, onCreated?: (id: string) => void) {
+  private async dispatch(delivery: Delivery) {
     if (this.inFlight) return;
     this.inFlight = true;
 
@@ -139,26 +135,8 @@ export default class DeliveryService extends Service {
       state: DeliveryState.Sending,
       explanation: undefined,
     });
-    let contextID = delivery.contextID;
+    const contextID = delivery.contextID;
     try {
-      if (contextID === NEW_CONVERSATION && delivery.creation) {
-        try {
-          const conversation = await api.create(
-            delivery.creation.messageID,
-            delivery.creation.name,
-          );
-          contextID = conversation.id;
-          this.update(delivery.messageID, { contextID });
-          void this.reads.refreshConversationList();
-          onCreated?.(contextID);
-        } catch (error) {
-          this.update(delivery.messageID, {
-            state: DeliveryState.NotSent,
-            explanation: `Conversation creation could not be confirmed. No message was sent. Retry checks the same creation request. ${error instanceof Error ? error.message : ''}`,
-          });
-          return;
-        }
-      }
       await this.sendToContext(delivery, contextID);
     } finally {
       this.inFlight = false;
@@ -169,33 +147,25 @@ export default class DeliveryService extends Service {
   async send(
     contextID: string,
     text: string,
-    { workHint = '', onCreated, targetTaskID, retryMessageID }: SendOptions = {},
+    { workItemID, targetTaskID, retryMessageID }: SendOptions,
   ) {
-    if (this.inFlight) return;
     const retry = this.retryable(contextID, retryMessageID);
     if (retry) {
-      await this.dispatch({ ...retry, text }, onCreated);
+      await this.dispatch({ ...retry, text });
       return;
     }
     const delivery: Delivery = {
       messageID: crypto.randomUUID(),
       contextID,
-      workHint,
+      workItemID,
       targetTaskID,
       text,
       createdAt: new Date().toISOString(),
-      state: DeliveryState.Sending,
-      ...(contextID === NEW_CONVERSATION
-        ? {
-            creation: {
-              messageID: crypto.randomUUID(),
-              name: text.trim().replace(/\s+/g, ' ').slice(0, TITLE_LENGTH),
-            },
-          }
-        : {}),
+      state: this.inFlight ? DeliveryState.NotSent : DeliveryState.Sending,
+      explanation: this.inFlight ? 'Another message is being sent. Retry to send this message.' : undefined,
     };
     this.setDeliveries((previous) => [...previous, delivery]);
-    await this.dispatch(delivery, onCreated);
+    if (!this.inFlight) await this.dispatch(delivery);
   }
   observe = (contextID: string, tasks: TaskView[]) => {
     this.setDeliveries((previous) => {
@@ -223,9 +193,9 @@ export default class DeliveryService extends Service {
     );
   }
 
-  async retry(delivery: Delivery, onCreated?: (id: string) => void) {
+  async retry(delivery: Delivery) {
     const current = this.retryable(delivery.contextID, delivery.messageID);
-    if (current) await this.dispatch(current, onCreated);
+    if (current) await this.dispatch(current);
   }
 }
 

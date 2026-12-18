@@ -1,26 +1,26 @@
 import type { WorkItem } from '../api/client';
-import { agentAppearance, FOREMAN_ROLE } from '../agent-role';
+import { agentAppearance } from '../agent-appearance';
 
-type ExpertTasks = WorkItem['experts'][string]['tasks'];
+type Delegations = WorkItem['experts'][string]['delegations'];
 
-function teamMember(name: string, id: string, scope?: string, requests: ExpertTasks = []) {
-  const appearance = agentAppearance(name);
+function teamMember(name: string, id: string, workItemID: string, isForeman: boolean, requests: Delegations = []) {
+  const appearance = agentAppearance(name, isForeman);
   return {
     ...appearance,
     id,
     initial: appearance.label.charAt(0),
     requests,
-    identity: JSON.stringify([scope, name, id]),
+    identity: JSON.stringify([workItemID, name, id]),
   };
 }
 
 export type WorkItemTeamMember = ReturnType<typeof teamMember>;
 
-export function workItemTeamMembers(item?: WorkItem, foremanSessionID?: string) {
-  const foreman = item?.foreman.session_id ?? foremanSessionID;
-  const members = foreman ? [teamMember(FOREMAN_ROLE, foreman, item?.id)] : [];
-  for (const [name, expert] of Object.entries(item?.experts ?? {})) {
-    members.push(teamMember(name, expert.session_id, item?.id, expert.tasks));
+export function workItemTeamMembers(item?: WorkItem) {
+  if (!item) return [];
+  const members = [teamMember(item.foreman.expert_id, item.foreman.session_id, item.id, true)];
+  for (const [name, expert] of Object.entries(item.experts)) {
+    members.push(teamMember(name, expert.session_id, item.id, false, expert.delegations));
   }
   return members;
 }

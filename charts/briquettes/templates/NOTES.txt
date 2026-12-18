@@ -1,4 +1,4 @@
-Operator origin: {{ .Values.briquettes.authentication.operatorOrigin }}
+Browser origin: {{ .Values.briquettes.authentication.browserOrigin }}
 Internal machine origin: {{ .Values.briquettes.origin }}
 Agent pool: {{ .Release.Name }}-{{ .Values.poolAssignments.agents }}-pool
 Sandbox pool: {{ .Release.Name }}-{{ .Values.poolAssignments.sandbox }}-pool

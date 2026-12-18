@@ -51,9 +51,8 @@ try {
   await test('Go-served release routes assets and cache policies', async (page) => {
     for (const path of [
       '/',
-      '/conversations',
-      '/conversations/new',
-      '/conversations/owner-1',
+      '/work-items/new',
+      '/work-items/work-1/conversations/owner-1',
       '/work-items',
       '/work-items/work-1',
     ]) {
@@ -108,17 +107,14 @@ try {
   await test('direct load root redirect reload and browser history', async (page) => {
     await installFixture(page);
     await page.goto(origin + '/');
-    await page.getByRole('heading', { name: 'Conversations.', exact: true }).waitFor();
-    assert.equal(new URL(page.url()).pathname, '/conversations');
-    await page
-      .getByRole('link', { name: /^Work items\b/ })
-      .first()
-      .click();
     await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/work-items');
+    await page.getByRole('navigation', { name: 'Recent work items' }).getByRole('link', { name: 'Fix worker recovery' }).click();
+    await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
     await page.goBack();
-    await page.getByRole('heading', { name: 'Conversations.', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
     await page.reload();
-    await page.getByRole('heading', { name: 'Conversations.', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
   });
   await test('leaving a deep-linked turn keeps the conversation and clears its focused read', async (page) => {
     const history = detail('owner-1');
@@ -131,7 +127,7 @@ try {
       conversation: { ...history, tasks: [...history.tasks, archived] },
       conversationPage: () => history,
     });
-    await page.goto(origin + '/conversations/owner-1/turns/archived-turn');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1/turns/archived-turn');
     const focused = page.locator('#task-archived-turn:focus');
     await focused.waitFor();
     const composer = page.getByRole('textbox', { name: 'Message the foreman' });
@@ -139,11 +135,11 @@ try {
     const mountedComposer = await composer.elementHandle();
 
     await page
-      .getByRole('navigation', { name: 'Recent conversations' })
-      .getByRole('link', { name: 'Worker recovery', exact: true })
+      .getByRole('complementary', { name: 'Team and work' })
+      .getByRole('link', { name: /Foreman/ })
       .click();
     await page.locator('#task-archived-turn').waitFor({ state: 'detached' });
-    assert.equal(new URL(page.url()).pathname, '/conversations/owner-1');
+    assert.equal(new URL(page.url()).pathname, '/work-items/work-1/conversations/owner-1');
     assert(await composer.evaluate((node, previous) => node === previous, mountedComposer));
 
     await page.goBack();
@@ -155,40 +151,43 @@ try {
     const fixture = await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
     await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
-    await page.locator('.lane-spec .request-card').click();
+    await page.locator('.swim-lane').filter({ has: page.getByRole('heading', { name: 'Spec', exact: true }) }).locator('.request-card').click();
     await page.getByText('Read-only expert conversation').waitFor();
     assert.equal(await page.getByRole('textbox', { name: 'Message the foreman' }).count(), 0);
-    assert(page.url().includes('work_item_id=work-1'));
+    assert.equal(new URL(page.url()).search, '');
     await page.locator('#task-expert-1-task:focus').waitFor();
-    assert.equal(new URL(page.url()).pathname, '/conversations/expert-1/turns/expert-1-task');
+    assert.equal(
+      new URL(page.url()).pathname,
+      '/work-items/work-1/conversations/expert-1/turns/expert-1-task',
+    );
     assert(fixture.calls.some((call) => call.path.includes('/tasks/expert-1-task/view')));
 
     const activeConversation = page.locator('.sidebar .recent-nav a.active');
-    await activeConversation.getByText('Worker recovery', { exact: true }).waitFor();
+    await activeConversation.getByText('Fix worker recovery', { exact: true }).waitFor();
     const team = page.getByRole('complementary', { name: 'Team and work' });
     await team.getByText('Pending', { exact: true }).waitFor();
     assert.equal(await team.getByText('Platform', { exact: true }).count(), 0);
-    await team.getByRole('link', { name: /Implementation/ }).click();
-    await page.getByRole('heading', { name: 'Implementation conversation' }).waitFor();
-    assert.equal(new URL(page.url()).pathname, '/conversations/implement-1');
-    assert.equal((await activeConversation.textContent()).trim(), 'Worker recovery');
+    await team.getByRole('link', { name: /Implement/ }).click();
+    await page.getByRole('heading', { name: 'Implement conversation' }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/work-items/work-1/conversations/implement-1');
+    assert.equal((await activeConversation.textContent()).trim(), 'Fix worker recovery');
     await page.goBack();
     await page.locator('#task-expert-1-task:focus').waitFor();
     await page.goForward();
-    await page.getByRole('heading', { name: 'Implementation conversation' }).waitFor();
+    await page.getByRole('heading', { name: 'Implement conversation' }).waitFor();
     const header = page.locator('.workspace-header');
     const mountedHeader = await header.elementHandle();
-    await team.getByRole('link', { name: /Specification/ }).click();
-    await page.getByRole('heading', { name: 'Specification conversation' }).waitFor();
+    await team.getByRole('link', { name: /Spec/ }).click();
+    await page.getByRole('heading', { name: 'Spec conversation' }).waitFor();
     assert(await header.evaluate((node, previous) => node === previous, mountedHeader));
-    assert.equal(new URL(page.url()).searchParams.get('work_item_id'), 'work-1');
+    assert.equal(new URL(page.url()).search, '');
     await mountedHeader.dispose();
 
     await page.getByRole('link', { name: 'Return to foreman' }).click();
     await page.getByRole('textbox', { name: 'Message the foreman' }).waitFor();
   });
   await test('switching to a tool-heavy conversation stays on its latest turns', async (page) => {
-    const incoming = { ...detail('owner-2'), role: 'foreman', name: 'Tool results' };
+    const incoming = { ...detail('expert-1'), name: 'Tool results' };
     incoming.tasks = Array.from({ length: 64 }, (_, turn) => ({
       id: 'tool-turn-' + turn,
       context_id: incoming.id,
@@ -202,23 +201,11 @@ try {
       })),
     }));
     await installFixture(page, { conversation: incoming });
-    await page.route(
-      (url) => url.pathname === '/api/conversations',
-      (route) =>
-        route.fulfill({
-          json: {
-            items: [
-              { id: 'owner-1', name: 'Worker recovery', role: 'foreman' },
-              { id: incoming.id, name: incoming.name, role: 'foreman' },
-            ],
-          },
-        }),
-    );
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     await page.getByRole('heading', { name: 'Worker recovery', exact: true }).waitFor();
     const distances = await page
-      .getByRole('navigation', { name: 'Recent conversations' })
-      .getByRole('link', { name: incoming.name, exact: true })
+      .getByRole('complementary', { name: 'Team and work' })
+      .getByRole('link', { name: /Spec/ })
       .evaluate(async (link) => {
         link.click();
         const distances = [];
@@ -239,7 +226,7 @@ try {
   });
   await test('tools raw output grouped byline and safe GFM', async (page) => {
     await installFixture(page);
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const transcript = page.getByRole('region', { name: 'Conversation transcript' });
     await transcript.getByRole('table').waitFor();
     assert.equal(await transcript.getByRole('article', { name: 'Foreman message' }).count(), 1);
@@ -264,7 +251,7 @@ try {
   });
   await test('composer focus drafts navigation reload Enter Shift Enter and IME', async (page) => {
     await installFixture(page);
-    await page.goto(origin + '/conversations/new');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
     await input.waitFor();
     assert(await input.evaluate((el) => el === document.activeElement));
@@ -278,7 +265,11 @@ try {
       .first()
       .click();
     await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
-    await page.getByRole('link', { name: 'New conversation', exact: true }).first().click();
+    await page
+      .getByRole('navigation', { name: 'Recent work items' })
+      .getByRole('link', { name: 'Fix worker recovery' })
+      .click();
+    await page.getByRole('link', { name: 'Talk to foreman' }).click();
     await input.waitFor();
     assert((await input.inputValue()).startsWith('A newer draft'));
     await page.reload();
@@ -298,7 +289,7 @@ try {
     await page.getByRole('textbox', { name: 'Search work items' }).fill('missing');
     await page.getByText('No matching work', { exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Search work items' }).fill('');
-    await page.getByRole('link', { name: /Fix worker recovery/ }).click();
+    await page.getByRole('main').getByRole('link', { name: /Fix worker recovery/ }).click();
     await page.getByText('review-request-1', { exact: true }).waitFor();
     await page.getByText('No conversation recorded yet', { exact: true }).waitFor();
   });
@@ -324,14 +315,14 @@ try {
       .getByRole('link', { name: /^Work items\b/ })
       .first()
       .click();
-    await page.getByRole('link', { name: /Fix worker recovery/ }).click();
+    await page.getByRole('main').getByRole('link', { name: /Fix worker recovery/ }).click();
     await trigger.waitFor();
     assert(await trigger.isDisabled());
   });
   await test('mobile drawer team dismissal focus and overflow', async (page) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installFixture(page);
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     await page.getByRole('heading', { name: 'Worker recovery', exact: true }).waitFor();
     const trigger = page.getByRole('button', { name: 'Open navigation' });
     await trigger.click();
@@ -343,22 +334,22 @@ try {
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();
     await dialog.getByText('Pending', { exact: true }).waitFor();
-    await dialog.getByRole('link', { name: /Specification/ }).click();
+    await dialog.getByRole('link', { name: /Spec/ }).click();
     await page.getByText('Read-only expert conversation').waitFor();
     assert.equal(await page.getByRole('dialog').count(), 0);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   });
   await test('workspace account signs out from the desktop sidebar and mobile drawer', async (page) => {
     await installFixture(page);
-    const login = 'dev-operator';
+    const login = 'dev-user';
     const shell = await readFile(ROOT + 'web/dist/index.html', 'utf8');
-    await page.route(origin + '/conversations', (route) =>
+    await page.route(origin + '/work-items', (route) =>
       route.fulfill({
         contentType: 'text/html',
         body: shell.replace(
           '</head>',
-          '<meta name="briquettes-operator" content="42">' +
-            '<meta name="briquettes-operator-login" content="dev-operator"></head>',
+          '<meta name="briquettes-user-id" content="42">' +
+            '<meta name="briquettes-user-login" content="dev-user"></head>',
         ),
       }),
     );
@@ -366,11 +357,11 @@ try {
     await page.route('**/api/auth/session', (route) => {
       if (route.request().method() === 'GET') return route.fulfill({ json: { login } });
       assert.equal(route.request().method(), 'DELETE');
-      assert.equal(route.request().headers()['x-briquettes-operator'], '42');
+      assert.equal(route.request().headers()['x-briquettes-user-id'], '42');
       signOutAttempts++;
       return route.fulfill({ status: signOutAttempts === 1 ? 500 : 204 });
     });
-    await page.goto(origin + '/conversations');
+    await page.goto(origin + '/work-items');
     const account = page.getByRole('button', { name: 'Account', exact: true });
     const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
     await account.click();
@@ -399,22 +390,23 @@ try {
   });
   await test('first send immediate optimistic identity newer draft and reload', async (page) => {
     const fixture = await installFixture(page, { blockSend: true });
-    await page.goto(origin + '/conversations/new');
+    await page.goto(origin + '/work-items/new');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
-    await input.fill('First request');
-    await input.press('Enter');
+    await page.getByLabel('Title', { exact: true }).fill('First work item');
+    await page.getByLabel('Description', { exact: true }).fill('First request');
+    await page.getByRole('button', { name: 'Create work item', exact: true }).click();
     await page
       .getByRole('article', { name: 'You message' })
       .getByText('First request', { exact: true })
       .waitFor();
-    await page.waitForURL('**/conversations/created-1');
+    await page.waitForURL('**/work-items/created-work-1/conversations/created-1');
     await input.fill('Keep this newer draft');
     await page
       .getByRole('link', { name: /^Work items\b/ })
       .first()
       .click();
     fixture.releaseSend();
-    await page.goto(origin + '/conversations/created-1');
+    await page.goto(origin + '/work-items/created-work-1/conversations/created-1');
     await input.waitFor();
     assert.equal(await input.inputValue(), 'Keep this newer draft');
     await page.reload();
@@ -432,7 +424,7 @@ try {
     );
     assert.equal(sends.length, 1);
     assert.equal(
-      fixture.calls.filter((c) => c.path === '/api/conversations' && c.method === 'POST').length,
+      fixture.calls.filter((c) => c.path === '/api/work-items' && c.method === 'POST').length,
       1,
     );
     const id = JSON.parse(sends[0].body).params.message.messageId;
@@ -445,7 +437,7 @@ try {
       };
     });
     const fixture = await installFixture(page, { sendStatus: 409 });
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
     await input.fill('Retry without duplicate');
     await input.press('Enter');
@@ -465,7 +457,7 @@ try {
   });
   await test('uncertain delivery read-only recovery survives reload', async (page) => {
     const fixture = await installFixture(page, { sendStatus: 503 });
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
     await input.fill('Possibly accepted');
     await input.press('Enter');
@@ -481,7 +473,7 @@ try {
   });
   await test('accepted history omitting text retains optimistic content', async (page) => {
     await installFixture(page, { omitAcceptedText: true });
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
     await input.fill('Keep omitted text');
     await input.press('Enter');
@@ -503,7 +495,7 @@ try {
     ];
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await installFixture(page, { conversation });
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const link = page.getByRole('link', { name: 'Docs', exact: true });
     await link.waitFor();
     assert.equal(await link.getAttribute('target'), '_blank');
@@ -526,7 +518,7 @@ try {
       ],
     };
     const fixture = await installFixture(page, { conversation, sendStatus: 409 });
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     await page.getByRole('radio', { name: 'Retry', exact: true }).check();
     await page.getByRole('checkbox', { name: 'History', exact: true }).check();
     await page.getByRole('checkbox', { name: 'Identity', exact: true }).check();
@@ -574,7 +566,7 @@ try {
         };
       },
     });
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     await page.getByText('Recovered canonical artifact', { exact: true }).waitFor();
     assert.equal(await page.getByText('WRONG IDENTITY', { exact: true }).count(), 0);
     assert.equal(await page.getByText('Recovered canonical artifact', { exact: true }).count(), 1);
@@ -617,9 +609,10 @@ try {
       },
     });
     const isTurnRead = (response) =>
-      new URL(response.url()).pathname === '/api/conversations/owner-1/tasks/message-1/view';
+      new URL(response.url()).pathname ===
+      '/api/work-items/work-1/conversations/owner-1/tasks/message-1/view';
     const initial = page.waitForResponse(isTurnRead);
-    await page.goto(origin + '/conversations/owner-1/turns/message-1?work_item_id=work-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1/turns/message-1');
     assert.equal((await (await initial).json()).status, 'working');
     const turn = page.locator('#task-message-1');
     await turn.getByText('Working', { exact: true }).waitFor();
@@ -647,7 +640,7 @@ try {
         };
       },
     });
-    await page.goto(origin + '/conversations/owner-1?work_item_id=work-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     for (let index = 0; index < 9; index++) {
       const load = page.getByRole('button', { name: 'Load more turns', exact: true });
       await load.click();
@@ -664,10 +657,10 @@ try {
       fixture.calls
         .filter(
           (c) =>
-            c.path === '/api/conversations/owner-1' &&
+            c.path === '/api/work-items/work-1/conversations/owner-1' &&
             !!new URLSearchParams(c.search).get('page_token'),
         )
-        .every((c) => new URLSearchParams(c.search).get('work_item_id') === 'work-1'),
+        .every((c) => !new URLSearchParams(c.search).has('work_item_id')),
     );
     await page.waitForFunction(() => true); // Wait for the normal background refresh, not a synthetic invalidation.
     await new Promise((resolve) => setTimeout(resolve, 8500));
@@ -677,15 +670,12 @@ try {
       ),
     );
 
-    const unscopedRead = page.waitForResponse((response) => {
+    const wrongScopeRead = page.waitForResponse((response) => {
       const url = new URL(response.url());
-      return url.pathname === '/api/conversations/owner-1' && !url.searchParams.has('work_item_id');
+      return url.pathname === '/api/work-items/wrong/conversations/owner-1' && !url.searchParams.has('work_item_id');
     });
-    await page
-      .getByRole('navigation', { name: 'Recent conversations' })
-      .getByRole('link', { name: 'Worker recovery', exact: true })
-      .click();
-    await unscopedRead;
+    await page.goto(origin + '/work-items/wrong/conversations/owner-1');
+    assert.equal((await wrongScopeRead).status(), 404);
     await page.locator('#task-page-9').waitFor({ state: 'detached' });
   });
   await test('initial following unread prompt jump and contained deep-link scroll', async (page) => {
@@ -705,7 +695,7 @@ try {
       ],
     }));
     const fixture = await installFixture(page, { conversation });
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const region = page.getByRole('region', { name: 'Conversation transcript' });
     await page.locator('#task-long-13').waitFor({ state: 'attached' });
     await page.waitForFunction(() => {
@@ -732,10 +722,10 @@ try {
       return r.scrollHeight - r.clientHeight - r.scrollTop < 80;
     });
     const readTurn = page.getByRole('link', { name: 'Read this turn', exact: true });
-    assert.equal(await readTurn.getAttribute('href'), '/conversations/owner-1/turns/long-3');
+    assert.equal(await readTurn.getAttribute('href'), '/work-items/work-1/conversations/owner-1/turns/long-3');
     await readTurn.click();
     await page.locator('#task-long-3:focus').waitFor();
-    await page.goto(origin + '/conversations/owner-1/turns/long-3?work_item_id=work-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1/turns/long-3');
     await page.locator('#task-long-3:focus').waitFor();
     assert.equal(await page.evaluate(() => window.scrollY), 0);
   });
@@ -780,9 +770,8 @@ try {
   await test('structural accessibility desktop phone drawer and cancellation', async (page) => {
     await installFixture(page);
     for (const path of [
-      '/conversations',
-      '/conversations/new',
-      '/conversations/owner-1',
+      '/work-items/new',
+      '/work-items/work-1/conversations/owner-1',
       '/work-items',
       '/work-items/work-1',
     ]) {
@@ -812,29 +801,19 @@ try {
       [],
     );
   });
-  await test('creation retry identity destination draft conflict and source retention', async (page) => {
+  await test('work item creation retries with the same request ID', async (page) => {
     const fixture = await installFixture(page, { blockCreate: true, createStatus: 503 });
-    await page.addInitScript(() =>
-      localStorage.setItem('briquettes:draft:created-1', 'Destination draft'),
-    );
-    await page.goto(origin + '/conversations/new');
-    const input = page.getByRole('textbox', { name: 'Message the foreman' });
-    await input.fill('First request');
-    await input.press('Enter');
-    await input.fill('Untransferred source');
+    await page.goto(origin + '/work-items/new');
+    await page.getByLabel('Title', { exact: true }).fill('Recover a work item');
+    await page.getByLabel('Description', { exact: true }).fill('First request');
+    await page.getByRole('button', { name: 'Create work item', exact: true }).click();
     fixture.releaseCreate();
-    await page.getByRole('button', { name: 'Retry send', exact: true }).waitFor();
+    await page.getByRole('alert').getByText('Creation unavailable').waitFor();
     fixture.createStatus = 200;
-    await page.getByRole('button', { name: 'Retry send', exact: true }).click();
-    await page.waitForURL('**/conversations/created-1');
-    await input.waitFor();
-    assert.equal(await input.inputValue(), 'Destination draft');
-    assert.equal(
-      await page.evaluate(() => localStorage.getItem('briquettes:draft:new-conversation')),
-      'Untransferred source',
-    );
+    await page.getByRole('button', { name: 'Create work item', exact: true }).click();
+    await page.waitForURL('**/work-items/created-work-1/conversations/created-1');
     const creates = fixture.calls
-      .filter((c) => c.path === '/api/conversations' && c.method === 'POST')
+      .filter((c) => c.path === '/api/work-items' && c.method === 'POST')
       .map((c) => JSON.parse(c.body));
     assert.equal(creates.length, 2);
     assert.equal(creates[0].request_id, creates[1].request_id);
@@ -847,7 +826,7 @@ try {
   });
   await test('edit recovery protects newer drafts and is consumed after retry', async (page) => {
     const fixture = await installFixture(page, { sendStatus: 409 });
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
     await input.fill('Rejected draft');
     await input.press('Enter');
@@ -888,7 +867,11 @@ try {
       .getByRole('link', { name: /^Work items\b/ })
       .first()
       .click();
-    await page.getByRole('link', { name: 'Worker recovery', exact: true }).first().click();
+    await page
+      .getByRole('navigation', { name: 'Recent work items' })
+      .getByRole('link', { name: 'Fix worker recovery' })
+      .click();
+    await page.getByRole('link', { name: 'Talk to foreman' }).click();
     await input.waitFor();
     assert.equal(await input.inputValue(), '');
   });
@@ -896,7 +879,7 @@ try {
     const conversation = detail('owner-1');
     conversation.tasks[0].status = 'input_required';
     const fixture = await installFixture(page, { conversation });
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
     await input.fill('Same text');
     await input.press('Enter');
@@ -951,7 +934,7 @@ try {
         };
       },
     });
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     await page.getByText('Live updates interrupted · checking state', { exact: true }).waitFor();
     await page.waitForFunction(
       () =>
@@ -966,7 +949,7 @@ try {
     assert(
       fixture.calls
         .slice(subscriptions[0].index + 1, subscriptions[1].index)
-        .some((c) => c.path === '/api/conversations/owner-1'),
+        .some((c) => c.path === '/api/work-items/work-1/conversations/owner-1'),
     );
     await page
       .getByRole('link', { name: /^Work items\b/ })
@@ -977,7 +960,7 @@ try {
   });
   await test('responsive pane transitions overflow and reduced phone viewport', async (page) => {
     await installFixture(page);
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     await page.getByRole('heading', { name: 'Worker recovery', exact: true }).waitFor();
     for (const width of [1440, 1051, 1050, 1049, 761, 760, 759, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
@@ -1027,6 +1010,17 @@ try {
     );
     assert(await trigger.evaluate((el) => el === document.activeElement));
   });
+  await test('a delegate named foreman stays read-only', async (page) => {
+    const fixture = await installFixture(page);
+    fixture.item.experts.foreman = fixture.item.experts.spec;
+    delete fixture.item.experts.spec;
+    fixture.conversations.set('expert-1', { ...detail('expert-1'), expert_id: 'foreman' });
+    await page.goto(origin + '/work-items/work-1/conversations/expert-1');
+    await page.getByText('Read-only expert conversation').waitFor();
+    assert.equal(await page.getByRole('textbox', { name: 'Message the foreman' }).count(), 0);
+    await page.getByRole('link', { name: 'Return to foreman' }).click();
+    await page.getByRole('textbox', { name: 'Message the foreman' }).waitFor();
+  });
   await test('unfamiliar expert appears pending and gains a scoped conversation link', async (page) => {
     const fixture = await installFixture(page);
     const pending = fixture.item.experts.review;
@@ -1039,16 +1033,16 @@ try {
     const expertName = 'release-engineer';
     const sessionID = 'release-session';
     fixture.item.experts[expertName] = pending;
-    fixture.conversations.set(sessionID, { ...detail(sessionID), role: expertName, tasks: [] });
+    fixture.conversations.set(sessionID, { ...detail(sessionID), expert_id: expertName, is_foreman: false, tasks: [] });
     await page.reload();
-    await agents.locator('.avatar-expert[title="Release Engineer (Pending)"]').waitFor();
+    await agents.locator('[title="Release Engineer (Pending)"]').waitFor();
     await agents.getByText('1 pending', { exact: true }).waitFor();
 
-    await page.goto(origin + '/conversations/owner-1');
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const team = page.getByRole('complementary', { name: 'Team and work' });
     const member = team.locator('.team-member').filter({ hasText: 'Release Engineer' });
     await member.getByText('Pending', { exact: true }).waitFor();
-    await member.locator('.avatar-expert').waitFor();
+    await member.locator('.team-avatar svg').waitFor();
     assert.equal(await member.getByRole('link').count(), 0);
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -1058,13 +1052,13 @@ try {
       .locator('.team-member')
       .filter({ hasText: 'Release Engineer' });
     await mobileMember.getByText('Pending', { exact: true }).waitFor();
-    await mobileMember.locator('.avatar-expert').waitFor();
+    await mobileMember.locator('.team-avatar svg').waitFor();
 
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(origin + '/work-items/work-1');
     const lane = page.locator('.swim-lane').filter({ hasText: 'Release Engineer' });
     await lane.getByText('Pending', { exact: true }).waitFor();
-    await lane.locator('.avatar-expert').waitFor();
+    await lane.locator('.team-avatar svg').waitFor();
     assert.equal(await lane.getByRole('link').count(), 0);
     assert.equal(await page.locator('.swim-lane').count(), 2);
 
@@ -1075,13 +1069,13 @@ try {
     assert(
       fixture.calls.some(
         (c) =>
-          c.path === '/api/conversations/' + sessionID &&
-          new URLSearchParams(c.search).get('work_item_id') === 'work-1',
+          c.path === '/api/work-items/work-1/conversations/' + sessionID &&
+          !new URLSearchParams(c.search).has('work_item_id'),
       ),
     );
     await conversation.click();
     await page.getByRole('heading', { name: 'Release Engineer conversation' }).waitFor();
-    assert.equal(new URL(page.url()).searchParams.get('work_item_id'), 'work-1');
+    assert.equal(new URL(page.url()).search, '');
     await page.getByRole('heading', { name: 'No messages yet' }).waitFor();
     await team.getByRole('link', { name: /Release Engineer/ }).waitFor();
     assert.equal(await team.locator('.team-member').count(), 2);

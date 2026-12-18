@@ -13,25 +13,26 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
 type unavailableService struct{ fakeService }
 
-func (unavailableService) FindWorkItems(context.Context) ([]workitems.WorkItem, error) {
+func (unavailableService) FindWorkItems(context.Context) ([]workitems.Detail, error) {
 	return nil, unavailableCause()
 }
 
-func (unavailableService) GetWorkItem(context.Context, string) (workitems.WorkItem, error) {
-	return workitems.WorkItem{}, unavailableCause()
+func (unavailableService) GetWorkItem(context.Context, workitems.ID) (workitems.Detail, error) {
+	return workitems.Detail{}, unavailableCause()
 }
 
-func (unavailableService) CancelWorkItem(context.Context, string) error {
+func (unavailableService) CancelWorkItem(context.Context, workitems.ID) error {
 	return unavailableCause()
 }
 
 func unavailableCause() error {
-	return fmt.Errorf("coordination request failed: %w", errors.Join(workitems.ErrUnavailable, errors.New("private provider diagnostic")))
+	return fmt.Errorf("coordination request failed: %w", errors.Join(apperr.ErrUnavailable, errors.New("private provider diagnostic")))
 }
 
 func TestHTTPApplicationFailuresLogCauseOnceWithoutExposingIt(t *testing.T) {
@@ -48,7 +49,7 @@ func TestHTTPApplicationFailuresLogCauseOnceWithoutExposingIt(t *testing.T) {
 			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 			t.Cleanup(func() { slog.SetDefault(previous) })
 			service := &unavailableService{}
-			h, err := newFixture(service, http.NotFoundHandler(), Options{Canceler: service})
+			h, err := newFixture(service, http.NotFoundHandler())
 			require.NoError(t, err)
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))

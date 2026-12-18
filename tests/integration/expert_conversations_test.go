@@ -1,3 +1,5 @@
+//go:build integration
+
 package integration
 
 import (
@@ -12,8 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/config"
-	"github.com/ember-workbench/briquettes/internal/coordination"
-	"github.com/ember-workbench/briquettes/internal/experts"
+	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/workitems"
@@ -23,19 +24,20 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	deployed := testConfig()
+	rosterConfig := deployed.Teams["delivery"].Experts
+	clear(rosterConfig)
 	agent := &toolAgent{expertTenants: make(map[string]bool)}
-	for role, binding := range deployed.Experts {
-		binding.Name = "demo-" + binding.Name
-		deployed.Experts[role] = binding
-		agent.expertTenants[binding.Namespace+"/"+binding.Name] = true
+	for _, id := range []string{"demo-implement", "demo-platform", "demo-security", "demo-spec"} {
+		rosterConfig[id] = config.Expert{Description: "Consult " + id}
+		agent.expertTenants["briquettes/"+id] = true
 	}
-	remote, err := kagent.New(agentGateway(t, agent))
+	rosterConfig["demo-security"] = config.Expert{Description: "Assess security risks."}
+	remote, err := kagent.NewConnections(agentGateway(t, agent))
 	require.NoError(t, err)
 	defer remote.Close()
-	memory := newMemoryTemporal(t)
-	memory.remote = remote
-	service := &coordination.Service{Client: memory.client, Config: deployed, Remote: remote}
-	handler, err := fixtureHTTP(service, mcpserver.New(service, nil, fixtureActor))
+	pool := testPool(t)
+	service := startService(t, pool, deployed, remote)
+	handler, err := fixtureHTTP(service, mcpserver.New(service.tools(), fixtureActor))
 	require.NoError(t, err)
 	app := httptest.NewServer(handler)
 	defer app.Close()
@@ -43,52 +45,50 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	require.NoError(t, err)
 	defer foreman.Close()
 	var roster struct {
-		Experts []experts.Expert `json:"experts"`
+		Experts []workitems.Expert `json:"experts"`
 	}
+	require.Error(t, callTool(ctx, foreman, "br_list_experts", nil, &roster))
+	var sent messageResponse
+	require.Error(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": "demo-spec", "message": "Before creation"}, &sent))
+	created := createTestWorkItem(t, ctx, service, "All experts", "Conversation routing")
+	foremanSession := created.Foreman.SessionID
+	foreman, err = connectMCP(ctx, app.URL+"/mcp", foremanSession)
+	require.NoError(t, err)
+	defer foreman.Close()
 	require.NoError(t, callTool(ctx, foreman, "br_list_experts", nil, &roster))
 	var idsInRoster []string
 	for _, expert := range roster.Experts {
 		idsInRoster = append(idsInRoster, expert.ID)
 		require.NotEmpty(t, expert.Description)
 	}
-	require.Equal(t, []string{"demo-spec", "demo-implement", "demo-review", "demo-platform"}, idsInRoster)
-	roles := []string{"spec", "implement", "review", "platform"}
-	var sent experts.MessageResponse
-	for _, id := range idsInRoster {
-		require.Error(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": id, "message": "Before creation"}, &sent))
-	}
-	agent.mu.Lock()
-	require.Empty(t, agent.requests)
-	agent.mu.Unlock()
-	var created struct {
-		ID string `json:"work_item_id"`
-	}
-	require.NoError(t, callTool(ctx, foreman, "br_create_work_item", map[string]any{"title": "All experts", "description": "Conversation routing", "repository": "demo"}, &created))
+	require.Equal(t, []string{"demo-implement", "demo-platform", "demo-security", "demo-spec"}, idsInRoster)
+	require.Equal(t, "Assess security risks.", roster.Experts[2].Description)
+
 	first := map[string]string{}
-	var response experts.Response
+	var response delegations.Response
 	waitForCompletedResponse := func(session *mcp.ClientSession, taskID, answer string) {
 		t.Helper()
-		// The fixture can finish before the workflow records the provider task reference.
+		// The fixture can finish before the worker records the provider task reference.
 		require.EventuallyWithT(t, func(c *assert.CollectT) {
-			var completed experts.Response
-			if assert.NoError(c, callTool(ctx, session, "br_get_expert_response", map[string]any{"task_id": taskID}, &completed)) {
+			var completed delegations.Response
+			if assert.NoError(c, callTool(ctx, session, "br_get_expert_response", map[string]any{"delegation_id": taskID}, &completed)) {
 				assert.Equal(c, "completed", completed.Status)
 				assert.Equal(c, answer, completed.Response)
 			}
 		}, time.Second, time.Millisecond)
 	}
-	for i, id := range idsInRoster {
+	for _, id := range idsInRoster {
 		require.NoError(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": id, "message": "First " + id}, &sent))
-		first[id] = sent.TaskID
-		var item workitems.WorkItem
+		first[id] = sent.DelegationID
+		var item workitems.Detail
 		require.NoError(t, callTool(ctx, foreman, "br_get_work_item", map[string]any{}, &item))
-		require.NotContains(t, item.Experts, id)
-		tasks := item.Experts[roles[i]].Tasks
+		require.Contains(t, item.Experts, id)
+		tasks := item.Experts[id].Delegations
 		require.Len(t, tasks, 1)
-		require.Equal(t, first[id], tasks[0].TaskID)
-		require.NoError(t, callTool(ctx, foreman, "br_get_expert_response", map[string]any{"task_id": first[id]}, &response))
+		require.Equal(t, first[id], tasks[0].DelegationID)
+		require.NoError(t, callTool(ctx, foreman, "br_get_expert_response", map[string]any{"delegation_id": first[id]}, &response))
 		require.Equal(t, "pending", response.Status)
-		agent.finishFor(t, id, first[id], "First answer from "+id)
+		agent.finishFor(t, ctx, id, first[id], "First answer from "+id)
 		waitForCompletedResponse(foreman, first[id], "First answer from "+id)
 	}
 	// Reuse native IDs across agents to verify routing also includes the expert target.
@@ -99,27 +99,23 @@ func TestForemanAllExpertConversations(t *testing.T) {
 		require.NotEqual(t, "task-1", first[id])
 	}
 	agent.mu.Unlock()
-	other, err := connectMCP(ctx, app.URL+"/mcp", "41924c9a-005f-46dc-a3a0-5b556bba721d")
+	otherCreated := createTestWorkItem(t, ctx, service, "Other", "Isolation")
+	other, err := connectMCP(ctx, app.URL+"/mcp", otherCreated.Foreman.SessionID)
 	require.NoError(t, err)
 	defer other.Close()
-	otherCreated := created
-	require.NoError(t, callTool(ctx, other, "br_create_work_item", map[string]any{"title": "Other", "description": "Isolation", "repository": "demo"}, &otherCreated))
 	agent.mu.Lock()
 	reads := agent.reads
 	agent.mu.Unlock()
 	for _, id := range idsInRoster {
-		require.Error(t, callTool(ctx, other, "br_get_expert_response", map[string]any{"task_id": first[id]}, &response))
-		require.Error(t, callTool(ctx, other, "br_send_expert_message", map[string]any{"expert_id": id, "task_id": first[id], "message": "Other item"}, &sent))
+		require.Error(t, callTool(ctx, other, "br_get_expert_response", map[string]any{"delegation_id": first[id]}, &response))
+		require.Error(t, callTool(ctx, other, "br_send_expert_message", map[string]any{"expert_id": id, "delegation_id": first[id], "message": "Other item"}, &sent))
 	}
 	agent.mu.Lock()
 	require.Equal(t, reads, agent.reads)
 	agent.mu.Unlock()
 	changed := testConfig()
-	for role := range changed.Experts {
-		changed.Experts[role] = config.AgentRef{Namespace: "different", Name: "changed-" + string(role)}
-	}
-	recovered := &coordination.Service{Client: memory.client, Config: changed, Remote: remote}
-	handler, err = fixtureHTTP(recovered, mcpserver.New(recovered, nil, fixtureActor))
+	recovered := startService(t, pool, changed, remote)
+	handler, err = fixtureHTTP(recovered, mcpserver.New(recovered.tools(), fixtureActor))
 	require.NoError(t, err)
 	restarted := httptest.NewServer(handler)
 	defer restarted.Close()
@@ -129,28 +125,27 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	ids := map[string]string{}
 	for _, id := range idsInRoster {
 		require.NoError(t, callTool(ctx, resumed, "br_send_expert_message", map[string]any{"expert_id": id, "message": "Follow-up " + id}, &sent))
-		ids[id] = sent.TaskID
-		agent.finishFor(t, id, sent.TaskID, "Second answer from "+id)
-		require.NoError(t, callTool(ctx, resumed, "br_get_expert_response", map[string]any{"task_id": first[id]}, &response))
+		ids[id] = sent.DelegationID
+		agent.finishFor(t, ctx, id, sent.DelegationID, "Second answer from "+id)
+		require.NoError(t, callTool(ctx, resumed, "br_get_expert_response", map[string]any{"delegation_id": first[id]}, &response))
 		require.Equal(t, "First answer from "+id, response.Response)
 	}
-	item, err := recovered.GetWorkItem(ctx, created.ID)
+	item, err := recovered.GetWorkItem(ctx, workitems.ID(created.ID))
 	require.NoError(t, err)
 	sessions := map[string]bool{}
-	for _, role := range roles {
-		entry := item.Experts[role]
-		require.Len(t, entry.Tasks, 2)
+	for _, id := range idsInRoster {
+		entry := item.Experts[id]
+		require.Len(t, entry.Delegations, 2)
 		require.NotEmpty(t, entry.SessionID)
 		require.False(t, sessions[entry.SessionID])
 		sessions[entry.SessionID] = true
-		require.Equal(t, foremanSession, entry.Tasks[1].Caller.SessionID)
 	}
 	agent.mu.Lock()
 	require.Len(t, agent.requests, 2*len(idsInRoster))
 	for i, id := range idsInRoster {
 		request := agent.requests[i+len(idsInRoster)]
 		require.Equal(t, "briquettes/"+id, request.Tenant)
-		require.Equal(t, item.Experts[roles[i]].SessionID, request.Message.ContextID)
+		require.Equal(t, item.Experts[id].SessionID, request.Message.ContextID)
 		require.Equal(t, "Follow-up "+id, request.Message.Parts[0].Text())
 	}
 	agent.mu.Unlock()

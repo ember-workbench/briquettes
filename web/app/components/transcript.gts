@@ -16,7 +16,7 @@ import ToolActivity from './tool-activity';
 import { TranscriptKind, TranscriptRole, type TranscriptEntry } from '../transcript-entry';
 import { DeliveryState, TaskStatus, taskStatus } from '../status';
 import { readTimestamp } from '../api/timestamp';
-import { agentAppearance } from '../agent-role';
+import { agentAppearance } from '../agent-appearance';
 const TOOL_EXPANSION_KEY = 'briquettes:tools-expanded';
 const LIVE_EDGE_DISTANCE = 80;
 const EAGER_TAIL_TURNS = 8;
@@ -30,7 +30,8 @@ function savedExpansion() {
 export default class Transcript extends Component<{
   Args: {
     tasks: TaskView[];
-    role: string;
+    expertID: string;
+    isForeman: boolean;
     focusTask?: string;
     deliveries?: Delivery[];
     edit?: (d: Delivery) => void;
@@ -101,7 +102,7 @@ export default class Transcript extends Component<{
     },
   );
   @cached get turns() {
-    const agentStyle = agentAppearance(this.args.role).style;
+    const agentStyle = agentAppearance(this.args.expertID, this.args.isForeman).style;
     return this.args.tasks
       .map((task) => ({ task, timestamp: readTimestamp(task.created_at) }))
       .sort((a, b) =>
@@ -127,7 +128,7 @@ export default class Transcript extends Component<{
             const first = entries[0]!;
             const speaker = TranscriptRole.valueFor(first.role) ?? TranscriptRole.Unknown;
             const agent = speaker === TranscriptRole.Agent;
-            const sender = speaker.senderName(this.args.role);
+            const sender = speaker.senderName(this.args.expertID, this.args.isForeman);
             const delivery =
               speaker === TranscriptRole.User
                 ? this.args.deliveries?.find((d) => d.messageID === first.id)
@@ -203,7 +204,8 @@ export default class Transcript extends Component<{
                   <p class='history-limit-note'>
                     {{#if task.partial}}This message exceeds the display limit. A partial transcript
                       is shown.{{else}}This turn is shortened.
-                      <LinkTo @route='conversation.turn' @model={{task.id}}>Read this turn</LinkTo>{{/if}}
+                      <LinkTo @route='work-item.conversation.turn' @model={{task.id}}>Read this turn</LinkTo>
+                    {{/if}}
                   </p>
                 {{/if}}
                 {{#each task.groups key='id' as |group|}}

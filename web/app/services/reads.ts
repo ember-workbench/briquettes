@@ -14,18 +14,15 @@ import {
   api,
   ApiError,
   type ConversationDetail,
-  type ConversationCollection,
   type TaskView,
 } from '../api/client';
 import { TaskStatus } from '../status';
 
 const REFRESH_INTERVAL = 8000;
-const CONVERSATION_REFRESH_INTERVAL = 15000;
 const MAX_HISTORY_PAGES = 10;
 const CONVERSATION_QUERY = 'conversation';
 const TASK_QUERY = 'task';
 const keys = {
-  conversations: ['conversations'] as const,
   work: ['work'] as const,
   conversation: (id: string, workItemID = '') =>
     workItemID ? [CONVERSATION_QUERY, id, workItemID] : [CONVERSATION_QUERY, id],
@@ -117,6 +114,7 @@ class Read<T> {
 class History<T extends { next_page_token?: string; refresh_page_token?: string }> {
   @tracked data?: InfiniteData<T>;
   @tracked isPending = true;
+  @tracked error: unknown;
   @tracked isError = false;
   @tracked isFetching = false;
   @tracked isSuccess = false;
@@ -150,6 +148,7 @@ class History<T extends { next_page_token?: string; refresh_page_token?: string 
     const update = (result: ReturnType<typeof this.observer.getCurrentResult>) => {
       this.isPending = result.isPending;
       this.isError = result.isError;
+      this.error = result.error;
       this.isFetching = result.isFetching;
       this.isSuccess = result.isSuccess;
       this.hasNextPage = result.hasNextPage;
@@ -172,21 +171,12 @@ export default class Reads extends Service {
       mutations: { retry: false },
     },
   });
-  conversations(owner: object) {
-    return new History<ConversationCollection>(
-      owner,
-      this.client,
-      keys.conversations,
-      api.conversations,
-      CONVERSATION_REFRESH_INTERVAL,
-    );
-  }
-  conversation(owner: object, id: string, scope = '', dataChanged?: () => void) {
+  conversation(owner: object, id: string, workItemID: string, dataChanged?: () => void) {
     return new History<ConversationDetail>(
       owner,
       this.client,
-      keys.conversation(id, scope),
-      (token, signal) => api.conversation(id, token, signal, scope),
+      keys.conversation(id, workItemID),
+      (token, signal) => api.conversation(workItemID, id, token, signal),
       REFRESH_INTERVAL,
       dataChanged,
     );
@@ -206,13 +196,13 @@ export default class Reads extends Service {
       refetchInterval: REFRESH_INTERVAL,
     });
   }
-  task(owner: object, id: string, task: string, scope: string, dataChanged: () => void) {
+  task(owner: object, id: string, task: string, workItemID: string, dataChanged: () => void) {
     return new Read(
       owner,
       this.client,
       {
-        queryKey: [...keys.tasks(id), task, scope],
-        queryFn: ({ signal }) => api.taskView(id, task, signal, scope),
+        queryKey: [...keys.tasks(id), task, workItemID],
+        queryFn: ({ signal }) => api.taskView(workItemID, id, task, signal),
         refetchInterval: REFRESH_INTERVAL,
       },
       dataChanged,
@@ -226,11 +216,11 @@ export default class Reads extends Service {
     ]);
   }
 
-  recordTaskAcceptance(task: TaskView, scope: string, { cacheDetail = false } = {}) {
+  recordTaskAcceptance(task: TaskView, workItemID: string, { cacheDetail = false } = {}) {
     if (cacheDetail)
-      this.client.setQueryData([...keys.tasks(task.context_id), task.id, scope], task);
+      this.client.setQueryData([...keys.tasks(task.context_id), task.id, workItemID], task);
     this.client.setQueryData<InfiniteData<ConversationDetail>>(
-      keys.conversation(task.context_id, scope),
+      keys.conversation(task.context_id, workItemID),
       (history) => {
         const latest = history?.pages[0];
         if (!history || !latest) return history;
@@ -265,14 +255,10 @@ export default class Reads extends Service {
     );
   }
 
-  refreshConversationList() {
-    return this.client.invalidateQueries({ queryKey: keys.conversations });
-  }
-
   async refreshConversation(id: string) {
     await Promise.all([
       this.client.invalidateQueries({ queryKey: keys.conversation(id) }),
-      this.refreshConversationList(),
+      this.client.invalidateQueries({ queryKey: keys.work }),
     ]);
   }
 

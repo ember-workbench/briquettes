@@ -18,10 +18,10 @@ import (
 	"github.com/lestrrat-go/jwx/v4/jwt"
 	"github.com/stretchr/testify/require"
 
+	kagentauth "github.com/ember-workbench/briquettes/internal/auth/kagent"
+	"github.com/ember-workbench/briquettes/internal/auth/signedtoken"
 	"github.com/ember-workbench/briquettes/internal/config"
-	"github.com/ember-workbench/briquettes/internal/kagent"
-	"github.com/ember-workbench/briquettes/internal/mcpserver"
-	"github.com/ember-workbench/briquettes/internal/signedtoken"
+	delegateadapter "github.com/ember-workbench/briquettes/internal/delegations/kagent"
 )
 
 type fixedAgentDirectory struct {
@@ -70,8 +70,8 @@ func TestSignedMachineCredentialsReachProviderClaims(t *testing.T) {
 	t.Run("Substrate actor", func(t *testing.T) {
 		verifier, err := signedtoken.New(issuer.URL, issuer.URL+"/jwks", issuer.Client().Transport, "ES256", "RS256")
 		require.NoError(t, err)
-		foreman := config.AgentRef{Namespace: "agents", Name: "foreman"}
-		authenticate := mcpserver.ActorAuthentication(verifier, "briquettes", fixedAgentDirectory{ref: foreman}, &config.Config{Foreman: foreman})
+		foreman := config.AgentRef{Name: "foreman"}
+		authenticate := kagentauth.ActorAuthentication(verifier, "briquettes", fixedAgentDirectory{ref: foreman})
 		const (
 			session = "8ea51fb9-ef91-44f3-b27e-617266c69a5d"
 			actor   = "session-" + session
@@ -81,13 +81,13 @@ func TestSignedMachineCredentialsReachProviderClaims(t *testing.T) {
 			return claims(audiences...).Subject(subject).
 				Claim("actor.ate.dev", map[string]string{"atespace": "agents", "actorName": actor, "actorUID": "actor-42"})
 		}
-		token := credential(actorClaims("briquettes", kagent.AgentIdentityAudience), jwa.ES256(), "actor-key", actorKey)
+		token := credential(actorClaims("briquettes", kagentauth.AgentIdentityAudience), jwa.ES256(), "actor-key", actorKey)
 		caller, err := authenticate(t.Context(), token)
 		require.NoError(t, err)
-		require.True(t, caller.Foreman)
-		require.Equal(t, session, caller.Attribution.SessionID)
-		require.Equal(t, "actor-42", caller.Attribution.ActorID)
-		require.Equal(t, subject, caller.Attribution.Subject)
+		require.Equal(t, foreman.Name, caller.Agent.Name)
+		require.Equal(t, session, caller.Agent.SessionID)
+		require.Equal(t, "actor-42", caller.ID)
+		require.Equal(t, subject, caller.Subject)
 
 		token = credential(actorClaims("briquettes"), jwa.ES256(), "actor-key", actorKey)
 		_, err = authenticate(t.Context(), token)
@@ -97,9 +97,9 @@ func TestSignedMachineCredentialsReachProviderClaims(t *testing.T) {
 	t.Run("kagent callback", func(t *testing.T) {
 		verifier, err := signedtoken.New(issuer.URL, issuer.URL+"/jwks", issuer.Client().Transport, "EdDSA")
 		require.NoError(t, err)
-		webhooks, err := kagent.NewResponseWebhooks("https://briquettes-machine.example")
+		webhooks, err := delegateadapter.NewResponseWebhooks("https://briquettes-machine.example")
 		require.NoError(t, err)
-		authenticate := kagent.CallbackAuthentication{URLs: webhooks, Verifier: verifier}
+		authenticate := kagentauth.NewCallbackAuthentication(verifier, webhooks.URL)
 		url := webhooks.URL("item-1", "request-1")
 		signed := credential(claims(url).Claim("taskId", "provider-42"), jwa.EdDSA(), "callback-key", callbackKey)
 		taskID, err := authenticate.AuthenticateCallback(t.Context(), signed, "item-1", "request-1")

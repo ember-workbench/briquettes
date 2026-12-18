@@ -1,22 +1,18 @@
-foreman:
-  namespace: briquettes
-  name: foreman
 repositories:
   briquettes-demo:
+    team: repository-delivery
     url: https://github.com/example-org/project-20.git
-    sandbox:
-      namespace: briquettes
-      template: markdown
-experts:
-  spec:
-    namespace: briquettes
-    name: spec
-  implement:
-    namespace: briquettes
-    name: implement
-  review:
-    namespace: briquettes
-    name: review
-  platform:
-    namespace: briquettes
-    name: platform
+    sandbox: markdown
+teams:
+  repository-delivery:
+    name: Repository delivery
+    foreman: foreman
+    experts:
+      spec:
+        description: Spec clarifies requirements and develops specifications. Include the goal, open decisions, and relevant repository context.
+      implement:
+        description: Implement makes and verifies repository changes in a prepared sandbox. Include the requested behavior, constraints, and verification expectations.
+      review:
+        description: Review independently assesses changes or proposals and reports findings. Include the requirements, change or proposal reference, and verification evidence.
+      platform:
+        description: Platform investigates infrastructure and observability questions. Include the environment, symptoms, time range, and known evidence.

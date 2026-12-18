@@ -4,7 +4,7 @@ Packages Briquettes, its foreman and four experts, their prompts and MCP binding
 model configurations, named agent/sandbox worker pools, and a sandbox template.
 
 Requires existing kagent and Substrate installations compatible with the versions
-in [Chart.yaml](Chart.yaml), an existing Temporal namespace, snapshot storage,
+in [Chart.yaml](Chart.yaml), a dedicated PostgreSQL database, snapshot storage,
 and the namespace-local Secrets referenced in values. Configure kagent to watch
 the release namespace and Substrate to serve it and access its credentials/storage.
 Worker namespace permissions must allow the configured Substrate worker runtime.
@@ -16,9 +16,29 @@ the example repositories, model IDs, endpoints, and Secret references. Enable an
 configure HTTPS routes for the browser and private machine origins. The two
 services target distinct listeners in the Briquettes pod.
 
+Each entry under `repositories` requires a `team` key. Use the bundled
+`repository-delivery` team or add a named team under `teams` with a `name`,
+`foreman` agent name, and optional `experts`. Each key under `experts` is the
+deployed agent name. Its `description` guides delegation. Keep the coordinating
+agent out of this map. An optional repository `sandbox` names a sandbox
+template. Team agents and sandbox templates use the release namespace.
+
+## Database
+
+Set `briquettes.databaseUrlSecret.name` to a Secret in the release namespace.
+Both containers read the PostgreSQL connection URI from the same Secret.
+The key `briquettes.databaseUrlSecret.key` defaults to `uri`, as provided by
+CloudNativePG application Secrets. Use a direct or
+session-pooled connection with schema privileges. The chart runs
+`briquettes migrate` in a `migrate` init container using the same image as Briquettes.
+A PostgreSQL advisory lock serializes migrations when pods start together.
+The server starts only after both Briquettes and River migrations succeed.
+Check `kubectl logs <pod> -c migrate` if a pod stays in initialization.
+Provisioning and backups remain external to the chart.
+
 ## Authentication
 
-Set `briquettes.authentication.operatorOrigin` to the browser HTTPS origin and set
+Set `briquettes.authentication.browserOrigin` to the browser HTTPS origin and set
 `githubOrganization`, `githubTeam`, and `githubClientID`. Register
 `/api/auth/github/callback` at that origin in the organization-owned GitHub App.
 Approve the App's read-only **Members** organization permission on its
@@ -31,12 +51,12 @@ base64 in `session-signing-key`. The chart shares that key across Briquettes rep
 lifetime bounds the access window for someone removed from the GitHub team.
 
 Set `briquettes.origin` to the private HTTPS origin reached by kagent and its
-agents. It must be distinct from the operator origin. Use origins without paths
+agents. It must be distinct from the browser origin. Use origins without paths
 or trailing slashes in chart values. Helm validates the required authentication
 settings when rendering the chart. Route the private origin to the
 `<release>-machine` Service on the `machine` port. You can
 enable `machineIngress` with a private ingress class or provide the private
-route outside this chart. The `ingress` values configure the operator listener.
+route outside this chart. The `ingress` values configure the browser listener.
 
 Set `briquettes.authentication.actorIssuer` to the Substrate actor issuer and
 `callbackIssuer` to kagent's controller signing issuer. The first audience in
@@ -79,14 +99,10 @@ EgressPolicy references are namespace-local. Existing ModelConfig and
 RemoteMCPServer references may include `namespace`; the external resource must
 permit access from the release namespace.
 
-Briquettes binds to `foreman`, `spec`, `implement`, `review`, and `platform` in the
-release namespace. On upgrade from a release with prefixed Agent names, start
-new conversations and work items for the new Agents. Existing bindings retain
-the Agent names they were created with. Extra named resources
-and Agents may be defined without adding application roles. An Agent can select
-any compatible Harness and AgentTemplate, and multiple Agents can share them.
-The defaults share one `codex` Harness for spec/implement/review and use separate
-kagent Harnesses for foreman/platform because their compaction settings differ.
+See [`values.yaml`](values.yaml) for the bundled team roster and Agent
+bindings. Each team references deployed Agents by name in the release namespace.
+New work items use the configured team, and existing items retain their assigned
+Agent names. Agents can share compatible Harnesses and AgentTemplates.
 Compaction never selects a runtime, and no role selects a provider. Native
 ModelConfig provider options and credentials are explicit:
 

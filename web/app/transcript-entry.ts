@@ -1,7 +1,7 @@
 import { Enum } from '@real-enums/core';
 import type { IconNode } from '@ember-joinery/ember/components/icon';
 import { Settings, UserRound } from 'lucide';
-import { agentAppearance, FOREMAN_ROLE } from './agent-role';
+import { agentAppearance } from './agent-appearance';
 import type { components } from './api/schema';
 
 export type TranscriptEntry = components['schemas']['TranscriptEntry'];
@@ -23,12 +23,12 @@ export class TranscriptRole extends Enum {
     return this === TranscriptRole.Unknown ? TranscriptRole.Agent.value : this.value;
   }
 
-  senderName(conversationRole: string) {
+  senderName(expertID: string, isForeman: boolean) {
     return TranscriptRole.match(this)
       .when([TranscriptRole.User], () =>
-        conversationRole === FOREMAN_ROLE ? 'You' : agentAppearance(FOREMAN_ROLE).label,
+        isForeman ? 'You' : 'Foreman',
       )
-      .when([TranscriptRole.Agent], () => agentAppearance(conversationRole).label)
+      .when([TranscriptRole.Agent], () => agentAppearance(expertID, isForeman).label)
       .when([TranscriptRole.System], (role) => role.label)
       .when([TranscriptRole.Unknown], () => 'Unknown sender')
       .exhaustive();

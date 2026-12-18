@@ -1,19 +1,19 @@
 # Briquettes
 
-Briquettes is an Agentic Software Factory. Start a conversation with its
-foreman in Briquettes’s web workspace (or in kagent). The foreman creates a work item, messages the available
-experts, retrieves their responses, and explicitly completes the item when the
-goal is met.
+Briquettes is an Agentic Software Factory. Create a repository work item in
+Briquettes’s web workspace. Its assigned foreman messages the available experts,
+retrieves their responses, and explicitly completes the item when the goal is met.
 
-One process hosts the Ember workspace, native MCP at `/mcp`, standard A2A tasks, workspace/work-item REST APIs, and a
-Temporal worker. Temporal retains work-item state and conversation/task
-references; kagent retains execution state, answers, and transcripts.
+One process hosts the Ember workspace, native MCP at `/mcp`, standard A2A tasks, workspace/work-item REST APIs, and River workers.
+PostgreSQL stores work items, conversation bindings and queued jobs. kagent
+retains execution state, answers, and transcripts.
 
 ## Requirements
 
 - The Go version pinned in [go.mod](go.mod).
+- Helm 4 and Bash for the chart tests included in `go test ./...`.
 - Node.js 24.23.0 and npm for frontend development/builds (not required in the release image).
-- A Temporal service with the configured namespace.
+- A dedicated PostgreSQL database accessible to all replicas. Use PostgreSQL 17 to match CI.
 - A kagent gateway compatible with the pinned client.
 - Dedicated agents with the identities and tool allowlists described below.
 
@@ -32,7 +32,7 @@ Briquettes and the sandbox do not need matching CPU architectures.
 
 Edit [config/briquettes.yaml](config/briquettes.yaml) for repository and expert
 bindings. Agents and sandbox templates are provisioned separately. A repository may select
-a sandbox template with `sandbox.namespace` and `sandbox.template`; Briquettes
+a sandbox template by name, for example `sandbox: markdown`. Briquettes
 freezes this selection at work-item creation and clones the repository into a
 sandbox only when the foreman requests one. Configure a Git remote reachable
 through the template's egress policy.
@@ -62,6 +62,7 @@ cp .env.example .env
 set -a
 . ./.env
 set +a
+go run ./cmd/api migrate
 go run ./cmd/api
 ```
 
@@ -69,7 +70,7 @@ go run ./cmd/api
 | --- | --- | --- |
 | `KAGENT_URL` | kagent gateway endpoint | Required |
 | `BRIQUETTES_WEBHOOK_BASE_URL` | Internal HTTPS origin for MCP and response callbacks | Required |
-| `BRIQUETTES_OPERATOR_ORIGIN` | Browser-facing HTTPS origin | Required |
+| `BRIQUETTES_BROWSER_ORIGIN` | Browser-facing HTTPS origin | Required |
 | `BRIQUETTES_GITHUB_ORGANIZATION`, `BRIQUETTES_GITHUB_TEAM` | GitHub organization and direct-membership team slug | Required |
 | `BRIQUETTES_GITHUB_CLIENT_ID`, `BRIQUETTES_GITHUB_CLIENT_SECRET` | Organization-owned GitHub App login credentials | Required |
 | `BRIQUETTES_SESSION_SIGNING_KEY` | Base64-encoded random signing key of at least 32 bytes, shared by Briquettes replicas | Required |
@@ -77,29 +78,32 @@ go run ./cmd/api
 | `BRIQUETTES_ACTOR_ISSUER`, `BRIQUETTES_CALLBACK_ISSUER` | Trusted HTTPS issuers for Substrate actor and kagent callback JWTs | Required |
 | `BRIQUETTES_ACTOR_AUDIENCE` | Audience requested for Briquettes MCP tokens | `briquettes` |
 | `BRIQUETTES_ACTOR_CA_FILE`, `BRIQUETTES_CALLBACK_CA_FILE` | PEM trust bundles for private issuer certificates | System trust roots |
-| `TEMPORAL_ADDRESS` | Temporal frontend | `localhost:7233` |
-| `TEMPORAL_NAMESPACE` | Work-item workflow namespace | `briquettes` |
+| `BRIQUETTES_DATABASE_URL` | PostgreSQL connection URI for the Briquettes database | Required |
 | `BRIQUETTES_CONFIG` | Repository and expert bindings | `config/briquettes.yaml` |
-| `BRIQUETTES_LISTEN_ADDRESS`, `BRIQUETTES_MACHINE_LISTEN_ADDRESS` | Operator and machine HTTP listeners behind TLS | `:8000`, `:8001` |
+| `BRIQUETTES_LISTEN_ADDRESS`, `BRIQUETTES_MACHINE_LISTEN_ADDRESS` | Browser and machine HTTP listeners behind TLS | `:8000`, `:8001` |
 
-Register `<operator origin>/api/auth/github/callback` on the App and approve
+Register `<browser origin>/api/auth/github/callback` on the App and approve
 read-only **Members** organization permission on the installation. Provision
-the App's OAuth client secret and a signing key for Briquettes. External Secrets
-Operator can continue minting installation tokens for repository Git and GitHub
+the App's OAuth client secret and a signing key for Briquettes. External Secrets Operator
+can continue minting installation tokens for repository Git and GitHub
 MCP through the [chart's egress Secret references](charts/briquettes/README.md#git-authentication).
 Configure kagent callback signing and the internal route as described in the
 [chart guide](charts/briquettes/README.md#authentication).
 
-With an installed Temporal CLI, use `temporal server start-dev --namespace
-briquettes`. Alternatively, `docker compose up --build` runs the
-application and persistent development Temporal. Configure a reachable kagent
+The Helm chart runs `briquettes migrate` automatically in an init container.
+Set `briquettes.databaseUrlSecret.name` to the PostgreSQL Secret name. The key
+`briquettes.databaseUrlSecret.key` defaults to `uri` for CloudNativePG.
+For standalone execution, run the migration command before starting the server.
+Both Briquettes and River migrations require schema privileges. Use a direct or session-pooled
+connection. For local development, `docker compose up --build` starts PostgreSQL,
+runs the migration command, then starts Briquettes. Configure a reachable kagent
 gateway and HTTPS routes to both Briquettes listeners. When the callback origin
 resolves to a private address, configure kagent's `config.push.allowPrivateNetworks`
 for that deployment.
 
 ## Web workspace
 
-Build the frontend, start Briquettes as above, then open `BRIQUETTES_OPERATOR_ORIGIN` and
+Build the frontend, start Briquettes as above, then open `BRIQUETTES_BROWSER_ORIGIN` and
 sign in with GitHub:
 
 ```sh
@@ -108,24 +112,23 @@ npm --prefix web run build
 ```
 
 For authenticated development, rebuild the frontend with `npm --prefix web run
-build` and use the Go-served workspace behind `BRIQUETTES_OPERATOR_ORIGIN`. This
+build` and use the Go-served workspace behind `BRIQUETTES_BROWSER_ORIGIN`. This
 keeps the GitHub callback, workspace shell, and APIs on the same HTTPS origin.
 Release images build and serve the frontend themselves. Fonts are bundled locally.
 The original moon favicon, app icons, Apple touch icons, and standalone web app
 manifest are bundled from `web/public`. On iPhone or iPad, use Safari’s Share →
 Add to Home Screen to install the workspace with its moon icon.
-Configure `foreman.namespace` and `foreman.name` in `config/briquettes.yaml`; the Helm
-chart binds these to its foreman automatically.
+Configure named teams and assign a team to every repository in
+[`config/briquettes.yaml`](config/briquettes.yaml). The Helm chart provides the
+`repository-delivery` team. Agent and sandbox template names resolve in the
+deployment namespace.
 
-Select New conversation to open the workspace and describe your goal. The first
-send creates a foreman conversation with a short title derived from your request;
-there is no naming dialog. Enter sends your request; Shift+Enter inserts a newline.
-Experts appear on a work item as the foreman delegates. A pending expert links to
-its conversation once the session is recorded. Work items link to swim lanes and
-cancellation. Expert transcripts are read-only. Direct the team through the
-foreman. No work item is created merely by opening a
-conversation. Work states, transcripts, tool activity, and request states come
-from Briquettes/provider records; the UI contains no sample work.
+The workspace opens on Work items and shows recent work items in the sidebar.
+Select **New work item**, choose the repository, and enter a title and
+description. Briquettes assigns the repository’s team, opens its Foreman
+conversation, and the browser sends the description as the first message.
+Expert conversations appear as the Foreman delegates. Work items link to their
+conversations, swim lanes, and cancellation. Expert transcripts are read-only.
 
 The UI supports narrow screens, keyboard navigation, focus-managed dialogs,
 reduced motion, and safe Markdown/code rendering. Browser drafts remain on the
@@ -137,7 +140,7 @@ A2A 1.0 JSON-RPC at `/api/a2a`, advertised by `/.well-known/agent-card.json`.
 Signed-in browser clients can send messages, read, list, and subscribe to tasks,
 and request cancellation. A first send needs no separate session-creation call. Optional
 workspace APIs supply named conversation discovery, bounded transcripts and
-work-item relationships. See [the task contract](docs/workflow-contract.md#operator-task-api).
+work-item relationships. See [the task contract](docs/workflow-contract.md#browser-task-api).
 
 ## Agent contract
 
@@ -145,7 +148,6 @@ All Briquettes MCP tools use the `br_` prefix.
 
 | Tool | Foreman | Spec, Implement, Review | Platform |
 | --- | --- | --- | --- |
-| `br_create_work_item` | Yes | | |
 | `br_find_work_items` | Yes | | |
 | `br_get_work_item` | Yes | | |
 | `br_list_experts` | Yes | | |
@@ -164,9 +166,20 @@ Experts retain that handle to read progress or cancel the command. See the
 [sandbox command contract](docs/workflow-contract.md#sandbox-preparation-and-tools) for execution,
 output and cleanup semantics.
 
-Configure `spec`, `implement`, `review`, and `platform` under `experts` in
-[briquettes.yaml](config/briquettes.yaml). Each specifies its namespace and agent name.
-Briquettes freezes these bindings when creating an item.
+In [briquettes.yaml](config/briquettes.yaml), set `foreman` to the coordinating
+agent’s deployed name. Key each entry in `experts` by the deployed agent name
+and give it a description for delegation. A team can have just a foreman.
+Briquettes saves the selection at work-item creation.
+
+```yaml
+teams:
+  delivery:
+    name: Delivery
+    foreman: lead
+    experts:
+      release-engineer:
+        description: Check release readiness and report blockers.
+```
 
 Platform investigates infrastructure and related code through read-only
 Kubernetes, Helm, Prometheus, and Grafana tools. The foreman supplies context in
@@ -176,15 +189,12 @@ as the foreman.
 
 `br_get_work_item()` reads the current conversation's item without an ID.
 `br_complete_work_item(summary)` completes that same item and returns its full state.
-Briquettes checks the recorded foreman actor and session; another conversation's item
-cannot be completed. `br_find_work_items()` still lists all retained items, and REST
+Briquettes checks the authenticated Foreman conversation against the recorded
+assignment. `br_find_work_items()` still lists all retained items, and REST
 reads still accept an item ID.
 
-One work item belongs to one foreman conversation. Creation attaches the
-configured repository and derives the caller's session from its JWT. Expert
-messaging fails until that work item exists. The repository is not automatically
-sent to experts; the foreman supplies the context each expert needs in the
-message.
+Each work item records its assigned Foreman conversation. The Foreman supplies
+the repository context an expert needs in each assignment.
 
 The [Helm chart](charts/briquettes/README.md#agent-resources-and-composition)
 exposes native kagent resource specs. Configure models and MCP servers once, select
@@ -206,9 +216,9 @@ and pushing a branch. There is no mandatory stage order or writer lock, and
 this increment does not create PRs or merge changes. Session-specific
 integrations and credentials remain separate from sandbox capabilities.
 
-Briquettes authenticates agent calls using Substrate actor JWTs. Tool permissions
-follow the agent's configured role and the work item's recorded associations.
-Workspace APIs require a signed operator session.
+kagent binds tools to agent sessions. Briquettes authenticates agent calls using
+Substrate actor JWTs and checks the session against the work item's frozen team.
+Workspace APIs require a signed browser session.
 
 ## Read work items
 
@@ -216,11 +226,11 @@ Use the signed-in workspace's work item list and deep links. The browser uses
 `GET /api/work-items` and `GET /api/work-items/{id}` with the Briquettes session cookie.
 
 The collection returns all retained items without public filters or pagination.
-Exact reads work after creation; collection visibility is eventually consistent.
+Every replica can read the new item and its conversation after creation returns.
 Detail includes ticket/repository fields, owning foreman, expert sessions with
-their task references, attribution, and completion. It does not copy transcripts
-or expert statuses from kagent. There is no REST work-item creation endpoint; creating a conversation is separate. `GET
-/healthz` checks the HTTP listener.
+their task references, and the completion summary. It does not copy transcripts
+or expert statuses from kagent. `POST /api/work-items` creates a work item with its
+assigned Foreman conversation. `GET /healthz` checks the HTTP listener.
 
 ## Build and development
 
@@ -230,7 +240,7 @@ go build -o bin/briquettes ./cmd/api
 ```
 
 Default checks run vet, tests, and race checks without Docker, live models, or
-external services. A real-Temporal worker-restart smoke is opt-in; see
+external services. Run the PostgreSQL integration suite with Testcontainers as described in
 [development](docs/development.md).
 
 See [architecture](docs/how-it-works.md),

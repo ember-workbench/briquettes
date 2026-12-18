@@ -2,7 +2,7 @@ import Component from '@glimmer/component';
 import type Owner from '@ember/owner';
 import { service } from '@ember/service';
 import { on } from '@ember/modifier';
-import { array, hash } from '@ember/helper';
+import { array } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import { MessageSquare } from 'lucide';
 import Reads, { loadedTasks } from '../services/reads';
@@ -13,7 +13,7 @@ import { TranscriptKind, TranscriptRole } from '../transcript-entry';
 import { workItemTeamMembers, type WorkItemTeamMember } from './work-item-team';
 type LaneArgs = {
   member: WorkItemTeamMember;
-  scope: string;
+  workItemID: string;
 };
 
 class Lane extends Component<{ Args: LaneArgs }> {
@@ -24,9 +24,9 @@ class Lane extends Component<{ Args: LaneArgs }> {
     super(owner, args);
     const {
       member: { id },
-      scope,
+      workItemID,
     } = args;
-    this.query = id ? this.reads.conversation(this, id, scope) : undefined;
+    this.query = id ? this.reads.conversation(this, id, workItemID) : undefined;
   }
   get tasks() {
     return loadedTasks(this.query?.data?.pages);
@@ -64,9 +64,8 @@ class Lane extends Component<{ Args: LaneArgs }> {
           <h3>
             {{#if @member.id}}
               <LinkTo
-                @route='conversation'
-                @model={{@member.id}}
-                @query={{hash work_item_id=@scope}}
+                @route='work-item.conversation'
+                @models={{array @workItemID @member.id}}
               >{{@member.label}}</LinkTo>
             {{else}}
               {{@member.label}}
@@ -77,10 +76,10 @@ class Lane extends Component<{ Args: LaneArgs }> {
       </div>
       <div class='lane-track'>
         {{#if this.recorded}}
-          {{#each @member.requests key='task_id' as |request|}}
+          {{#each @member.requests key='delegation_id' as |request|}}
             <div class='request-card recorded-request'>
               <span class='status'>Request recorded</span>
-              <code>{{request.task_id}}</code>
+              <code>{{request.delegation_id}}</code>
               <p>{{if @member.id 'No agent message visible yet' 'No conversation recorded yet'}}</p>
             </div>
           {{/each}}
@@ -96,9 +95,8 @@ class Lane extends Component<{ Args: LaneArgs }> {
             {{#each this.cards key='id' as |card|}}
               <LinkTo
                 class='request-card'
-                @route='conversation.turn'
-                @models={{array @member.id card.id}}
-                @query={{hash work_item_id=@scope}}
+                @route='work-item.conversation.turn'
+                @models={{array @workItemID @member.id card.id}}
               >
                 <div class='request-card-heading'>
                   <Status @value={{taskStatus card.status}} />
@@ -155,7 +153,7 @@ export default class SwimLanes extends Component<{ Args: { item: WorkItem } }> {
       </div>
       <div class='lanes-board'>
         {{#each this.lanes key='identity' as |member|}}
-          <Lane @member={{member}} @scope={{@item.id}} />
+          <Lane @member={{member}} @workItemID={{@item.id}} />
         {{/each}}
       </div>
       <p class='lane-footnote'>Agents can work in parallel and return to earlier requests. Lanes

@@ -208,10 +208,7 @@ func validateTemplateSchemas(t *testing.T, resources []resource) {
 }
 
 func TestChartRejectsConflictingToolAdditions(t *testing.T) {
-	binary := os.Getenv("HELM_BIN")
-	if binary == "" {
-		t.Skip("set HELM_BIN")
-	}
+	binary := helmBinary
 	for _, tc := range []struct{ name, values, want string }{
 		{"approval conflict", `{"agentTemplates":{"review":{"additionalTools":[{"mcp":{"server":{"kind":"RemoteMCPServer","name":"briquettes"},"requireApproval":true,"tools":["br_get_sandbox"]}}]}}}`, "conflicting MCP binding options"},
 		{"all tools cannot widen list", `{"agentTemplates":{"review":{"additionalTools":[{"mcp":{"server":{"kind":"RemoteMCPServer","name":"briquettes"}}}]}}}`, "cannot combine all-tools access"},
@@ -236,10 +233,7 @@ func rejectTools(t *testing.T, binary, values, want string) {
 }
 
 func TestChartCombinedToolLimits(t *testing.T) {
-	binary := os.Getenv("HELM_BIN")
-	if binary == "" {
-		t.Skip("set HELM_BIN")
-	}
+	binary := helmBinary
 	var tools []string
 	for i := 0; i < 45; i++ {
 		tools = append(tools, fmt.Sprintf("extra_%d", i))

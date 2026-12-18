@@ -93,10 +93,7 @@ func TestChartGlobalAgentPolicyNamesRemainLiteral(t *testing.T) {
 }
 
 func TestChartAggregatePolicyLimitAcrossDependencies(t *testing.T) {
-	binary := os.Getenv("HELM_BIN")
-	if binary == "" {
-		t.Skip("set HELM_BIN")
-	}
+	binary := helmBinary
 	for _, count := range []int{16, 17} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
 			policies := map[string]any{}
@@ -147,7 +144,7 @@ func TestChartCustomSkillsExtendPackagedSkills(t *testing.T) {
 	require.Greater(t, len(expected), 1, "fixture must exercise packaged and custom skills together")
 	require.Equal(t, expected, find(t, resources, "AgentTemplate", "trial-review").Spec["skills"])
 	validateTemplateSchemas(t, resources)
-	binary := os.Getenv("HELM_BIN")
+	binary := helmBinary
 	custom["name"] = "code-review"
 	values, err = json.Marshal(map[string]any{
 		"skills":         map[string]any{"image": image},

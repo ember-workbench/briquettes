@@ -1,4 +1,4 @@
-// Package webui serves the built operator application without owning API routes.
+// Package webui serves the built workspace without owning API routes.
 package webui
 
 import (
@@ -25,20 +25,19 @@ const (
 	shellCachePolicy    = "no-cache"
 	identityCachePolicy = "no-cache"
 	workItemsPath       = "/work-items"
-	conversationsPath   = "/conversations"
 	shellHeadTag        = "</head>"
 )
 
-type operatorKey struct{}
-type operatorMetadata struct {
+type browserSessionKey struct{}
+type sessionMetadata struct {
 	id      int64
 	login   string
 	expires time.Time
 }
 
-// WithOperator supplies the shell with the current operator's identity and session expiry.
-func WithOperator(ctx context.Context, id int64, login string, expires time.Time) context.Context {
-	return context.WithValue(ctx, operatorKey{}, operatorMetadata{id: id, login: login, expires: expires})
+// WithSession supplies the shell with the current user's identity and session expiry.
+func WithSession(ctx context.Context, id int64, login string, expires time.Time) context.Context {
+	return context.WithValue(ctx, browserSessionKey{}, sessionMetadata{id: id, login: login, expires: expires})
 }
 
 // New serves built assets and recognized application deep links from files.
@@ -68,7 +67,7 @@ func New(files fs.FS) http.Handler {
 			assets.ServeHTTP(w, r)
 			return
 		}
-		if cleaned != "/" && cleaned != conversationsPath && cleaned != workItemsPath && !strings.HasPrefix(cleaned, conversationsPath+"/") && !strings.HasPrefix(cleaned, workItemsPath+"/") {
+		if cleaned != "/" && cleaned != workItemsPath && !strings.HasPrefix(cleaned, workItemsPath+"/") {
 			http.NotFound(w, r)
 			return
 		}
@@ -78,10 +77,10 @@ func New(files fs.FS) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if operator, ok := r.Context().Value(operatorKey{}).(operatorMetadata); ok {
+		if user, ok := r.Context().Value(browserSessionKey{}).(sessionMetadata); ok {
 			metadata := fmt.Sprintf(
-				`<meta name="briquettes-operator" content="%d"><meta name="briquettes-operator-login" content="%s"><meta name="briquettes-session-expiry" content="%d">`,
-				operator.id, html.EscapeString(operator.login), operator.expires.UnixMilli(),
+				`<meta name="briquettes-user-id" content="%d"><meta name="briquettes-user-login" content="%s"><meta name="briquettes-session-expiry" content="%d">`,
+				user.id, html.EscapeString(user.login), user.expires.UnixMilli(),
 			)
 			body = bytes.Replace(body, []byte(shellHeadTag), []byte(metadata+shellHeadTag), 1)
 		} else {

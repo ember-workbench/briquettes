@@ -2,43 +2,33 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3filter"
-	"github.com/google/uuid"
 	nethttpmiddleware "github.com/oapi-codegen/nethttp-middleware"
 
+	"github.com/ember-workbench/briquettes/internal/apperr"
+	"github.com/ember-workbench/briquettes/internal/auth/github"
+	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/conversations"
-	"github.com/ember-workbench/briquettes/internal/coordination"
-	"github.com/ember-workbench/briquettes/internal/kagent"
-	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
 )
 
 const (
-	headerContentType       = "Content-Type"
-	errorCodeInvalidRequest = "invalid_request"
-	errorCodeNotFound       = "not_found"
-	errorCodeUnavailable    = "unavailable"
-	invalidRequestMessage   = "Invalid request."
-	unavailableMessage      = "Coordination is unavailable."
-
-	bodyLimit       = 1024 * 1024
-	mcpBodyLimit    = 2 << 20
-	mcpPath         = "/mcp"
-	healthPath      = "/healthz"
-	apiPrefix       = "/api/"
-	jsonContentType = "application/json"
+	headerContentType = "Content-Type"
+	bodyLimit         = 1024 * 1024
+	mcpBodyLimit      = 2 << 20
+	mcpPath           = "/mcp"
+	healthPath        = "/healthz"
+	apiPrefix         = "/api/"
+	jsonContentType   = "application/json"
 
 	// A JSON string can encode each input byte as a six-byte Unicode escape.
 	jsonEscapeExpansion = 6
@@ -46,23 +36,56 @@ const (
 	// Answers and whitespace share this budget; their size is not unbounded.
 	messageEnvelopeOverhead = 64 << 10
 	messageBodyLimit        = jsonEscapeExpansion*conversations.TextLimit + messageEnvelopeOverhead
+	creationBodyLimit       = jsonEscapeExpansion*(workitems.TitleLimit+workitems.DescriptionLimit) + messageEnvelopeOverhead
+	workItemsPath           = "/api/work-items"
+	responsesPath           = workItemsPath + "/{id}/delegations/{delegationId}/responses"
 )
 
-// Service is the application surface consumed by REST and status notifications.
-type Service interface {
-	RecordResponseReady(context.Context, string, coordination.ResponseReady) error
-	// FindWorkItems returns all retained work items.
-	FindWorkItems(context.Context) ([]workitems.WorkItem, error)
+func workspaceDocument(r *http.Request) bool {
+	clean := path.Clean(r.URL.Path)
+	const items = "/work-items"
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && (clean == "/" || clean == items || strings.HasPrefix(clean, items+"/"))
+}
+
+// Responses records authenticated provider notifications.
+type Responses interface {
+	HandleExpertResponseEvent(context.Context, workitems.ID, delegations.ExpertResponseEvent) error
+}
+
+// Commands starts work items and requests cancellation.
+type Commands interface {
+	CreateWorkItem(context.Context, workitems.CreateRequest) (workitems.ID, error)
+	CancelWorkItem(context.Context, workitems.ID) error
+}
+
+// Queries provides browser work item projections.
+type Queries interface {
+	FindWorkItems(context.Context) ([]workitems.Detail, error)
 	// GetWorkItem returns current or retained completed public state for an application ID.
-	GetWorkItem(context.Context, string) (workitems.WorkItem, error)
+	GetWorkItem(context.Context, workitems.ID) (workitems.Detail, error)
+}
+
+// Conversations provides work item conversation and task reads.
+type Conversations interface {
+	List(context.Context, workitems.ID) (conversations.Collection, error)
+	Get(ctx context.Context, contextID conversations.ContextID, token string, itemID workitems.ID) (conversations.Detail, error)
+	GetTaskView(ctx context.Context, contextID conversations.ContextID, taskID string, itemID workitems.ID) (conversations.TaskView, error)
+}
+
+// Catalog lists repositories available for work item creation.
+type Catalog interface {
+	ListRepositories() []config.RepositoryOption
 }
 
 // Options supplies the HTTP server's separately owned application services and UI.
 // Callers retain ownership of these dependencies and their lifetimes.
 type Options struct {
+	Commands      Commands
+	Queries       Queries
+	Catalog       Catalog
+	Responses     Responses
 	Agent         http.Handler
-	Conversations *conversations.Service
-	Canceler      WorkCanceler
+	Conversations Conversations
 	UI            http.Handler
 	Browser       BrowserAuthentication
 	Callback      CallbackVerifier
@@ -73,32 +96,34 @@ type Options struct {
 type Surface uint8
 
 const (
-	// OperatorSurface serves browser and operator API requests.
-	OperatorSurface Surface = iota + 1
+	// BrowserSurface serves the workspace and its authenticated API.
+	BrowserSurface Surface = iota + 1
 	// MachineSurface serves the authenticated MCP and kagent webhook endpoints.
 	MachineSurface
 )
 
 type handlers struct {
-	service Service
 	options Options
 }
 
 // New builds the REST and health handler with OpenAPI validation,
 // bounded request bodies, and per-request logging correlation. It does not start
-// a listener or own the lifetime of service.
-func New(service Service, mcpHandler http.Handler, options Options) (http.Handler, error) {
+// a listener or own its dependencies.
+func New(mcpHandler http.Handler, options Options) (http.Handler, error) {
 	spec, err := briquettesapi.GetSpec()
 	if err != nil {
 		return nil, err
 	}
 	spec.Servers = nil
-	h := &handlers{service: service, options: options}
-	if h.options.Surface != OperatorSurface && h.options.Surface != MachineSurface {
-		return nil, fmt.Errorf("select an operator or machine listener")
+	h := &handlers{options: options}
+	if h.options.Surface != BrowserSurface && h.options.Surface != MachineSurface {
+		return nil, fmt.Errorf("select a browser or machine listener")
 	}
-	if (h.options.Surface == OperatorSurface && h.options.Browser == nil) ||
-		(h.options.Surface == MachineSurface && (h.options.Callback == nil || mcpHandler == nil)) {
+	if options.Surface == BrowserSurface && (options.Commands == nil || options.Queries == nil) {
+		return nil, fmt.Errorf("work item commands and queries are required for the browser listener")
+	}
+	if (h.options.Surface == BrowserSurface && h.options.Browser == nil) ||
+		(h.options.Surface == MachineSurface && (h.options.Callback == nil || h.options.Responses == nil || mcpHandler == nil)) {
 		return nil, fmt.Errorf("authentication dependencies are required for the listener")
 	}
 	strict := briquettesapi.NewStrictHandlerWithOptions(h, nil, briquettesapi.StrictHTTPServerOptions{
@@ -114,17 +139,16 @@ func New(service Service, mcpHandler http.Handler, options Options) (http.Handle
 			}
 			writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, invalidRequestMessage)
 		},
-		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			slog.ErrorContext(r.Context(), "HTTP response failed", logging.Error, err)
-			writeError(w, http.StatusServiceUnavailable, errorCodeUnavailable, unavailableMessage)
-		},
+		ResponseErrorHandlerFunc: writeResponseError,
 	})
 	generated := briquettesapi.Handler(strict)
 	// The surface-specific middleware establishes the principal before validation.
 	validated := nethttpmiddleware.OapiRequestValidatorWithOptions(spec, &nethttpmiddleware.Options{Options: openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc}, ErrorHandler: func(w http.ResponseWriter, _ string, status int) {
 		writeError(w, status, errorCodeInvalidRequest, invalidRequestMessage)
 	}})(generated)
-	api := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	api := limitRequestBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The generated handlers need the original request for OAuth cookies and A2A streaming.
+		r = r.WithContext(context.WithValue(r.Context(), originalRequestKey{}, r))
 		// A2A's binding owns protocol validation and JSON-RPC errors. Workspace REST
 		// retains OpenAPI validation; both use the generated routing and body bounds.
 		if r.URL.Path == agentPath {
@@ -132,150 +156,58 @@ func New(service Service, mcpHandler http.Handler, options Options) (http.Handle
 			return
 		}
 		validated.ServeHTTP(w, r)
-	})
+	}))
 	mux := http.NewServeMux()
-	if h.options.Surface != MachineSurface {
-		mux.Handle(apiPrefix, api)
-		mux.Handle(agentCardPath, api)
-		if h.options.Browser != nil {
-			mux.HandleFunc(signInPath, serveSignIn)
-		}
-		if h.options.UI != nil {
-			mux.Handle("/", h.options.UI)
-		}
-	}
-	if h.options.Surface == OperatorSurface {
-		mux.Handle(responsesPath, http.NotFoundHandler())
-	} else {
-		mux.Handle(http.MethodPost+" "+responsesPath, h.authenticateCallback(api))
-		if mcpHandler != nil {
-			mux.Handle(mcpPath, mcpHandler)
-		}
-	}
 	mux.HandleFunc(http.MethodGet+" "+healthPath, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := logging.NewContext(r.Context(), slog.String(logging.RequestID, uuid.NewString()))
-		r = r.WithContext(ctx)
-		if h.options.Surface == OperatorSurface {
-			_, route := mux.Handler(r)
-			if route == responsesPath || r.URL.Path == mcpPath {
-				http.NotFound(w, r)
-				return
-			}
-		}
-		request, cancel, authorized := h.authorizeOperator(w, r)
-		if !authorized {
-			return
-		}
-		defer cancel()
-		r, ctx = request, request.Context()
-		if strings.HasPrefix(r.URL.Path, apiPrefix) && r.Header.Get(headerContentType) == "" && r.Body != nil {
-			r.Header.Set(headerContentType, jsonContentType)
-		}
-		limit := int64(bodyLimit)
-		if r.Method == http.MethodPost && r.URL.Path == agentPath {
-			limit = messageBodyLimit
-		}
-		if r.URL.Path == mcpPath {
-			limit = mcpBodyLimit
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, limit)
-		if r.URL.Path == agentPath && r.Method == http.MethodPost {
-			// Consume the complete bounded envelope so trailing whitespace/data cannot
-			// evade the budget when the generated decoder stops after its first value.
-			body, err := io.ReadAll(r.Body)
-			closeErr := r.Body.Close()
-			if err != nil {
-				var tooLarge *http.MaxBytesError
-				if errors.As(err, &tooLarge) {
-					w.WriteHeader(http.StatusRequestEntityTooLarge)
+	switch options.Surface {
+	case BrowserSurface:
+		mux.Handle(apiPrefix, h.browserSession(api))
+		mux.Handle(loginPath, publicPage(api))
+		mux.Handle(github.CallbackPath, publicPage(api))
+		mux.Handle(agentCardPath, publicPage(api))
+		mux.Handle(signInPath, publicPage(http.HandlerFunc(serveSignIn)))
+		// Keep machine routes out of both the browser API and the SPA fallback.
+		mux.Handle(responsesPath, http.NotFoundHandler())
+		mux.Handle(mcpPath, http.NotFoundHandler())
+		if options.UI != nil {
+			workspace := h.browserSession(options.UI)
+			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				if workspaceDocument(r) {
+					workspace.ServeHTTP(w, r)
 					return
 				}
-				writeAgentError(w, agentParseErrorCode, "Could not read JSON-RPC request.")
-				return
-			}
-			if closeErr != nil {
-				slog.WarnContext(ctx, "close agent request body", logging.Error, closeErr)
-			}
-			if !json.Valid(body) {
-				writeAgentError(w, agentParseErrorCode, "Invalid JSON-RPC request.")
-				return
-			}
-			r.Body = io.NopCloser(bytes.NewReader(body))
+				options.UI.ServeHTTP(w, r)
+			})
 		}
-		ctx = context.WithValue(ctx, agentHTTPRequestKey{}, r)
-		mux.ServeHTTP(w, r.WithContext(ctx))
-	}), nil
+	case MachineSurface:
+		mux.Handle(http.MethodPost+" "+responsesPath, h.authenticateCallback(api))
+		// mcpserver.New already wraps its transport with auth.ProtectAgent.
+		mux.Handle(mcpPath, limitRequestBody(mcpHandler))
+	}
+	return requestLogging(mux), nil
 }
 
-func (h *handlers) authenticateCallback(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id, taskID := r.PathValue("id"), r.PathValue("taskId")
-		if !workitems.ValidID(id) || !workitems.ValidID(taskID) || r.URL.ForceQuery || r.URL.RawQuery != "" {
-			writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, invalidRequestMessage)
-			return
-		}
-		signedTask, err := h.options.Callback.AuthenticateCallback(r.Context(), r.Header, id, taskID)
-		if err != nil {
-			writeError(w, http.StatusUnauthorized, unauthorizedCode, "Valid kagent callback credentials are required.")
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), webhookKey{}, signedTask)))
-	})
+// ListRepositories returns the repository choices for work-item creation.
+func (h *handlers) ListRepositories(ctx context.Context, _ briquettesapi.ListRepositoriesRequestObject) (briquettesapi.ListRepositoriesResponseObject, error) {
+	if h.options.Catalog == nil {
+		return nil, apperr.ErrUnavailable
+	}
+	items := h.options.Catalog.ListRepositories()
+	result := briquettesapi.ListRepositories200JSONResponse{
+		Repositories: make([]briquettesapi.RepositoryOption, len(items)),
+	}
+	for i, item := range items {
+		result.Repositories[i] = briquettesapi.RepositoryOption(item)
+	}
+
+	return result, nil
 }
 
-func writeError(w http.ResponseWriter, status int, code, message string) {
-	w.Header().Set(headerContentType, jsonContentType)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(briquettesapi.Error{Code: code, Message: message})
-}
-
-func applicationError(err error) briquettesapi.Error {
-	switch {
-	case errors.Is(err, workitems.ErrInvalid):
-		return briquettesapi.Error{Code: errorCodeInvalidRequest, Message: "Invalid request."}
-	case errors.Is(err, workitems.ErrNotFound):
-		return briquettesapi.Error{Code: errorCodeNotFound, Message: "Work item not found."}
-	default:
-		return briquettesapi.Error{Code: errorCodeUnavailable, Message: unavailableMessage}
+// optional preserves omission of unset values in generated responses.
+func optional[T comparable](value T) *T {
+	var zero T
+	if value == zero {
+		return nil
 	}
-}
-
-func logApplicationError(ctx context.Context, err error) {
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
-		errors.Is(err, workitems.ErrInvalid) || errors.Is(err, workitems.ErrNotFound) {
-		return
-	}
-	slog.ErrorContext(ctx, "HTTP application operation failed", logging.Error, err)
-}
-
-// ReceiveResponse acknowledges response availability after recording the event.
-// The response text is retrieved independently through the expert's read tool.
-func (h *handlers) ReceiveResponse(ctx context.Context, r briquettesapi.ReceiveResponseRequestObject) (briquettesapi.ReceiveResponseResponseObject, error) {
-	body, err := json.Marshal(r.Body)
-	if err != nil {
-		return briquettesapi.ReceiveResponse400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(workitems.ErrInvalid))}, nil
-	}
-	ref, ready, err := kagent.DecodeResponseWebhook(body)
-	if err != nil {
-		return briquettesapi.ReceiveResponse400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(workitems.ErrInvalid))}, nil
-	}
-	if expected, ok := ctx.Value(webhookKey{}).(string); ok && expected != ref.TaskID {
-		return briquettesapi.ReceiveResponse403JSONResponse{ForbiddenJSONResponse: briquettesapi.ForbiddenJSONResponse{Code: forbiddenCode, Message: "Callback task does not match its credential."}}, nil
-	}
-	if !ready {
-		return briquettesapi.ReceiveResponse204Response{}, nil
-	}
-	err = h.service.RecordResponseReady(ctx, r.ID, coordination.ResponseReady{EventID: fmt.Sprintf("%x", sha256.Sum256(body)), TaskID: r.TaskID, ProviderTaskID: ref.TaskID, SessionID: ref.SessionID})
-	switch {
-	case errors.Is(err, workitems.ErrNotFound):
-		return briquettesapi.ReceiveResponse404JSONResponse{NotFoundJSONResponse: briquettesapi.NotFoundJSONResponse(applicationError(err))}, nil
-	case errors.Is(err, workitems.ErrInvalid):
-		return briquettesapi.ReceiveResponse400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse(applicationError(err))}, nil
-	case err != nil:
-		logApplicationError(ctx, err)
-		return briquettesapi.ReceiveResponse503JSONResponse{UnavailableJSONResponse: briquettesapi.UnavailableJSONResponse(applicationError(err))}, nil
-	default:
-		return briquettesapi.ReceiveResponse204Response{}, nil
-	}
+	return &value
 }

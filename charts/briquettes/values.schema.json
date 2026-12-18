@@ -223,11 +223,20 @@
         "actorJwt": {
           "$ref": "#/definitions/actorJwt"
         },
+        "databaseUrlSecret": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {"type": "string", "maxLength": 253, "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"},
+            "key": {"type": "string", "maxLength": 253, "pattern": "^[A-Za-z0-9._-]+$"}
+          },
+          "required": ["name", "key"]
+        },
         "authentication": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "operatorOrigin": {"$ref": "#/definitions/httpsOrigin"},
+            "browserOrigin": {"$ref": "#/definitions/httpsOrigin"},
             "githubOrganization": {"$ref": "#/definitions/githubSlug"},
             "githubTeam": {"$ref": "#/definitions/githubSlug"},
             "githubClientID": {"type": "string", "pattern": "\\S"},
@@ -236,7 +245,7 @@
             "actorIssuer": {"$ref": "#/definitions/httpsOrigin"},
             "callbackIssuer": {"$ref": "#/definitions/httpsOrigin"}
           },
-          "required": ["operatorOrigin", "githubOrganization", "githubTeam", "githubClientID", "credentialsSecret", "sessionLifetime", "actorIssuer", "callbackIssuer"]
+          "required": ["browserOrigin", "githubOrganization", "githubTeam", "githubClientID", "credentialsSecret", "sessionLifetime", "actorIssuer", "callbackIssuer"]
         },
         "image": {
           "type": "object",
@@ -4966,6 +4975,7 @@
         "origin",
         "actorJwt",
         "authentication",
+        "databaseUrlSecret",
         "image",
         "replicas",
         "imagePullSecrets",
@@ -4991,24 +5001,6 @@
         "volumeMounts"
       ]
     },
-    "temporal": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "address": {
-          "type": "string",
-          "minLength": 1
-        },
-        "namespace": {
-          "type": "string",
-          "minLength": 1
-        }
-      },
-      "required": [
-        "address",
-        "namespace"
-      ]
-    },
     "repositories": {
       "type": "object",
       "minProperties": 1,
@@ -5021,14 +5013,40 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "team": {"type": "string", "minLength": 1},
+          "sandbox": {"type": "string", "minLength": 1},
           "url": {
             "type": "string",
             "pattern": "^https://[^/@\\s?#]+/[^\\s?#]*$"
           }
         },
         "required": [
-          "url"
+          "url",
+          "team"
         ]
+      }
+    },
+    "teams": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "foreman"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "foreman": {"type": "string", "minLength": 1},
+          "experts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": ["description"],
+              "additionalProperties": false,
+              "properties": {
+                "description": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        }
       }
     },
     "models": {
@@ -8238,7 +8256,6 @@
     "ingress",
     "kagent",
     "briquettes",
-    "temporal",
     "repositories",
     "models",
     "agents",

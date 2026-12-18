@@ -12,15 +12,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWorkspaceShellIncludesEscapedOperatorLogin(t *testing.T) {
+func TestWorkspaceShellIncludesEscapedUserLogin(t *testing.T) {
 	files := fstest.MapFS{"index.html": {Data: []byte("<html><head></head></html>")}}
-	ctx := WithOperator(context.Background(), 42, `operator"&<`, time.UnixMilli(123456789))
+	ctx := WithSession(context.Background(), 42, `user"&<`, time.UnixMilli(123456789))
 	w := httptest.NewRecorder()
-	New(files).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/conversations", nil).WithContext(ctx))
+	New(files).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/work-items", nil).WithContext(ctx))
 
 	require.Equal(t, http.StatusOK, w.Code)
-	require.Contains(t, w.Body.String(), `<meta name="briquettes-operator" content="42">`)
-	require.Contains(t, w.Body.String(), `<meta name="briquettes-operator-login" content="operator&#34;&amp;&lt;">`)
+	require.Contains(t, w.Body.String(), `<meta name="briquettes-user-id" content="42">`)
+	require.Contains(t, w.Body.String(), `<meta name="briquettes-user-login" content="user&#34;&amp;&lt;">`)
 	require.Contains(t, w.Body.String(), `<meta name="briquettes-session-expiry" content="123456789">`)
 }
 
@@ -69,7 +69,7 @@ func TestSPAFallbackDoesNotMaskMissingAssetsOrAPI(t *testing.T) {
 		path   string
 		status int
 		cache  string
-	}{{"/conversations/owner", 200, "no-cache"}, {"/work-items", 200, "no-cache"}, {"/work-items/", 200, "no-cache"}, {"/work-items/work-1", 200, "no-cache"}, {"/work", 404, ""}, {"/assets/app-abc.js", 200, "public, max-age=31536000, immutable"}, {"/assets/missing.js", 404, ""}, {"/api/unknown", 404, ""}, {"/mcp", 404, ""}, {"/healthz", 404, ""}, {"/secrets.txt", 404, ""}, {"/random-route", 404, ""}} {
+	}{{"/conversations/owner", 404, ""}, {"/work-items/work-1/conversations/owner", 200, "no-cache"}, {"/work-items", 200, "no-cache"}, {"/work-items/", 200, "no-cache"}, {"/work-items/work-1", 200, "no-cache"}, {"/work", 404, ""}, {"/assets/app-abc.js", 200, "public, max-age=31536000, immutable"}, {"/assets/missing.js", 404, ""}, {"/api/unknown", 404, ""}, {"/mcp", 404, ""}, {"/healthz", 404, ""}, {"/secrets.txt", 404, ""}, {"/random-route", 404, ""}} {
 		t.Run(test.path, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.path, nil))

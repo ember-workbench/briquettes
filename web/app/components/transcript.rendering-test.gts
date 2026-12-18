@@ -34,12 +34,12 @@ module('Transcript | Joinery MessageScroller', function (hooks) {
       { id: 'unrecognized', role: 'future-role', kind: 'message', text: 'Unattributed' },
     ];
     const tasks: TaskView[] = [{ ...task(0), status: 'completed', entries }];
-    await render(<template><Transcript @tasks={{tasks}} @role='spec' /></template>);
+    await render(<template><Transcript @tasks={{tasks}} @expertID='spec' @isForeman={{false}} /></template>);
 
     const articles = [...getRootElement().querySelectorAll('article')];
     assert.deepEqual(
       articles.map((article) => article.getAttribute('aria-label')),
-      ['Foreman message', 'System message', 'Specification message', 'Unknown sender message'],
+      ['Foreman message', 'System message', 'Spec message', 'Unknown sender message'],
     );
     assert.true(articles[2]?.textContent?.includes('Reply'));
     assert.true(articles[2]?.textContent?.includes('Result'));
@@ -56,7 +56,7 @@ module('Transcript | Joinery MessageScroller', function (hooks) {
     await render(
       <template>
         <div style='height:480px;display:flex;flex-direction:column'>
-          <Transcript @tasks={{state.tasks}} @role='foreman' @focusTask={{state.focus}} />
+          <Transcript @tasks={{state.tasks}} @expertID='lead' @isForeman={{true}} @focusTask={{state.focus}} />
         </div>
       </template>,
     );

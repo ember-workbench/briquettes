@@ -4,17 +4,20 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/ember-workbench/briquettes/internal/experts"
+	"github.com/ember-workbench/briquettes/internal/actors"
+	"github.com/ember-workbench/briquettes/internal/apperr"
+	"github.com/ember-workbench/briquettes/internal/auth"
+	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
-	"github.com/ember-workbench/briquettes/internal/signedtoken"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -23,42 +26,83 @@ const (
 	implementationVersion = "1"
 )
 
-// Service is the application boundary consumed by the MCP transport.
-type Service interface {
-	ListRepositories(context.Context) ([]repositories.Repository, error)
-	ListExperts(context.Context) ([]experts.Expert, error)
-	RequestSandbox(context.Context, workitems.Attribution) (sandboxes.RequestResponse, error)
-	SendExpertMessage(context.Context, experts.MessageRequest, workitems.Attribution) (experts.MessageResponse, error)
-	GetExpertResponse(context.Context, experts.ResponseRequest, workitems.Attribution) (experts.Response, error)
-	FindWorkItems(context.Context) ([]workitems.WorkItem, error)
-	GetConversationWorkItem(context.Context, workitems.Attribution) (workitems.WorkItem, error)
-	CreateWorkItem(context.Context, workitems.CreateRequest, workitems.Attribution) (string, error)
-	CompleteWorkItem(context.Context, workitems.CompleteRequest, workitems.Attribution) (workitems.WorkItem, error)
+// Catalog lists configured repositories without consulting work-item storage.
+type Catalog interface {
+	ListRepositories() []config.RepositoryOption
+}
+
+// Queries resolves the calling session and reads work item projections.
+type Queries interface {
+	ListExperts(context.Context, workitems.ID) ([]workitems.Expert, error)
+	ConversationWorkItemID(context.Context, string) (workitems.ID, error)
+	FindWorkItems(context.Context) ([]workitems.Detail, error)
+	GetWorkItem(context.Context, workitems.ID) (workitems.Detail, error)
+}
+
+// Commands closes the current item on behalf of its foreman.
+type Commands interface {
+	CompleteWorkItem(context.Context, workitems.ID, workitems.CompleteRequest) error
+}
+
+// Experts handles delegated messages and responses.
+type Experts interface {
+	SendExpertMessage(context.Context, workitems.ID, delegations.MessageRequest) (delegations.ID, error)
+	GetExpertResponse(context.Context, workitems.ID, delegations.ResponseRequest) (delegations.Response, error)
+}
+
+// Sandboxes admits preparation and executes tools for the assigned session.
+type Sandboxes interface {
+	RequestSandbox(context.Context, workitems.ID) (sandboxes.RequestResponse, error)
+	GetSandbox(context.Context, string) (sandboxes.Snapshot, error)
+	Execute(context.Context, string, json.RawMessage, string) (string, error)
+}
+
+// Services binds each tool group to its owner.
+type Services struct {
+	Catalog   Catalog
+	Queries   Queries
+	Commands  Commands
+	Experts   Experts
+	Sandboxes Sandboxes
 }
 
 // New returns a stateless Streamable HTTP handler. The supplied authenticator
 // establishes the agent identity for discovery and tool calls.
-func New(service Service, boxes *sandboxes.Service, authenticate Authenticate) http.Handler {
+func New(services Services, authenticate auth.AuthenticateAgent) http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: implementationName, Version: implementationVersion}, nil)
-	registerTools(server, service)
-	registerSandboxTools(server, service, boxes)
+	registerCatalog(server, services.Catalog)
+	registerTools(server, services.Queries, services.Commands)
+	registerExpertTools(server, services.Queries, services.Experts)
+	registerSandboxTools(server, services.Queries, services.Sandboxes)
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
-	return protect(handler, authenticate)
+	return auth.ProtectAgent(handler, authenticate)
 }
 
-func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(context.Context, In, workitems.Attribution) (Out, error)) {
+// addWorkItemTool resolves the authenticated conversation before calling an item operation.
+func addWorkItemTool[In, Out any](server *mcp.Server, service Queries, tool *mcp.Tool, handler func(context.Context, In, workitems.ID) (Out, error)) {
+	addTool(server, tool, func(ctx context.Context, in In, sessionID string) (Out, error) {
+		workItemID, err := service.ConversationWorkItemID(ctx, sessionID)
+		if err != nil {
+			var zero Out
+			return zero, err
+		}
+		return handler(ctx, in, workItemID)
+	})
+}
+
+func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(context.Context, In, string) (Out, error)) {
 	mcp.AddTool(server, tool, func(ctx context.Context, r *mcp.CallToolRequest, input In) (*mcp.CallToolResult, Out, error) {
 		var output Out
 		// The SDK treats explicit null like omitted arguments during schema validation.
 		// Discovery permits omission but requires any supplied value to be an object.
 		if (tool.Name == toolListRepositories || tool.Name == toolListExperts) && bytes.Equal(bytes.TrimSpace(r.Params.Arguments), []byte("null")) {
-			return nil, output, workitems.ErrInvalid
+			return nil, output, apperr.ErrInvalid
 		}
-		ctx, caller, err := attributedContext(ctx, tool.Name)
+		ctx, sessionID, err := attributedContext(ctx, tool.Name)
 		if err != nil {
 			return nil, output, err
 		}
-		output, err = handler(ctx, input, caller)
+		output, err = handler(ctx, input, sessionID)
 		return nil, output, toolError(ctx, err)
 	})
 }
@@ -66,24 +110,20 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(conte
 // toolError owns diagnostics before the SDK translates the error into tool content.
 func toolError(ctx context.Context, err error) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
-		errors.Is(err, workitems.ErrInvalid) || errors.Is(err, workitems.ErrNotFound) {
+		errors.Is(err, apperr.ErrInvalid) || errors.Is(err, apperr.ErrNotFound) {
 		return err
 	}
 	slog.ErrorContext(ctx, "MCP tool operation failed", logging.Error, err)
-	if errors.Is(err, workitems.ErrUnavailable) {
-		return workitems.ErrUnavailable
+	if errors.Is(err, apperr.ErrUnavailable) {
+		return apperr.ErrUnavailable
 	}
 	return err
 }
 
-func attributedContext(ctx context.Context, name string) (context.Context, workitems.Attribution, error) {
+func attributedContext(ctx context.Context, name string) (context.Context, string, error) {
 	ctx = logging.NewContext(ctx, slog.String("tool", name))
-	if verified, ok := ctx.Value(callerKey{}).(Caller); ok {
-		if err := verified.authorize(name); err != nil {
-			return ctx, workitems.Attribution{}, err
-		}
-		caller := verified.Attribution
-		return logging.Enrich(ctx, slog.String("actor_id", caller.ActorID), slog.String("session_id", caller.SessionID)), caller, nil
+	if actor, ok := actors.FromContext(ctx); ok && actor.Agent != nil {
+		return logging.Enrich(ctx, slog.String("actor_id", actor.ID), slog.String("session_id", actor.Agent.SessionID)), actor.Agent.SessionID, nil
 	}
-	return ctx, workitems.Attribution{}, signedtoken.ErrInvalid
+	return ctx, "", apperr.ErrInvalid
 }

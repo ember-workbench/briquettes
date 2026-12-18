@@ -2,7 +2,7 @@
 
 Replace the React workspace with a single Ember application built with Vite and
 using Ember Workbench’s Joinery components and primitives. Briquettes’s
-current styling and interactions guide the port so operators keep the same
+current styling and interactions guide the port so users keep the same
 workspace experience, and the same-origin Briquettes API, event streams, and Go
 static hosting keep the migration confined to the browser application. Port the
 complete workspace in one change, compare both UIs against the same fixtures,

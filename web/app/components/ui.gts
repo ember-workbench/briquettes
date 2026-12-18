@@ -92,7 +92,7 @@ export const Breadcrumb: TOC<{ Args: { route: string; section: string; title: st
     </div>
   </template>;
 export const Brand: TOC<{ Element: HTMLAnchorElement }> = <template>
-  <LinkTo class='brand' @route='conversations' aria-label='Briquettes home' ...attributes>
+  <LinkTo class='brand' @route='work-items' aria-label='Briquettes home' ...attributes>
     <span class='brand-mark' aria-hidden='true'>
       <Icon @icon={{Moon}} @size={{25}} @strokeWidth={{1.6}} fill='currentColor' />
     </span>

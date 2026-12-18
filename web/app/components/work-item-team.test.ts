@@ -2,11 +2,9 @@ import { expect, it } from 'vitest';
 import type { WorkItem } from '../api/client';
 import { workItemTeamMembers } from './work-item-team';
 
-const caller = { actor_name: 'foreman', actor_id: 'foreman-actor' };
 const workItem = {
   id: 'work-1',
-  caller,
-  foreman: { actor_id: caller.actor_id, session_id: 'foreman-session' },
+  foreman: { expert_id: 'lead', session_id: 'foreman-session' },
   title: 'Prepare release',
   description: 'Review the release before deployment.',
   repository: { name: 'example', url: 'https://github.com/example/project', base_branch: 'main' },
@@ -14,12 +12,10 @@ const workItem = {
   experts: {},
 } satisfies WorkItem;
 
-const request = { task_id: 'request-1', caller };
+const request = { delegation_id: 'request-1' };
 
-it('shows the foreman alone before a work item exists and before the first assignment', () => {
-  expect(workItemTeamMembers(undefined, 'new-session')).toMatchObject([
-    { id: 'new-session', label: 'Foreman' },
-  ]);
+it('shows the foreman after the work item is loaded', () => {
+  expect(workItemTeamMembers(undefined)).toEqual([]);
   expect(workItemTeamMembers(workItem)).toMatchObject([
     { id: 'foreman-session', label: 'Foreman' },
   ]);
@@ -29,26 +25,26 @@ it('uses the assigned expert keys for pending and linked members', () => {
   const members = workItemTeamMembers({
     ...workItem,
     experts: {
-      spec: { session_id: '', tasks: [request] },
-      'release-engineer': { session_id: 'release-session', tasks: [] },
+      spec: { session_id: '', delegations: [request] },
+      'release-engineer': { session_id: 'release-session', delegations: [] },
     },
   });
 
   expect(members).toMatchObject([
     { id: 'foreman-session', label: 'Foreman' },
-    { id: '', label: 'Specification', style: 'spec', requests: [request] },
-    { id: 'release-session', label: 'Release Engineer', style: 'expert', initial: 'R' },
+    { id: '', label: 'Spec', requests: [request] },
+    { id: 'release-session', label: 'Release Engineer', initial: 'R' },
   ]);
 });
 
 it('changes the observer key when an expert gains its session', () => {
   const [foreman, pending] = workItemTeamMembers({
     ...workItem,
-    experts: { review: { session_id: '', tasks: [request] } },
+    experts: { review: { session_id: '', delegations: [request] } },
   });
   const [sameForeman, linked] = workItemTeamMembers({
     ...workItem,
-    experts: { review: { session_id: 'review-session', tasks: [request] } },
+    experts: { review: { session_id: 'review-session', delegations: [request] } },
   });
 
   expect(linked).toMatchObject({

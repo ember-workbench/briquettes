@@ -3,7 +3,7 @@ export const work = {
   id: 'work-1',
   title: 'Fix worker recovery',
   description:
-    'Recover interrupted work without duplicating messages.\n\nKeep every handoff visible and preserve the operator’s intent.',
+    'Recover interrupted work without duplicating messages.\n\nKeep every handoff visible and preserve the user’s intent.',
   repository: {
     name: 'briquettes',
     url: 'https://github.com/example/briquettes.git',
@@ -11,21 +11,20 @@ export const work = {
   },
   status: 'open',
   cancellation_requested: false,
-  caller: { actor_name: 'foreman', actor_id: 'owner' },
-  foreman: { actor_id: 'owner', session_id: 'owner-1' },
+  foreman: { expert_id: 'lead', session_id: 'owner-1' },
   experts: {
     spec: {
       session_id: 'expert-1',
-      tasks: [{ task_id: 'spec-1', caller: { actor_name: 'foreman', actor_id: 'owner' } }],
+      delegations: [{ delegation_id: 'spec-1' }],
     },
     implement: {
       session_id: 'implement-1',
-      tasks: [{ task_id: 'implement-1', caller: { actor_name: 'foreman', actor_id: 'owner' } }],
+      delegations: [{ delegation_id: 'implement-1' }],
     },
     review: {
       session_id: '',
-      tasks: [
-        { task_id: 'review-request-1', caller: { actor_name: 'foreman', actor_id: 'owner' } },
+      delegations: [
+        { delegation_id: 'review-request-1' },
       ],
     },
   },
@@ -35,7 +34,8 @@ export function detail(id) {
   return {
     id,
     name: 'Worker recovery',
-    role: id === 'owner-1' ? 'foreman' : id === 'expert-1' ? 'spec' : 'implement',
+    is_foreman: id === 'owner-1',
+    expert_id: id === 'owner-1' ? 'lead' : id === 'expert-1' ? 'spec' : 'implement',
     work_item_id: work.id,
     tasks: [
       {
@@ -176,7 +176,7 @@ export async function installFixture(
         },
       });
     }
-    if (url.pathname === '/api/conversations' && request.method() === 'POST') {
+    if (url.pathname === '/api/work-items' && request.method() === 'POST') {
       if (blockCreate) await createGate;
       if (control.createStatus !== 200)
         return route.fulfill({
@@ -184,9 +184,27 @@ export async function installFixture(
           json: { message: 'Creation unavailable' },
         });
       const creation = request.postDataJSON();
-      const conversation = { id: 'created-1', name: creation.name, role: 'foreman', tasks: [] };
+      const conversation = {
+        id: 'created-1',
+        name: creation.title,
+        expert_id: 'lead',
+        is_foreman: true,
+        work_item_id: 'created-work-1',
+        tasks: [],
+      };
       conversations.set(conversation.id, conversation);
-      return route.fulfill({ json: conversation });
+      return route.fulfill({
+        status: 201,
+        json: {
+          ...item,
+          id: conversation.work_item_id,
+          title: creation.title,
+          description: creation.description,
+          repository: { ...item.repository, name: creation.repository },
+          foreman: { expert_id: 'lead', session_id: conversation.id },
+          experts: {},
+        },
+      });
     }
     if (state === 'loading') return; // Keep reads pending until the page closes.
     if (state === 'error')
@@ -201,22 +219,29 @@ export async function installFixture(
         });
       item.cancellation_requested = true;
       body = { status: 'cancellation_requested' };
-    } else if (url.pathname === '/api/work-items')
-      body = { items: state === 'empty' ? [] : [item] };
-    else if (url.pathname.startsWith('/api/work-items/')) body = item;
-    else if (url.pathname === '/api/conversations')
-      body = {
-        items:
-          state === 'empty' ? [] : [{ id: 'owner-1', name: 'Worker recovery', role: 'foreman' }],
-      };
+    } else if (url.pathname === '/api/repositories') body = { repositories: [item.repository] };
+    else if (url.pathname === '/api/work-items') body = { items: state === 'empty' ? [] : [item] };
+    else if (url.pathname === '/api/work-items/created-work-1')
+      body = { ...item, id: 'created-work-1', foreman: { expert_id: 'lead', session_id: 'created-1' }, experts: {} };
+    else if (
+      url.pathname.startsWith('/api/work-items/') &&
+      !url.pathname.includes('/conversations/')
+    )
+      body = item;
+    else if (url.pathname.startsWith('/api/conversations'))
+      return route.fulfill({ status: 404, json: { message: 'Conversation collection removed' } });
     else {
-      const id = url.pathname.split('/')[3];
+      const parts = url.pathname.split('/');
+      const contextIndex = parts.indexOf('conversations') + 1;
+      const id = parts[contextIndex];
       const conversation = conversations.get(id) || detail(id);
+      const itemID = parts[2] === 'work-items' ? parts[3] : undefined;
+      if (itemID !== undefined && itemID !== conversation.work_item_id)
+        return route.fulfill({ status: 404, json: { message: 'Conversation not found' } });
       if (!url.pathname.includes('/tasks/') && conversationPage)
         return route.fulfill({ json: conversationPage(url, control) });
       body = url.pathname.includes('/tasks/')
-        ? conversation.tasks.find((t) => t.id === url.pathname.split('/')[5]) ||
-          conversation.tasks[0]
+        ? conversation.tasks.find((t) => t.id === parts[contextIndex + 2]) || conversation.tasks[0]
         : conversation;
     }
     await route.fulfill({ json: body });

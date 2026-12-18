@@ -1,4 +1,4 @@
-# Existing kagent, Substrate, and Temporal services are required.
+# Existing kagent, Substrate, and PostgreSQL services are required.
 # Release CI fills skills.image with the matching digest. Local charts may override
 # it with a digest-pinned OCI image. Empty omits all skill bindings; running the
 # canonical agents require their workflow skills.
@@ -101,7 +101,7 @@ briquettes:
   actorJwt:
     audiences: [briquettes]
   authentication:
-    operatorOrigin: ""
+    browserOrigin: ""
     githubOrganization: ""
     githubTeam: ""
     githubClientID: ""
@@ -110,13 +110,27 @@ briquettes:
     sessionLifetime: 1h
     actorIssuer: https://idp.ate-system.svc
     callbackIssuer: ""
-temporal:
-  address: ""
-  # Must already exist in Temporal.
-  namespace: briquettes
+  # Existing PostgreSQL Secret shared by migrations and the Briquettes server.
+  databaseUrlSecret:
+    name: ""
+    key: uri
 
 # Logical repository names and HTTPS URLs. The chart supplies sandbox bindings.
 repositories: {}
+# Each repository explicitly names a team from this map.
+teams:
+  repository-delivery:
+    name: Repository delivery
+    foreman: foreman
+    experts:
+      spec:
+        description: Spec clarifies requirements and develops specifications. Include the goal, open decisions, and relevant repository context.
+      implement:
+        description: Implement makes and verifies repository changes in a prepared sandbox. Include the requested behavior, constraints, and verification expectations.
+      review:
+        description: Review independently assesses changes or proposals and reports findings. Include the requirements, change or proposal reference, and verification evidence.
+      platform:
+        description: Platform investigates infrastructure and observability questions. Include the environment, symptoms, time range, and known evidence.
 # Native kagent resource specs. Agents use their map keys as names within the
 # release namespace. Other managed resources use <release>-<key> names.
 # References inside specs use keys in the corresponding map. existingRef entries
@@ -203,7 +217,6 @@ agentTemplates:
             name: briquettes
           tools:
           - br_list_repositories
-          - br_create_work_item
           - br_find_work_items
           - br_get_work_item
           - br_list_experts

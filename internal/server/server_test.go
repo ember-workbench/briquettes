@@ -1,75 +1,112 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ember-workbench/briquettes/internal/coordination"
+	"github.com/ember-workbench/briquettes/internal/apperr"
+	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/conversations"
+	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/workitems"
+	"github.com/ember-workbench/briquettes/tests/fixtures/briquetteshttp"
 )
 
 type fakeService struct {
-	items    []workitems.WorkItem
-	recorded func(context.Context, string, coordination.ResponseReady) error
+	create   func(context.Context, workitems.CreateRequest) (workitems.Detail, error)
+	items    []workitems.Detail
+	recorded func(context.Context, string, delegations.ExpertResponseEvent) error
 }
 
-func (s *fakeService) RecordResponseReady(ctx context.Context, id string, event coordination.ResponseReady) error {
-	return s.recorded(ctx, id, event)
+func (s *fakeService) HandleExpertResponseEvent(ctx context.Context, id workitems.ID, event delegations.ExpertResponseEvent) error {
+	return s.recorded(ctx, string(id), event)
 }
 
-func (s *fakeService) FindWorkItems(context.Context) ([]workitems.WorkItem, error) {
+func (s *fakeService) FindWorkItems(context.Context) ([]workitems.Detail, error) {
 	return s.items, nil
 }
-func (s *fakeService) GetWorkItem(_ context.Context, id string) (workitems.WorkItem, error) {
-	if !workitems.ValidID(id) {
-		return workitems.WorkItem{}, workitems.ErrInvalid
+
+func (s *fakeService) GetWorkItem(_ context.Context, id workitems.ID) (workitems.Detail, error) {
+	if !id.Valid() {
+		return workitems.Detail{}, apperr.ErrInvalid
 	}
 	for _, item := range s.items {
-		if item.ID == id {
+		if item.ID == string(id) {
 			return item, nil
 		}
 	}
-	return workitems.WorkItem{}, workitems.ErrNotFound
-}
-func TestWorkItemCollectionAndDetail(t *testing.T) {
-	s := &fakeService{items: []workitems.WorkItem{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.Repository{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.Foreman{ActorID: "owner", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"spec": {SessionID: "session-1", Tasks: []workitems.ExpertTask{{TaskID: "response-1"}}}}}}}
-	h, err := newFixture(s, http.NotFoundHandler())
-	require.NoError(t, err)
-	for _, path := range []string{"/api/work-items", "/api/work-items/work-1"} {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-		require.Equal(t, http.StatusOK, w.Code)
-		require.Contains(t, w.Body.String(), `"foreman":{"actor_id":"owner","session_id":"foreman-session"}`)
-		require.Contains(t, w.Body.String(), `"session_id":"session-1"`)
-		require.Contains(t, w.Body.String(), `"tasks":[{"caller":`)
-		require.Contains(t, w.Body.String(), `"task_id":"response-1"`)
-		require.NotContains(t, w.Body.String(), "workflow_id")
-	}
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items", strings.NewReader(`{}`)))
-	require.Equal(t, http.StatusMethodNotAllowed, w.Code)
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/work-items/missing", nil))
-	require.Equal(t, http.StatusNotFound, w.Code)
+	return workitems.Detail{}, apperr.ErrNotFound
 }
 
-func TestWorkItemEmptyCollectionAndMCPMount(t *testing.T) {
-	h, err := newFixture(&fakeService{}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusAccepted) }))
-	require.NoError(t, err)
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/work-items", nil))
-	require.Equal(t, http.StatusOK, w.Code)
-	require.JSONEq(t, `{"items":[]}`, w.Body.String())
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/mcp", nil))
-	require.Equal(t, http.StatusAccepted, w.Code)
+func (s *fakeService) CreateWorkItem(ctx context.Context, r workitems.CreateRequest) (workitems.ID, error) {
+	if s.create == nil {
+		return "", apperr.ErrUnavailable
+	}
+	w, err := s.create(ctx, r)
+	if err == nil {
+		s.items = append(s.items, w)
+	}
+	return workitems.ID(w.ID), err
+}
+
+func (*fakeService) CancelWorkItem(context.Context, workitems.ID) error { return apperr.ErrUnavailable }
+
+func (s *fakeService) ListByWorkItem(_ context.Context, id workitems.ID) ([]workitems.ConversationBinding, error) {
+	for _, item := range s.items {
+		if item.ID != string(id) {
+			continue
+		}
+		bindings := []workitems.ConversationBinding{{WorkItemID: id, Session: workitems.Session(item.Foreman), IsForeman: true}}
+		for name, expert := range item.Experts {
+			bindings = append(bindings, workitems.ConversationBinding{WorkItemID: id, Session: workitems.Session{ExpertID: name, SessionID: expert.SessionID}})
+		}
+		return bindings, nil
+	}
+	return nil, apperr.ErrNotFound
+}
+func (s *fakeService) FindByContext(ctx context.Context, session string) (workitems.ConversationBinding, error) {
+	for _, item := range s.items {
+		bs, err := s.ListByWorkItem(ctx, workitems.ID(item.ID))
+		if err != nil {
+			return workitems.ConversationBinding{}, err
+		}
+		for _, b := range bs {
+			if b.SessionID == session {
+				return b, nil
+			}
+		}
+	}
+	return workitems.ConversationBinding{}, apperr.ErrNotFound
+}
+
+func newFixture(service interface {
+	Commands
+	Queries
+	Responses
+}, mcp http.Handler, options ...Options) (http.Handler, error) {
+	var opts Options
+	if len(options) != 0 {
+		opts = options[0]
+	}
+	opts.Commands, opts.Queries = service, service
+	opts.Surface, opts.Browser = BrowserSurface, briquetteshttp.Browser{}
+	browserHandler, err := New(nil, opts)
+	if err != nil {
+		return nil, err
+	}
+	machine, err := New(mcp, Options{Surface: MachineSurface, Responses: service, Callback: briquetteshttp.Callback{}})
+	if err != nil {
+		return nil, err
+	}
+	return briquetteshttp.Combine(browserHandler, machine), nil
 }
 
 func TestRemovedCallbackRoute(t *testing.T) {
@@ -80,118 +117,46 @@ func TestRemovedCallbackRoute(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, w.Code)
 }
 
-func TestWorkItemSandboxSummary(t *testing.T) {
-	for _, state := range []string{"preparing", "prepared", "deleting", "deleted", "error"} {
-		t.Run(state, func(t *testing.T) {
-			expires := time.Date(2026, 11, 21, 16, 0, 0, 0, time.UTC)
-			wire, err := toWire(workitems.WorkItem{Sandbox: &workitems.Sandbox{Status: state, ExpiresAt: &expires, Error: "clone failed"}})
-			require.NoError(t, err)
-			body, err := json.Marshal(wire)
-			require.NoError(t, err)
-			require.Contains(t, string(body), `"status":"`+state+`"`)
-			require.Contains(t, string(body), `"expires_at":"2026-11-21T16:00:00Z"`)
-			require.Contains(t, string(body), `"error":"clone failed"`)
-		})
-	}
-	wire, err := toWire(workitems.WorkItem{})
+func TestListRepositoriesExposesOnlyPublicChoices(t *testing.T) {
+	cfg := &config.Config{Repositories: map[string]config.RepositoryConfig{
+		"second": {URL: "https://github.com/example/b.git", Team: "delivery", Sandbox: "private"},
+		"first":  {URL: "https://github.com/example/a.git"},
+	}}
+	h, err := newFixture(&fakeService{}, http.NotFoundHandler(), Options{Catalog: cfg})
 	require.NoError(t, err)
-	require.Nil(t, wire.Sandbox)
+	response := httptest.NewRecorder()
+	h.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/repositories", nil))
+	require.Equal(t, http.StatusOK, response.Code)
+	require.JSONEq(t, `{"repositories":[
+		{"name":"first","url":"https://github.com/example/a.git"},
+		{"name":"second","url":"https://github.com/example/b.git"}
+	]}`, response.Body.String())
 }
 
-func TestResponseWebhookRecordsOnlyReadyStatus(t *testing.T) {
-	var seen []coordination.ResponseReady
-	service := &fakeService{recorded: func(_ context.Context, id string, event coordination.ResponseReady) error {
-		require.Equal(t, "item-1", id)
-		seen = append(seen, event)
-		return nil
-	}}
-	handler, err := newFixture(service, http.NotFoundHandler())
+func TestTaskViewBodyAndTextBudgets(t *testing.T) {
+	items := &fakeService{}
+	h, err := newFixture(items, http.NotFoundHandler(), Options{Agent: a2asrv.NewJSONRPCHandler(agentStub{}), Conversations: conversations.NewService(conversationClient{}, items)})
 	require.NoError(t, err)
-	const path = "/api/work-items/item-1/tasks/request-1/responses"
-	for _, state := range []string{"TASK_STATE_WORKING", "TASK_STATE_COMPLETED", "TASK_STATE_INPUT_REQUIRED"} {
-		w := httptest.NewRecorder()
-		body := `{"statusUpdate":{"taskId":"task-1","contextId":"session-1","status":{"state":"` + state + `"}}}`
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
-		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	}
-	event := coordination.ResponseReady{TaskID: "request-1", ProviderTaskID: "task-1", SessionID: "session-1"}
-	require.Len(t, seen, 2)
-	require.NotEmpty(t, seen[0].EventID)
-	require.NotEqual(t, seen[0].EventID, seen[1].EventID)
-	for _, got := range seen {
-		got.EventID = ""
-		require.Equal(t, event, got)
-	}
-}
-
-func TestNativeQuestionsAndCompletionKeepDistinctEventIdentities(t *testing.T) {
-	var seen []coordination.ResponseReady
-	service := &fakeService{recorded: func(_ context.Context, _ string, event coordination.ResponseReady) error {
-		seen = append(seen, event)
-		return nil
-	}}
-	handler, err := newFixture(service, http.NotFoundHandler())
-	require.NoError(t, err)
-	for _, status := range []string{
-		`{"state":"TASK_STATE_INPUT_REQUIRED","timestamp":"2026-11-22T01:00:00Z","message":{"messageId":"question-1","role":"ROLE_AGENT","parts":[{"text":"Which branch?"}]}}`,
-		`{"state":"TASK_STATE_INPUT_REQUIRED","timestamp":"2026-11-22T01:00:00Z","message":{"messageId":"question-1","role":"ROLE_AGENT","parts":[{"text":"Which branch?"}]}}`,
-		`{"state":"TASK_STATE_INPUT_REQUIRED","timestamp":"2026-11-22T01:01:00Z","message":{"messageId":"question-2","role":"ROLE_AGENT","parts":[{"text":"Which test?"}]}}`,
-		`{"state":"TASK_STATE_COMPLETED","timestamp":"2026-11-22T01:02:00Z"}`,
+	for _, test := range []struct {
+		name, text string
+		status     int
+	}{
+		{"ASCII at byte limit", strings.Repeat("a", 1048576), http.StatusOK},
+		{"maximum JSON escaping", strings.Repeat("\x01", 1048576), http.StatusOK},
+		{"multibyte at byte limit", strings.Repeat("é", 524288), http.StatusOK},
 	} {
-		body := `{"statusUpdate":{"taskId":"task-1","contextId":"session-1","status":` + status + `}}`
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items/item-1/tasks/request-1/responses", strings.NewReader(body)))
-		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	}
-	require.Len(t, seen, 4)
-	require.Equal(t, seen[0].EventID, seen[1].EventID)
-	require.NotEqual(t, seen[1].EventID, seen[2].EventID)
-	require.NotEqual(t, seen[2].EventID, seen[3].EventID)
-}
-
-func (s *fakeService) FindConversationWorkItem(_ context.Context, id string) (workitems.WorkItem, error) {
-	for _, item := range s.items {
-		if item.Foreman.SessionID == id {
-			return item, nil
-		}
-		for _, expert := range item.Experts {
-			if expert.SessionID == id {
-				return item, nil
-			}
-		}
-	}
-	return workitems.WorkItem{}, workitems.ErrNotFound
-}
-
-func TestRetainedSandboxLifecycle(t *testing.T) {
-	for _, state := range []string{"preparing", "prepared", "deleting", "deleted", "error", ""} {
-		t.Run(state, func(t *testing.T) {
-			item := workitems.WorkItem{ID: "closed", Status: "completed", Summary: "Delivered"}
-			if state != "" {
-				item.Sandbox = &workitems.Sandbox{Status: state}
-				if state == "error" {
-					item.Sandbox.Error = "Deletion was not confirmed; expiry still applies."
-				}
-			}
-			h, err := newFixture(&fakeService{items: []workitems.WorkItem{item}}, http.NotFoundHandler())
+		t.Run(test.name, func(t *testing.T) {
+			body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": "send-1", "method": "SendMessage", "params": map[string]any{"message": map[string]any{"messageId": "message-1", "role": "ROLE_USER", "parts": []any{map[string]any{"text": test.text}}}}})
 			require.NoError(t, err)
 			w := httptest.NewRecorder()
-			h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/work-items/closed", nil))
-			require.Equal(t, 200, w.Code)
-			var body map[string]any
-			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-			if state == "" {
-				require.NotContains(t, body, "sandbox")
-			} else {
-				cleanup := body["sandbox"].(map[string]any)
-				require.Equal(t, state, cleanup["status"])
-				if state == "error" {
-					require.Equal(t, item.Sandbox.Error, cleanup["error"])
-				}
-			}
-			require.NotContains(t, body, "sandbox_cleanup")
-			require.NotContains(t, w.Body.String(), "sandbox_id")
-			require.NotContains(t, w.Body.String(), "provider")
+			h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/a2a", bytes.NewReader(body)))
+			require.Equal(t, test.status, w.Code, w.Body.String())
 		})
 	}
+	// Whitespace and optional answers remain subject to the independent envelope
+	// budget even when the decoded text is small.
+	body := `{"jsonrpc":"2.0","id":"send-1","method":"SendMessage"}` + strings.Repeat(" ", 6356992)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/a2a", strings.NewReader(body)))
+	require.Equal(t, http.StatusRequestEntityTooLarge, w.Code, w.Body.String())
 }

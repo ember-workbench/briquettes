@@ -1,1 +1,0 @@
-The {{.Role}} expert task with task_id {{printf "%q" .TaskID}} {{if .Failed}}could not be sent.{{if .Error}} {{.Error}}{{end}}{{else if .Unconfirmed}}could not be confirmed. The expert may have started.{{else}}has a response available. Read it using br_get_expert_response, then decide the next step for this work item.{{end}}

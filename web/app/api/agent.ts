@@ -1,6 +1,6 @@
 import { HITL } from './questions';
 import { ApiError } from './errors';
-import { handleSessionResponse, operatorHeaders } from './operator-session';
+import { handleSessionResponse, sessionHeaders } from './session';
 import type { components } from './schema';
 const AGENT_PATH = '/api/a2a';
 const JSONRPC_VERSION = '2.0';
@@ -28,7 +28,7 @@ async function call(method: string, params: unknown, signal?: AbortSignal, conte
     method: 'POST',
     signal,
     headers: {
-      ...operatorHeaders(),
+      ...sessionHeaders(),
       'Content-Type': 'application/json',
       'A2A-Version': '1.0',
       'A2A-Extensions': HITL,

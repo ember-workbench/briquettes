@@ -106,7 +106,14 @@ export type TaskEvent = {
 export type Conversation = {
     id: string;
     name: string;
-    role: string;
+    /**
+     * Agent name assigned to this conversation.
+     */
+    expert_id: string;
+    /**
+     * Whether this expert coordinates the work item.
+     */
+    is_foreman: boolean;
     work_item_id?: string;
     created_at?: string;
     updated_at?: string;
@@ -114,8 +121,6 @@ export type Conversation = {
 
 export type ConversationCollection = {
     items: Array<Conversation>;
-    next_page_token?: string;
-    refresh_page_token?: string;
 };
 
 export type ConversationDetail = Conversation & {
@@ -153,13 +158,15 @@ export type TranscriptEntry = {
     created_at?: string;
 };
 
+export type Question = {
+    text: string;
+    choices: Array<string>;
+    multiple: boolean;
+};
+
 export type QuestionRequest = {
     id: string;
-    questions: Array<{
-        text: string;
-        choices: Array<string>;
-        multiple: boolean;
-    }>;
+    questions: Array<Question>;
 };
 
 export type QuestionAnswer = {
@@ -170,41 +177,32 @@ export type QuestionAnswer = {
     answers: Array<Array<string>>;
 };
 
+export type RepositoryOption = {
+    name: string;
+    url: string;
+};
+
 export type Repository = {
     name: string;
     url: string;
     base_branch: string;
 };
 
-export type Attribution = {
-    issuer?: string;
-    subject?: string;
-    actor_name: string;
-    actor_id: string;
-    session_id?: string;
-};
-
 export type Foreman = {
-    actor_id: string;
+    expert_id: string;
     session_id: string;
 };
 
-export type ExpertTask = {
+export type DelegationRef = {
     /**
-     * Briquettes-owned task ID; dispatch is durable and asynchronous.
+     * Briquettes-owned delegation ID. Dispatch is durable and asynchronous.
      */
-    task_id: string;
-    caller: Attribution;
+    delegation_id: string;
 };
 
 export type ExpertSession = {
     session_id: string;
-    tasks: Array<ExpertTask>;
-};
-
-export type Completion = {
-    summary: string;
-    caller: Attribution;
+    delegations: Array<DelegationRef>;
 };
 
 export type Sandbox = {
@@ -215,21 +213,26 @@ export type Sandbox = {
 
 export type WorkItem = {
     id: string;
-    caller: Attribution;
+    /**
+     * Configured team ID captured when the item was created.
+     */
+    team?: string;
     foreman: Foreman;
     title: string;
     description: string;
     repository: Repository;
     status: 'open' | 'completed' | 'canceled';
     /**
-     * Durable operator cancellation intent; cleanup may still be settling.
+     * Durable user cancellation intent; cleanup may still be settling.
      */
     cancellation_requested?: boolean;
+    /**
+     * Delegated sessions keyed by expert ID.
+     */
     experts: {
         [key: string]: ExpertSession;
     };
     sandbox?: Sandbox;
-    completion?: Completion;
     summary?: string;
 };
 
@@ -243,14 +246,9 @@ export type Error = {
 };
 
 /**
- * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+ * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
  */
-export type OperatorContinuity = string;
-
-/**
- * Optional owning work-item ID for direct association validation.
- */
-export type WorkItemHint = string;
+export type ExpectedUserId = string;
 
 export type ConversationId = string;
 
@@ -278,20 +276,20 @@ export type FinishGitHubLoginData = {
     url: '/api/auth/github/callback';
 };
 
-export type EndOperatorSessionData = {
+export type EndBrowserSessionData = {
     body?: never;
     headers?: {
         /**
-         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
          */
-        'X-Briquettes-Operator'?: string;
+        'X-Briquettes-User-ID'?: string;
     };
     path?: never;
     query?: never;
     url: '/api/auth/session';
 };
 
-export type EndOperatorSessionErrors = {
+export type EndBrowserSessionErrors = {
     /**
      * A valid credential is required.
      */
@@ -301,51 +299,51 @@ export type EndOperatorSessionErrors = {
      */
     403: Error;
     /**
-     * The browser's displayed operator no longer matches the active session.
+     * The browser's displayed user no longer matches the active session.
      */
     409: Error;
 };
 
-export type EndOperatorSessionError = EndOperatorSessionErrors[keyof EndOperatorSessionErrors];
+export type EndBrowserSessionError = EndBrowserSessionErrors[keyof EndBrowserSessionErrors];
 
-export type EndOperatorSessionResponses = {
+export type EndBrowserSessionResponses = {
     /**
      * Browser session cookie cleared.
      */
     204: void;
 };
 
-export type EndOperatorSessionResponse = EndOperatorSessionResponses[keyof EndOperatorSessionResponses];
+export type EndBrowserSessionResponse = EndBrowserSessionResponses[keyof EndBrowserSessionResponses];
 
-export type GetOperatorSessionData = {
+export type GetBrowserSessionData = {
     body?: never;
     headers?: {
         /**
-         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
          */
-        'X-Briquettes-Operator'?: string;
+        'X-Briquettes-User-ID'?: string;
     };
     path?: never;
     query?: never;
     url: '/api/auth/session';
 };
 
-export type GetOperatorSessionErrors = {
+export type GetBrowserSessionErrors = {
     /**
      * A valid credential is required.
      */
     401: Error;
     /**
-     * The browser's displayed operator no longer matches the active session.
+     * The browser's displayed user no longer matches the active session.
      */
     409: Error;
 };
 
-export type GetOperatorSessionError = GetOperatorSessionErrors[keyof GetOperatorSessionErrors];
+export type GetBrowserSessionError = GetBrowserSessionErrors[keyof GetBrowserSessionErrors];
 
-export type GetOperatorSessionResponses = {
+export type GetBrowserSessionResponses = {
     /**
-     * Signed-in operator and the absolute session expiry.
+     * Signed-in user and the absolute session expiry.
      */
     200: {
         login: string;
@@ -353,233 +351,19 @@ export type GetOperatorSessionResponses = {
     };
 };
 
-export type GetOperatorSessionResponse = GetOperatorSessionResponses[keyof GetOperatorSessionResponses];
-
-export type ListConversationsData = {
-    body?: never;
-    headers?: {
-        /**
-         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-         */
-        'X-Briquettes-Operator'?: string;
-    };
-    path?: never;
-    query?: {
-        /**
-         * At most 4096 UTF-8 bytes.
-         */
-        page_token?: string;
-    };
-    url: '/api/conversations';
-};
-
-export type ListConversationsErrors = {
-    /**
-     * Invalid application request.
-     */
-    400: Error;
-    /**
-     * A valid credential is required.
-     */
-    401: Error;
-    /**
-     * The browser's displayed operator no longer matches the active session.
-     */
-    409: Error;
-    /**
-     * Coordination unavailable.
-     */
-    503: Error;
-};
-
-export type ListConversationsError = ListConversationsErrors[keyof ListConversationsErrors];
-
-export type ListConversationsResponses = {
-    /**
-     * One bounded window of the latest foreman conversations, including those without work items.
-     */
-    200: ConversationCollection;
-};
-
-export type ListConversationsResponse = ListConversationsResponses[keyof ListConversationsResponses];
-
-export type CreateConversationData = {
-    body: {
-        request_id: string;
-        /**
-         * At most 16384 UTF-8 bytes before trimming.
-         */
-        name: string;
-    };
-    headers?: {
-        /**
-         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-         */
-        'X-Briquettes-Operator'?: string;
-    };
-    path?: never;
-    query?: never;
-    url: '/api/conversations';
-};
-
-export type CreateConversationErrors = {
-    /**
-     * Invalid application request.
-     */
-    400: Error;
-    /**
-     * A valid credential is required.
-     */
-    401: Error;
-    /**
-     * The request is outside the caller's permissions.
-     */
-    403: Error;
-    /**
-     * The browser's displayed operator no longer matches the active session.
-     */
-    409: Error;
-    /**
-     * Coordination unavailable.
-     */
-    503: Error;
-};
-
-export type CreateConversationError = CreateConversationErrors[keyof CreateConversationErrors];
-
-export type CreateConversationResponses = {
-    /**
-     * Foreman conversation created; equal request IDs and names recover the same session.
-     */
-    201: Conversation;
-};
-
-export type CreateConversationResponse = CreateConversationResponses[keyof CreateConversationResponses];
-
-export type GetConversationData = {
-    body?: never;
-    headers?: {
-        /**
-         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-         */
-        'X-Briquettes-Operator'?: string;
-    };
-    path: {
-        id: string;
-    };
-    query?: {
-        /**
-         * Optional owning work-item ID for direct association validation.
-         */
-        work_item_id?: string;
-        /**
-         * At most 4096 UTF-8 bytes.
-         */
-        page_token?: string;
-    };
-    url: '/api/conversations/{id}';
-};
-
-export type GetConversationErrors = {
-    /**
-     * Invalid application request.
-     */
-    400: Error;
-    /**
-     * A valid credential is required.
-     */
-    401: Error;
-    /**
-     * Work item or request not found.
-     */
-    404: Error;
-    /**
-     * The browser's displayed operator no longer matches the active session.
-     */
-    409: Error;
-    /**
-     * Coordination unavailable.
-     */
-    503: Error;
-};
-
-export type GetConversationError = GetConversationErrors[keyof GetConversationErrors];
-
-export type GetConversationResponses = {
-    /**
-     * Scoped conversation and a recent window of submitted messages and their responses. Each message includes at most 100 recent transcript entries. Thought content is omitted.
-     */
-    200: ConversationDetail;
-};
-
-export type GetConversationResponse = GetConversationResponses[keyof GetConversationResponses];
-
-export type GetTaskViewData = {
-    body?: never;
-    headers?: {
-        /**
-         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
-         */
-        'X-Briquettes-Operator'?: string;
-    };
-    path: {
-        id: string;
-        taskId: string;
-    };
-    query?: {
-        /**
-         * Optional owning work-item ID for direct association validation.
-         */
-        work_item_id?: string;
-    };
-    url: '/api/conversations/{id}/tasks/{taskId}/view';
-};
-
-export type GetTaskViewErrors = {
-    /**
-     * Invalid application request.
-     */
-    400: Error;
-    /**
-     * A valid credential is required.
-     */
-    401: Error;
-    /**
-     * Work item or request not found.
-     */
-    404: Error;
-    /**
-     * The browser's displayed operator no longer matches the active session.
-     */
-    409: Error;
-    /**
-     * Coordination unavailable.
-     */
-    503: Error;
-};
-
-export type GetTaskViewError = GetTaskViewErrors[keyof GetTaskViewErrors];
-
-export type GetTaskViewResponses = {
-    /**
-     * Bounded task presentation; not the standard task wire model.
-     */
-    200: TaskView;
-};
-
-export type GetTaskViewResponse = GetTaskViewResponses[keyof GetTaskViewResponses];
+export type GetBrowserSessionResponse = GetBrowserSessionResponses[keyof GetBrowserSessionResponses];
 
 export type CallAgentData = {
     body: AgentRequest;
     headers?: {
         /**
-         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
          */
-        'X-Briquettes-Operator'?: string;
+        'X-Briquettes-User-ID'?: string;
         'A2A-Version'?: string;
         'A2A-Extensions'?: string;
         /**
-         * Optional routing hint for retained expert reads; membership is still verified.
+         * Selects the conversation for methods addressed by task ID; membership is verified.
          */
         'X-Briquettes-Context-ID'?: string;
     };
@@ -598,7 +382,7 @@ export type CallAgentErrors = {
      */
     403: Error;
     /**
-     * The browser's displayed operator no longer matches the active session.
+     * The browser's displayed user no longer matches the active session.
      */
     409: Error;
     /**
@@ -636,13 +420,168 @@ export type GetAgentCardResponses = {
 
 export type GetAgentCardResponse = GetAgentCardResponses[keyof GetAgentCardResponses];
 
+export type ListWorkItemConversationsData = {
+    body?: never;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/work-items/{id}/conversations';
+};
+
+export type ListWorkItemConversationsErrors = {
+    /**
+     * Invalid application request.
+     */
+    400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * Work item or request not found.
+     */
+    404: Error;
+    /**
+     * The browser's displayed user no longer matches the active session.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type ListWorkItemConversationsError = ListWorkItemConversationsErrors[keyof ListWorkItemConversationsErrors];
+
+export type ListWorkItemConversationsResponses = {
+    /**
+     * Available conversations linked to the work item.
+     */
+    200: ConversationCollection;
+};
+
+export type ListWorkItemConversationsResponse = ListWorkItemConversationsResponses[keyof ListWorkItemConversationsResponses];
+
+export type GetWorkItemConversationData = {
+    body?: never;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path: {
+        id: string;
+        contextId: string;
+    };
+    query?: {
+        /**
+         * At most 4096 UTF-8 bytes.
+         */
+        page_token?: string;
+    };
+    url: '/api/work-items/{id}/conversations/{contextId}';
+};
+
+export type GetWorkItemConversationErrors = {
+    /**
+     * Invalid application request.
+     */
+    400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * Work item or request not found.
+     */
+    404: Error;
+    /**
+     * The browser's displayed user no longer matches the active session.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type GetWorkItemConversationError = GetWorkItemConversationErrors[keyof GetWorkItemConversationErrors];
+
+export type GetWorkItemConversationResponses = {
+    /**
+     * Scoped conversation and a recent window of submitted messages and their responses. Each message includes at most 100 recent transcript entries. Thought content is omitted.
+     */
+    200: ConversationDetail;
+};
+
+export type GetWorkItemConversationResponse = GetWorkItemConversationResponses[keyof GetWorkItemConversationResponses];
+
+export type GetWorkItemTaskViewData = {
+    body?: never;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path: {
+        id: string;
+        contextId: string;
+        taskId: string;
+    };
+    query?: never;
+    url: '/api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view';
+};
+
+export type GetWorkItemTaskViewErrors = {
+    /**
+     * Invalid application request.
+     */
+    400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * Work item or request not found.
+     */
+    404: Error;
+    /**
+     * The browser's displayed user no longer matches the active session.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type GetWorkItemTaskViewError = GetWorkItemTaskViewErrors[keyof GetWorkItemTaskViewErrors];
+
+export type GetWorkItemTaskViewResponses = {
+    /**
+     * Bounded task presentation; not the standard task wire model.
+     */
+    200: TaskView;
+};
+
+export type GetWorkItemTaskViewResponse = GetWorkItemTaskViewResponses[keyof GetWorkItemTaskViewResponses];
+
 export type CancelWorkItemData = {
     body?: never;
     headers?: {
         /**
-         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
          */
-        'X-Briquettes-Operator'?: string;
+        'X-Briquettes-User-ID'?: string;
     };
     path: {
         id: string;
@@ -669,7 +608,7 @@ export type CancelWorkItemErrors = {
      */
     404: Error;
     /**
-     * The browser's displayed operator no longer matches the active session.
+     * The browser's displayed user no longer matches the active session.
      */
     409: Error;
     /**
@@ -691,13 +630,54 @@ export type CancelWorkItemResponses = {
 
 export type CancelWorkItemResponse = CancelWorkItemResponses[keyof CancelWorkItemResponses];
 
+export type ListRepositoriesData = {
+    body?: never;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/repositories';
+};
+
+export type ListRepositoriesErrors = {
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The browser's displayed user no longer matches the active session.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type ListRepositoriesError = ListRepositoriesErrors[keyof ListRepositoriesErrors];
+
+export type ListRepositoriesResponses = {
+    /**
+     * Configured repositories available for work-item creation.
+     */
+    200: {
+        repositories: Array<RepositoryOption>;
+    };
+};
+
+export type ListRepositoriesResponse = ListRepositoriesResponses[keyof ListRepositoriesResponses];
+
 export type FindWorkItemsData = {
     body?: never;
     headers?: {
         /**
-         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
          */
-        'X-Briquettes-Operator'?: string;
+        'X-Briquettes-User-ID'?: string;
     };
     path?: never;
     query?: never;
@@ -710,7 +690,7 @@ export type FindWorkItemsErrors = {
      */
     401: Error;
     /**
-     * The browser's displayed operator no longer matches the active session.
+     * The browser's displayed user no longer matches the active session.
      */
     409: Error;
     /**
@@ -723,20 +703,72 @@ export type FindWorkItemsError = FindWorkItemsErrors[keyof FindWorkItemsErrors];
 
 export type FindWorkItemsResponses = {
     /**
-     * All retained work items. Visibility is eventually consistent.
+     * All assigned work items, newest first.
      */
     200: WorkItemCollection;
 };
 
 export type FindWorkItemsResponse = FindWorkItemsResponses[keyof FindWorkItemsResponses];
 
+export type CreateWorkItemData = {
+    body: {
+        request_id: string;
+        repository: string;
+        title: string;
+        description: string;
+    };
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/work-items';
+};
+
+export type CreateWorkItemErrors = {
+    /**
+     * Invalid application request.
+     */
+    400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The request is outside the caller's permissions.
+     */
+    403: Error;
+    /**
+     * The request ID was used with different fields, or the browser session changed.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type CreateWorkItemError = CreateWorkItemErrors[keyof CreateWorkItemErrors];
+
+export type CreateWorkItemResponses = {
+    /**
+     * Created work item and assigned Foreman context. Equal retries by the same caller recover the same item.
+     */
+    201: WorkItem;
+};
+
+export type CreateWorkItemResponse = CreateWorkItemResponses[keyof CreateWorkItemResponses];
+
 export type GetWorkItemData = {
     body?: never;
     headers?: {
         /**
-         * Operator ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
          */
-        'X-Briquettes-Operator'?: string;
+        'X-Briquettes-User-ID'?: string;
     };
     path: {
         id: string;
@@ -759,7 +791,7 @@ export type GetWorkItemErrors = {
      */
     404: Error;
     /**
-     * The browser's displayed operator no longer matches the active session.
+     * The browser's displayed user no longer matches the active session.
      */
     409: Error;
     /**
@@ -785,10 +817,10 @@ export type ReceiveResponseData = {
     };
     path: {
         id: string;
-        taskId: string;
+        delegationId: string;
     };
     query?: never;
-    url: '/api/work-items/{id}/tasks/{taskId}/responses';
+    url: '/api/work-items/{id}/delegations/{delegationId}/responses';
 };
 
 export type ReceiveResponseErrors = {

@@ -14,6 +14,10 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2asrv"
 	ka "github.com/kagent-dev/kagent/go/api/a2a"
 
+	"github.com/ember-workbench/briquettes/internal/apperr"
+	"github.com/ember-workbench/briquettes/internal/delegations"
+	delegateadapter "github.com/ember-workbench/briquettes/internal/delegations/kagent"
+	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
 )
 
@@ -29,14 +33,6 @@ const (
 	agentWriteTimeout          = 10 * time.Second
 )
 
-type agentHTTPRequestKey struct{}
-
-type agentResponse struct {
-	ctx     context.Context
-	handler http.Handler
-	body    []byte
-}
-
 // CallAgent hands the validated generated route to the pinned A2A protocol binding.
 // The SDK owns protocol dispatch, error envelopes and SSE encoding. Caller context
 // cancellation releases the request/observation, not the accepted execution.
@@ -48,8 +44,64 @@ func (h *handlers) CallAgent(ctx context.Context, r briquettesapi.CallAgentReque
 	return agentResponse{ctx: ctx, handler: h.options.Agent, body: body}, nil
 }
 
+// GetAgentCard advertises only the standard binding and capabilities Briquettes exposes.
+func (h *handlers) GetAgentCard(_ context.Context, _ briquettesapi.GetAgentCardRequestObject) (briquettesapi.GetAgentCardResponseObject, error) {
+	origin := h.options.Browser.Origin()
+	return briquettesapi.GetAgentCard200JSONResponse{
+		"name": "Briquettes", "description": "Coordinates specialist work through a foreman and shared work items.",
+		"version":             agentImplementationVersion,
+		"supportedInterfaces": []any{map[string]any{"url": origin + agentPath, "protocolBinding": agentBinding, "protocolVersion": string(a2a.Version)}},
+		"defaultInputModes":   []string{"text/plain", "application/json"}, "defaultOutputModes": []string{"text/plain", "application/json"},
+		"capabilities": map[string]any{"streaming": true, "pushNotifications": false, "extensions": []any{map[string]any{"uri": ka.HITLExtensionURI, "description": "Structured user questions", "required": false}}},
+		"skills":       []any{},
+	}, nil
+}
+
+// ReceiveResponse acknowledges response availability after recording the event.
+// The response text is retrieved independently through the expert's read tool.
+func (h *handlers) ReceiveResponse(ctx context.Context, r briquettesapi.ReceiveResponseRequestObject) (briquettesapi.ReceiveResponseResponseObject, error) {
+	body, err := json.Marshal(r.Body)
+	if err != nil {
+		return nil, apperr.ErrInvalid
+	}
+	ref, ready, err := delegateadapter.DecodeResponseWebhook(body)
+	if err != nil {
+		return nil, apperr.ErrInvalid
+	}
+	if expected, ok := ctx.Value(webhookKey{}).(string); ok && expected != ref.TaskID {
+		return briquettesapi.ReceiveResponse403JSONResponse{Code: forbiddenCode, Message: "Callback task does not match its credential."}, nil
+	}
+	if !ready {
+		return briquettesapi.ReceiveResponse204Response{}, nil
+	}
+	itemID, err := workitems.ParseID(r.ID)
+	if err != nil {
+		return nil, err
+	}
+	delegationID, err := delegations.ParseID(r.DelegationID)
+	if err != nil {
+		return nil, err
+	}
+	err = h.options.Responses.HandleExpertResponseEvent(ctx, itemID, delegations.ExpertResponseEvent{
+		DelegationID: delegationID, Payload: body,
+	})
+	if errors.Is(err, apperr.ErrNotFound) {
+		return briquettesapi.ReceiveResponse404JSONResponse{Code: errorCodeNotFound, Message: workItemNotFoundMessage}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return briquettesapi.ReceiveResponse204Response{}, nil
+}
+
+type agentResponse struct {
+	ctx     context.Context
+	handler http.Handler
+	body    []byte
+}
+
 func (a agentResponse) VisitCallAgentResponse(w http.ResponseWriter) error {
-	original, ok := a.ctx.Value(agentHTTPRequestKey{}).(*http.Request)
+	original, ok := a.ctx.Value(originalRequestKey{}).(*http.Request)
 	if !ok || a.handler == nil {
 		w.Header().Set(headerContentType, jsonContentType)
 		// Unavailable transport is a protocol error, not a task acceptance.
@@ -70,19 +122,6 @@ func (a agentResponse) VisitCallAgentResponse(w http.ResponseWriter) error {
 	request.ContentLength = int64(len(a.body))
 	a.handler.ServeHTTP(&agentWriter{ResponseWriter: w, controller: http.NewResponseController(w), cancel: cancel}, request)
 	return nil
-}
-
-// GetAgentCard advertises only the standard binding and capabilities Briquettes exposes.
-func (h *handlers) GetAgentCard(_ context.Context, _ briquettesapi.GetAgentCardRequestObject) (briquettesapi.GetAgentCardResponseObject, error) {
-	origin := h.options.Browser.Origin()
-	return briquettesapi.GetAgentCard200JSONResponse{
-		"name": "Briquettes", "description": "Coordinates specialist work through a foreman and shared work items.",
-		"version":             agentImplementationVersion,
-		"supportedInterfaces": []any{map[string]any{"url": origin + agentPath, "protocolBinding": agentBinding, "protocolVersion": string(a2a.Version)}},
-		"defaultInputModes":   []string{"text/plain", "application/json"}, "defaultOutputModes": []string{"text/plain", "application/json"},
-		"capabilities": map[string]any{"streaming": true, "pushNotifications": false, "extensions": []any{map[string]any{"uri": ka.HITLExtensionURI, "description": "Structured operator questions", "required": false}}},
-		"skills":       []any{},
-	}, nil
 }
 
 func writeAgentError(w http.ResponseWriter, code int, message string) {
@@ -108,7 +147,7 @@ func (a auditedAgent) SendMessage(ctx context.Context, r *a2a.SendMessageRequest
 	if task, ok := result.(*a2a.Task); ok && task != nil {
 		target = string(task.ID)
 	}
-	auditOperator(ctx, "send_message", target, err)
+	auditAction(ctx, "send_message", target, err)
 	return result, err
 }
 
@@ -121,7 +160,7 @@ func (a auditedAgent) SendStreamingMessage(ctx context.Context, r *a2a.SendMessa
 				if task, ok := event.(*a2a.Task); ok && task != nil {
 					target = string(task.ID)
 				}
-				auditOperator(ctx, "send_message", target, err)
+				auditAction(ctx, "send_message", target, err)
 				audited = true
 			}
 			if !yield(event, err) {
@@ -133,7 +172,7 @@ func (a auditedAgent) SendStreamingMessage(ctx context.Context, r *a2a.SendMessa
 
 func (a auditedAgent) CancelTask(ctx context.Context, r *a2a.CancelTaskRequest) (*a2a.Task, error) {
 	result, err := a.RequestHandler.CancelTask(ctx, r)
-	auditOperator(ctx, "cancel_task", string(r.ID), err)
+	auditAction(ctx, "cancel_task", string(r.ID), err)
 	return result, err
 }
 

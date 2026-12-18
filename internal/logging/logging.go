@@ -18,9 +18,13 @@ const (
 
 	// RequestID correlates log records within one incoming HTTP request.
 	RequestID = "request_id"
+	// SessionID identifies a provider conversation.
+	SessionID = "session_id"
+	// TaskID identifies a native provider task.
+	TaskID = "task_id"
 	// WorkItemID correlates operations for one application work item.
 	WorkItemID = "work_item_id"
-	// ContextID correlates operator reads and agent conversation operations.
+	// ContextID correlates user reads and agent conversation operations.
 	ContextID = "context_id"
 	// InvocationID correlates one dispatched agent turn across lifecycle boundaries.
 	InvocationID = "invocation_id"

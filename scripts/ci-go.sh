@@ -2,6 +2,14 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# Check transitive production imports so an indirect adapter cannot pull
+# PostgreSQL, River or kagent into application code.
+dependencies=$(go list -deps ./internal/{actors,auth,config,conversations,delegations,jobs,sandboxes,workitems})
+if grep -E '^(github.com/(jackc/pgx|riverqueue/river|kagent-dev/kagent|a2aproject/a2a-go)|github.com/ember-workbench/briquettes/internal/([^/]+/)?(postgres|kagent))(/|$)' <<<"$dependencies"; then
+  echo 'Application packages must use injected persistence, queue and provider interfaces.' >&2
+  exit 1
+fi
+
 case "${1:-run}" in
   run) go vet ./...; go test ./...; go test -race ./... ;;
   test) go test ./... ;;

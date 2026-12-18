@@ -4,76 +4,50 @@ import { WorkStatus } from '../status';
 import { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
-import { hash } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import type RouterService from '@ember/routing/router-service';
 import { registerDestructor } from '@ember/destroyable';
-import { Menu, MessageSquare, Layers, Plus } from 'lucide';
+import { Menu, Layers, Plus } from 'lucide';
 import type Reads from '../services/reads';
 import { Brand, Modal, Icon, eq } from './ui';
 import WorkspaceAccount from './workspace-account';
-import { operatorID, operatorLogin, signOut, watchSessionExpiry } from '../api/operator-session';
+import { userID, userLogin, signOut, watchSessionExpiry } from '../api/session';
 
 type NavigationArgs = { onNavigate?: () => void };
 
 class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { default: [] } }> {
   @service declare reads: Reads;
   @service declare router: RouterService;
-  readonly conversations;
   readonly work;
   constructor(owner: Owner, args: NavigationArgs) {
     super(owner, args);
-    this.conversations = this.reads.conversations(this);
     this.work = this.reads.work(this);
   }
   get recent() {
-    return this.conversations.data?.pages.flatMap((p) => p.items).slice(0, 7) ?? [];
+    return this.work.data?.items.slice(0, 7) ?? [];
   }
   get activeRecentID() {
-    const route = this.router.currentRoute?.find((route) => route.name === 'conversation');
-    const id = route?.params?.id;
-    if (!id) return;
-    if (this.recent.some((item) => item.id === id)) return id;
-
-    const scope = this.router.currentRoute?.queryParams.work_item_id;
-    const linked = this.work.data?.items.find(
-      (item) =>
-        (!scope || item.id === scope) &&
-        Object.values(item.experts).some((expert) => expert.session_id === id),
-    );
-    return linked?.foreman.session_id;
+    return this.router.currentRoute?.find((route) => route.name === 'work-item')?.params?.id;
   }
   get openCount() {
     return this.work.data?.items.filter((i) => i.status === WorkStatus.Open.value).length;
   }
-  get conversationActive() {
-    return !!this.router.currentRoute?.find((route) =>
-      ['conversations', 'new-conversation', 'conversation'].includes(route.name),
-    );
-  }
   get workActive() {
-    return ['work-items', 'work-item'].includes(this.router.currentRouteName ?? '');
+    return !!this.router.currentRoute?.find(
+      (route) => ['work-item', 'work-items', 'new-work-item'].includes(route.name),
+    );
   }
   picked = () => this.args.onNavigate?.();
   <template>
     <Brand {{on 'click' this.picked}} />
-    <LinkTo class='button new-button' @route='new-conversation' {{on 'click' this.picked}}>
+    <LinkTo class='button new-button' @route='new-work-item' {{on 'click' this.picked}}>
       <Icon @icon={{Plus}} @size={{17}} />
-      New conversation
+      New work item
     </LinkTo>
     <nav class='primary-nav' aria-label='Workspace'>
       <LinkTo
-        @route='conversations'
-        @current-when='conversations new-conversation conversation'
-        aria-current={{if this.conversationActive 'page'}}
-        {{on 'click' this.picked}}
-      >
-        <Icon @icon={{MessageSquare}} @size={{18}} />
-        Conversations
-      </LinkTo>
-      <LinkTo
         @route='work-items'
-        @current-when='work-items work-item'
+        @current-when='work-items work-item new-work-item'
         aria-current={{if this.workActive 'page'}}
         {{on 'click' this.picked}}
       >
@@ -84,35 +58,34 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
         {{/if}}
       </LinkTo>
     </nav>
-    <div class='recent-heading'>RECENT CONVERSATIONS</div>
-    <nav class='recent-nav' aria-label='Recent conversations'>
+    <div class='recent-heading'>RECENT WORK ITEMS</div>
+    <nav class='recent-nav' aria-label='Recent work items'>
       {{#let this.activeRecentID as |activeID|}}
         {{#each this.recent key='id' as |c|}}
           <LinkTo
-            @route='conversation'
+            @route='work-item'
             @model={{c.id}}
-            @query={{hash work_item_id=''}}
             @current-when={{eq activeID c.id}}
             aria-current={{if (eq activeID c.id) 'location'}}
             {{on 'click' this.picked}}
           >
             <span class='recent-line'></span>
-            {{if c.name c.name 'Untitled conversation'}}
+            {{c.title}}
           </LinkTo>
         {{else}}
-          <p class='sidebar-empty'>Your conversations will appear here.</p>
+          <p class='sidebar-empty'>Your work items will appear here.</p>
         {{/each}}
       {{/let}}
     </nav>
     <div class='sidebar-footer'>
       <span
         class='connection-light
-          {{if this.conversations.isError "offline" (if this.conversations.isSuccess "online")}}'
+          {{if this.work.isError "offline" (if this.work.data "online")}}'
       ></span>
       <span>{{if
-          this.conversations.isError
+          this.work.isError
           'Briquettes unavailable'
-          (if this.conversations.isSuccess 'Connected to Briquettes' 'Connecting to Briquettes')
+          (if this.work.data 'Connected to Briquettes' 'Connecting to Briquettes')
         }}</span>
       <span class='footer-mark'>BR</span>
     </div>
@@ -121,8 +94,8 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
 }
 export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   @service declare router: RouterService;
-  readonly signedIn = Boolean(operatorID());
-  readonly login = operatorLogin();
+  readonly signedIn = Boolean(userID());
+  readonly login = userLogin();
   @tracked signingOut = false;
   @tracked logoutError = '';
   logout = async () => {
@@ -147,10 +120,10 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
     this.menu = false;
     const route = this.router.currentRouteName;
     document.title =
-      (route === 'work-items' || route === 'work-item'
+      (route === 'work-items' || route === 'work-item.index'
         ? 'Work items'
-        : route === 'new-conversation'
-          ? 'New conversation'
+        : route === 'new-work-item'
+          ? 'New work item'
           : 'Conversations') + ' · Briquettes';
   };
   constructor(...args: ConstructorParameters<typeof Component>) {

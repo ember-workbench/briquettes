@@ -1,7 +1,10 @@
 # Development
 
 Use the Go version declared in [go.mod](../go.mod). Run
-[scripts/ci-go.sh](../scripts/ci-go.sh) for local verification. Default tests
+[scripts/ci-go.sh](../scripts/ci-go.sh) for local verification.
+The chart tests run as part of `go test ./...`. They use Helm on `PATH` or
+the optional `HELM_BIN` override and run the chart preparation script with
+Bash. Missing tools fail the tests. Default tests
 should stay cheap and require no external infrastructure, credentials, or model
 calls.
 
@@ -23,39 +26,19 @@ revision. Initial pushes without a previous revision run the normal pipeline.
 
 ## Test boundaries
 
-Use Temporal's in-memory test environment and virtual time to verify
-coordination, substituting the remote-agent boundary. Protocol tests should use
-the official client against local SDK servers. This keeps ordinary verification
-deterministic and independent of a deployed agent system.
-
-The default messaging tests compose native MCP, an official local A2A
-server/client, application services, and production workflows/activities in
-Temporal SDK test environments. They verify discovery and unified send and read
-tools across all four experts, separate expert sessions, task isolation across
-work items, frozen targets after configuration changes, the missing-item guard,
-JWT-derived foreman binding, references recorded before return, pending and free-form
-completed answers, correct expert-session reuse after rebuilding the
-HTTP/application layer, selected old-response retrieval, and explicit
-completion.
-
-The opt-in smoke uses real Temporal with fake agents. It stops/restarts the SDK
-worker after a send is recorded, then verifies retained references, response
-retrieval, and continued expert-session routing. It does not establish OS
-process restart behavior, live model behavior, or deployment compatibility.
+Use unit tests for work-item rules and transport tests with substituted dependencies.
+Run the PostgreSQL suite with a running Docker-compatible engine such as OrbStack.
 
 ```sh
-# Installed Temporal CLI (tested with 1.10.0); no implicit download:
-RUN_TEMPORAL_SMOKE=1 TEMPORAL_CLI=/absolute/path/to/temporal \
-  go test ./tests/integration -run TestTemporalMessagingWorkerRestart -count=1 -v
-# Or a dedicated existing test service/namespace, with no other Briquettes workers:
-RUN_TEMPORAL_SMOKE=1 TEMPORAL_SMOKE_ADDRESS=localhost:7233 TEMPORAL_NAMESPACE=default \
-  go test ./tests/integration -run TestTemporalMessagingWorkerRestart -count=1 -v
+go test -race -count=1 -tags=integration ./tests/integration
 ```
 
-The opt-in test skips before creating infrastructure unless enabled. It starts a
-disposable dev server through Temporal's SDK only when an existing CLI path is
-available. The existing-service option uses Briquettes's normal task queue;
-use a dedicated namespace to avoid another deployment consuming test work.
+CI runs the same command. Testcontainers starts one PostgreSQL 17 container
+per suite and provisions a separate migrated database for each persistence test.
+The suite runs River workers against that database, using local kagent and
+sandbox fixtures. It covers conversation ownership, cross-replica creation,
+worker restarts, early and repeated callbacks, a lost dispatch write, cancellation
+and sandbox cleanup. It does not require cluster credentials or live models.
 
 ## Generated REST contract
 
@@ -94,8 +77,8 @@ contracts](workflow-contract.md) for the expected agent results.
 
 ## Shared sandbox verification
 
-The default suite composes native MCP, application services, the production
-work-item workflow/activities in Temporal's in-memory environment, and local
+The integration suite composes native MCP, application services,
+River workers, PostgreSQL and local
 kagent protocol fixtures. It checks preparation acceptance, frozen bindings,
 shared file access across expert sessions, first-message tool routing, local-style file/search/edit/shell execution, uncertain-start handling, notification outcomes and
 completed-item rejection. It makes no model calls, cluster requests or GitHub
@@ -246,7 +229,7 @@ CI uses Playwright's installed Chromium.
 
 The Go integration journey composes production HTTP handlers, conversation
 services, official local A2A/session protocol fixtures, native MCP, and the
-Temporal in-memory environment. It exercises creation/discovery, message history,
+PostgreSQL test database. It exercises creation/discovery, message history,
 recorded expert linkage, foreman-only control, explicit same-task continuation, and durable cancellation intent/cleanup. Separate protocol/transport tests check native subscriptions and
 release of subscriptions after HTTP disconnect. No live model calls are made.
 

@@ -1,14 +1,14 @@
-// Package conversations owns the operator's conversation and task contracts.
+// Package conversations owns the user's conversation and task contracts.
 package conversations
 
 import "time"
 
 const (
-	// PageSize bounds each conversation/task-view window and provider page.
+	// PageSize bounds each task-history window and provider page.
 	PageSize = 30
 	// HistoryLength bounds messages returned per task.
 	HistoryLength = 100
-	// TextLimit bounds operator-authored message input in bytes.
+	// TextLimit bounds user-authored message input in bytes.
 	TextLimit = 1 << 20
 	// TranscriptTextLimit bounds displayed content per turn independently of input.
 	TranscriptTextLimit = 16 << 20
@@ -18,25 +18,22 @@ const (
 	QuestionLimit = 32
 	// QuestionIDLimit bounds an opaque question correlation value in bytes.
 	QuestionIDLimit = 4096
-	// RoleForeman identifies the operator-facing coordinator.
-	RoleForeman = "foreman"
 )
 
 // Conversation identifies a retained agent conversation and its work relationship.
 type Conversation struct {
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
-	Role       string     `json:"role"`
+	ExpertID   string     `json:"expert_id"`
+	IsForeman  bool       `json:"is_foreman"`
 	WorkItemID string     `json:"work_item_id,omitempty"`
 	CreatedAt  *time.Time `json:"created_at,omitempty"`
 	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
 }
 
-// Collection is one bounded page of foreman conversations.
+// Collection contains the available conversations linked to a work item.
 type Collection struct {
-	Items            []Conversation `json:"items"`
-	NextPageToken    string         `json:"next_page_token,omitempty"`
-	RefreshPageToken string         `json:"refresh_page_token,omitempty"`
+	Items []Conversation `json:"items"`
 }
 
 // Entry is a stable, ordered transcript entry; thought content is excluded.
@@ -100,8 +97,6 @@ const (
 )
 
 const (
-	// NameLimit bounds an operator-authored conversation name in bytes.
-	NameLimit = 16 << 10
 	// EntryMessage identifies visible conversational text.
 	EntryMessage = "message"
 	// EntryArtifact identifies provider-published answer content.
@@ -118,7 +113,7 @@ const (
 	SpeakerUnknown = "unknown"
 )
 
-// QuestionRequest carries an agent's correlated request for operator input.
+// QuestionRequest carries an agent's correlated request for user input.
 type QuestionRequest struct {
 	ID        string     `json:"id"`
 	Questions []Question `json:"questions"`

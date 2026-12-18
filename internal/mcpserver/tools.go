@@ -2,14 +2,12 @@ package mcpserver
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/ember-workbench/briquettes/internal/experts"
-	"github.com/ember-workbench/briquettes/internal/repositories"
+	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/workitems"
-	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
 )
 
 const (
@@ -20,119 +18,96 @@ const (
 	toolListRepositories = "br_list_repositories"
 	toolFindWorkItems    = "br_find_work_items"
 	toolGetWorkItem      = "br_get_work_item"
-	toolCreateWorkItem   = "br_create_work_item"
 	toolCompleteWorkItem = "br_complete_work_item"
 )
 
 type empty struct{}
+type workItemCollection struct {
+	Items []workitems.Detail `json:"items"`
+}
 type repositoryCollection struct {
-	Repositories []repositories.Repository `json:"repositories"`
+	Repositories []config.RepositoryOption `json:"repositories"`
 }
 type expertCollection struct {
-	Experts []experts.Expert `json:"experts"`
-}
-type createdItem struct {
-	WorkItemID string `json:"work_item_id"`
+	Experts []workitems.Expert `json:"experts"`
 }
 
-func registerTools(server *mcp.Server, service Service) {
+func registerCatalog(server *mcp.Server, catalog Catalog) {
 	addTool(server, &mcp.Tool{
 		Name:        toolListRepositories,
-		Description: "Discover repositories configured for work in this Briquettes deployment. Use the returned exact name with br_create_work_item.repository; url identifies the repository. Results are sorted by name and do not perform a live GitHub access or connectivity check. Clone failures retain their existing behavior. No work item or sandbox is required.",
+		Description: "Discover repositories configured for work in this Briquettes deployment. The exact name identifies a configured repository; url is its remote. Results are sorted by name and do not perform a live GitHub access or connectivity check. Clone failures retain their existing behavior. No sandbox is required.",
 		InputSchema: toolSchema(toolListRepositories),
-	}, func(ctx context.Context, _ empty, _ workitems.Attribution) (repositoryCollection, error) {
-		items, err := service.ListRepositories(ctx)
+	}, func(ctx context.Context, _ empty, _ string) (repositoryCollection, error) {
+		items := catalog.ListRepositories()
 		if items == nil {
-			items = []repositories.Repository{}
+			items = []config.RepositoryOption{}
 		}
-		return repositoryCollection{Repositories: items}, err
+		return repositoryCollection{Repositories: items}, nil
 	})
 
-	registerExpertTools(server, service)
-	addTool(server, &mcp.Tool{Name: toolFindWorkItems, Description: "List all retained work items, including completed items and items owned by other conversations. Visibility is eventually consistent; use br_get_work_item to read your conversation's item immediately. Listing does not select an item or transfer ownership.", InputSchema: toolSchema(toolFindWorkItems)}, func(ctx context.Context, _ empty, _ workitems.Attribution) (briquettesapi.WorkItemCollection, error) {
+}
+
+type completeRequest struct {
+	Summary string `json:"summary"`
+}
+
+type messageResponse struct {
+	DelegationID delegations.ID `json:"delegation_id"`
+}
+
+func registerTools(server *mcp.Server, service Queries, commands Commands) {
+	addTool(server, &mcp.Tool{Name: toolFindWorkItems, Description: "List all retained work items, including completed items and items owned by other conversations. Use br_get_work_item to read your conversation's item. Listing does not select an item or transfer ownership.", InputSchema: toolSchema(toolFindWorkItems)}, func(ctx context.Context, _ empty, _ string) (workItemCollection, error) {
 		items, err := service.FindWorkItems(ctx)
 		if items == nil {
-			items = []workitems.WorkItem{}
+			items = []workitems.Detail{}
 		}
-		if err != nil {
-			return briquettesapi.WorkItemCollection{}, err
-		}
-		result := briquettesapi.WorkItemCollection{Items: make([]briquettesapi.WorkItem, 0, len(items))}
-		for _, item := range items {
-			wire, err := itemToWire(item)
-			if err != nil {
-				return result, err
-			}
-			result.Items = append(result.Items, wire)
-		}
-		return result, nil
+		return workItemCollection{Items: items}, err
 	})
-	addTool(server, &mcp.Tool{Name: toolGetWorkItem, Description: "Read your current conversation's work item, retained expert references and current sandbox lifecycle (preparing, prepared, deleting, deleted or error). Your item is resolved automatically; no work-item ID is accepted.", InputSchema: toolSchema(toolGetWorkItem)}, func(ctx context.Context, _ empty, a workitems.Attribution) (briquettesapi.WorkItem, error) {
-		item, err := service.GetConversationWorkItem(ctx, a)
-		if err != nil {
-			return briquettesapi.WorkItem{}, err
-		}
-		return itemToWire(item)
+	addWorkItemTool(server, service, &mcp.Tool{Name: toolGetWorkItem, Description: "Read your current conversation's work item, retained expert references and current sandbox lifecycle (preparing, prepared, deleting, deleted or error). Your item is resolved automatically; no work-item ID is accepted.", InputSchema: toolSchema(toolGetWorkItem)}, func(ctx context.Context, _ empty, workItemID workitems.ID) (workitems.Detail, error) {
+		return service.GetWorkItem(ctx, workItemID)
 	})
-	addTool(server, &mcp.Tool{Name: toolCreateWorkItem, Description: "Create your work item before messaging experts, supplying title, description, and a configured repository name. Your current conversation is bound automatically. One item belongs to this conversation; equal creation retries return the same item and conflicting fields fail.", InputSchema: toolSchema(toolCreateWorkItem)}, func(ctx context.Context, r workitems.CreateRequest, a workitems.Attribution) (createdItem, error) {
-		if err := workitems.ValidateCreate(r); err != nil {
-			return createdItem{}, err
-		}
-		id, err := service.CreateWorkItem(ctx, r, a)
-		return createdItem{WorkItemID: id}, err
-	})
-	addTool(server, &mcp.Tool{Name: toolCompleteWorkItem, Description: "Explicitly complete your current conversation's work item when its goal is satisfied. Returns the full completed item while the sandbox may still be deleting. Closure drains preparation and deletes the owned sandbox, including its files and running processes, with a two-minute deletion retry budget. Failure retains completion and records sandbox status error with an explanation; missing identity is left to expiry without another creation request. Repeating the same summary returns recorded state; a different summary fails. Completion prevents further expert messages and sandbox file/process operations for this item. Completing an expert request does not complete the item. Further tracked work requires a new foreman conversation.", InputSchema: toolSchema(toolCompleteWorkItem)}, func(ctx context.Context, r workitems.CompleteRequest, a workitems.Attribution) (briquettesapi.WorkItem, error) {
+	addWorkItemTool(server, service, &mcp.Tool{Name: toolCompleteWorkItem, Description: "Explicitly complete your current conversation's work item when its goal is satisfied. Returns the full completed item while the sandbox may still be deleting. Closure drains preparation and deletes the owned sandbox, including its files and running processes, with a two-minute deletion retry budget. Failure retains completion and records sandbox status error with an explanation; missing identity is left to expiry without another creation request. Repeating the same summary returns recorded state; a different summary fails. Completion prevents further expert messages and sandbox file/process operations for this item. Completing an expert request does not complete the item. Further tracked work requires a new work item.", InputSchema: toolSchema(toolCompleteWorkItem)}, func(ctx context.Context, r completeRequest, workItemID workitems.ID) (workitems.Detail, error) {
 		if err := workitems.ValidateSummary(r.Summary); err != nil {
-			return briquettesapi.WorkItem{}, err
+			return workitems.Detail{}, err
 		}
-		item, err := service.CompleteWorkItem(ctx, r, a)
-		if err != nil {
-			return briquettesapi.WorkItem{}, err
+		if err := commands.CompleteWorkItem(ctx, workItemID, workitems.CompleteRequest{Summary: r.Summary}); err != nil {
+			return workitems.Detail{}, err
 		}
-		return itemToWire(item)
+		return service.GetWorkItem(ctx, workItemID)
 	})
 }
 
-func itemToWire(item workitems.WorkItem) (briquettesapi.WorkItem, error) {
-	var wire briquettesapi.WorkItem
-	body, err := json.Marshal(item)
-	if err != nil {
-		return wire, err
-	}
-	err = json.Unmarshal(body, &wire)
-	return wire, err
-}
-
-func registerExpertTools(server *mcp.Server, service Service) {
-	addTool(server, &mcp.Tool{
+func registerExpertTools(server *mcp.Server, service Queries, delegates Experts) {
+	addWorkItemTool(server, service, &mcp.Tool{
 		Name:        toolListExperts,
 		Description: toolDescription(toolListExperts),
 		InputSchema: toolSchema(toolListExperts),
-	}, func(ctx context.Context, _ empty, _ workitems.Attribution) (expertCollection, error) {
-		items, err := service.ListExperts(ctx)
+	}, func(ctx context.Context, _ empty, workItemID workitems.ID) (expertCollection, error) {
+		items, err := service.ListExperts(ctx, workItemID)
 		if items == nil {
-			items = []experts.Expert{}
+			items = []workitems.Expert{}
 		}
 		return expertCollection{Experts: items}, err
 	})
-	addTool(server, &mcp.Tool{
+	addWorkItemTool(server, service, &mcp.Tool{
 		Name:        toolSendExpertMessage,
 		Description: toolDescription(toolSendExpertMessage),
 		InputSchema: toolSchema(toolSendExpertMessage),
-	}, func(ctx context.Context, r experts.MessageRequest, a workitems.Attribution) (experts.MessageResponse, error) {
-		if err := experts.ValidateMessage(r); err != nil {
-			return experts.MessageResponse{}, err
+	}, func(ctx context.Context, r delegations.MessageRequest, workItemID workitems.ID) (messageResponse, error) {
+		if err := delegations.ValidateMessage(r); err != nil {
+			return messageResponse{}, err
 		}
-		return service.SendExpertMessage(ctx, r, a)
+		id, err := delegates.SendExpertMessage(ctx, workItemID, r)
+		return messageResponse{DelegationID: id}, err
 	})
-	addTool(server, &mcp.Tool{
+	addWorkItemTool(server, service, &mcp.Tool{
 		Name:        toolGetExpertResponse,
 		Description: toolDescription(toolGetExpertResponse),
 		InputSchema: toolSchema(toolGetExpertResponse),
-	}, func(ctx context.Context, r experts.ResponseRequest, a workitems.Attribution) (experts.Response, error) {
-		if err := experts.ValidateResponse(r); err != nil {
-			return experts.Response{}, err
+	}, func(ctx context.Context, r delegations.ResponseRequest, workItemID workitems.ID) (delegations.Response, error) {
+		if err := delegations.ValidateResponse(r); err != nil {
+			return delegations.Response{}, err
 		}
-		return service.GetExpertResponse(ctx, r, a)
+		return delegates.GetExpertResponse(ctx, workItemID, r)
 	})
 }

@@ -8,20 +8,24 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/ember-workbench/briquettes/internal/sandboxexec"
+	"github.com/ember-workbench/briquettes/internal/apperr"
+	"github.com/ember-workbench/briquettes/internal/jobs"
+	"github.com/ember-workbench/briquettes/internal/sandboxes/sandboxexec"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
-type testResolver struct {
+type testStore struct {
+	Store
 	binding Binding
 	err     error
 }
 
-func (r testResolver) ResolveSandbox(context.Context, workitems.Attribution) (Binding, error) {
+func (r testStore) GetBySession(context.Context, string) (Binding, error) {
 	return r.binding, r.err
 }
 
-type testRuntime struct {
+type testClient struct {
+	Client
 	id, workspace, operation string
 	input                    json.RawMessage
 	calls                    int
@@ -30,7 +34,7 @@ type testRuntime struct {
 	reads                    int
 }
 
-func (r *testRuntime) Get(context.Context, string) (RuntimeSandbox, error) {
+func (r *testClient) Get(context.Context, string) (RuntimeSandbox, error) {
 	r.reads++
 	state := r.liveState
 	if state == "" {
@@ -58,13 +62,13 @@ func TestSnapshotReportsLifecycleAndExplainsAvailabilityErrors(t *testing.T) {
 			if tc.expired {
 				expires = time.Now().Add(-time.Hour)
 			}
-			runtime := &testRuntime{expires: expires, liveState: tc.live, liveOperation: tc.operation}
+			runtime := &testClient{expires: expires, liveState: tc.live, liveOperation: tc.operation}
 			binding := Binding{SandboxID: "box", Status: tc.recorded, ExpiresAt: &expires}
 			if tc.recorded == "error" {
 				binding.Error = "Preparation failed."
 			}
-			service := &Service{Runtime: runtime, Resolver: testResolver{binding: binding}}
-			got, err := service.GetSandbox(t.Context(), workitems.Attribution{})
+			service := NewService(Dependencies{Client: runtime, Repository: testStore{binding: binding}})
+			got, err := service.GetSandbox(t.Context(), "session")
 			require.NoError(t, err)
 			require.Equal(t, tc.wantStatus, got.Status)
 			require.Equal(t, tc.wantError, got.Error)
@@ -75,7 +79,7 @@ func TestSnapshotReportsLifecycleAndExplainsAvailabilityErrors(t *testing.T) {
 		})
 	}
 }
-func (r *testRuntime) ExecuteTool(_ context.Context, id, workspace, operation string, input json.RawMessage) (string, error) {
+func (r *testClient) ExecuteTool(_ context.Context, id, workspace, operation string, input json.RawMessage) (string, error) {
 	r.calls++
 	r.id = id
 	r.workspace = workspace
@@ -84,30 +88,122 @@ func (r *testRuntime) ExecuteTool(_ context.Context, id, workspace, operation st
 	return "readable result", nil
 }
 func TestScopedExecutionUsesAssignedCheckout(t *testing.T) {
-	r := &testRuntime{expires: time.Now().Add(time.Hour)}
+	r := &testClient{expires: time.Now().Add(time.Hour)}
 	for _, id := range []string{"first", "second"} {
-		s := &Service{Runtime: r, Resolver: testResolver{binding: Binding{SandboxID: id, CheckoutPath: "/data/workspace/repository", Status: "prepared"}}}
-		result, err := s.Execute(t.Context(), sandboxexec.ReadFile, json.RawMessage(`{"file_path":"README.md"}`), workitems.Attribution{})
+		s := NewService(Dependencies{Client: r, Tools: r, Repository: testStore{binding: Binding{SandboxID: ProviderID(id), CheckoutPath: "/data/workspace/repository", Status: "prepared"}}})
+		result, err := s.Execute(t.Context(), sandboxexec.ReadFile, json.RawMessage(`{"file_path":"README.md"}`), "session")
 		require.NoError(t, err)
 		require.Equal(t, "readable result", result)
 		require.Equal(t, id, r.id)
 		require.Equal(t, "/data/workspace/repository", r.workspace)
 		require.Equal(t, "read_file", r.operation)
 	}
-	s := &Service{Runtime: r, Resolver: testResolver{err: workitems.ErrInvalid}}
+	s := NewService(Dependencies{Client: r, Tools: r, Repository: testStore{err: apperr.ErrInvalid}})
 	before := r.calls
-	_, err := s.Execute(t.Context(), sandboxexec.Bash, json.RawMessage(`{"command":"true"}`), workitems.Attribution{})
-	require.ErrorIs(t, err, workitems.ErrInvalid)
+	_, err := s.Execute(t.Context(), sandboxexec.Bash, json.RawMessage(`{"command":"true"}`), "session")
+	require.ErrorIs(t, err, apperr.ErrInvalid)
 	require.Equal(t, before, r.calls)
 }
 func TestExecutionRejectsUnavailableSandboxAndInvalidOperations(t *testing.T) {
 	for _, status := range []string{"preparing", "error", "deleting", "deleted", "prepared"} {
-		r := &testRuntime{expires: time.Now().Add(-time.Hour)}
-		s := &Service{Runtime: r, Resolver: testResolver{binding: Binding{SandboxID: "box", Status: status}}}
-		_, err := s.Execute(t.Context(), sandboxexec.Bash, json.RawMessage(`{"command":"true"}`), workitems.Attribution{})
+		r := &testClient{expires: time.Now().Add(-time.Hour)}
+		s := NewService(Dependencies{Client: r, Tools: r, Repository: testStore{binding: Binding{SandboxID: "box", Status: status}}})
+		_, err := s.Execute(t.Context(), sandboxexec.Bash, json.RawMessage(`{"command":"true"}`), "session")
 		require.Error(t, err)
 		require.Zero(t, r.calls)
-		_, err = s.Execute(t.Context(), "start_process", json.RawMessage(`{}`), workitems.Attribution{})
-		require.ErrorIs(t, err, workitems.ErrInvalid)
+		_, err = s.Execute(t.Context(), "start_process", json.RawMessage(`{}`), "session")
+		require.ErrorIs(t, err, apperr.ErrInvalid)
+	}
+}
+
+func TestExpiredSandboxNeverAnnouncesReadiness(t *testing.T) {
+	t.Parallel()
+	sandbox := &Summary{Status: StatusPreparing}
+	require.True(t, sandbox.SettlePreparation(""))
+	now := time.Now()
+	sandbox.ExpiresAt = &now
+	sandbox.ExpireReadiness(now)
+	require.Equal(t, "error", sandbox.Status)
+	message, err := sandboxNotice("work", "demo", sandbox.Status)
+	require.NoError(t, err)
+	require.Contains(t, sandbox.Error, "expired")
+	require.Contains(t, message, "Sandbox preparation failed")
+}
+
+type lifecycleStore struct {
+	testStore
+	closed bool
+	denied error
+	state  Summary
+	queued []jobs.Args
+}
+
+func (r *lifecycleStore) BeginWorkItem(ctx context.Context, _ workitems.ID) (context.Context, bool, error) {
+	return ctx, !r.closed, nil
+}
+func (r *lifecycleStore) Commit(context.Context) error { return nil }
+func (r *lifecycleStore) Rollback(context.Context)     {}
+
+func (r *lifecycleStore) AuthorizeForeman(context.Context, workitems.ID) error { return r.denied }
+
+func (r *lifecycleStore) GetStatus(context.Context, workitems.ID) (Summary, string, error) {
+	return r.state, "demo", r.err
+}
+
+func (r *lifecycleStore) UpdateStatus(_ context.Context, _ workitems.ID, state Summary) error {
+	r.state = state
+	return nil
+}
+
+func (r *lifecycleStore) Insert(_ context.Context, job jobs.Args) error {
+	r.queued = append(r.queued, job)
+	return nil
+}
+
+func TestRequestSandboxOnlyQueuesFirstPreparation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		store  lifecycleStore
+		want   RequestResponse
+		err    error
+		queued []jobs.Args
+	}{
+		{name: "first request", want: RequestResponse{Status: "preparing"}, queued: []jobs.Args{jobs.PrepareSandbox{ItemID: "item"}}},
+		{name: "previous failure", store: lifecycleStore{state: Summary{Status: "error", Error: "clone failed"}}, want: RequestResponse{Status: "error", Error: "clone failed"}},
+		{name: "closed", store: lifecycleStore{closed: true}, err: apperr.ErrInvalid},
+		{name: "unauthorized", store: lifecycleStore{denied: apperr.ErrInvalid}, err: apperr.ErrInvalid},
+		{name: "no sandbox template", store: lifecycleStore{testStore: testStore{err: apperr.ErrNotFound}}, err: apperr.ErrInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &tc.store
+			s := NewService(Dependencies{Transactions: r, Repository: r, Teams: r, Queue: r})
+			for range 2 {
+				got, err := s.RequestSandbox(t.Context(), "item")
+				require.ErrorIs(t, err, tc.err)
+				require.Equal(t, tc.want, got)
+			}
+			require.Equal(t, tc.queued, r.queued)
+			require.Equal(t, tc.want.Status, r.state.Status)
+		})
+	}
+}
+
+func TestRequestCleanupParticipatesWithoutStartingAnotherTransaction(t *testing.T) {
+	for _, status := range []string{"", "preparing", "prepared", "error", "deleting", "deleted"} {
+		t.Run(status, func(t *testing.T) {
+			store := &lifecycleStore{state: Summary{Status: status}}
+			service := NewService(Dependencies{Repository: store, Queue: store})
+			for range 2 {
+				require.NoError(t, service.RequestCleanup(t.Context(), "item"))
+			}
+			switch status {
+			case "preparing", "prepared", "error":
+				require.Equal(t, "deleting", store.state.Status)
+				require.Equal(t, []jobs.Args{jobs.DeleteSandbox{ItemID: "item"}}, store.queued)
+			default:
+				require.Empty(t, store.queued)
+			}
+		})
 	}
 }

@@ -1,8 +1,87 @@
 # Storage and recovery
 
-Temporal stores work-item state, queued expert requests, and their accepted
-provider references. Kagent stores expert execution state, answers, and
-conversation history. Temporal is Briquettes's only application store.
+PostgreSQL stores work items, frozen team assignments, conversation bindings,
+delegation references, expert response events, sandbox progress and River jobs.
+kagent owns execution state, answers and conversation history.
+
+## Work items and actors
+
+Each `work_items` row holds the repository settings and team key and name
+selected at creation. The deployment supplies the Kubernetes namespace.
+
+| Table | Relationship and purpose |
+| --- | --- |
+| `work_item_experts` | One row per assigned agent, keyed by `(work_item_id, expert_id)`. Creation inserts one foreman. A unique index on rows with `is_foreman` prevents a second. Each session belongs to one assignment across the workspace. |
+| `work_item_sandboxes` | At most one row per item. A configured template starts with a null status until preparation is requested. |
+| `delegations` | Each delegation references an assigned expert by `(work_item_id, expert_id)`. Its dispatch status describes local delivery. kagent owns the answer. |
+| `delegation_dispatches` | One row per pending message. Continuations share the original delegation ID. Position orders sends across the work item. |
+| `delegation_response_events` | A UUID identifies each accepted webhook. A unique constraint on delegation ID and body hash prevents duplicate processing jobs. |
+
+The JSONB payload may include expert messages and artifacts. Treat database
+backups as containing conversation content. Briquettes retains processed events.
+A null `processed_at` means processing is outstanding. A timestamp means the
+worker either queued a notification or determined that none was needed.
+Check the separate `notify_foreman` job for delivery failures.
+
+The `actors` table identifies a caller by `(issuer, external_id)`. A verified
+GitHub login stores the numeric GitHub ID as text and refreshes `display_name`
+with the current login, without the leading @. Older sessions cannot overwrite
+that name. A later join shows the latest verified handle.
+
+Other identities are recorded when they create, complete or cancel work.
+A foreman session with its own provider UID gets a row on completion.
+Assigning a team, opening a conversation or sending a task creates no actor.
+The database stores no login credentials in these records.
+
+`created_by` and `created_at` record creation. A retry with the same creator
+and request ID reuses the original work item. Open items have no closure
+fields set. Completed and canceled items require both `closed_by` and
+`closed_at`. The status identifies which action closed the item.
+
+```sql
+SELECT w.id, w.status, w.created_at, creator.display_name AS created_by,
+       w.closed_at, closer.display_name AS closed_by
+FROM work_items w
+JOIN actors creator ON creator.id = w.created_by
+LEFT JOIN actors closer ON closer.id = w.closed_by;
+```
+
+## Installation and backup
+
+Use a dedicated database on an existing PostgreSQL instance and a direct or
+session-pooled connection. Briquettes uses session advisory locks around provider
+operations. Helm runs `briquettes migrate` automatically in each pod's init container.
+A dedicated PostgreSQL connection holds an advisory lock across the embedded
+golang-migrate scripts and River migrations. Other starting replicas wait and
+then check for outstanding versions. A failed migration blocks the new pod.
+Inspect the `migrate` container logs before retrying a failed deployment.
+Plan schema changes so existing replicas can continue working during a rolling
+update. For standalone execution, run `briquettes migrate` before starting Briquettes.
+Compose stores development data in the `postgres-data` volume.
+
+Back up and restore the whole database, including the job tables. Stop workers
+before restoring. Review outstanding jobs against provider state before restarting,
+since restoring an older backup can lose acknowledgments for external actions.
+Monitor failed jobs and queue age. Check unconfirmed sends with the provider
+before resubmitting them. Jobs contain message bodies, so protect database and
+backup access as carefully as the messages themselves.
+
+## Rolling out the database and browser changes
+
+1. Finish active work, account for owned sandboxes and save any local drafts.
+   This release starts with fresh work items. The browser keys drafts and
+   recovery messages by user ID under a new storage key.
+2. Provision the database and set `briquettes.databaseUrlSecret.name` to the name of
+   a namespace-local Secret. Set `briquettes.databaseUrlSecret.key` if the URI is
+   stored under a key other than `uri`. The chart supplies
+   `BRIQUETTES_DATABASE_URL` to both containers. The database role needs schema
+   privileges for automatic migration.
+3. Set `briquettes.authentication.browserOrigin` to the public HTTPS origin.
+   Outside Helm, set `BRIQUETTES_BROWSER_ORIGIN`. Keep the private callback and
+   MCP origin separate.
+4. Deploy the API and web assets together. Reload open browser tabs. Custom
+   browser clients must send `X-Briquettes-User-ID` on writes using the signed-in
+   user's ID from the shell. The server still authenticates the session cookie.
 
 ## Accepted work and restart
 
@@ -18,53 +97,31 @@ delivery.
 
 ## Retention and completion
 
-REST reads query current or retained completed/canceled workflow state. Collection
-visibility is eventually consistent; exact get is the read-after-create path.
-Temporal namespace retention is unchanged. Once workflow histories expire, there
-is no independent work-item projection to recover. Kagent's retention separately
-determines how long referenced conversation histories and answers remain
-readable. Event archival and retention management are deferred.
+Each conversation belongs to one work item. Creation commits its foreman
+binding before returning. Collection and detail reads use the same database.
+Completed and canceled items remain available until explicitly removed.
+kagent retention independently limits history and answer availability.
 
-MCP detail reads and completion derive their target from the caller's conversation
-and validate the recorded owner. Listing and REST detail reads remain available
-across retained items. Completion retries validate ownership before returning
-retained state, including when workflow closure races the request.
-
-Expert completion never completes a work item. The foreman's explicit completion
-command records summary/caller and can acknowledge before sandbox deletion.
-The workflow closes after accepted handlers and sandbox cleanup finish. Equal
-retries return retained state; different summaries conflict. The foreman conversation remains available in kagent. One conversation owns one
-item; new tracked work uses a new foreman conversation and item.
-
-Shutdown cancels request waits, drains HTTP, stops the worker, and closes owned
-clients. The [opt-in restart smoke](../development.md#test-boundaries) exercises
-a real Temporal worker restart with fake agents. In-memory tests do not
-establish OS-process restart, model behavior, or deployment compatibility.
-
-Compose persists development Temporal data in its `temporal-data` volume.
-Production persistence and backups belong to the Temporal deployment. Existing
-application database declarations remain untouched. Superseded workflows and
-tool contracts have no compatibility or migration scaffolding; use fresh
-conversations and development runs for this pivot. Stored histories are not
-deleted.
+Completion records the summary and caller and schedules sandbox cleanup.
+Equal retries by the owning foreman return retained state. Conflicting
+summaries fail. Use a new work item for new tracked work.
 
 ## Sandbox preparation
 
-The item workflow privately freezes the repository's optional sandbox template
+Briquettes privately freezes the repository's optional sandbox template
 binding and retains its stable creation request, provider sandbox reference,
-clone process reference and outcome-notification references. The public item
+clone process reference and outcome. The public item
 exposes only preparation status, expiration and bounded failure. An accepted
 request survives cancellation of its HTTP/MCP wait. Repeated requests return
 that same state and never automatically replace failed preparation.
 
 Lifecycle creation retries use identical inputs and request identity. Starting
-the clone has one activity attempt: a lost start response or activity completion
+the clone has one attempt. A lost start response or database acknowledgment
 records uncertainty instead of starting another clone. Once its process reference
 is recorded, output observation can reconnect without starting work. Loss of the recorded clone process, expiry and unsuccessful clone exits fail
 preparation. Completed process handles can later be evicted independently of
 repository files; a missing handle fails that process operation, without
-invalidating the entire sandbox. Temporal replay preserves
-recorded progress; it does not make arbitrary external commands exactly-once.
+invalidating the entire sandbox. The worker resumes from the recorded process reference.
 
 After preparation, Briquettes sends a ready/failed message to the existing foreman
 session. Busy and transient delivery errors retry with exponential backoff
@@ -74,14 +131,10 @@ rejections are retained/logged separately; sandbox readiness remains available
 on the work item.
 
 Completion and cancellation stop new preparation steps and notification attempts.
-Each active bounded activity settles in a disconnected scope before deletion,
-including a creation response arriving after closure starts. No subsequent clone
-or creation retry starts during cleanup. The workflow then deletes any recorded
-sandbox, including a known instance left by failed preparation.
-
-Deletion is a cancellation-independent activity with thirty-second attempts and
-one two-minute schedule-to-close budget including retries. The recorded schedule
-and final outcome survive worker restarts without resetting that budget. Transient
+Preparation and deletion share a per-item advisory lock. Closure waits for an
+active attempt to finish, including a late sandbox identity. Cleanup deletes the
+recorded instance even if preparation failed. The first cleanup attempt records a
+two-minute deadline and each deletion attempt has at most thirty seconds. Transient
 failures and active-operation conflicts retry; only confirmed deletion or absence
 records deleted. Expired instances require the same confirmation. Permanent failure
 or budget exhaustion records sandbox status error and relies on existing expiration.
@@ -93,8 +146,7 @@ preparing/prepared/deleting/deleted/error, optional expiration, and a public
 Cleanup failure cannot alter completed/canceled status or erase the completion summary.
 Items without a sandbox request have no sandbox summary. Expert completion alone
 does not delete the shared environment. Work-item records and conversation history
-remain available after deletion. Previously closed workflows are not reopened for
-cleanup; no orphan sweeper or additional background service is introduced.
+remain available after deletion. There is no separate orphan sweeper.
 
 Briquettes requests a 24-hour lifetime when creating a sandbox, rather than inheriting
 kagent's one-hour default. The installation's maximum TTL must allow 24 hours.
@@ -102,21 +154,17 @@ Existing sandboxes retain their recorded expiration. Kagent's native expiration
 remains the fallback when closure cleanup is unconfirmed; activity does not extend
 lifetime and there are no renewal, replacement or suspend/resume tools in this
 increment.
-Completed workflows may retain a ready summary after native expiration; expert
+Work items may retain a ready summary after native expiration; expert
 tools check live readiness/expiration before guest I/O.
 
 Expert sessions are created and recorded before their first message is dispatched,
-so immediate tool calls can resolve their item. Routing scans conversation-role
-visibility memos, queries only matching histories, and rechecks recorded membership
-before accepting a unique item. Unrelated unreadable histories do not block tools;
-visibility lag can still produce transient unavailability. Missing,
-ambiguous or completed-item membership never falls back to a shared global sandbox.
-This is a prototype lookup, not a scalable index or a verified identity boundary.
+so immediate tool calls can resolve their item. Routing uses the unique conversation index and checks
+the recorded participant against the frozen team before granting access.
 
 ## Local-style sandbox tools
 
 The sandbox file/command tools use existing kagent process/file primitives.
-Interactive calls are not durable Temporal activities. A lost start response may
+Interactive calls run synchronously. A lost start response may
 leave a running command; never automatically repeat that start.
 
 Shell calls wait briefly, then return a handle. Returned handles can be observed
@@ -147,26 +195,15 @@ File transfers remain confined by the guest root. Reads and edits remain bounded
 concurrent edits are coordinated by the foreman and interrupted writes may be
 partial. Listing/search use synchronous utilities with their existing cleanup.
 
-## Workflow cancellation
+## Work-item cancellation
 
-Use Temporal **Cancel** on the work-item workflow to cancel coordination and mark
-the retained work item `canceled`. Briquettes lets in-flight sends settle, then lists
-and cancels active tasks in every retained foreman and expert session. Session
-references and cancellation activity progress survive worker restarts. Existing
-conversation history is preserved; completed tasks are skipped.
+`POST /api/work-items/{id}/cancel` records cancellation and queues cleanup
+before acknowledging. Workers wait for in-flight sends to settle and cancel
+active tasks in every recorded conversation, with up to three attempts per
+session within a minute. Failures are logged. Provider outages or later
+external messages can leave active execution. Sandbox deletion runs independently.
 
-Conversation cleanup is bounded: dispatch draining takes at most two minutes,
-followed by concurrent session cleanup with at most three attempts per session within one
-minute (30 seconds per attempt). Failed session/task cancellation is recorded in
-activity history and logs with work-item and session identity. Task failures also
-include task identity. Check these failures if agent execution continues after
-the workflow closes. Provider availability and external messages arriving after
-the sweep can prevent all execution from stopping. **Terminate** closes a workflow
-without running cancellation or sandbox cleanup. Normal completion also performs
-sandbox deletion, independently of conversation cancellation.
-
-
-## Operator workspace recovery
+## Workspace recovery
 
 The web API adds no transcript database or process-local conversation registry.
 Provider session discovery restores foreman conversations after Briquettes restarts;
@@ -175,19 +212,17 @@ still applies independently. An expired work item can make its expert scope
 unavailable even when the provider retains the session.
 
 The browser stores composer drafts locally by conversation ID. Drafts remain on
-that browser/device; no draft synchronization is provided. Ordinary Send clears
-the composer immediately and retains a separate local recovery copy in the
-transcript, including while the first conversation is being created. You can
-write a newer draft while awaiting acceptance; recovery never overwrites it.
-When first-session creation succeeds, that newer draft moves to the created
-conversation before navigation, and the matching source copy is cleared. A
-different destination draft is preserved; the untransferred source remains
-available in New conversation. Browser storage failures retain the existing
-best-effort navigation fallback.
+that browser/device. Ordinary Send clears the composer immediately and retains
+a separate local recovery copy in the transcript. You can write a newer draft
+while awaiting acceptance. Recovery never overwrites it.
+
+Retry an uncertain work-item creation with the same request ID and fields.
+Briquettes reuses the recorded work item and Foreman conversation. The browser
+submits the first message after receiving a successful creation response.
 
 Edit message restores text only while that delivery is still definitely Not sent.
 Applying an edit consumes the recovery action; a later composer remount cannot
-restore that old text after a successful retry or after the operator clears it.
+restore that old text after a successful retry or after the user clears it.
 Canonical acceptance also prevents a pending recovery action from restoring text.
 
 The transcript uses the same status divider for submission and agent execution:
@@ -219,17 +254,6 @@ reload interrupted first-session creation before its ID was saved, Check again
 opens the conversation list for inspection. Drafts and recovery are not guaranteed
 across reloads, storage denial/quota limits, or device changes. Structured question
 forms retain their existing submission behavior.
-
-`POST /api/work-items/{id}/cancel` durably updates the owning workflow with
-`cancellation_requested` before acknowledging. The workflow itself drives the
-existing cleanup/cancellation result; browser/API-process loss cannot discard that
-intent. Every client reads the same flag. Acknowledgment can precede cleanup.
-History and conversations are retained, not terminated or deleted.
-
-Conversation-role associations are also published in Temporal visibility memo.
-They are routing hints, rechecked against the matched workflow state, and expire
-with that workflow. Work-item-scoped links validate membership directly and do not
-need the association memo to read older retained items.
 
 ## Worker pool reconfiguration
 
@@ -264,17 +288,3 @@ and `<release>-grafana`. Finish or stop active work before retiring old resource
 and start fresh conversations to use the new Harness/template/model/tool bindings.
 Existing sessions retain their prepared revisions. Changing GitHub MCP access does
 not change sandbox Git credentials under `git.githubCredentials`.
-
-## Task API rollout
-
-Briquettes-owned expert task IDs retain their existing values and asynchronous dispatch
-semantics; provider task/context references remain private workflow state. The
-public expert field is now `task_id`, and work-item expert records expose `tasks`.
-Operator APIs use standard tasks instead of naming executions messages.
-
-This prototype replaces the public contract directly. Finish or stop existing
-work before deployment: historical workflow inputs and activity payloads can retain
-old field names, so retaining identifier values alone does not establish replay
-compatibility. If a reset is needed, clear work-item state during the authorized
-deployment window, after accounting for active work and owned sandboxes. Development
-and verification do not reset data or mutate deployed infrastructure.

@@ -43,59 +43,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["getOperatorSession"];
+        get: operations["getBrowserSession"];
         put?: never;
         post?: never;
-        delete: operations["endOperatorSession"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/conversations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listConversations"];
-        put?: never;
-        post: operations["createConversation"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/conversations/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getConversation"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/conversations/{id}/tasks/{taskId}/view": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Optional bounded transcript projection for a task in an authorized context. */
-        get: operations["getTaskView"];
-        put?: never;
-        post?: never;
-        delete?: never;
+        delete: operations["endBrowserSession"];
         options?: never;
         head?: never;
         patch?: never;
@@ -134,6 +85,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/work-items/{id}/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listWorkItemConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-items/{id}/conversations/{contextId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWorkItemConversation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Optional bounded transcript projection for a task in an authorized context. */
+        get: operations["getWorkItemTaskView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/work-items/{id}/cancel": {
         parameters: {
             query?: never;
@@ -150,6 +150,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listRepositories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/work-items": {
         parameters: {
             query?: never;
@@ -159,7 +175,7 @@ export interface paths {
         };
         get: operations["findWorkItems"];
         put?: never;
-        post?: never;
+        post: operations["createWorkItem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -182,7 +198,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/work-items/{id}/tasks/{taskId}/responses": {
+    "/api/work-items/{id}/delegations/{delegationId}/responses": {
         parameters: {
             query?: never;
             header?: never;
@@ -299,7 +315,10 @@ export interface components {
         Conversation: {
             id: string;
             name: string;
-            role: string;
+            /** @description Agent name assigned to this conversation. */
+            expert_id: string;
+            /** @description Whether this expert coordinates the work item. */
+            is_foreman: boolean;
             work_item_id?: string;
             /** Format: date-time */
             created_at?: string;
@@ -308,8 +327,6 @@ export interface components {
         };
         ConversationCollection: {
             items: components["schemas"]["Conversation"][];
-            next_page_token?: string;
-            refresh_page_token?: string;
         };
         ConversationDetail: components["schemas"]["Conversation"] & {
             tasks: components["schemas"]["TaskView"][];
@@ -342,47 +359,40 @@ export interface components {
             /** Format: date-time */
             created_at?: string;
         };
+        Question: {
+            text: string;
+            choices: string[];
+            multiple: boolean;
+        };
         QuestionRequest: {
             id: string;
-            questions: {
-                text: string;
-                choices: string[];
-                multiple: boolean;
-            }[];
+            questions: components["schemas"]["Question"][];
         };
         QuestionAnswer: {
             /** @description At most 4096 UTF-8 bytes. */
             question_id: string;
             answers: string[][];
         };
+        RepositoryOption: {
+            name: string;
+            url: string;
+        };
         Repository: {
             name: string;
             url: string;
             base_branch: string;
         };
-        Attribution: {
-            issuer?: string;
-            subject?: string;
-            actor_name: string;
-            actor_id: string;
-            session_id?: string;
-        };
         Foreman: {
-            actor_id: string;
+            expert_id: string;
             session_id: string;
         };
-        ExpertTask: {
-            /** @description Briquettes-owned task ID; dispatch is durable and asynchronous. */
-            task_id: string;
-            caller: components["schemas"]["Attribution"];
+        DelegationRef: {
+            /** @description Briquettes-owned delegation ID. Dispatch is durable and asynchronous. */
+            delegation_id: string;
         };
         ExpertSession: {
             session_id: string;
-            tasks: components["schemas"]["ExpertTask"][];
-        };
-        Completion: {
-            summary: string;
-            caller: components["schemas"]["Attribution"];
+            delegations: components["schemas"]["DelegationRef"][];
         };
         Sandbox: {
             /** @enum {string} */
@@ -393,20 +403,21 @@ export interface components {
         };
         WorkItem: {
             id: string;
-            caller: components["schemas"]["Attribution"];
+            /** @description Configured team ID captured when the item was created. */
+            team?: string;
             foreman: components["schemas"]["Foreman"];
             title: string;
             description: string;
             repository: components["schemas"]["Repository"];
             /** @enum {string} */
             status: "open" | "completed" | "canceled";
-            /** @description Durable operator cancellation intent; cleanup may still be settling. */
+            /** @description Durable user cancellation intent; cleanup may still be settling. */
             cancellation_requested?: boolean;
+            /** @description Delegated sessions keyed by expert ID. */
             experts: {
                 [key: string]: components["schemas"]["ExpertSession"];
             };
             sandbox?: components["schemas"]["Sandbox"];
-            completion?: components["schemas"]["Completion"];
             summary?: string;
         };
         WorkItemCollection: {
@@ -418,8 +429,8 @@ export interface components {
         };
     };
     responses: {
-        /** @description The browser's displayed operator no longer matches the active session. */
-        OperatorChanged: {
+        /** @description The browser's displayed user no longer matches the active session. */
+        SessionChanged: {
             headers: {
                 "X-Briquettes-Session-Changed": "true";
                 [name: string]: unknown;
@@ -475,10 +486,8 @@ export interface components {
         };
     };
     parameters: {
-        /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-        OperatorContinuity: string;
-        /** @description Optional owning work-item ID for direct association validation. */
-        WorkItemHint: string;
+        /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+        ExpectedUserID: string;
         ConversationID: string;
         PageToken: string;
     };
@@ -532,19 +541,19 @@ export interface operations {
             };
         };
     };
-    getOperatorSession: {
+    getBrowserSession: {
         parameters: {
             query?: never;
             header?: {
-                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
             };
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Signed-in operator and the absolute session expiry. */
+            /** @description Signed-in user and the absolute session expiry. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -558,15 +567,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            409: components["responses"]["OperatorChanged"];
+            409: components["responses"]["SessionChanged"];
         };
     };
-    endOperatorSession: {
+    endBrowserSession: {
         parameters: {
             query?: never;
             header?: {
-                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
             };
             path?: never;
             cookie?: never;
@@ -583,151 +592,18 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            409: components["responses"]["OperatorChanged"];
-        };
-    };
-    listConversations: {
-        parameters: {
-            query?: {
-                page_token?: components["parameters"]["PageToken"];
-            };
-            header?: {
-                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description One bounded window of the latest foreman conversations, including those without work items. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversationCollection"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            409: components["responses"]["OperatorChanged"];
-            503: components["responses"]["Unavailable"];
-        };
-    };
-    createConversation: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    request_id: string;
-                    /** @description At most 16384 UTF-8 bytes before trimming. */
-                    name: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Foreman conversation created; equal request IDs and names recover the same session. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Conversation"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            409: components["responses"]["OperatorChanged"];
-            503: components["responses"]["Unavailable"];
-        };
-    };
-    getConversation: {
-        parameters: {
-            query?: {
-                /** @description Optional owning work-item ID for direct association validation. */
-                work_item_id?: components["parameters"]["WorkItemHint"];
-                page_token?: components["parameters"]["PageToken"];
-            };
-            header?: {
-                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
-            };
-            path: {
-                id: components["parameters"]["ConversationID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Scoped conversation and a recent window of submitted messages and their responses. Each message includes at most 100 recent transcript entries. Thought content is omitted. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversationDetail"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["OperatorChanged"];
-            503: components["responses"]["Unavailable"];
-        };
-    };
-    getTaskView: {
-        parameters: {
-            query?: {
-                /** @description Optional owning work-item ID for direct association validation. */
-                work_item_id?: components["parameters"]["WorkItemHint"];
-            };
-            header?: {
-                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
-            };
-            path: {
-                id: components["parameters"]["ConversationID"];
-                taskId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Bounded task presentation; not the standard task wire model. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskView"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthorized"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["OperatorChanged"];
-            503: components["responses"]["Unavailable"];
+            409: components["responses"]["SessionChanged"];
         };
     };
     callAgent: {
         parameters: {
             query?: never;
             header?: {
-                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
                 "A2A-Version"?: string;
                 "A2A-Extensions"?: string;
-                /** @description Optional routing hint for retained expert reads; membership is still verified. */
+                /** @description Selects the conversation for methods addressed by task ID; membership is verified. */
                 "X-Briquettes-Context-ID"?: string;
             };
             path?: never;
@@ -751,7 +627,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            409: components["responses"]["OperatorChanged"];
+            409: components["responses"]["SessionChanged"];
             /** @description Encoded request exceeds the bounded input budget. */
             413: {
                 headers: {
@@ -783,12 +659,107 @@ export interface operations {
             };
         };
     };
+    listWorkItemConversations: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path: {
+                id: components["parameters"]["ConversationID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Available conversations linked to the work item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationCollection"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getWorkItemConversation: {
+        parameters: {
+            query?: {
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path: {
+                id: string;
+                contextId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped conversation and a recent window of submitted messages and their responses. Each message includes at most 100 recent transcript entries. Thought content is omitted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getWorkItemTaskView: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path: {
+                id: string;
+                contextId: string;
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bounded task presentation; not the standard task wire model. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     cancelWorkItem: {
         parameters: {
             query?: never;
             header?: {
-                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
             };
             path: {
                 id: components["parameters"]["ConversationID"];
@@ -813,7 +784,35 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["OperatorChanged"];
+            409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listRepositories: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Configured repositories available for work-item creation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        repositories: components["schemas"]["RepositoryOption"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["SessionChanged"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -821,15 +820,15 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
             };
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description All retained work items. Visibility is eventually consistent. */
+            /** @description All assigned work items, newest first. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -839,7 +838,53 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            409: components["responses"]["OperatorChanged"];
+            409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createWorkItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    request_id: string;
+                    repository: string;
+                    title: string;
+                    description: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created work item and assigned Foreman context. Equal retries by the same caller recover the same item. */
+            201: {
+                headers: {
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItem"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The request ID was used with different fields, or the browser session changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };
@@ -847,8 +892,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Operator ID from the workspace shell. Required for state-changing requests and checked whenever present. */
-                "X-Briquettes-Operator"?: components["parameters"]["OperatorContinuity"];
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
             };
             path: {
                 id: string;
@@ -869,7 +914,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["OperatorChanged"];
+            409: components["responses"]["SessionChanged"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -879,7 +924,7 @@ export interface operations {
             header?: never;
             path: {
                 id: string;
-                taskId: string;
+                delegationId: string;
             };
             cookie?: never;
         };

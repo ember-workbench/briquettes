@@ -1,4 +1,4 @@
-// Package briquetteshttp provides test-only operator and callback credentials for HTTP fixtures.
+// Package briquetteshttp provides test-only user and callback credentials for HTTP fixtures.
 package briquetteshttp
 
 import (
@@ -8,18 +8,18 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/ember-workbench/briquettes/internal/kagent"
-	"github.com/ember-workbench/briquettes/internal/operatorauth"
+	"github.com/ember-workbench/briquettes/internal/auth/github"
+	delegateadapter "github.com/ember-workbench/briquettes/internal/delegations/kagent"
 )
 
 const fixtureTaskHeader = "X-Test-Provider-Task"
 
-// Browser substitutes a verified operator for endpoints unrelated to login.
+// Browser substitutes a verified user for endpoints unrelated to login.
 type Browser struct{}
 
-// Begin simulates a login redirect; tests of the login flow use operatorauth.
+// Begin simulates a login redirect; tests of the login flow use github.
 func (Browser) Begin(string) (string, *http.Cookie, error) {
-	return "/", &http.Cookie{Name: operatorauth.ChallengeCookie, Value: "fixture"}, nil
+	return "/", &http.Cookie{Name: github.ChallengeCookie, Value: "fixture"}, nil
 }
 
 // Finish simulates a successful login.
@@ -27,12 +27,12 @@ func (Browser) Finish(context.Context, *http.Request, string, string) (string, *
 	return "/", nil, nil
 }
 
-// Read returns the fixture operator without accessing GitHub.
-func (Browser) Read(*http.Request) (operatorauth.Session, error) {
-	return operatorauth.Session{UserID: 1, Login: "fixture", ExpiresAt: time.Now().Add(time.Hour)}, nil
+// Read returns the fixture user without accessing GitHub.
+func (Browser) Read(*http.Request) (github.Session, error) {
+	return github.Session{UserID: 1, Login: "fixture", ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 
-// Origin provides the canonical fixture operator origin.
+// Origin provides the canonical fixture browser origin.
 func (Browser) Origin() string { return "https://briquettes.example" }
 
 // Callback substitutes a verified provider task for callback shape and lifecycle tests.
@@ -44,15 +44,15 @@ func (Callback) AuthenticateCallback(_ context.Context, headers http.Header, _, 
 }
 
 // Combine routes fixture traffic to the appropriate listener and applies simulated credentials.
-func Combine(operator, machine http.Handler) http.Handler {
+func Combine(browserHandler, machine http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Header.Set("Origin", Browser{}.Origin())
-		r.Header.Set("X-Briquettes-Operator", "1")
-		operator.ServeHTTP(w, r)
+		r.Header.Set("X-Briquettes-User-ID", "1")
+		browserHandler.ServeHTTP(w, r)
 	}))
 	mux.Handle("/mcp", machine)
-	mux.Handle("POST /api/work-items/{id}/tasks/{taskId}/responses", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("POST /api/work-items/{id}/delegations/{delegationId}/responses", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		_ = r.Body.Close()
 		if err != nil {
@@ -60,7 +60,7 @@ func Combine(operator, machine http.Handler) http.Handler {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
-		ref, _, _ := kagent.DecodeResponseWebhook(body)
+		ref, _, _ := delegateadapter.DecodeResponseWebhook(body)
 		r.Header.Set(fixtureTaskHeader, ref.TaskID)
 		machine.ServeHTTP(w, r)
 	}))

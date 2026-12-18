@@ -1,7 +1,5 @@
 {{- define "br.name" -}}{{ .Release.Name }}{{- end -}}
 {{- define "br.kagentAPI" -}}api.kagent.dev/v1alpha3{{- end -}}
-{{- define "br.expertRoles" -}}{{ list "spec" "implement" "review" "platform" | toYaml -}}{{- end -}}
-{{- define "br.agentRoles" -}}{{ prepend (include "br.expertRoles" . | fromYamlArray) "foreman" | toYaml -}}{{- end -}}
 {{- define "br.selectorLabels" -}}
 app.kubernetes.io/name: briquettes
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
@@ -17,23 +15,19 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- printf "%s://%s" $url.scheme $url.host -}}
 {{- end -}}
 {{- define "br.config" -}}
-foreman:
-  namespace: {{ .Release.Namespace | quote }}
-  name: foreman
 repositories:
 {{- range $key, $repo := .Values.repositories }}
   {{ $key }}:
+  {{- $team := required (printf "repositories.%s.team is required" $key) $repo.team }}
+  {{- if not (hasKey $.Values.teams $team) }}
+    {{- fail (printf "repositories.%s.team names unknown team %s" $key $team) }}
+  {{- end }}
+    team: {{ $team | quote }}
     url: {{ $repo.url | quote }}
-    sandbox:
-      namespace: {{ $.Release.Namespace | quote }}
-      template: {{ printf "%s-sandbox" (include "br.name" $) | quote }}
+    sandbox: {{ default (printf "%s-sandbox" (include "br.name" $)) $repo.sandbox | quote }}
 {{- end }}
-experts:
-{{- range $role := include "br.expertRoles" . | fromYamlArray }}
-  {{ $role }}:
-    namespace: {{ $.Release.Namespace | quote }}
-    name: {{ $role | quote }}
-{{- end }}
+teams:
+{{ toYaml .Values.teams | indent 2 }}
 {{- end -}}
 {{- define "br.substrate" -}}
 workerPoolRef:
@@ -89,7 +83,7 @@ snapshotPolicy:
   {{- end -}}
 {{- end -}}
 {{- range .Values.briquettes.env -}}
-  {{- if has .name (list "KAGENT_URL" "BRIQUETTES_WEBHOOK_BASE_URL" "BRIQUETTES_LISTEN_ADDRESS" "BRIQUETTES_MACHINE_LISTEN_ADDRESS" "BRIQUETTES_OPERATOR_ORIGIN" "BRIQUETTES_GITHUB_ORGANIZATION" "BRIQUETTES_GITHUB_TEAM" "BRIQUETTES_GITHUB_CLIENT_ID" "BRIQUETTES_GITHUB_CLIENT_SECRET" "BRIQUETTES_SESSION_SIGNING_KEY" "BRIQUETTES_SESSION_LIFETIME" "BRIQUETTES_ACTOR_ISSUER" "BRIQUETTES_ACTOR_AUDIENCE" "BRIQUETTES_CALLBACK_ISSUER" "TEMPORAL_ADDRESS" "TEMPORAL_NAMESPACE") -}}
+  {{- if has .name (list "KAGENT_URL" "BRIQUETTES_NAMESPACE" "BRIQUETTES_WEBHOOK_BASE_URL" "BRIQUETTES_LISTEN_ADDRESS" "BRIQUETTES_MACHINE_LISTEN_ADDRESS" "BRIQUETTES_BROWSER_ORIGIN" "BRIQUETTES_GITHUB_ORGANIZATION" "BRIQUETTES_GITHUB_TEAM" "BRIQUETTES_GITHUB_CLIENT_ID" "BRIQUETTES_GITHUB_CLIENT_SECRET" "BRIQUETTES_SESSION_SIGNING_KEY" "BRIQUETTES_SESSION_LIFETIME" "BRIQUETTES_ACTOR_ISSUER" "BRIQUETTES_ACTOR_AUDIENCE" "BRIQUETTES_CALLBACK_ISSUER" "BRIQUETTES_DATABASE_URL") -}}
     {{- fail (printf "briquettes.env cannot override chart-owned variable %s" .name) -}}
   {{- end -}}
 {{- end -}}
@@ -224,4 +218,23 @@ labels:
 annotations:
   {{- toYaml . | nindent 2 }}
 {{- end }}
+{{- end -}}
+
+{{- define "br.briquettesContainer" -}}
+image: {{ printf "%s:%s" .Values.briquettes.image.repository (.Values.briquettes.image.tag | default .Chart.AppVersion) | quote }}
+imagePullPolicy: {{ .Values.briquettes.image.pullPolicy }}
+{{- with .Values.briquettes.securityContext }}
+securityContext:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+resources:
+  {{- toYaml .Values.briquettes.resources | nindent 2 }}
+{{- end -}}
+
+{{- define "br.databaseEnv" -}}
+- name: BRIQUETTES_DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.briquettes.databaseUrlSecret.name | quote }}
+      key: {{ .Values.briquettes.databaseUrlSecret.key | quote }}
 {{- end -}}

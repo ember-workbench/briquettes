@@ -3,25 +3,34 @@
 Briquettes registers a response webhook on each expert request.
 
 ```text
-POST /api/work-items/{id}/tasks/{taskId}/responses
+POST /api/work-items/{id}/delegations/{delegationId}/responses
 ```
 
-The task ID in the URL is the Briquettes-owned `task_id`. Serve the route on the
+The URL identifies the Briquettes `delegation_id`. Serve the route on the
 internal HTTPS machine origin. kagent signs each delivery with a short-lived
 controller JWT. Briquettes verifies the issuer, signature, lifetime, and exact
 registered URL audience, then matches the signed provider task ID to the body
 before handing the event to coordination.
 
-Briquettes records the webhook as a Temporal Signal and matches its provider task
-and session IDs to the accepted request. HTTP 204 acknowledges the event.
-Duplicate deliveries of the same event are deduplicated. Distinct events, including repeated INPUT_REQUIRED questions followed by completion, each produce a notice with a distinct message ID.
+For terminal and action-required updates, Briquettes stores the webhook body as
+JSONB and queues `process_expert_response_event` in one PostgreSQL transaction
+before returning HTTP 204. The job carries only the event UUID. Briquettes hashes
+the JSON re-encoded by the HTTP handler with SHA-256 before JSONB storage.
+Retries with the same delegation and hash share one event. Request headers
+and original formatting are discarded.
+
+The worker loads the event and retries if dispatch has yet to record the task.
+It checks the session, provider task and open work item. It marks the event
+processed and queues `notify_foreman` in one transaction. Closed items and
+mismatched references settle without notification. Distinct questions and
+completion updates each get a stable message ID derived from the event UUID.
 
 The notice starts a turn in the owning foreman conversation and carries the
-expert role and task ID. It directs the foreman to read available responses with
-`br_get_expert_response` using that task ID. The same activity delivers dispatch
+expert ID and delegation ID. It directs the foreman to read available responses with
+`br_get_expert_response` using that delegation ID. The same worker delivers dispatch
 error notices. Busy-destination failures explain that the message was rejected
 and can be retried when the conversation is available.
-If the foreman is busy, Temporal retries with backoff using the same message
+If the foreman is busy, Briquettes retries with backoff using the same message
 ID and body. Briquettes logs permanent delivery failures.
 
 ## Sandbox outcome messages
@@ -29,8 +38,7 @@ ID and body. Briquettes logs permanent delivery failures.
 Sandbox preparation records `ready` or `failed` before Briquettes posts the outcome
 into the foreman conversation.
 
-Sandbox notification intent and accepted task/session references are private
-workflow state. Busy and transient delivery failures retry while the work item
+Briquettes queues the notification in the same transaction as the sandbox outcome. Busy and transient delivery failures retry while the work item
 remains open, starting at one second and doubling up to thirty seconds.
 The same message ID permits deduplication of uncertain sends. Permanent
 rejections stop delivery; completing the work item cancels pending retries. A notification failure leaves sandbox
@@ -46,7 +54,7 @@ agent status polling. Sandbox preparation and expert response notices keep the
 notification behavior described above.
 
 
-## Operator task subscriptions
+## Browser task subscriptions
 
 Clients call standard A2A `SubscribeToTask` through `POST /api/a2a`.
 The response is SSE carrying JSON-RPC results with native `task`, `statusUpdate`

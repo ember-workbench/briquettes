@@ -33,10 +33,10 @@
   --accent: #bcb0ff;
   --accent-strong: #b5a7ff;
   --foreman: #c0b1ff;
-  --spec: #8fc9ef;
-  --implement: #b1d99b;
-  --review: #e7bd8c;
-  --platform: #86d4cb;
+  --blue: #8fc9ef;
+  --green: #b1d99b;
+  --amber: #e7bd8c;
+  --teal: #86d4cb;
   --radius: 12px;
   --background: var(--bg);
   --foreground: #ededef;
@@ -850,21 +850,21 @@ svg {
   background: #322a43;
   color: var(--foreman);
 }
-.avatar-spec {
+.avatar-blue {
   background: #20333f;
-  color: var(--spec);
+  color: var(--blue);
 }
-.avatar-implement {
+.avatar-green {
   background: #283326;
-  color: var(--implement);
+  color: var(--green);
 }
-.avatar-review {
+.avatar-amber {
   background: #3c3024;
-  color: var(--review);
+  color: var(--amber);
 }
-.avatar-platform {
+.avatar-teal {
   background: #203b3a;
-  color: var(--platform);
+  color: var(--teal);
 }
 .message-content {
   min-width: 0;
@@ -1738,16 +1738,16 @@ svg {
   background: repeating-linear-gradient(90deg, transparent, transparent 259px, #ffffff02 260px);
   scroll-padding: 23px;
 }
-.lane-spec .lane-label {
+.lane-blue .lane-label {
   background: #171e26;
 }
-.lane-implement .lane-label {
+.lane-green .lane-label {
   background: #1b211b;
 }
-.lane-review .lane-label {
+.lane-amber .lane-label {
   background: #242019;
 }
-.lane-platform .lane-label {
+.lane-teal .lane-label {
   background: #172323;
 }
 .request-card {
@@ -1769,19 +1769,19 @@ svg {
   border-color: #9a7bbb;
   background: #2d2537;
 }
-.lane-spec .request-card {
+.lane-blue .request-card {
   border-color: #34485a;
   background: #1a2630;
 }
-.lane-implement .request-card {
+.lane-green .request-card {
   border-color: #3e5139;
   background: #20291f;
 }
-.lane-review .request-card {
+.lane-amber .request-card {
   border-color: #584936;
   background: #2c251c;
 }
-.lane-platform .request-card {
+.lane-teal .request-card {
   border-color: #345651;
   background: #1b2c2b;
 }
@@ -1814,13 +1814,13 @@ svg {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.lane-spec .request-card > p {
+.lane-blue .request-card > p {
   color: #a3b5c6;
 }
-.lane-implement .request-card > p {
+.lane-green .request-card > p {
   color: #b1bda8;
 }
-.lane-review .request-card > p {
+.lane-amber .request-card > p {
   color: #c6b59e;
 }
 .request-card-link {
@@ -2602,7 +2602,7 @@ svg {
   color: #dfbd91;
 }
 
-.new-conversation-body {
+.new-work-item-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -2611,9 +2611,33 @@ svg {
   justify-content: safe center;
   padding: 40px 0;
 }
-.new-conversation-body.has-messages {
-  flex: 0 0 auto;
-  padding: 0;
+.work-creation-form {
+  display: grid;
+  gap: 1rem;
+  width: min(100%, 38rem);
+  margin-inline: auto;
+}
+.work-creation-form label {
+  display: grid;
+  gap: 0.4rem;
+}
+.work-creation-form input,
+.work-creation-form textarea,
+.work-creation-form select {
+  width: 100%;
+  color: inherit;
+  background: #17181d;
+  border: 1px solid #3c3e47;
+  border-radius: 0.5rem;
+  padding: 0.65rem 0.8rem;
+  font: inherit;
+}
+.work-creation-form textarea {
+  min-height: 8rem;
+  resize: vertical;
+}
+.work-creation-form button {
+  justify-self: start;
 }
 .delivery-state {
   margin: 0 0 18px 43px;
@@ -2655,22 +2679,4 @@ svg {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-}
-.new-conversation-intro {
-  width: 100%;
-  max-width: 948px;
-  margin: 0 auto;
-  padding: 0 34px 20px;
-}
-.new-conversation-intro h1 {
-  margin: 12px 0;
-  font-size: clamp(1.8rem, 4vw, 2.8rem);
-  letter-spacing: -0.045em;
-}
-.new-conversation-intro p {
-  color: var(--muted);
-  line-height: 1.6;
-}
-.new-conversation-body .composer-wrap {
-  background: transparent;
 }

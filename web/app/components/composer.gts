@@ -5,27 +5,14 @@ import { modifier } from 'ember-modifier';
 import { cancel, schedule } from '@ember/runloop';
 import { Icon, Button } from './ui';
 import { CornerDownLeft, LoaderCircle, Send } from 'lucide';
-import { operatorStorageKey } from '../api/operator-session';
+import { userStorageKey } from '../api/session';
 const DRAFT_PREFIX = 'briquettes:draft:';
 function readDraft(id: string) {
   try {
-    return localStorage.getItem(operatorStorageKey(DRAFT_PREFIX) + id) ?? '';
+    return localStorage.getItem(userStorageKey(DRAFT_PREFIX) + id) ?? '';
   } catch {
     return '';
   }
-}
-export function transferDraft(sourceId: string, destinationId: string, text: string) {
-  const prefix = operatorStorageKey(DRAFT_PREFIX);
-  try {
-    const destination = localStorage.getItem(prefix + destinationId);
-    if (destination && destination !== text) return destination;
-    localStorage.setItem(prefix + destinationId, text);
-    if (localStorage.getItem(prefix + sourceId) === text)
-      localStorage.removeItem(prefix + sourceId);
-  } catch {
-    /* The route also carries drafts while storage is unavailable. */
-  }
-  return text;
 }
 export default class Composer extends Component<{
   Args: {
@@ -33,13 +20,11 @@ export default class Composer extends Component<{
     focus?: boolean;
     send: (text: string) => Promise<void>;
     disabled: boolean;
-    initialDraft?: string;
-    draftChanged?: (text: string) => void;
     recovery?: { messageID: string; text: string };
     recovered?: () => void;
   };
 }> {
-  @tracked text = readDraft(this.args.contextId) || this.args.initialDraft || '';
+  @tracked text = readDraft(this.args.contextId);
   @tracked sending = false;
   @tracked notice = '';
   private shouldFocus = false;
@@ -73,9 +58,8 @@ export default class Composer extends Component<{
   );
   update = (text: string) => {
     this.text = text;
-    this.args.draftChanged?.(text);
     try {
-      localStorage.setItem(operatorStorageKey(DRAFT_PREFIX) + this.args.contextId, text);
+      localStorage.setItem(userStorageKey(DRAFT_PREFIX) + this.args.contextId, text);
     } catch {
       /* The mounted composer retains the draft. */
     }

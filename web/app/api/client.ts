@@ -1,19 +1,18 @@
 import type { components } from './schema';
 import { ApiError } from './errors';
-import { handleSessionResponse, operatorHeaders } from './operator-session';
+import { handleSessionResponse, sessionHeaders } from './session';
 import { agentCall } from './agent';
 import { HITL, QuestionPayloadType } from './questions';
 import { AgentMessageRole, taskView, type TaskEvent } from './tasks';
 export type ConversationDetail = components['schemas']['ConversationDetail'];
 export type TaskView = components['schemas']['TaskView'];
 export type WorkItem = components['schemas']['WorkItem'];
-export type ConversationCollection = components['schemas']['ConversationCollection'];
 export { ApiError } from './errors';
 import {
-  listConversations,
-  createConversation,
-  getConversation,
-  getTaskView,
+  createWorkItem,
+  listRepositories,
+  getWorkItemConversation,
+  getWorkItemTaskView,
   findWorkItems,
   getWorkItem,
   cancelWorkItem,
@@ -51,32 +50,22 @@ function hasAcceptedMessage(task: TaskView): boolean {
 }
 
 export const api = {
-  conversations: (token = '', signal?: AbortSignal) =>
-    unwrap(listConversations({ query: { page_token: token }, signal, headers: operatorHeaders() })),
-  create: async (request_id: string, name: string) => {
-    const conversation = await unwrap(createConversation({ body: { request_id, name }, headers: operatorHeaders() }));
-    if (typeof conversation?.id !== 'string' || !conversation.id)
-      throw new Error('Conversation creation returned an incomplete response.');
-    return conversation;
-  },
-  conversation: (id: string, token = '', signal?: AbortSignal, workItemID = '') =>
-    unwrap(
-      getConversation({
-        path: { id },
-        query: { page_token: token, work_item_id: workItemID || undefined },
-        signal,
-        headers: operatorHeaders(),
-      }),
-    ),
-  taskView: (id: string, task: string, signal?: AbortSignal, workItemID = '') =>
-    unwrap(
-      getTaskView({
-        path: { id, taskId: task },
-        query: { work_item_id: workItemID || undefined },
-        signal,
-        headers: operatorHeaders(),
-      }),
-    ),
+  repositories: () => unwrap(listRepositories({ headers: sessionHeaders() })),
+  createWork: (body: {
+    request_id: string;
+    title: string;
+    description: string;
+    repository: string;
+  }) => unwrap(createWorkItem({ body, headers: sessionHeaders() })),
+  conversation: (workItemID: string, id: string, token = '', signal?: AbortSignal) =>
+    unwrap(getWorkItemConversation({
+        query: { page_token: token }, signal, headers: sessionHeaders(),
+        path: { id: workItemID, contextId: id },
+    })),
+  taskView: (workItemID: string, id: string, task: string, signal?: AbortSignal) =>
+    unwrap(getWorkItemTaskView({
+        signal, headers: sessionHeaders(), path: { id: workItemID, contextId: id, taskId: task },
+    })),
   send: async (
     contextId: string,
     input: {
@@ -112,7 +101,8 @@ export const api = {
       throw new Error('Message acceptance returned an incomplete response.');
     return task;
   },
-  work: (signal?: AbortSignal) => unwrap(findWorkItems({ signal, headers: operatorHeaders() })),
-  item: (id: string, signal?: AbortSignal) => unwrap(getWorkItem({ path: { id }, signal, headers: operatorHeaders() })),
-  cancel: (id: string) => unwrap(cancelWorkItem({ path: { id }, headers: operatorHeaders() })),
+  work: (signal?: AbortSignal) => unwrap(findWorkItems({ signal, headers: sessionHeaders() })),
+  item: (id: string, signal?: AbortSignal) =>
+    unwrap(getWorkItem({ path: { id }, signal, headers: sessionHeaders() })),
+  cancel: (id: string) => unwrap(cancelWorkItem({ path: { id }, headers: sessionHeaders() })),
 };
