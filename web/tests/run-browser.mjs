@@ -184,6 +184,7 @@ try {
     await mountedHeader.dispose();
 
     await page.getByRole('link', { name: 'Return to foreman' }).click();
+    await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Message the foreman' }).waitFor();
   });
   await test('switching to a tool-heavy conversation stays on its latest turns', async (page) => {
@@ -202,7 +203,7 @@ try {
     }));
     await installFixture(page, { conversation: incoming });
     await page.goto(origin + '/work-items/work-1/conversations/owner-1');
-    await page.getByRole('heading', { name: 'Worker recovery', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
     const distances = await page
       .getByRole('complementary', { name: 'Team and work' })
       .getByRole('link', { name: /Spec/ })
@@ -323,7 +324,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await installFixture(page);
     await page.goto(origin + '/work-items/work-1/conversations/owner-1');
-    await page.getByRole('heading', { name: 'Worker recovery', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
     const trigger = page.getByRole('button', { name: 'Open navigation' });
     await trigger.click();
     await page.getByRole('dialog').waitFor();
@@ -402,6 +403,31 @@ try {
     await otherTab.waitForURL(origin + '/sign-in?returnTo=%2Fwork-items');
     assert.equal(signOutAttempts, 2);
   });
+  await test('Foreman title updates after the owning work item finishes loading', async (page) => {
+    await installFixture(page);
+    let releaseItem;
+    const itemGate = new Promise((resolve) => { releaseItem = resolve; });
+    await page.route('**/api/work-items/work-1', async (route) => {
+      await itemGate;
+      await route.fallback();
+    });
+    try {
+      await page.goto(origin + '/work-items/work-1/conversations/owner-1');
+      await page.getByRole('heading', { name: 'Foreman conversation', exact: true }).waitFor();
+    } finally {
+      releaseItem();
+    }
+    await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
+  });
+  await test('Foreman title has a fallback when the owning work item is unavailable', async (page) => {
+    await installFixture(page);
+    await page.route('**/api/work-items/work-1', (route) =>
+      route.fulfill({ status: 503, json: { message: 'Work item unavailable' } }),
+    );
+    await page.goto(origin + '/work-items/work-1/conversations/owner-1');
+    await page.getByRole('heading', { name: 'Foreman conversation', exact: true }).waitFor();
+    await page.getByRole('region', { name: 'Conversation transcript' }).waitFor();
+  });
   await test('first send immediate optimistic identity newer draft and reload', async (page) => {
     const fixture = await installFixture(page, { blockSend: true });
     await page.goto(origin + '/work-items/new');
@@ -414,6 +440,8 @@ try {
       .getByText('First request', { exact: true })
       .waitFor();
     await page.waitForURL('**/work-items/created-work-1/conversations/created-1');
+    await page.getByRole('heading', { name: 'First work item', exact: true }).waitFor();
+    assert.equal(fixture.conversations.get('created-1').name, '');
     await input.fill('Keep this newer draft');
     await page
       .getByRole('link', { name: /^Work items\b/ })
@@ -423,7 +451,14 @@ try {
     await page.goto(origin + '/work-items/created-work-1/conversations/created-1');
     await input.waitFor();
     assert.equal(await input.inputValue(), 'Keep this newer draft');
+    const reloadedItem = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/api/work-items/created-work-1',
+    );
     await page.reload();
+    const item = await (await reloadedItem).json();
+    assert.equal(item.title, 'First work item');
+    assert.equal(item.description, 'First request');
+    await page.getByRole('heading', { name: 'First work item', exact: true }).waitFor();
     await input.waitFor();
     assert.equal(await input.inputValue(), 'Keep this newer draft');
     assert.equal(
@@ -443,6 +478,15 @@ try {
     );
     const id = JSON.parse(sends[0].body).params.message.messageId;
     assert.equal(fixture.conversations.get('created-1').tasks[0].entries[0].id, id);
+    await page
+      .getByRole('navigation', { name: 'Recent work items' })
+      .getByRole('link', { name: 'Fix worker recovery' })
+      .click();
+    await page.getByRole('link', { name: 'Talk to foreman' }).click();
+    await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
+    await page.goBack();
+    await page.goBack();
+    await page.getByRole('heading', { name: 'First work item', exact: true }).waitFor();
   });
   await test('definite rejection retry preserves message identity with blocked storage', async (page) => {
     await page.addInitScript(() => {
@@ -975,7 +1019,7 @@ try {
   await test('responsive pane transitions overflow and reduced phone viewport', async (page) => {
     await installFixture(page);
     await page.goto(origin + '/work-items/work-1/conversations/owner-1');
-    await page.getByRole('heading', { name: 'Worker recovery', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
     for (const width of [1440, 1051, 1050, 1049, 761, 760, 759, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
       assert.equal(

@@ -97,6 +97,7 @@ export async function installFixture(
   const item = structuredClone(work);
   const calls = [];
   const conversations = new Map();
+  let createdItem;
   if (suppliedConversation) conversations.set(suppliedConversation.id, suppliedConversation);
   let releaseSend;
   const sendGate = new Promise((resolve) => {
@@ -186,25 +187,23 @@ export async function installFixture(
       const creation = request.postDataJSON();
       const conversation = {
         id: 'created-1',
-        name: creation.title,
+        name: '',
         expert_id: 'lead',
         is_foreman: true,
         work_item_id: 'created-work-1',
         tasks: [],
       };
       conversations.set(conversation.id, conversation);
-      return route.fulfill({
-        status: 201,
-        json: {
-          ...item,
-          id: conversation.work_item_id,
-          title: creation.title,
-          description: creation.description,
-          repository: { ...item.repository, name: creation.repository },
-          foreman: { expert_id: 'lead', session_id: conversation.id },
-          experts: {},
-        },
-      });
+      createdItem = {
+        ...item,
+        id: conversation.work_item_id,
+        title: creation.title,
+        description: creation.description,
+        repository: { ...item.repository, name: creation.repository },
+        foreman: { expert_id: 'lead', session_id: conversation.id },
+        experts: {},
+      };
+      return route.fulfill({ status: 201, json: createdItem });
     }
     if (state === 'loading') return; // Keep reads pending until the page closes.
     if (state === 'error')
@@ -222,7 +221,7 @@ export async function installFixture(
     } else if (url.pathname === '/api/repositories') body = { repositories: [item.repository] };
     else if (url.pathname === '/api/work-items') body = { items: state === 'empty' ? [] : [item] };
     else if (url.pathname === '/api/work-items/created-work-1')
-      body = { ...item, id: 'created-work-1', foreman: { expert_id: 'lead', session_id: 'created-1' }, experts: {} };
+      body = createdItem;
     else if (
       url.pathname.startsWith('/api/work-items/') &&
       !url.pathname.includes('/conversations/')

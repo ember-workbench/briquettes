@@ -64,7 +64,10 @@ export class NewWorkItem extends Component {
     const repository = this.repository;
     if (!title.trim() || !description.trim() || !repository) return;
     const encoder = new TextEncoder();
-    if (encoder.encode(title).length > WORK_TITLE_LIMIT || encoder.encode(description).length > WORK_DESCRIPTION_LIMIT) {
+    if (
+      encoder.encode(title).length > WORK_TITLE_LIMIT ||
+      encoder.encode(description).length > WORK_DESCRIPTION_LIMIT
+    ) {
       this.error = 'The title or description is too long.';
       return;
     }
@@ -82,7 +85,8 @@ export class NewWorkItem extends Component {
       void this.reads.refreshWorkItem(item.id);
       const context = item.foreman.session_id;
       const send = this.delivery.send(context, description, { workItemID: item.id });
-      if (!this.isDestroying) await this.router.replaceWith('work-item.conversation', item.id, context);
+      if (!this.isDestroying)
+        await this.router.replaceWith('work-item.conversation', item.id, context);
       await send;
     } catch (error) {
       this.error =
@@ -154,7 +158,8 @@ export class ConversationPage extends Component<{
   }
   get detail(): ConversationDetail | undefined {
     const error = this.query.error;
-    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return undefined;
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404))
+      return undefined;
     return (
       this.query.data?.pages[0] ??
       (this.session.local.length
@@ -182,7 +187,7 @@ export class ConversationPage extends Component<{
   }
   get title() {
     return this.isForeman
-      ? this.detail?.name || 'Untitled conversation'
+      ? this.item?.title || 'Foreman conversation'
       : `${this.agentLabel} conversation`;
   }
   get waiting() {
@@ -400,10 +405,7 @@ export class ConversationPage extends Component<{
           {{#if this.session.item.isError}}
             <Failure @message='Work context unavailable' @retry={{this.session.item.refetch}} />
           {{else}}
-            <Team
-              @item={{this.item}}
-              @selected={{this.session.id}}
-            />
+            <Team @item={{this.item}} @selected={{this.session.id}} />
           {{/if}}
         </aside>
         <Modal
@@ -412,10 +414,7 @@ export class ConversationPage extends Component<{
           @title='Team'
           @description='Inspect related conversations and the work they belong to.'
         >
-          <Team
-            @item={{this.item}}
-            @selected={{this.session.id}}
-          />
+          <Team @item={{this.item}} @selected={{this.session.id}} />
         </Modal>
       </div>
     {{else if this.query.isError}}
