@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/lestrrat-go/jwx/v4/jwt"
+	"github.com/alexedwards/scs/v2"
 	"golang.org/x/oauth2"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
@@ -37,28 +37,26 @@ var githubSlug = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,99}$`)
 // RecordLogin saves a verified member before issuing a session.
 type RecordLogin func(context.Context, actors.Actor) error
 
-// Config provides GitHub App credentials and the signed browser session policy.
+// Config provides GitHub App credentials and the browser session policy.
 type Config struct {
 	Origin, Organization, Team, ClientID, ClientSecret string
-	SigningKey                                         []byte
-	Lifetime                                           time.Duration
+	Lifetime, IdleTimeout                              time.Duration
 }
 
-// Service performs GitHub login, checks membership, and issues stateless sessions.
+// Service performs GitHub login, checks membership, and manages browser sessions.
 type Service struct {
-	recordLogin              RecordLogin
-	origin, teamPath, apiURL string
-	key                      []byte
-	lifetime                 time.Duration
-	oauth                    oauth2.Config
-	client                   *http.Client
-	now                      func() time.Time
+	recordLogin                         RecordLogin
+	sessions, loginSessions, challenges *scs.SessionManager
+	origin, teamPath, apiURL            string
+	oauth                               oauth2.Config
+	client                              *http.Client
 }
 
 // New validates the deployment configuration without contacting GitHub.
-func New(cfg Config, recordLogin RecordLogin) (*Service, error) {
-	if recordLogin == nil {
-		return nil, fmt.Errorf("login recorder is required")
+// The renewal store must only commit updates to existing live sessions.
+func New(cfg Config, recordLogin RecordLogin, store, renewalStore scs.Store) (*Service, error) {
+	if recordLogin == nil || store == nil || renewalStore == nil {
+		return nil, fmt.Errorf("login recorder and session stores are required")
 	}
 	origin, err := config.HTTPSOrigin(cfg.Origin)
 	if err != nil {
@@ -66,11 +64,14 @@ func New(cfg Config, recordLogin RecordLogin) (*Service, error) {
 	}
 	if !githubSlug.MatchString(cfg.Organization) || !githubSlug.MatchString(cfg.Team) ||
 		strings.TrimSpace(cfg.ClientID) == "" || strings.TrimSpace(cfg.ClientSecret) == "" ||
-		len(cfg.SigningKey) < minSigningKeyLength || cfg.Lifetime < time.Second {
-		return nil, fmt.Errorf("GitHub organization, team, client credentials, signing key, and positive session lifetime are required")
+		cfg.IdleTimeout < minimumSessionDuration || cfg.Lifetime < minimumSessionDuration {
+		return nil, fmt.Errorf("GitHub organization, team, client credentials, and valid session timeouts are required")
 	}
-	return &Service{recordLogin: recordLogin, origin: origin, teamPath: "/orgs/" + cfg.Organization + "/teams/" + cfg.Team + "/members",
-		apiURL: githubAPI, key: append([]byte(nil), cfg.SigningKey...), lifetime: cfg.Lifetime, now: time.Now,
+	return &Service{recordLogin: recordLogin,
+		sessions:      newSessionManager(renewalStore, cfg.Lifetime, cfg.IdleTimeout),
+		loginSessions: newSessionManager(store, cfg.Lifetime, cfg.IdleTimeout),
+		challenges:    newSessionManager(store, challengeLifetime, 0),
+		origin:        origin, teamPath: "/orgs/" + cfg.Organization + "/teams/" + cfg.Team + "/members", apiURL: githubAPI,
 		oauth: oauth2.Config{ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, RedirectURL: origin + CallbackPath,
 			Endpoint: oauth2.Endpoint{AuthURL: githubAuthorization, TokenURL: githubExchange, AuthStyle: oauth2.AuthStyleInParams}},
 		client: &http.Client{Timeout: providerTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -79,28 +80,41 @@ func New(cfg Config, recordLogin RecordLogin) (*Service, error) {
 }
 
 // Begin creates a browser-bound challenge and the GitHub authorization URL.
-func (s *Service) Begin(returnTo string) (string, *http.Cookie, error) {
+func (s *Service) Begin(ctx context.Context, returnTo string) (string, *http.Cookie, error) {
 	state, verifier := oauth2.GenerateVerifier(), oauth2.GenerateVerifier()
-	challenge := jwt.NewBuilder().Claim(stateClaim, state).Claim(verifierClaim, verifier).Claim(returnToClaim, ReturnTo(returnTo))
-	cookie, err := s.sign(ChallengeCookie, challenge, s.now().Add(challengeLifetime))
+	ctx, err := s.challenges.Load(ctx, "")
 	if err != nil {
 		return "", nil, err
 	}
-	return s.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), cookie, nil
+	s.challenges.Put(ctx, stateKey, state)
+	s.challenges.Put(ctx, verifierKey, verifier)
+	s.challenges.Put(ctx, returnToKey, ReturnTo(returnTo))
+	token, expiry, err := s.challenges.Commit(ctx)
+	if err != nil {
+		return "", nil, err
+	}
+	return s.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier)), cookie(ChallengeCookie, token, expiry, 0), nil
 }
 
 // Finish exchanges a browser-bound authorization code and admits a direct team member.
 // It drops the GitHub token after login and only returns Briquettes's session cookie.
 func (s *Service) Finish(ctx context.Context, request *http.Request, code, state string) (string, *http.Cookie, error) {
-	challenge, err := s.readCookie(request, ChallengeCookie)
+	challengeToken, err := readToken(request, ChallengeCookie)
 	if err != nil {
 		return "", nil, err
 	}
-	challengeState, _ := jwt.Get[string](challenge, stateClaim)
-	verifier, _ := jwt.Get[string](challenge, verifierClaim)
-	returnTo, _ := jwt.Get[string](challenge, returnToClaim)
+	challenge, err := s.challenges.Load(ctx, challengeToken)
+	if err != nil {
+		return "", nil, err
+	}
+	challengeState := s.challenges.GetString(challenge, stateKey)
+	verifier := s.challenges.GetString(challenge, verifierKey)
+	returnTo := s.challenges.GetString(challenge, returnToKey)
 	if code == "" || state == "" || verifier == "" || !hmac.Equal([]byte(state), []byte(challengeState)) {
 		return "", nil, ErrUnauthorized
+	}
+	if err := s.challenges.Destroy(challenge); err != nil {
+		return "", nil, fmt.Errorf("remove used login challenge: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(context.WithValue(ctx, oauth2.HTTPClient, s.client), providerTimeout)
 	defer cancel()
@@ -118,15 +132,21 @@ func (s *Service) Finish(ctx context.Context, request *http.Request, code, state
 	if err := s.requireDirectMember(ctx, token, user.UserID); err != nil {
 		return "", nil, err
 	}
-	session := jwt.NewBuilder().Subject(strconv.FormatInt(user.UserID, 10)).Claim(loginClaim, user.Login)
-	cookie, err := s.sign(SessionCookie, session, s.now().Add(s.lifetime))
-	if err != nil {
-		return "", nil, err
-	}
 	if err := s.recordLogin(ctx, user.Actor()); err != nil {
 		return "", nil, fmt.Errorf("record signed-in user: %w", err)
 	}
-	return ReturnTo(returnTo), cookie, nil
+	login, err := s.loginSessions.Load(ctx, "")
+	if err != nil {
+		return "", nil, err
+	}
+	s.loginSessions.Put(login, userIDKey, user.UserID)
+	s.loginSessions.Put(login, loginKey, user.Login)
+	rememberIdleDeadline(s.loginSessions, login)
+	sessionToken, _, err := s.loginSessions.Commit(login)
+	if err != nil {
+		return "", nil, fmt.Errorf("create browser session: %w", err)
+	}
+	return ReturnTo(returnTo), cookie(SessionCookie, sessionToken, s.loginSessions.Deadline(login), 0), nil
 }
 
 func (s *Service) requireDirectMember(ctx context.Context, token *oauth2.Token, userID int64) error {

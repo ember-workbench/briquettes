@@ -87,6 +87,8 @@ spec:
               value: {{ .Values.briquettes.authentication.githubClientID | quote }}
             - name: BRIQUETTES_SESSION_LIFETIME
               value: {{ .Values.briquettes.authentication.sessionLifetime | quote }}
+            - name: BRIQUETTES_SESSION_IDLE_TIMEOUT
+              value: {{ .Values.briquettes.authentication.sessionIdleTimeout | quote }}
             - name: BRIQUETTES_ACTOR_ISSUER
               value: {{ .Values.briquettes.authentication.actorIssuer | quote }}
             - name: BRIQUETTES_ACTOR_AUDIENCE
@@ -98,11 +100,6 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.briquettes.authentication.credentialsSecret | quote }}
                   key: github-client-secret
-            - name: BRIQUETTES_SESSION_SIGNING_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.briquettes.authentication.credentialsSecret | quote }}
-                  key: session-signing-key
             {{- include "br.databaseEnv" . | nindent 12 }}
             {{- with .Values.briquettes.env }}
             {{- toYaml . | nindent 12 }}

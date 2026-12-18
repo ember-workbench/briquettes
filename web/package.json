@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "@ember-formwright/ember": "4.4.0",
+    "@ember-joinery/auth": "2.3.0",
     "@ember-joinery/ember": "2.3.0",
     "@ember-joinery/primitives": "2.3.0",
     "@fontsource-variable/dm-sans": "5.3.0",

@@ -11,13 +11,14 @@ paths:
       operationId: beginGitHubLogin
       security: []
       parameters:
-        - {name: return_to, in: query, schema: {type: string, maxLength: 2048}}
+        - {name: returnTo, in: query, schema: {type: string, maxLength: 2048}}
       responses:
         '303':
           description: Continue to GitHub authorization.
           headers:
             Location: {schema: {type: string}, required: true}
             Set-Cookie: {schema: {type: string}, required: true}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/auth/github/callback:
     get:
       operationId: finishGitHubLogin
@@ -38,28 +39,31 @@ paths:
       responses:
         '409': {$ref: '#/components/responses/SessionChanged'}
         '200':
-          description: Signed-in user and the absolute session expiry.
+          description: Signed-in user and the current session expiry. Inspecting the session does not renew it.
           content:
             application/json:
               schema:
                 type: object
-                required: [login, expires_at]
+                required: [id, name, expires_at]
                 properties:
-                  login: {type: string}
+                  id: {type: string, description: Stable numeric GitHub user ID represented as a string.}
+                  name: {type: string, description: GitHub login.}
                   expires_at: {type: string, format: date-time}
         '401': {$ref: '#/components/responses/Unauthorized'}
-    delete:
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
       operationId: endBrowserSession
       parameters:
         - {$ref: '#/components/parameters/ExpectedUserID'}
       responses:
         '409': {$ref: '#/components/responses/SessionChanged'}
         '204':
-          description: Browser session cookie cleared.
+          description: Browser session ended and its cookie cleared.
           headers:
             Set-Cookie: {schema: {type: string}, required: true}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/a2a:
     post:
       operationId: callAgent
@@ -86,6 +90,7 @@ paths:
             text/event-stream:
               schema: {type: string}
         '413': {description: Encoded request exceeds the bounded input budget.}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /.well-known/agent-card.json:
     get:
       operationId: getAgentCard

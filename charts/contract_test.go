@@ -531,6 +531,7 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 		{"briquettes.authentication.githubClientID=", "/briquettes/authentication/githubClientID"},
 		{"briquettes.authentication.credentialsSecret=", "/briquettes/authentication/credentialsSecret"},
 		{"briquettes.authentication.sessionLifetime=", "/briquettes/authentication/sessionLifetime"},
+		{"briquettes.authentication.sessionIdleTimeout=", "/briquettes/authentication/sessionIdleTimeout"},
 		{"briquettes.authentication.actorIssuer=", "/briquettes/authentication/actorIssuer"},
 		{"briquettes.authentication.callbackIssuer=", "/briquettes/authentication/callbackIssuer"},
 		{"briquettes.authentication.browserOrigin=https://BRIQUETTES.EXAMPLE.COM:443", "must be distinct HTTPS origins"},

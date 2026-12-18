@@ -4,6 +4,9 @@ import { WorkStatus } from '../status';
 import { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
+import { modifier } from 'ember-modifier';
+import { session } from '@ember-joinery/auth/session';
+import type { SessionState } from '@ember-joinery/auth/adapter';
 import { LinkTo } from '@ember/routing';
 import type RouterService from '@ember/routing/router-service';
 import { registerDestructor } from '@ember/destroyable';
@@ -11,7 +14,14 @@ import { Menu, Layers, Plus } from 'lucide';
 import type Reads from '../services/reads';
 import { Brand, Modal, Icon, eq } from './ui';
 import WorkspaceAccount from './workspace-account';
-import { userID, userLogin, signOut, watchSessionExpiry } from '../api/session';
+import {
+  browserAdapter,
+  resumeSignIn,
+  showSignIn,
+  userID,
+  userLogin,
+  watchSessionExpiry,
+} from '../api/session';
 
 type NavigationArgs = { onNavigate?: () => void };
 
@@ -33,8 +43,8 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
     return this.work.data?.items.filter((i) => i.status === WorkStatus.Open.value).length;
   }
   get workActive() {
-    return !!this.router.currentRoute?.find(
-      (route) => ['work-item', 'work-items', 'new-work-item'].includes(route.name),
+    return !!this.router.currentRoute?.find((route) =>
+      ['work-item', 'work-items', 'new-work-item'].includes(route.name),
     );
   }
   picked = () => this.args.onNavigate?.();
@@ -79,8 +89,7 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
     </nav>
     <div class='sidebar-footer'>
       <span
-        class='connection-light
-          {{if this.work.isError "offline" (if this.work.data "online")}}'
+        class='connection-light {{if this.work.isError "offline" (if this.work.data "online")}}'
       ></span>
       <span>{{if
           this.work.isError
@@ -94,8 +103,16 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
 }
 export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   @service declare router: RouterService;
-  readonly signedIn = Boolean(userID());
-  readonly login = userLogin();
+  readonly auth = session(this);
+  get signedIn() {
+    return this.auth.isSignedIn || (this.auth.state.status === 'unknown' && Boolean(userID()));
+  }
+  get login() {
+    return this.auth.user?.name ?? userLogin();
+  }
+  redirectWhenSignedOut = modifier((_, [status, signingOut]: [SessionState['status'], boolean]) => {
+    if (status === 'signed-out' && !signingOut) void resumeSignIn();
+  });
   @tracked signingOut = false;
   @tracked logoutError = '';
   logout = async () => {
@@ -103,7 +120,8 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
     this.signingOut = true;
     this.logoutError = '';
     try {
-      await signOut();
+      await this.auth.signOut();
+      showSignIn();
     } catch {
       this.logoutError = 'Briquettes could not sign you out. Try again.';
       this.signingOut = false;
@@ -128,6 +146,7 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   };
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);
+    if (userID()) this.auth.configure(browserAdapter);
     this.router.on('routeDidChange', this.navigated);
     registerDestructor(this, () => this.router.off('routeDidChange', this.navigated));
     registerDestructor(this, watchSessionExpiry());
@@ -147,7 +166,7 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
       )
       as |Account|
     }}
-      <div class='app-shell'>
+      <div class='app-shell' {{this.redirectWhenSignedOut this.auth.state.status this.signingOut}}>
         <a href='#main-content' class='skip-link'>Skip to content</a>
         <aside class='sidebar'>
           <NavigationContent>

@@ -13,7 +13,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/alexedwards/scs/pgxstore"
+
 	actordb "github.com/ember-workbench/briquettes/internal/actors/postgres"
+	authdb "github.com/ember-workbench/briquettes/internal/auth/github/postgres"
 	kagentauth "github.com/ember-workbench/briquettes/internal/auth/kagent"
 	"github.com/ember-workbench/briquettes/internal/auth/signedtoken"
 	"github.com/ember-workbench/briquettes/internal/buildinfo"
@@ -100,7 +103,13 @@ func run(ctx context.Context) error {
 	}
 	defer pool.Close()
 	actors := actordb.NewActorRepository(pool)
-	browser, err := browserAuthentication(actors.RecordLogin)
+	sessionStore := pgxstore.New(pool)
+	defer sessionStore.StopCleanup()
+	renewalStore := authdb.NewRenewalStore(pool, sessionStore)
+	if err := renewalStore.CheckSchema(ctx); err != nil {
+		return fmt.Errorf("check browser session schema (run briquettes migrate): %w", err)
+	}
+	browser, err := browserAuthentication(actors.RecordLogin, sessionStore, renewalStore)
 	if err != nil {
 		return fmt.Errorf("configure browser authentication: %w", err)
 	}

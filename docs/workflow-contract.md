@@ -392,11 +392,18 @@ Configured foreman contexts accept user messages and task cancellation.
 Retained expert contexts permit reads only, even after configuration changes.
 Supply `X-Briquettes-Context-ID` for operations that address a task by ID. Briquettes
 validates conversation and task membership before returning provider events.
-Browser clients authenticate with the signed Briquettes browser session. HTTP 401
+Browser clients authenticate with the Briquettes browser session. HTTP 401
 indicates a missing or expired session, and HTTP 403 indicates an invalid
 request origin. Browser writes carry `X-Briquettes-User-ID` from the workspace shell.
 HTTP 409 with `X-Briquettes-Session-Changed: true` asks an older tab to reload after
-an account change. Stream observations end at the session's absolute expiry.
+an account change. Authenticated workspace requests renew the sliding idle
+deadline up to the absolute lifetime. `GET /api/auth/session` returns the user ID,
+GitHub login as `name`, and `expires_at` without renewing the session.
+`POST /api/auth/session` revokes the session and clears the cookie. A same-origin
+sign-out of an expired session also clears the cookie. `/sign-in?returnTo=…`
+provides the workspace destination to resume after GitHub login. Stream
+observations end at the deadline admitted for their request and can reconnect
+while the browser session remains valid.
 
 ### Optional Briquettes workspace capabilities
 

@@ -532,17 +532,17 @@ type FinishGitHubLoginParams struct {
 
 // BeginGitHubLoginParams defines parameters for BeginGitHubLogin.
 type BeginGitHubLoginParams struct {
-	ReturnTo *string `form:"return_to,omitempty" json:"return_to,omitempty"`
-}
-
-// EndBrowserSessionParams defines parameters for EndBrowserSession.
-type EndBrowserSessionParams struct {
-	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
-	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+	ReturnTo *string `form:"returnTo,omitempty" json:"returnTo,omitempty"`
 }
 
 // GetBrowserSessionParams defines parameters for GetBrowserSession.
 type GetBrowserSessionParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
+// EndBrowserSessionParams defines parameters for EndBrowserSession.
+type EndBrowserSessionParams struct {
 	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
 	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
 }
@@ -715,11 +715,11 @@ type ClientInterface interface {
 	// BeginGitHubLogin performs a GET /api/auth/github/login (the `BeginGitHubLogin` operationId) request.
 	BeginGitHubLogin(ctx context.Context, params *BeginGitHubLoginParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// EndBrowserSession performs a DELETE /api/auth/session (the `EndBrowserSession` operationId) request.
-	EndBrowserSession(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// GetBrowserSession performs a GET /api/auth/session (the `GetBrowserSession` operationId) request.
 	GetBrowserSession(ctx context.Context, params *GetBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// EndBrowserSession performs a POST /api/auth/session (the `EndBrowserSession` operationId) request.
+	EndBrowserSession(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListRepositories performs a GET /api/repositories (the `ListRepositories` operationId) request.
 	ListRepositories(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -832,9 +832,9 @@ func (c *Client) BeginGitHubLogin(ctx context.Context, params *BeginGitHubLoginP
 	return c.Client.Do(req)
 }
 
-// EndBrowserSession performs a DELETE /api/auth/session (the `EndBrowserSession` operationId) request.
-func (c *Client) EndBrowserSession(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewEndBrowserSessionRequest(c.Server, params)
+// GetBrowserSession performs a GET /api/auth/session (the `GetBrowserSession` operationId) request.
+func (c *Client) GetBrowserSession(ctx context.Context, params *GetBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetBrowserSessionRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -845,9 +845,9 @@ func (c *Client) EndBrowserSession(ctx context.Context, params *EndBrowserSessio
 	return c.Client.Do(req)
 }
 
-// GetBrowserSession performs a GET /api/auth/session (the `GetBrowserSession` operationId) request.
-func (c *Client) GetBrowserSession(ctx context.Context, params *GetBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetBrowserSessionRequest(c.Server, params)
+// EndBrowserSession performs a POST /api/auth/session (the `EndBrowserSession` operationId) request.
+func (c *Client) EndBrowserSession(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewEndBrowserSessionRequest(c.Server, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1218,7 +1218,7 @@ func NewBeginGitHubLoginRequest(server string, params *BeginGitHubLoginParams) (
 
 		if params.ReturnTo != nil {
 
-			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "return_to", *params.ReturnTo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "returnTo", *params.ReturnTo, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			} else {
 				for _, qp := range strings.Split(queryFrag, "&") {
@@ -1237,48 +1237,6 @@ func NewBeginGitHubLoginRequest(server string, params *BeginGitHubLoginParams) (
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
-	}
-
-	return req, nil
-}
-
-// NewEndBrowserSessionRequest constructs an http.Request for the EndBrowserSession method
-func NewEndBrowserSessionRequest(server string, params *EndBrowserSessionParams) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/api/auth/session")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	if params != nil {
-
-		if params.XBriquettesUserID != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("X-Briquettes-User-ID", headerParam0)
-		}
-
 	}
 
 	return req, nil
@@ -1304,6 +1262,48 @@ func NewGetBrowserSessionRequest(server string, params *GetBrowserSessionParams)
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewEndBrowserSessionRequest constructs an http.Request for the EndBrowserSession method
+func NewEndBrowserSessionRequest(server string, params *EndBrowserSessionParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/auth/session")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1885,15 +1885,15 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	BeginGitHubLoginWithResponse(ctx context.Context, params *BeginGitHubLoginParams, reqEditors ...RequestEditorFn) (*BeginGitHubLoginResponse, error)
 
-	// EndBrowserSessionWithResponse performs a DELETE /api/auth/session (the `EndBrowserSession` operationId) request.
-	//
-	// Returns a wrapper object for the known response body format(s).
-	EndBrowserSessionWithResponse(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*EndBrowserSessionResponse, error)
-
 	// GetBrowserSessionWithResponse performs a GET /api/auth/session (the `GetBrowserSession` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	GetBrowserSessionWithResponse(ctx context.Context, params *GetBrowserSessionParams, reqEditors ...RequestEditorFn) (*GetBrowserSessionResponse, error)
+
+	// EndBrowserSessionWithResponse performs a POST /api/auth/session (the `EndBrowserSession` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	EndBrowserSessionWithResponse(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*EndBrowserSessionResponse, error)
 
 	// ListRepositoriesWithResponse performs a GET /api/repositories (the `ListRepositories` operationId) request.
 	//
@@ -2010,6 +2010,8 @@ type CallAgentResponse struct {
 	JSON403 *Forbidden
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
 	// Headers409 the parsed response headers for an HTTP 409 response
 	Headers409 *CallAgentResponse409Headers
 }
@@ -2032,6 +2034,11 @@ func (r CallAgentResponse) GetJSON403() *Forbidden {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r CallAgentResponse) GetJSON409() *SessionChanged {
 	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CallAgentResponse) GetJSON503() *Unavailable {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -2113,8 +2120,15 @@ type BeginGitHubLoginResponse303Headers struct {
 type BeginGitHubLoginResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
 	// Headers303 the parsed response headers for an HTTP 303 response
 	Headers303 *BeginGitHubLoginResponse303Headers
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r BeginGitHubLoginResponse) GetJSON503() *Unavailable {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -2146,75 +2160,6 @@ func (r BeginGitHubLoginResponse) ContentType() string {
 	return ""
 }
 
-// EndBrowserSessionResponse204Headers the declared response headers of an HTTP 204 response for EndBrowserSession
-type EndBrowserSessionResponse204Headers struct {
-	SetCookie string
-}
-
-// EndBrowserSessionResponse409Headers the declared response headers of an HTTP 409 response for EndBrowserSession
-type EndBrowserSessionResponse409Headers struct {
-	XBriquettesSessionChanged string
-}
-
-type EndBrowserSessionResponse struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	// JSON401 the response for an HTTP 401 `application/json` response
-	JSON401 *Unauthorized
-	// JSON403 the response for an HTTP 403 `application/json` response
-	JSON403 *Forbidden
-	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *SessionChanged
-	// Headers204 the parsed response headers for an HTTP 204 response
-	Headers204 *EndBrowserSessionResponse204Headers
-	// Headers409 the parsed response headers for an HTTP 409 response
-	Headers409 *EndBrowserSessionResponse409Headers
-}
-
-// GetJSON401 returns the response for an HTTP 401 `application/json` response
-func (r EndBrowserSessionResponse) GetJSON401() *Unauthorized {
-	return r.JSON401
-}
-
-// GetJSON403 returns the response for an HTTP 403 `application/json` response
-func (r EndBrowserSessionResponse) GetJSON403() *Forbidden {
-	return r.JSON403
-}
-
-// GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r EndBrowserSessionResponse) GetJSON409() *SessionChanged {
-	return r.JSON409
-}
-
-// GetBody returns the raw response body bytes
-func (r EndBrowserSessionResponse) GetBody() []byte {
-	return r.Body
-}
-
-// Status returns HTTPResponse.Status
-func (r EndBrowserSessionResponse) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r EndBrowserSessionResponse) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
-func (r EndBrowserSessionResponse) ContentType() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Header.Get("Content-Type")
-	}
-	return ""
-}
-
 // GetBrowserSessionResponse409Headers the declared response headers of an HTTP 409 response for GetBrowserSession
 type GetBrowserSessionResponse409Headers struct {
 	XBriquettesSessionChanged string
@@ -2226,12 +2171,19 @@ type GetBrowserSessionResponse struct {
 	// JSON200 the response for an HTTP 200 `application/json` response
 	JSON200 *struct {
 		ExpiresAt time.Time `json:"expires_at"`
-		Login     string    `json:"login"`
+
+		// ID Stable numeric GitHub user ID represented as a string.
+		ID string `json:"id"`
+
+		// Name GitHub login.
+		Name string `json:"name"`
 	}
 	// JSON401 the response for an HTTP 401 `application/json` response
 	JSON401 *Unauthorized
 	// JSON409 the response for an HTTP 409 `application/json` response
 	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
 	// Headers409 the parsed response headers for an HTTP 409 response
 	Headers409 *GetBrowserSessionResponse409Headers
 }
@@ -2239,7 +2191,12 @@ type GetBrowserSessionResponse struct {
 // GetJSON200 returns the response for an HTTP 200 `application/json` response
 func (r GetBrowserSessionResponse) GetJSON200() *struct {
 	ExpiresAt time.Time `json:"expires_at"`
-	Login     string    `json:"login"`
+
+	// ID Stable numeric GitHub user ID represented as a string.
+	ID string `json:"id"`
+
+	// Name GitHub login.
+	Name string `json:"name"`
 } {
 	return r.JSON200
 }
@@ -2252,6 +2209,11 @@ func (r GetBrowserSessionResponse) GetJSON401() *Unauthorized {
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
 func (r GetBrowserSessionResponse) GetJSON409() *SessionChanged {
 	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetBrowserSessionResponse) GetJSON503() *Unavailable {
+	return r.JSON503
 }
 
 // GetBody returns the raw response body bytes
@@ -2277,6 +2239,82 @@ func (r GetBrowserSessionResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetBrowserSessionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// EndBrowserSessionResponse204Headers the declared response headers of an HTTP 204 response for EndBrowserSession
+type EndBrowserSessionResponse204Headers struct {
+	SetCookie string
+}
+
+// EndBrowserSessionResponse409Headers the declared response headers of an HTTP 409 response for EndBrowserSession
+type EndBrowserSessionResponse409Headers struct {
+	XBriquettesSessionChanged string
+}
+
+type EndBrowserSessionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers204 the parsed response headers for an HTTP 204 response
+	Headers204 *EndBrowserSessionResponse204Headers
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *EndBrowserSessionResponse409Headers
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r EndBrowserSessionResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r EndBrowserSessionResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r EndBrowserSessionResponse) GetJSON409() *SessionChanged {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r EndBrowserSessionResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r EndBrowserSessionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r EndBrowserSessionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r EndBrowserSessionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r EndBrowserSessionResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -3062,17 +3100,6 @@ func (c *ClientWithResponses) BeginGitHubLoginWithResponse(ctx context.Context, 
 	return ParseBeginGitHubLoginResponse(rsp)
 }
 
-// EndBrowserSessionWithResponse performs a DELETE /api/auth/session (the `EndBrowserSession` operationId) request.
-//
-// Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) EndBrowserSessionWithResponse(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*EndBrowserSessionResponse, error) {
-	rsp, err := c.EndBrowserSession(ctx, params, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseEndBrowserSessionResponse(rsp)
-}
-
 // GetBrowserSessionWithResponse performs a GET /api/auth/session (the `GetBrowserSession` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -3082,6 +3109,17 @@ func (c *ClientWithResponses) GetBrowserSessionWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseGetBrowserSessionResponse(rsp)
+}
+
+// EndBrowserSessionWithResponse performs a POST /api/auth/session (the `EndBrowserSession` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) EndBrowserSessionWithResponse(ctx context.Context, params *EndBrowserSessionParams, reqEditors ...RequestEditorFn) (*EndBrowserSessionResponse, error) {
+	rsp, err := c.EndBrowserSession(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseEndBrowserSessionResponse(rsp)
 }
 
 // ListRepositoriesWithResponse performs a GET /api/repositories (the `ListRepositories` operationId) request.
@@ -3278,6 +3316,13 @@ func ParseCallAgentResponse(rsp *http.Response) (*CallAgentResponse, error) {
 	case rsp.StatusCode == 413:
 		break // No content-type
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	case rsp.StatusCode == 200:
 		// Content-type (text/event-stream) unsupported
 
@@ -3343,6 +3388,19 @@ func ParseBeginGitHubLoginResponse(rsp *http.Response) (*BeginGitHubLoginRespons
 
 	switch {
 	case rsp.StatusCode == 303:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 303:
 		var headers BeginGitHubLoginResponse303Headers
 		if values := rsp.Header.Values("Location"); len(values) > 0 {
 			var value string
@@ -3359,6 +3417,74 @@ func ParseBeginGitHubLoginResponse(rsp *http.Response) (*BeginGitHubLoginRespons
 			headers.SetCookie = value
 		}
 		response.Headers303 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetBrowserSessionResponse parses an HTTP response from a GetBrowserSessionWithResponse call
+func ParseGetBrowserSessionResponse(rsp *http.Response) (*GetBrowserSessionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetBrowserSessionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			ExpiresAt time.Time `json:"expires_at"`
+
+			// ID Stable numeric GitHub user ID represented as a string.
+			ID string `json:"id"`
+
+			// Name GitHub login.
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SessionChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 409:
+		var headers GetBrowserSessionResponse409Headers
+		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XBriquettesSessionChanged = value
+		}
+		response.Headers409 = &headers
 	}
 
 	return response, nil
@@ -3402,6 +3528,13 @@ func ParseEndBrowserSessionResponse(rsp *http.Response) (*EndBrowserSessionRespo
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
 	}
 
 	switch {
@@ -3417,62 +3550,6 @@ func ParseEndBrowserSessionResponse(rsp *http.Response) (*EndBrowserSessionRespo
 		response.Headers204 = &headers
 	case rsp.StatusCode == 409:
 		var headers EndBrowserSessionResponse409Headers
-		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
-			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
-				return nil, err
-			}
-			headers.XBriquettesSessionChanged = value
-		}
-		response.Headers409 = &headers
-	}
-
-	return response, nil
-}
-
-// ParseGetBrowserSessionResponse parses an HTTP response from a GetBrowserSessionWithResponse call
-func ParseGetBrowserSessionResponse(rsp *http.Response) (*GetBrowserSessionResponse, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &GetBrowserSessionResponse{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest struct {
-			ExpiresAt time.Time `json:"expires_at"`
-			Login     string    `json:"login"`
-		}
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
-		var dest Unauthorized
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON401 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest SessionChanged
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON409 = &dest
-
-	}
-
-	switch {
-	case rsp.StatusCode == 409:
-		var headers GetBrowserSessionResponse409Headers
 		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
@@ -4133,11 +4210,11 @@ type ServerInterface interface {
 	// (GET /api/auth/github/login)
 	BeginGitHubLogin(w http.ResponseWriter, r *http.Request, params BeginGitHubLoginParams)
 
-	// (DELETE /api/auth/session)
-	EndBrowserSession(w http.ResponseWriter, r *http.Request, params EndBrowserSessionParams)
-
 	// (GET /api/auth/session)
 	GetBrowserSession(w http.ResponseWriter, r *http.Request, params GetBrowserSessionParams)
+
+	// (POST /api/auth/session)
+	EndBrowserSession(w http.ResponseWriter, r *http.Request, params EndBrowserSessionParams)
 
 	// (GET /api/repositories)
 	ListRepositories(w http.ResponseWriter, r *http.Request, params ListRepositoriesParams)
@@ -4343,62 +4420,21 @@ func (siw *ServerInterfaceWrapper) BeginGitHubLogin(w http.ResponseWriter, r *ht
 	// Parameter object where we will unmarshal all parameters from the context
 	var params BeginGitHubLoginParams
 
-	// ------------- Optional query parameter "return_to" -------------
+	// ------------- Optional query parameter "returnTo" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "return_to", r.URL.Query(), &params.ReturnTo, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "returnTo", r.URL.Query(), &params.ReturnTo, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "return_to"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "returnTo"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "return_to", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "returnTo", Err: err})
 		}
 		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.BeginGitHubLogin(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// EndBrowserSession operation middleware
-func (siw *ServerInterfaceWrapper) EndBrowserSession(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params EndBrowserSessionParams
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
-		var XBriquettesUserID ExpectedUserID
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
-			return
-		}
-
-		params.XBriquettesUserID = &XBriquettesUserID
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.EndBrowserSession(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4440,6 +4476,47 @@ func (siw *ServerInterfaceWrapper) GetBrowserSession(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetBrowserSession(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EndBrowserSession operation middleware
+func (siw *ServerInterfaceWrapper) EndBrowserSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EndBrowserSessionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EndBrowserSession(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5019,8 +5096,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/github/login", wrapper.BeginGitHubLogin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/github/callback", wrapper.FinishGitHubLogin)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/auth/session", wrapper.EndBrowserSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/session", wrapper.GetBrowserSession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/session", wrapper.EndBrowserSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/a2a", wrapper.CallAgent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/.well-known/agent-card.json", wrapper.GetAgentCard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}/conversations", wrapper.ListWorkItemConversations)
@@ -5193,6 +5270,20 @@ func (response CallAgent413Response) VisitCallAgentResponse(w http.ResponseWrite
 	return nil
 }
 
+type CallAgent503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response CallAgent503JSONResponse) VisitCallAgentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type FinishGitHubLoginRequestObject struct {
 	Params FinishGitHubLoginParams
 }
@@ -5237,6 +5328,93 @@ func (response BeginGitHubLogin303Response) VisitBeginGitHubLoginResponse(w http
 	w.Header().Set("Set-Cookie", fmt.Sprint(response.Headers.SetCookie))
 	w.WriteHeader(303)
 	return nil
+}
+
+type BeginGitHubLogin503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response BeginGitHubLogin503JSONResponse) VisitBeginGitHubLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBrowserSessionRequestObject struct {
+	Params GetBrowserSessionParams
+}
+
+type GetBrowserSessionResponseObject interface {
+	VisitGetBrowserSessionResponse(w http.ResponseWriter) error
+}
+
+type GetBrowserSession200JSONResponse struct {
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// ID Stable numeric GitHub user ID represented as a string.
+	ID string `json:"id"`
+
+	// Name GitHub login.
+	Name string `json:"name"`
+}
+
+func (response GetBrowserSession200JSONResponse) VisitGetBrowserSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBrowserSession401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetBrowserSession401JSONResponse) VisitGetBrowserSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBrowserSession409JSONResponse struct{ SessionChangedJSONResponse }
+
+func (response GetBrowserSession409JSONResponse) VisitGetBrowserSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBrowserSession503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response GetBrowserSession503JSONResponse) VisitGetBrowserSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type EndBrowserSessionRequestObject struct {
@@ -5304,56 +5482,16 @@ func (response EndBrowserSession409JSONResponse) VisitEndBrowserSessionResponse(
 	return err
 }
 
-type GetBrowserSessionRequestObject struct {
-	Params GetBrowserSessionParams
-}
+type EndBrowserSession503JSONResponse struct{ UnavailableJSONResponse }
 
-type GetBrowserSessionResponseObject interface {
-	VisitGetBrowserSessionResponse(w http.ResponseWriter) error
-}
-
-type GetBrowserSession200JSONResponse struct {
-	ExpiresAt time.Time `json:"expires_at"`
-	Login     string    `json:"login"`
-}
-
-func (response GetBrowserSession200JSONResponse) VisitGetBrowserSessionResponse(w http.ResponseWriter) error {
+func (response EndBrowserSession503JSONResponse) VisitEndBrowserSessionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetBrowserSession401JSONResponse struct{ UnauthorizedJSONResponse }
-
-func (response GetBrowserSession401JSONResponse) VisitGetBrowserSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetBrowserSession409JSONResponse struct{ SessionChangedJSONResponse }
-
-func (response GetBrowserSession409JSONResponse) VisitGetBrowserSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
-	w.WriteHeader(409)
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -6183,11 +6321,11 @@ type StrictServerInterface interface {
 	// (GET /api/auth/github/login)
 	BeginGitHubLogin(ctx context.Context, request BeginGitHubLoginRequestObject) (BeginGitHubLoginResponseObject, error)
 
-	// (DELETE /api/auth/session)
-	EndBrowserSession(ctx context.Context, request EndBrowserSessionRequestObject) (EndBrowserSessionResponseObject, error)
-
 	// (GET /api/auth/session)
 	GetBrowserSession(ctx context.Context, request GetBrowserSessionRequestObject) (GetBrowserSessionResponseObject, error)
+
+	// (POST /api/auth/session)
+	EndBrowserSession(ctx context.Context, request EndBrowserSessionRequestObject) (EndBrowserSessionResponseObject, error)
 
 	// (GET /api/repositories)
 	ListRepositories(ctx context.Context, request ListRepositoriesRequestObject) (ListRepositoriesResponseObject, error)
@@ -6365,32 +6503,6 @@ func (sh *strictHandler) BeginGitHubLogin(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// EndBrowserSession operation middleware
-func (sh *strictHandler) EndBrowserSession(w http.ResponseWriter, r *http.Request, params EndBrowserSessionParams) {
-	var request EndBrowserSessionRequestObject
-
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.EndBrowserSession(ctx, request.(EndBrowserSessionRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "EndBrowserSession")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(EndBrowserSessionResponseObject); ok {
-		if err := validResponse.VisitEndBrowserSessionResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // GetBrowserSession operation middleware
 func (sh *strictHandler) GetBrowserSession(w http.ResponseWriter, r *http.Request, params GetBrowserSessionParams) {
 	var request GetBrowserSessionRequestObject
@@ -6410,6 +6522,32 @@ func (sh *strictHandler) GetBrowserSession(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetBrowserSessionResponseObject); ok {
 		if err := validResponse.VisitGetBrowserSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EndBrowserSession operation middleware
+func (sh *strictHandler) EndBrowserSession(w http.ResponseWriter, r *http.Request, params EndBrowserSessionParams) {
+	var request EndBrowserSessionRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.EndBrowserSession(ctx, request.(EndBrowserSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EndBrowserSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EndBrowserSessionResponseObject); ok {
+		if err := validResponse.VisitEndBrowserSessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6679,72 +6817,73 @@ func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

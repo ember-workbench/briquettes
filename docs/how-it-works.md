@@ -44,7 +44,7 @@ check. API and MCP routes bound request bodies before decoding.
 
 | Route | Middleware and identity |
 | --- | --- |
-| Workspace documents, REST, A2A and streams | `browserSession` verifies the signed session, checks origin and user identity on writes, and limits the request lifetime to the session expiry. It adds the actor to the request context. |
+| Workspace documents, REST, A2A and streams | `browserSession` loads the session through SCS, checks origin and user identity, renews the unexpired session, and limits the request lifetime to the resulting expiry. It adds the actor to the request context. |
 | Sign-in, OAuth login and callback, agent card | `publicPage` sets cache and referrer headers. OAuth completion verifies the login challenge. |
 | Machine MCP | `mcpserver.New` wraps the MCP transport with `auth.ProtectAgent`. It verifies agent credentials and resolves the calling agent and session. |
 | Machine response webhook | `authenticateCallback` verifies the signed delivery against the work item and delegation in the route. The handler checks the provider task ID against the body. |
@@ -66,18 +66,34 @@ Kagent tool bindings determine which tools each agent can invoke.
 ## Workspace and client boundary
 
 Browser users sign in through the organization-owned GitHub App. Briquettes
-checks direct membership in the configured team and issues a signed session
-cookie with an absolute expiry. The shared workspace uses GitHub user identity
+checks direct membership in the configured team and issues an opaque session
+cookie with an absolute expiry of eight hours by default. SCS stores hashed
+session tokens and session data in PostgreSQL. A session expires after 30 minutes
+without authenticated workspace requests by default. Requests extend that
+deadline up to the absolute expiry.
+The session status endpoint reports the current deadline without extending it.
+Background workspace polling counts as activity. Sign-out revokes the session
+record and clears the cookie. Sessions survive Briquettes restarts when the database
+is retained. The shared workspace uses GitHub user identity
 for user action logs. Users can see their GitHub handle and sign out
 from Account at the bottom of the desktop sidebar. On mobile, the handle and
 sign-out action are visible at the bottom of the navigation drawer. Browser
-authentication also covers REST, A2A, and task streams. Expiry ends observation
-and the task continues independently.
+authentication also covers REST, A2A, and task streams. Each observation ends at
+the deadline established when its request starts. A renewed session can open a
+new observation. The task continues independently.
 
-Briquettes uses JWX to sign its login challenge and session cookies and to verify
-agent and webhook tokens against each provider's published signing keys.
-Machine tokens allow up to 30 seconds of clock skew. Browser cookies use their
-exact expiry.
+The Ember workspace uses Joinery Auth's cookie adapter and session service for
+authenticated requests, account state, sign-out, and synchronization across
+browser tabs. Briquettes binds API requests to the user identified by the initial
+workspace document and reloads a stale tab when the signed-in user changes.
+The workspace checks the server's sliding deadline before redirecting to sign-in.
+Go serves the sign-in page and the GitHub OAuth flow.
+
+Briquettes uses SCS to store both browser sessions and ten-minute OAuth login
+challenges. JWX verifies agent and webhook tokens against each provider's
+published signing keys.
+Machine tokens allow up to 30 seconds of clock skew. PostgreSQL enforces the
+current browser session expiry.
 
 An external issuer such as External Secrets Operator can mint and refresh
 installation tokens in the egress Secret. The gateway injects the raw token for

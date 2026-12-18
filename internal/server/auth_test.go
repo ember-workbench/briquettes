@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,21 +17,58 @@ import (
 
 const browserOrigin = "https://briquettes.example"
 
-type browserFixture struct{ expires time.Time }
+type browserFixture struct {
+	expires  time.Time
+	renewals *int
+	ends     *int
+	failure  error
+}
 
 func (b browserFixture) Origin() string { return browserOrigin }
-func (b browserFixture) Begin(string) (string, *http.Cookie, error) {
+func (b browserFixture) Begin(context.Context, string) (string, *http.Cookie, error) {
+	if b.failure != nil {
+		return "", nil, b.failure
+	}
 	return "https://github.com/login/oauth/authorize", &http.Cookie{Name: "challenge", Value: "fixture"}, nil
 }
 func (b browserFixture) Finish(context.Context, *http.Request, string, string) (string, *http.Cookie, error) {
 	return "/work-items", &http.Cookie{Name: github.SessionCookie, Value: "fixture"}, nil
 }
-func (b browserFixture) Read(r *http.Request) (github.Session, error) {
+func (b browserFixture) ReadCredential(r *http.Request) (context.Context, github.Credential, error) {
+	if b.failure != nil {
+		return r.Context(), github.Credential{}, b.failure
+	}
 	c, err := r.Cookie(github.SessionCookie)
 	if err != nil || c.Value != "fixture" {
-		return github.Session{}, github.ErrUnauthorized
+		return r.Context(), github.Credential{}, github.ErrUnauthorized
+	}
+	return r.Context(), github.Credential{UserID: 42, Login: "user"}, nil
+}
+
+func TestBrowserAuthenticationUnavailable(t *testing.T) {
+	service := &fakeService{}
+	h, err := New(nil, Options{Commands: service, Queries: service, Surface: BrowserSurface,
+		Browser: browserFixture{failure: errors.New("session storage unavailable")}})
+	require.NoError(t, err)
+	for _, path := range []string{"/api/auth/github/login", "/api/auth/session", "/api/work-items"} {
+		r := httptest.NewRequest(http.MethodGet, browserOrigin+path, nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		require.Equal(t, http.StatusServiceUnavailable, w.Code, path)
+		require.Contains(t, w.Body.String(), `"code":"unavailable"`)
+	}
+}
+func (b browserFixture) Authorize(_ context.Context, _ github.Credential, renew bool) (github.Session, error) {
+	if renew && b.renewals != nil {
+		*b.renewals++
 	}
 	return github.Session{UserID: 42, Login: "user", ExpiresAt: b.expires}, nil
+}
+func (b browserFixture) End(context.Context) error {
+	if b.ends != nil {
+		*b.ends++
+	}
+	return nil
 }
 
 type callbackFixture struct{}
@@ -45,7 +83,8 @@ func (callbackFixture) AuthenticateCallback(_ context.Context, headers http.Head
 func TestAuthenticationSeparatesBrowserAndMachineListeners(t *testing.T) {
 	service := &fakeService{}
 	ui := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	browserHandler, err := New(nil, Options{Commands: service, Queries: service, Surface: BrowserSurface, Browser: browserFixture{expires: time.Now().Add(time.Hour)}, UI: ui})
+	var renewals, ends int
+	browserHandler, err := New(nil, Options{Commands: service, Queries: service, Surface: BrowserSurface, Browser: browserFixture{expires: time.Now().Add(time.Hour), renewals: &renewals, ends: &ends}, UI: ui})
 	require.NoError(t, err)
 	machine, err := New(http.NotFoundHandler(), Options{Surface: MachineSurface, Responses: service, Callback: callbackFixture{}})
 	require.NoError(t, err)
@@ -54,6 +93,7 @@ func TestAuthenticationSeparatesBrowserAndMachineListeners(t *testing.T) {
 		name, method, path, origin, body string
 		handler                          http.Handler
 		cookie, actor                    bool
+		renewals, ends                   int
 		status                           int
 	}{
 		{name: "redirect workspace", method: http.MethodGet, path: "/work-items", handler: browserHandler, status: http.StatusSeeOther},
@@ -61,10 +101,12 @@ func TestAuthenticationSeparatesBrowserAndMachineListeners(t *testing.T) {
 		{name: "begin login", method: http.MethodGet, path: "/api/auth/github/login", handler: browserHandler, status: http.StatusSeeOther},
 		{name: "finish login", method: http.MethodGet, path: "/api/auth/github/callback?code=one&state=two", handler: browserHandler, status: http.StatusSeeOther},
 		{name: "reject anonymous workspace", method: http.MethodGet, path: "/api/work-items", handler: browserHandler, status: http.StatusUnauthorized},
+		{name: "workspace renews session", method: http.MethodGet, path: "/api/work-items", handler: browserHandler, cookie: true, status: http.StatusOK, renewals: 1},
 		{name: "session details", method: http.MethodGet, path: "/api/auth/session", handler: browserHandler, cookie: true, status: http.StatusOK},
-		{name: "reject cross-origin logout", method: http.MethodDelete, path: "/api/auth/session", handler: browserHandler, cookie: true, origin: "https://elsewhere.example", status: http.StatusForbidden},
-		{name: "reject a stale browser tab", method: http.MethodDelete, path: "/api/auth/session", handler: browserHandler, cookie: true, origin: browserOrigin, status: http.StatusConflict},
-		{name: "same-origin logout", method: http.MethodDelete, path: "/api/auth/session", handler: browserHandler, cookie: true, origin: browserOrigin, status: http.StatusNoContent},
+		{name: "reject cross-origin logout", method: http.MethodPost, path: "/api/auth/session", handler: browserHandler, cookie: true, origin: "https://elsewhere.example", status: http.StatusForbidden},
+		{name: "reject a stale browser tab", method: http.MethodPost, path: "/api/auth/session", handler: browserHandler, cookie: true, origin: browserOrigin, status: http.StatusConflict},
+		{name: "same-origin logout", method: http.MethodPost, path: "/api/auth/session", handler: browserHandler, cookie: true, origin: browserOrigin, status: http.StatusNoContent, ends: 1},
+		{name: "already signed out", method: http.MethodPost, path: "/api/auth/session", handler: browserHandler, origin: browserOrigin, status: http.StatusNoContent},
 		{name: "machine rejects browser API", method: http.MethodGet, path: "/api/work-items", handler: machine, cookie: true, status: http.StatusNotFound},
 		{name: "browser listener rejects machine callback", method: http.MethodPost, path: callback, handler: browserHandler, actor: true, status: http.StatusNotFound},
 		{name: "browser listener rejects MCP", method: http.MethodPost, path: "/mcp", handler: browserHandler, actor: true, status: http.StatusNotFound},
@@ -75,6 +117,7 @@ func TestAuthenticationSeparatesBrowserAndMachineListeners(t *testing.T) {
 			body: `{"statusUpdate":{"taskId":"provider-1","contextId":"context-1","status":{"state":"TASK_STATE_WORKING"}}}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			renewals, ends = 0, 0
 			r := httptest.NewRequest(c.method, browserOrigin+c.path, strings.NewReader(c.body))
 			if c.cookie {
 				r.AddCookie(&http.Cookie{Name: github.SessionCookie, Value: "fixture"})
@@ -92,18 +135,24 @@ func TestAuthenticationSeparatesBrowserAndMachineListeners(t *testing.T) {
 			w := httptest.NewRecorder()
 			c.handler.ServeHTTP(w, r)
 			require.Equal(t, c.status, w.Code, w.Body.String())
+			require.Equal(t, c.renewals, renewals)
+			require.Equal(t, c.ends, ends)
+			if c.name == "session details" {
+				require.Contains(t, w.Body.String(), `"id":"42"`)
+				require.Contains(t, w.Body.String(), `"name":"user"`)
+			}
 		})
 	}
 }
 
 func TestSignInRendersGitHubLinkAndAccessFeedback(t *testing.T) {
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/sign-in?return_to=%2Fwork-items%2Fwork-1&error=denied", nil)
+	r := httptest.NewRequest(http.MethodGet, "/sign-in?returnTo=%2Fwork-items%2Fwork-1&error=denied", nil)
 	serveSignIn(w, r)
 
 	require.Equal(t, http.StatusOK, w.Code)
 	require.Contains(t, w.Header().Get("Content-Type"), "text/html")
-	require.Contains(t, w.Body.String(), `href="/api/auth/github/login?return_to=%2Fwork-items%2Fwork-1"`)
+	require.Contains(t, w.Body.String(), `href="/api/auth/github/login?returnTo=%2Fwork-items%2Fwork-1"`)
 	require.Contains(t, w.Body.String(), `role="alert">Ask a Briquettes administrator to add you to the access team.`)
 }
 

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { BeginGitHubLoginData, CallAgentData, CallAgentErrors, CallAgentResponses, CancelWorkItemData, CancelWorkItemErrors, CancelWorkItemResponses, CreateWorkItemData, CreateWorkItemErrors, CreateWorkItemResponses, EndBrowserSessionData, EndBrowserSessionErrors, EndBrowserSessionResponses, FindWorkItemsData, FindWorkItemsErrors, FindWorkItemsResponses, FinishGitHubLoginData, GetAgentCardData, GetAgentCardResponses, GetBrowserSessionData, GetBrowserSessionErrors, GetBrowserSessionResponses, GetWorkItemConversationData, GetWorkItemConversationErrors, GetWorkItemConversationResponses, GetWorkItemData, GetWorkItemErrors, GetWorkItemResponses, GetWorkItemTaskViewData, GetWorkItemTaskViewErrors, GetWorkItemTaskViewResponses, ListRepositoriesData, ListRepositoriesErrors, ListRepositoriesResponses, ListWorkItemConversationsData, ListWorkItemConversationsErrors, ListWorkItemConversationsResponses, ReceiveResponseData, ReceiveResponseErrors, ReceiveResponseResponses } from './types.gen';
+import type { BeginGitHubLoginData, BeginGitHubLoginErrors, CallAgentData, CallAgentErrors, CallAgentResponses, CancelWorkItemData, CancelWorkItemErrors, CancelWorkItemResponses, CreateWorkItemData, CreateWorkItemErrors, CreateWorkItemResponses, EndBrowserSessionData, EndBrowserSessionErrors, EndBrowserSessionResponses, FindWorkItemsData, FindWorkItemsErrors, FindWorkItemsResponses, FinishGitHubLoginData, GetAgentCardData, GetAgentCardResponses, GetBrowserSessionData, GetBrowserSessionErrors, GetBrowserSessionResponses, GetWorkItemConversationData, GetWorkItemConversationErrors, GetWorkItemConversationResponses, GetWorkItemData, GetWorkItemErrors, GetWorkItemResponses, GetWorkItemTaskViewData, GetWorkItemTaskViewErrors, GetWorkItemTaskViewResponses, ListRepositoriesData, ListRepositoriesErrors, ListRepositoriesResponses, ListWorkItemConversationsData, ListWorkItemConversationsErrors, ListWorkItemConversationsResponses, ReceiveResponseData, ReceiveResponseErrors, ReceiveResponseResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -18,11 +18,11 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
 
-export const beginGitHubLogin = <ThrowOnError extends boolean = false>(options?: Options<BeginGitHubLoginData, ThrowOnError>): RequestResult<unknown, unknown, ThrowOnError> => (options?.client ?? client).get<unknown, unknown, ThrowOnError>({ url: '/api/auth/github/login', ...options });
+export const beginGitHubLogin = <ThrowOnError extends boolean = false>(options?: Options<BeginGitHubLoginData, ThrowOnError>): RequestResult<unknown, BeginGitHubLoginErrors, ThrowOnError> => (options?.client ?? client).get<unknown, BeginGitHubLoginErrors, ThrowOnError>({ url: '/api/auth/github/login', ...options });
 
 export const finishGitHubLogin = <ThrowOnError extends boolean = false>(options?: Options<FinishGitHubLoginData, ThrowOnError>): RequestResult<unknown, unknown, ThrowOnError> => (options?.client ?? client).get<unknown, unknown, ThrowOnError>({ url: '/api/auth/github/callback', ...options });
 
-export const endBrowserSession = <ThrowOnError extends boolean = false>(options?: Options<EndBrowserSessionData, ThrowOnError>): RequestResult<EndBrowserSessionResponses, EndBrowserSessionErrors, ThrowOnError> => (options?.client ?? client).delete<EndBrowserSessionResponses, EndBrowserSessionErrors, ThrowOnError>({
+export const getBrowserSession = <ThrowOnError extends boolean = false>(options?: Options<GetBrowserSessionData, ThrowOnError>): RequestResult<GetBrowserSessionResponses, GetBrowserSessionErrors, ThrowOnError> => (options?.client ?? client).get<GetBrowserSessionResponses, GetBrowserSessionErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: '__Host-briquettes-session',
@@ -32,7 +32,7 @@ export const endBrowserSession = <ThrowOnError extends boolean = false>(options?
     ...options
 });
 
-export const getBrowserSession = <ThrowOnError extends boolean = false>(options?: Options<GetBrowserSessionData, ThrowOnError>): RequestResult<GetBrowserSessionResponses, GetBrowserSessionErrors, ThrowOnError> => (options?.client ?? client).get<GetBrowserSessionResponses, GetBrowserSessionErrors, ThrowOnError>({
+export const endBrowserSession = <ThrowOnError extends boolean = false>(options?: Options<EndBrowserSessionData, ThrowOnError>): RequestResult<EndBrowserSessionResponses, EndBrowserSessionErrors, ThrowOnError> => (options?.client ?? client).post<EndBrowserSessionResponses, EndBrowserSessionErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
             name: '__Host-briquettes-session',

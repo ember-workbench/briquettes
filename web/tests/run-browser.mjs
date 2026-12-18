@@ -342,8 +342,13 @@ try {
   await test('workspace account signs out from the desktop sidebar and mobile drawer', async (page) => {
     await installFixture(page);
     const login = 'dev-user';
+    const sessionDetails = {
+      id: '42',
+      name: login,
+      expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+    };
     const shell = await readFile(ROOT + 'web/dist/index.html', 'utf8');
-    await page.route(origin + '/work-items', (route) =>
+    const serveShell = (route) =>
       route.fulfill({
         contentType: 'text/html',
         body: shell.replace(
@@ -351,12 +356,12 @@ try {
           '<meta name="briquettes-user-id" content="42">' +
             '<meta name="briquettes-user-login" content="dev-user"></head>',
         ),
-      }),
-    );
+      });
+    await page.route(origin + '/work-items', serveShell);
     let signOutAttempts = 0;
     await page.route('**/api/auth/session', (route) => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: { login } });
-      assert.equal(route.request().method(), 'DELETE');
+      if (route.request().method() === 'GET') return route.fulfill({ json: sessionDetails });
+      assert.equal(route.request().method(), 'POST');
       assert.equal(route.request().headers()['x-briquettes-user-id'], '42');
       signOutAttempts++;
       return route.fulfill({ status: signOutAttempts === 1 ? 500 : 204 });
@@ -384,8 +389,17 @@ try {
     await mobileSignOut.waitFor();
     const bounds = await mobileSignOut.boundingBox();
     assert(bounds && bounds.y + bounds.height <= 568, 'sign out fits in the open drawer');
+    const otherTab = await page.context().newPage();
+    await installFixture(otherTab);
+    await otherTab.route(origin + '/work-items', serveShell);
+    await otherTab.route('**/api/auth/session', (route) => route.fulfill({ json: sessionDetails }));
+    await Promise.all([
+      otherTab.waitForResponse('**/api/auth/session'),
+      otherTab.goto(origin + '/work-items'),
+    ]);
     await mobileSignOut.click();
     await page.waitForURL(origin + '/sign-in');
+    await otherTab.waitForURL(origin + '/sign-in?returnTo=%2Fwork-items');
     assert.equal(signOutAttempts, 2);
   });
   await test('first send immediate optimistic identity newer draft and reload', async (page) => {

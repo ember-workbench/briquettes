@@ -73,8 +73,8 @@ go run ./cmd/api
 | `BRIQUETTES_BROWSER_ORIGIN` | Browser-facing HTTPS origin | Required |
 | `BRIQUETTES_GITHUB_ORGANIZATION`, `BRIQUETTES_GITHUB_TEAM` | GitHub organization and direct-membership team slug | Required |
 | `BRIQUETTES_GITHUB_CLIENT_ID`, `BRIQUETTES_GITHUB_CLIENT_SECRET` | Organization-owned GitHub App login credentials | Required |
-| `BRIQUETTES_SESSION_SIGNING_KEY` | Base64-encoded random signing key of at least 32 bytes, shared by Briquettes replicas | Required |
-| `BRIQUETTES_SESSION_LIFETIME` | Absolute browser session lifetime | `1h` |
+| `BRIQUETTES_SESSION_LIFETIME` | Maximum time between GitHub sign-ins | `8h` |
+| `BRIQUETTES_SESSION_IDLE_TIMEOUT` | Browser session timeout without authenticated workspace requests | `30m` |
 | `BRIQUETTES_ACTOR_ISSUER`, `BRIQUETTES_CALLBACK_ISSUER` | Trusted HTTPS issuers for Substrate actor and kagent callback JWTs | Required |
 | `BRIQUETTES_ACTOR_AUDIENCE` | Audience requested for Briquettes MCP tokens | `briquettes` |
 | `BRIQUETTES_ACTOR_CA_FILE`, `BRIQUETTES_CALLBACK_CA_FILE` | PEM trust bundles for private issuer certificates | System trust roots |
@@ -84,7 +84,7 @@ go run ./cmd/api
 
 Register `<browser origin>/api/auth/github/callback` on the App and approve
 read-only **Members** organization permission on the installation. Provision
-the App's OAuth client secret and a signing key for Briquettes. External Secrets Operator
+the App's OAuth client secret for Briquettes. External Secrets Operator
 can continue minting installation tokens for repository Git and GitHub
 MCP through the [chart's egress Secret references](charts/briquettes/README.md#git-authentication).
 Configure kagent callback signing and the internal route as described in the
@@ -218,7 +218,7 @@ integrations and credentials remain separate from sandbox capabilities.
 
 kagent binds tools to agent sessions. Briquettes authenticates agent calls using
 Substrate actor JWTs and checks the session against the work item's frozen team.
-Workspace APIs require a signed browser session.
+Workspace APIs require a valid browser session.
 
 ## Read work items
 

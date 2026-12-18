@@ -3,11 +3,12 @@ package main
 import (
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"fmt"
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/alexedwards/scs/v2"
 
 	"github.com/ember-workbench/briquettes/internal/auth/github"
 	"github.com/ember-workbench/briquettes/internal/auth/signedtoken"
@@ -21,8 +22,8 @@ const (
 	envGitHubTeam         = "BRIQUETTES_GITHUB_TEAM"
 	envGitHubClientID     = "BRIQUETTES_GITHUB_CLIENT_ID"
 	envGitHubClientSecret = "BRIQUETTES_GITHUB_CLIENT_SECRET"
-	envSessionKey         = "BRIQUETTES_SESSION_SIGNING_KEY"
 	envSessionLifetime    = "BRIQUETTES_SESSION_LIFETIME"
+	envSessionIdleTimeout = "BRIQUETTES_SESSION_IDLE_TIMEOUT"
 	envActorIssuer        = "BRIQUETTES_ACTOR_ISSUER"
 	envActorAudience      = "BRIQUETTES_ACTOR_AUDIENCE"
 	envActorCA            = "BRIQUETTES_ACTOR_CA_FILE"
@@ -33,19 +34,19 @@ const (
 	callbackJWKSPath      = "/.well-known/jwks.json"
 )
 
-func browserAuthentication(record github.RecordLogin) (*github.Service, error) {
-	key, err := base64.StdEncoding.Strict().DecodeString(os.Getenv(envSessionKey))
-	if err != nil {
-		return nil, fmt.Errorf("%s must be base64 encoded", envSessionKey)
-	}
+func browserAuthentication(record github.RecordLogin, store, renewalStore scs.Store) (*github.Service, error) {
 	lifetime, err := time.ParseDuration(setting(envSessionLifetime, github.DefaultLifetime.String()))
 	if err != nil {
 		return nil, fmt.Errorf("%s must be a duration", envSessionLifetime)
 	}
+	idleTimeout, err := time.ParseDuration(setting(envSessionIdleTimeout, github.DefaultIdleTimeout.String()))
+	if err != nil {
+		return nil, fmt.Errorf("%s must be a duration", envSessionIdleTimeout)
+	}
 	return github.New(github.Config{Origin: os.Getenv(envBrowserOrigin),
 		Organization: os.Getenv(envGitHubOrganization), Team: os.Getenv(envGitHubTeam),
 		ClientID: os.Getenv(envGitHubClientID), ClientSecret: os.Getenv(envGitHubClientSecret),
-		SigningKey: key, Lifetime: lifetime}, record)
+		Lifetime: lifetime, IdleTimeout: idleTimeout}, record, store, renewalStore)
 }
 
 func machineWebhooks(rawOrigin, browserOrigin string) (*delegateadapter.ResponseWebhooks, error) {

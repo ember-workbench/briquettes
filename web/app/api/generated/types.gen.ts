@@ -261,10 +261,19 @@ export type BeginGitHubLoginData = {
     body?: never;
     path?: never;
     query?: {
-        return_to?: string;
+        returnTo?: string;
     };
     url: '/api/auth/github/login';
 };
+
+export type BeginGitHubLoginErrors = {
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type BeginGitHubLoginError = BeginGitHubLoginErrors[keyof BeginGitHubLoginErrors];
 
 export type FinishGitHubLoginData = {
     body?: never;
@@ -275,6 +284,55 @@ export type FinishGitHubLoginData = {
     };
     url: '/api/auth/github/callback';
 };
+
+export type GetBrowserSessionData = {
+    body?: never;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/auth/session';
+};
+
+export type GetBrowserSessionErrors = {
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The browser's displayed user no longer matches the active session.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type GetBrowserSessionError = GetBrowserSessionErrors[keyof GetBrowserSessionErrors];
+
+export type GetBrowserSessionResponses = {
+    /**
+     * Signed-in user and the current session expiry. Inspecting the session does not renew it.
+     */
+    200: {
+        /**
+         * Stable numeric GitHub user ID represented as a string.
+         */
+        id: string;
+        /**
+         * GitHub login.
+         */
+        name: string;
+        expires_at: string;
+    };
+};
+
+export type GetBrowserSessionResponse = GetBrowserSessionResponses[keyof GetBrowserSessionResponses];
 
 export type EndBrowserSessionData = {
     body?: never;
@@ -302,56 +360,22 @@ export type EndBrowserSessionErrors = {
      * The browser's displayed user no longer matches the active session.
      */
     409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
 };
 
 export type EndBrowserSessionError = EndBrowserSessionErrors[keyof EndBrowserSessionErrors];
 
 export type EndBrowserSessionResponses = {
     /**
-     * Browser session cookie cleared.
+     * Browser session ended and its cookie cleared.
      */
     204: void;
 };
 
 export type EndBrowserSessionResponse = EndBrowserSessionResponses[keyof EndBrowserSessionResponses];
-
-export type GetBrowserSessionData = {
-    body?: never;
-    headers?: {
-        /**
-         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
-         */
-        'X-Briquettes-User-ID'?: string;
-    };
-    path?: never;
-    query?: never;
-    url: '/api/auth/session';
-};
-
-export type GetBrowserSessionErrors = {
-    /**
-     * A valid credential is required.
-     */
-    401: Error;
-    /**
-     * The browser's displayed user no longer matches the active session.
-     */
-    409: Error;
-};
-
-export type GetBrowserSessionError = GetBrowserSessionErrors[keyof GetBrowserSessionErrors];
-
-export type GetBrowserSessionResponses = {
-    /**
-     * Signed-in user and the absolute session expiry.
-     */
-    200: {
-        login: string;
-        expires_at: string;
-    };
-};
-
-export type GetBrowserSessionResponse = GetBrowserSessionResponses[keyof GetBrowserSessionResponses];
 
 export type CallAgentData = {
     body: AgentRequest;
@@ -389,6 +413,10 @@ export type CallAgentErrors = {
      * Encoded request exceeds the bounded input budget.
      */
     413: unknown;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
 };
 
 export type CallAgentError = CallAgentErrors[keyof CallAgentErrors];

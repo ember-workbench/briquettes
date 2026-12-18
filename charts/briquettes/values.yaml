@@ -105,9 +105,10 @@ briquettes:
     githubOrganization: ""
     githubTeam: ""
     githubClientID: ""
-    # Existing Secret with github-client-secret and session-signing-key entries.
+    # Existing Secret with a github-client-secret entry.
     credentialsSecret: ""
-    sessionLifetime: 1h
+    sessionLifetime: 8h
+    sessionIdleTimeout: 30m
     actorIssuer: https://idp.ate-system.svc
     callbackIssuer: ""
   # Existing PostgreSQL Secret shared by migrations and the Briquettes server.

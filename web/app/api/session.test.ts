@@ -1,0 +1,104 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { client } from './generated/client.gen';
+import { authenticatedFetch, watchSessionExpiry } from './session';
+
+const origin = 'https://briquettes.example';
+
+function browser(initialExpiry = Date.now() + 1000) {
+  const assign = vi.fn();
+  const reload = vi.fn();
+  const location = {
+    href: origin + '/work-items',
+    origin,
+    pathname: '/work-items',
+    search: '',
+    assign,
+    reload,
+  };
+  vi.stubGlobal('location', location);
+  vi.stubGlobal(
+    'document',
+    Object.assign(new EventTarget(), {
+      visibilityState: 'visible',
+      querySelector: (selector: string) => ({
+        content: selector.includes('briquettes-session-expiry') ? String(initialExpiry) : '42',
+      }),
+    }),
+  );
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { location }));
+  client.setConfig({ baseUrl: origin });
+  return { assign, reload };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('checks the current deadline before signing out at an outdated shell expiry', async () => {
+  vi.useFakeTimers();
+  const now = new Date('2026-12-18T12:00:00Z');
+  vi.setSystemTime(now);
+  const initialExpiry = now.getTime() + 1000;
+  const renewedExpiry = initialExpiry + 30 * 60 * 1000;
+  const { assign } = browser(initialExpiry);
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          id: '42',
+          name: 'user',
+          expires_at: new Date(renewedExpiry).toISOString(),
+        }),
+        {
+          headers: { 'Content-Type': 'application/json' },
+        },
+      ),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'unauthorized', message: 'Sign in' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+  vi.stubGlobal('fetch', fetch);
+  const stop = watchSessionExpiry();
+  try {
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30 * 60 * 1000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(assign).toHaveBeenCalledWith('/sign-in?returnTo=%2Fwork-items');
+  } finally {
+    stop();
+  }
+});
+
+it('binds requests to the rendered user and redirects on 401 without replaying a command', async () => {
+  const { assign } = browser();
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+  vi.stubGlobal('fetch', fetch);
+  await authenticatedFetch('/api/a2a', { method: 'POST', body: '{}' });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const headers = new Headers(fetch.mock.calls[0][1].headers);
+  expect(headers.get('X-Briquettes-User-ID')).toBe('42');
+  expect(headers.get('X-Requested-With')).toBe('joinery-auth');
+  expect(assign).toHaveBeenCalledWith('/sign-in?returnTo=%2Fwork-items');
+});
+
+it('reloads a stale account tab without replacing its pinned user', async () => {
+  const { reload, assign } = browser();
+  const fetch = vi.fn().mockResolvedValue(
+    new Response(null, {
+      status: 409,
+      headers: { 'X-Briquettes-Session-Changed': 'true' },
+    }),
+  );
+  vi.stubGlobal('fetch', fetch);
+  await authenticatedFetch('/api/work-items');
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(assign).not.toHaveBeenCalled();
+  expect(new Headers(fetch.mock.calls[0][1].headers).get('X-Briquettes-User-ID')).toBe('42');
+});

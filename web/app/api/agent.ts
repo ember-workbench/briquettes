@@ -1,6 +1,6 @@
 import { HITL } from './questions';
 import { ApiError } from './errors';
-import { handleSessionResponse, sessionHeaders } from './session';
+import { authenticatedFetch } from './session';
 import type { components } from './schema';
 const AGENT_PATH = '/api/a2a';
 const JSONRPC_VERSION = '2.0';
@@ -24,11 +24,10 @@ function result<T>(envelope: ResponseEnvelope): T {
   return envelope.result as T;
 }
 async function call(method: string, params: unknown, signal?: AbortSignal, contextId?: string) {
-  const response = await fetch(AGENT_PATH, {
+  const response = await authenticatedFetch(AGENT_PATH, {
     method: 'POST',
     signal,
     headers: {
-      ...sessionHeaders(),
       'Content-Type': 'application/json',
       'A2A-Version': '1.0',
       'A2A-Extensions': HITL,
@@ -37,7 +36,6 @@ async function call(method: string, params: unknown, signal?: AbortSignal, conte
     body: JSON.stringify({ jsonrpc: JSONRPC_VERSION, id: crypto.randomUUID(), method, params }),
   });
   if (!response.ok) {
-    handleSessionResponse(response);
     const error = await response.json().catch(() => null);
     throw new ApiError(
       response.status,

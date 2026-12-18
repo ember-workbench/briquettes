@@ -1,8 +1,13 @@
-import { endBrowserSession, getBrowserSession } from './generated/sdk.gen';
+import { authFetch } from '@ember-joinery/auth/auth-fetch';
+import { cookieAdapter } from '@ember-joinery/auth/cookie';
+import { client } from './generated/client.gen';
+import { getBrowserSession } from './generated/sdk.gen';
 
-const UNAUTHORIZED = 401;
 const SIGN_IN = '/sign-in';
+const SESSION_PATH = '/api/auth/session';
 const MAX_TIMEOUT = 2 ** 31 - 1;
+const RECHECK_DELAY = 1000;
+const RETRY_DELAY = 5000;
 const USER_ID_HEADER = 'X-Briquettes-User-ID';
 const SESSION_CHANGED_HEADER = 'X-Briquettes-Session-Changed';
 
@@ -10,6 +15,7 @@ function metadata(name: string): string | undefined {
   return globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content;
 }
 
+// Keep the identity of the rendered workspace pinned until the page reloads.
 export function userID(): string | undefined {
   return metadata('briquettes-user-id');
 }
@@ -23,54 +29,96 @@ export function userStorageKey(key: string): string {
   return id ? `${key}:user:${id}:` : key;
 }
 
-export function sessionHeaders(): Record<string, string> {
+// Joinery owns cookie authentication. Briquettes additionally binds requests to
+// the user in the rendered shell and reloads stale tabs after an account switch.
+const briquettesFetch: typeof fetch = async (input, init) => {
+  const location = globalThis.location;
+  const url = input instanceof Request ? input.url : input;
+  if (!location || new URL(url, location.href).origin !== location.origin) {
+    return globalThis.fetch(input, init);
+  }
+  const headers = new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined),
+  );
   const id = userID();
-  return id ? { [USER_ID_HEADER]: id } : {};
+  if (id) headers.set(USER_ID_HEADER, id);
+  const response = await globalThis.fetch(input, { ...init, headers });
+  if (response.headers.get(SESSION_CHANGED_HEADER) === 'true') location.reload();
+  return response;
+};
+
+export const browserAdapter = cookieAdapter({
+  me: SESSION_PATH,
+  signIn: SIGN_IN,
+  signOut: SESSION_PATH,
+  fetch: briquettesFetch,
+});
+
+export async function resumeSignIn(): Promise<void> {
+  const location = globalThis.location;
+  if (!location || location.pathname === SIGN_IN || !userID()) return;
+  await browserAdapter.signIn({ returnTo: location.pathname + location.search });
 }
 
-function signIn(resume: boolean): void {
-  const location = globalThis.window?.location;
-  if (!location || location.pathname === SIGN_IN) return;
-  const query = new URLSearchParams();
-  if (resume) query.set('return_to', location.pathname + location.search);
-  location.replace(resume ? `${SIGN_IN}?${query}` : SIGN_IN);
+export function showSignIn(): void {
+  globalThis.location?.replace(SIGN_IN);
 }
 
-export function handleSessionResponse(response: Response): void {
-  if (response.status === UNAUTHORIZED && userID()) signIn(true);
-  if (response.headers.get(SESSION_CHANGED_HEADER) === 'true') globalThis.window?.location.reload();
-}
+const joineryFetch = authFetch(browserAdapter, {
+  fetch: briquettesFetch,
+  onUnauthorized: resumeSignIn,
+});
 
+/** Authenticated requests use Joinery's cookie transport and unauthorized handling. */
+export const authenticatedFetch: typeof fetch = (input, init) =>
+  globalThis.location ? joineryFetch(input, init) : globalThis.fetch(input, init);
+
+client.setConfig({ fetch: authenticatedFetch });
+
+/** Recheck the server's sliding deadline without extending an idle session. */
 export function watchSessionExpiry(): () => void {
   const expires = Number(metadata('briquettes-session-expiry'));
   if (!Number.isFinite(expires) || expires <= 0) return () => {};
   let timer: ReturnType<typeof setTimeout>;
-  const check = () => {
-    const remaining = expires - Date.now();
-    if (remaining <= 0) signIn(true);
-    else timer = setTimeout(check, Math.min(remaining, MAX_TIMEOUT));
+  let checking = false;
+  let disposed = false;
+  const schedule = (remaining: number) => {
+    clearTimeout(timer);
+    if (!disposed)
+      timer = setTimeout(revalidate, Math.min(Math.max(remaining, RECHECK_DELAY), MAX_TIMEOUT));
   };
   const revalidate = async () => {
-    if (document.visibilityState !== 'visible') return;
-    const { response } = await getBrowserSession({ headers: sessionHeaders() });
-    if (response) handleSessionResponse(response);
-  };
-  check();
-  document.addEventListener('visibilitychange', revalidate);
-  window.addEventListener('pageshow', revalidate);
-  return () => {
+    if (checking || disposed) return;
+    checking = true;
     clearTimeout(timer);
-    document.removeEventListener('visibilitychange', revalidate);
-    window.removeEventListener('pageshow', revalidate);
+    try {
+      const { data, response } = await getBrowserSession();
+      if (disposed) return;
+      const deadline = Date.parse(data?.expires_at ?? '');
+      if (!response?.ok || !Number.isFinite(deadline)) {
+        schedule(RETRY_DELAY);
+        return;
+      }
+      // The initial shell's deadline may have moved while the tab was open.
+      // Use the server's clock when available to avoid early expiry checks.
+      const serverTime = Date.parse(response.headers.get('Date') ?? '');
+      schedule(deadline - (Number.isFinite(serverTime) ? serverTime : Date.now()));
+    } catch {
+      schedule(RETRY_DELAY);
+    } finally {
+      checking = false;
+    }
   };
-}
-
-export async function signOut(): Promise<void> {
-  const { response } = await endBrowserSession({ headers: sessionHeaders() });
-  if (response?.headers.get(SESSION_CHANGED_HEADER) === 'true') {
-    handleSessionResponse(response);
-    return;
-  }
-  if (!response?.ok && response?.status !== UNAUTHORIZED) throw new Error('Briquettes could not sign you out.');
-  signIn(false);
+  const revalidateVisible = () => {
+    if (document.visibilityState === 'visible') void revalidate();
+  };
+  schedule(expires - Date.now());
+  document.addEventListener('visibilitychange', revalidateVisible);
+  window.addEventListener('pageshow', revalidateVisible);
+  return () => {
+    disposed = true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', revalidateVisible);
+    window.removeEventListener('pageshow', revalidateVisible);
+  };
 }

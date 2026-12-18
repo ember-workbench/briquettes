@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
+	"github.com/ember-workbench/briquettes/internal/auth/github"
 	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/webui"
@@ -85,30 +86,49 @@ func publicPage(next http.Handler) http.Handler {
 
 func (h *handlers) browserSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
 		document := workspaceDocument(r)
+		origins := r.Header.Values("Origin")
+		sameOrigin := len(origins) == 1 && origins[0] == h.options.Browser.Origin()
+		logout := r.Method == http.MethodPost && r.URL.Path == browserSessionPath
 		w.Header().Set("Cache-Control", noStore)
-		session, err := h.options.Browser.Read(r)
-		if err != nil {
+		reject := func(err error) {
+			if !errors.Is(err, github.ErrUnauthorized) {
+				writeResponseError(w, r, err)
+				return
+			}
+			// Sign-out is idempotent for an already expired or missing session.
+			if logout && sameOrigin {
+				http.SetCookie(w, github.Clear(github.SessionCookie))
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			if document {
 				http.Redirect(w, r, signInPath+"?"+url.Values{returnToParam: {r.URL.RequestURI()}}.Encode(), http.StatusSeeOther)
 			} else {
 				writeError(w, http.StatusUnauthorized, unauthorizedCode, "Sign in to continue.")
 			}
+		}
+		ctx, credential, err := h.options.Browser.ReadCredential(r)
+		if err != nil {
+			reject(err)
 			return
 		}
 		mutating := r.Method != http.MethodGet && r.Method != http.MethodHead
-		if mutating {
-			origins := r.Header.Values("Origin")
-			if len(origins) != 1 || origins[0] != h.options.Browser.Origin() {
-				writeError(w, http.StatusForbidden, forbiddenCode, "Request origin is not allowed.")
-				return
-			}
+		if mutating && !sameOrigin {
+			writeError(w, http.StatusForbidden, forbiddenCode, "Request origin is not allowed.")
+			return
 		}
 		if expected := r.Header.Values(userIDHeader); (mutating || len(expected) != 0) &&
-			(len(expected) != 1 || expected[0] != strconv.FormatInt(session.UserID, 10)) {
+			(len(expected) != 1 || expected[0] != strconv.FormatInt(credential.UserID, 10)) {
 			w.Header().Set(sessionChangedHeader, "true")
 			writeError(w, http.StatusConflict, sessionChangedCode, "The signed-in user changed. Reload the workspace.")
+			return
+		}
+		// Inspecting or ending the session must not keep it alive. Every other
+		// admitted workspace request extends the idle deadline.
+		session, err := h.options.Browser.Authorize(ctx, credential, r.URL.Path != browserSessionPath)
+		if err != nil {
+			reject(err)
 			return
 		}
 		ctx = actors.WithActor(ctx, session.Actor())

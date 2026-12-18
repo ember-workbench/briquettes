@@ -45,8 +45,8 @@ export interface paths {
         };
         get: operations["getBrowserSession"];
         put?: never;
-        post?: never;
-        delete: operations["endBrowserSession"];
+        post: operations["endBrowserSession"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -500,7 +500,7 @@ export interface operations {
     beginGitHubLogin: {
         parameters: {
             query?: {
-                return_to?: string;
+                returnTo?: string;
             };
             header?: never;
             path?: never;
@@ -517,6 +517,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            503: components["responses"]["Unavailable"];
         };
     };
     finishGitHubLogin: {
@@ -553,14 +554,17 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Signed-in user and the absolute session expiry. */
+            /** @description Signed-in user and the current session expiry. Inspecting the session does not renew it. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        login: string;
+                        /** @description Stable numeric GitHub user ID represented as a string. */
+                        id: string;
+                        /** @description GitHub login. */
+                        name: string;
                         /** Format: date-time */
                         expires_at: string;
                     };
@@ -568,6 +572,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
         };
     };
     endBrowserSession: {
@@ -582,7 +587,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Browser session cookie cleared. */
+            /** @description Browser session ended and its cookie cleared. */
             204: {
                 headers: {
                     "Set-Cookie": string;
@@ -593,6 +598,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
         };
     };
     callAgent: {
@@ -635,6 +641,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            503: components["responses"]["Unavailable"];
         };
     };
     getAgentCard: {

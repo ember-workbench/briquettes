@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/ember-workbench/briquettes/internal/auth/github"
 	"github.com/ember-workbench/briquettes/internal/logging"
@@ -16,8 +17,9 @@ import (
 
 const (
 	loginPath            = "/api/auth/github/login"
+	browserSessionPath   = "/api/auth/session"
 	signInPath           = "/sign-in"
-	returnToParam        = "return_to"
+	returnToParam        = "returnTo"
 	signInErrorParam     = "error"
 	noStore              = "no-store"
 	unauthorizedCode     = "unauthorized"
@@ -32,11 +34,13 @@ var signInHTML string
 
 var signInPage = template.Must(template.New("sign-in").Parse(signInHTML))
 
-// BrowserAuthentication establishes and reads GitHub-backed Briquettes sessions.
+// BrowserAuthentication establishes, admits, renews and revokes GitHub-backed Briquettes sessions.
 type BrowserAuthentication interface {
-	Begin(string) (string, *http.Cookie, error)
+	Begin(context.Context, string) (string, *http.Cookie, error)
 	Finish(context.Context, *http.Request, string, string) (string, *http.Cookie, error)
-	Read(*http.Request) (github.Session, error)
+	ReadCredential(*http.Request) (context.Context, github.Credential, error)
+	Authorize(context.Context, github.Credential, bool) (github.Session, error)
+	End(context.Context) error
 	Origin() string
 }
 
@@ -45,7 +49,7 @@ func (h *handlers) BeginGitHubLogin(ctx context.Context, r briquettesapi.BeginGi
 	if h.options.Browser == nil {
 		return briquettesapi.BeginGitHubLogin303Response{Headers: briquettesapi.BeginGitHubLogin303ResponseHeaders{Location: signInPath}}, nil
 	}
-	destination, cookie, err := h.options.Browser.Begin(token(r.Params.ReturnTo))
+	destination, cookie, err := h.options.Browser.Begin(ctx, token(r.Params.ReturnTo))
 	if err != nil {
 		return nil, err
 	}
@@ -74,13 +78,20 @@ func (h *handlers) FinishGitHubLogin(ctx context.Context, r briquettesapi.Finish
 // GetBrowserSession returns the current user and the expiry enforced by Briquettes.
 func (h *handlers) GetBrowserSession(ctx context.Context, _ briquettesapi.GetBrowserSessionRequestObject) (briquettesapi.GetBrowserSessionResponseObject, error) {
 	if session, ok := ctx.Value(browserSessionKey{}).(github.Session); ok {
-		return briquettesapi.GetBrowserSession200JSONResponse{Login: session.Login, ExpiresAt: session.ExpiresAt}, nil
+		return briquettesapi.GetBrowserSession200JSONResponse{ID: strconv.FormatInt(session.UserID, 10), Name: session.Login, ExpiresAt: session.ExpiresAt}, nil
 	}
 	return briquettesapi.GetBrowserSession401JSONResponse{Code: unauthorizedCode, Message: "Sign in to continue."}, nil
 }
 
-// EndBrowserSession clears the signed session from the requesting browser.
-func (h *handlers) EndBrowserSession(context.Context, briquettesapi.EndBrowserSessionRequestObject) (briquettesapi.EndBrowserSessionResponseObject, error) {
+// EndBrowserSession revokes the session and clears the browser's credential.
+func (h *handlers) EndBrowserSession(ctx context.Context, _ briquettesapi.EndBrowserSessionRequestObject) (briquettesapi.EndBrowserSessionResponseObject, error) {
+	_, ok := ctx.Value(browserSessionKey{}).(github.Session)
+	if !ok {
+		return briquettesapi.EndBrowserSession401JSONResponse{Code: unauthorizedCode, Message: "Sign in to continue."}, nil
+	}
+	if err := h.options.Browser.End(ctx); err != nil {
+		return nil, err
+	}
 	return briquettesapi.EndBrowserSession204Response{Headers: briquettesapi.EndBrowserSession204ResponseHeaders{SetCookie: github.Clear(github.SessionCookie).String()}}, nil
 }
 

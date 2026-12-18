@@ -44,11 +44,13 @@ Set `briquettes.authentication.browserOrigin` to the browser HTTPS origin and se
 Approve the App's read-only **Members** organization permission on its
 installation. Direct, active members of the configured team can sign in.
 
-Reference a namespace-local `credentialsSecret` with `github-client-secret`
-and `session-signing-key` entries. Store at least 32 random bytes encoded as
-base64 in `session-signing-key`. The chart shares that key across Briquettes replicas.
-`briquettes.authentication.sessionLifetime` defaults to `1h`. Keeping a shorter
-lifetime bounds the access window for someone removed from the GitHub team.
+Reference a namespace-local `credentialsSecret` with a `github-client-secret`
+entry. Briquettes replicas share browser sessions through PostgreSQL.
+`briquettes.authentication.sessionLifetime` defaults to `8h` between GitHub
+sign-ins. `briquettes.authentication.sessionIdleTimeout` defaults to `30m` without
+authenticated workspace requests. Background workspace polling also renews the
+idle timeout. The absolute lifetime bounds the access window for someone removed
+from the GitHub team.
 
 Set `briquettes.origin` to the private HTTPS origin reached by kagent and its
 agents. It must be distinct from the browser origin. Use origins without paths

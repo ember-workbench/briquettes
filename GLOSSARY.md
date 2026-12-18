@@ -6,6 +6,11 @@ Briquettes coordinates specialist work through a foreman and a shared work item.
 
 **User** is a person authorized to use the shared **Workspace**.
 
+**Browser session**:
+A **User**’s authenticated access to the **Workspace**, renewable through
+authenticated workspace access and subject to periodic verification of GitHub
+team membership.
+
 **Actor**:
 An authenticated **User** or agent session whose identity is independent of
 any **Work item**. A **Work item** records which **Actor** performed each

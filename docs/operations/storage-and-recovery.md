@@ -46,6 +46,19 @@ JOIN actors creator ON creator.id = w.created_by
 LEFT JOIN actors closer ON closer.id = w.closed_by;
 ```
 
+## Browser sessions
+
+SCS stores browser sessions and short-lived GitHub OAuth challenges in the
+`sessions` table. It hashes session tokens before storage and removes expired
+rows periodically. The session data includes the verified GitHub user ID and
+login or OAuth challenge state. The GitHub identity resolves to the same durable
+actor across browser sessions. Browser sessions use PostgreSQL across Briquettes
+replicas and restarts. A database restore may restore still-unexpired session
+records.
+
+The migration from signed browser cookies to SCS requires users to sign in
+again after deployment. Explicit session lifetime overrides continue to apply.
+
 ## Installation and backup
 
 Use a dedicated database on an existing PostgreSQL instance and a direct or

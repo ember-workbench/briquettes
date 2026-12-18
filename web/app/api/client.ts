@@ -1,6 +1,6 @@
 import type { components } from './schema';
 import { ApiError } from './errors';
-import { handleSessionResponse, sessionHeaders } from './session';
+import './session';
 import { agentCall } from './agent';
 import { HITL, QuestionPayloadType } from './questions';
 import { AgentMessageRole, taskView, type TaskEvent } from './tasks';
@@ -24,7 +24,6 @@ async function unwrap<T>(
   if (!result.response)
     throw result.error instanceof Error ? result.error : new Error('Briquettes could not be reached.');
   if (!result.response.ok) {
-    handleSessionResponse(result.response);
     const error = result.error;
     throw new ApiError(
       result.response.status,
@@ -50,22 +49,28 @@ function hasAcceptedMessage(task: TaskView): boolean {
 }
 
 export const api = {
-  repositories: () => unwrap(listRepositories({ headers: sessionHeaders() })),
+  repositories: () => unwrap(listRepositories()),
   createWork: (body: {
     request_id: string;
     title: string;
     description: string;
     repository: string;
-  }) => unwrap(createWorkItem({ body, headers: sessionHeaders() })),
+  }) => unwrap(createWorkItem({ body })),
   conversation: (workItemID: string, id: string, token = '', signal?: AbortSignal) =>
-    unwrap(getWorkItemConversation({
-        query: { page_token: token }, signal, headers: sessionHeaders(),
+    unwrap(
+      getWorkItemConversation({
+        query: { page_token: token },
+        signal,
         path: { id: workItemID, contextId: id },
-    })),
+      }),
+    ),
   taskView: (workItemID: string, id: string, task: string, signal?: AbortSignal) =>
-    unwrap(getWorkItemTaskView({
-        signal, headers: sessionHeaders(), path: { id: workItemID, contextId: id, taskId: task },
-    })),
+    unwrap(
+      getWorkItemTaskView({
+        signal,
+        path: { id: workItemID, contextId: id, taskId: task },
+      }),
+    ),
   send: async (
     contextId: string,
     input: {
@@ -101,8 +106,8 @@ export const api = {
       throw new Error('Message acceptance returned an incomplete response.');
     return task;
   },
-  work: (signal?: AbortSignal) => unwrap(findWorkItems({ signal, headers: sessionHeaders() })),
+  work: (signal?: AbortSignal) => unwrap(findWorkItems({ signal })),
   item: (id: string, signal?: AbortSignal) =>
-    unwrap(getWorkItem({ path: { id }, signal, headers: sessionHeaders() })),
-  cancel: (id: string) => unwrap(cancelWorkItem({ path: { id }, headers: sessionHeaders() })),
+    unwrap(getWorkItem({ path: { id }, signal })),
+  cancel: (id: string) => unwrap(cancelWorkItem({ path: { id } })),
 };

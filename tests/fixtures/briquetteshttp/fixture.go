@@ -18,7 +18,7 @@ const fixtureTaskHeader = "X-Test-Provider-Task"
 type Browser struct{}
 
 // Begin simulates a login redirect; tests of the login flow use github.
-func (Browser) Begin(string) (string, *http.Cookie, error) {
+func (Browser) Begin(context.Context, string) (string, *http.Cookie, error) {
 	return "/", &http.Cookie{Name: github.ChallengeCookie, Value: "fixture"}, nil
 }
 
@@ -27,10 +27,18 @@ func (Browser) Finish(context.Context, *http.Request, string, string) (string, *
 	return "/", nil, nil
 }
 
-// Read returns the fixture user without accessing GitHub.
-func (Browser) Read(*http.Request) (github.Session, error) {
+// ReadCredential returns the fixture user without accessing GitHub.
+func (Browser) ReadCredential(r *http.Request) (context.Context, github.Credential, error) {
+	return r.Context(), github.Credential{UserID: 1, Login: "fixture"}, nil
+}
+
+// Authorize admits the fixture user.
+func (Browser) Authorize(context.Context, github.Credential, bool) (github.Session, error) {
 	return github.Session{UserID: 1, Login: "fixture", ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
+
+// End accepts fixture sign-out.
+func (Browser) End(context.Context) error { return nil }
 
 // Origin provides the canonical fixture browser origin.
 func (Browser) Origin() string { return "https://briquettes.example" }

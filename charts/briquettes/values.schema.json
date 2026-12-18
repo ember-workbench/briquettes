@@ -242,10 +242,11 @@
             "githubClientID": {"type": "string", "pattern": "\\S"},
             "credentialsSecret": {"type": "string", "maxLength": 253, "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"},
             "sessionLifetime": {"type": "string", "pattern": "\\S"},
+            "sessionIdleTimeout": {"type": "string", "pattern": "\\S"},
             "actorIssuer": {"$ref": "#/definitions/httpsOrigin"},
             "callbackIssuer": {"$ref": "#/definitions/httpsOrigin"}
           },
-          "required": ["browserOrigin", "githubOrganization", "githubTeam", "githubClientID", "credentialsSecret", "sessionLifetime", "actorIssuer", "callbackIssuer"]
+          "required": ["browserOrigin", "githubOrganization", "githubTeam", "githubClientID", "credentialsSecret", "sessionLifetime", "sessionIdleTimeout", "actorIssuer", "callbackIssuer"]
         },
         "image": {
           "type": "object",

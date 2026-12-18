@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexedwards/scs/v2/memstore"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
@@ -14,10 +15,11 @@ import (
 )
 
 func TestMachineWebhooksRequiresSeparateHTTPSOrigin(t *testing.T) {
+	store := memstore.NewWithCleanupInterval(0)
 	browser, err := github.New(github.Config{
 		Origin: "https://Briquettes.Example:443/", Organization: "example", Team: "users",
-		ClientID: "client-id", ClientSecret: "fixture-secret", SigningKey: make([]byte, 32), Lifetime: time.Hour,
-	}, func(context.Context, actors.Actor) error { return nil })
+		ClientID: "client-id", ClientSecret: "fixture-secret", Lifetime: time.Hour, IdleTimeout: time.Minute,
+	}, func(context.Context, actors.Actor) error { return nil }, store, store)
 	require.NoError(t, err)
 	for _, origin := range []string{"https://briquettes.example", "https://BRIQUETTES.EXAMPLE:443", "https://briquettes.example:0443/"} {
 		_, err := machineWebhooks(origin, browser.Origin())
