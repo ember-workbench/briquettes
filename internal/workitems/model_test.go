@@ -56,3 +56,27 @@ func TestSessionCannotBeReassigned(t *testing.T) {
 	require.ErrorIs(t, session.Bind("other"), apperr.ErrInvalid)
 	require.Equal(t, "original", session.SessionID)
 }
+
+func TestValidationCountsUTF8Bytes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		limit    int
+		validate func(string) error
+	}{
+		{name: "title", limit: 16 * 1024, validate: func(s string) error {
+			return ValidateCreation(Creation{Title: s, Description: "Details", Repository: "demo"})
+		}},
+		{name: "description", limit: 1024 * 1024, validate: func(s string) error {
+			return ValidateCreation(Creation{Title: "Title", Description: s, Repository: "demo"})
+		}},
+		{name: "summary", limit: 16 * 1024, validate: ValidateSummary},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			atLimit := strings.Repeat("é", tc.limit/2)
+			require.NoError(t, tc.validate(atLimit))
+			require.ErrorIs(t, tc.validate(atLimit+"x"), apperr.ErrInvalid)
+			require.ErrorIs(t, tc.validate(" \t\n\u2003"), apperr.ErrInvalid)
+		})
+	}
+}

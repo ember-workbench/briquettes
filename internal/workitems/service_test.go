@@ -204,3 +204,279 @@ func TestWorkItemClosureIsFinal(t *testing.T) {
 		})
 	}
 }
+
+// transactionProbe verifies service transaction ownership, not database rollback.
+// Participant calls must share the context returned by Begin/BeginWorkItem.
+type transactionProbe struct {
+	*itemStore
+	t      *testing.T
+	failAt string
+	cause  error
+	calls  []string
+}
+
+type transactionProbeKey struct{}
+
+func (p *transactionProbe) step(ctx context.Context, name string) error {
+	p.t.Helper()
+	require.Equal(p.t, p, ctx.Value(transactionProbeKey{}), name+" lost transaction context")
+	p.calls = append(p.calls, name)
+	if p.failAt == name {
+		return p.cause
+	}
+	return nil
+}
+
+func (p *transactionProbe) Begin(ctx context.Context) (context.Context, error) {
+	ctx = context.WithValue(ctx, transactionProbeKey{}, p)
+	return ctx, p.step(ctx, "begin")
+}
+
+func (p *transactionProbe) BeginWorkItem(ctx context.Context, id ID) (context.Context, bool, error) {
+	ctx, err := p.Begin(ctx)
+	return ctx, p.item.Open(), err
+}
+
+func (p *transactionProbe) Commit(ctx context.Context) error { return p.step(ctx, "commit") }
+func (p *transactionProbe) Rollback(ctx context.Context)     { _ = p.step(ctx, "rollback") }
+
+func (p *transactionProbe) GetOrCreate(ctx context.Context, actor actors.Actor) (actors.ID, error) {
+	return 1, p.step(ctx, "actor")
+}
+
+func (p *transactionProbe) Create(
+	ctx context.Context,
+	by actors.ID,
+	requestID RequestID,
+	item WorkItem,
+	team TeamAssignment,
+) (bool, error) {
+	if err := p.step(ctx, "create"); err != nil {
+		return false, err
+	}
+	return p.itemStore.Create(ctx, by, requestID, item, team)
+}
+
+func (p *transactionProbe) GetReservation(ctx context.Context, id ID) (WorkItem, error) {
+	return p.item, p.step(ctx, "read")
+}
+
+func (p *transactionProbe) UpdateStatus(
+	ctx context.Context,
+	id ID,
+	status, summary string,
+	by actors.ID,
+) error {
+	return p.step(ctx, "status")
+}
+
+func (p *transactionProbe) Insert(ctx context.Context, args jobs.Args) error {
+	return p.step(ctx, "queue")
+}
+
+func (p *transactionProbe) Reserve(ctx context.Context, id ID, template string) error {
+	require.Equal(p.t, p.item.ID, id)
+	require.Equal(p.t, "test-template", template)
+	return p.step(ctx, "reserve sandbox")
+}
+
+func (p *transactionProbe) RequestCleanup(ctx context.Context, id ID) error {
+	require.Equal(p.t, p.item.ID, id)
+	return p.step(ctx, "cleanup")
+}
+
+func assertTransactionFailureCalls(t *testing.T, attempted, calls []string) {
+	t.Helper()
+	wantCalls := append([]string{}, attempted...)
+	if len(attempted) > 1 {
+		wantCalls = append(wantCalls, "rollback")
+	}
+	require.Equal(t, wantCalls, calls)
+}
+
+func TestCreateWorkItemStopsBeforeAllocationOnReservationFailure(t *testing.T) {
+	t.Parallel()
+	stages := []string{"begin", "actor", "create", "reserve sandbox", "commit"}
+	for i, stage := range stages {
+		t.Run(stage, func(t *testing.T) {
+			_, store, cfg := newItemService(t)
+			repo := cfg.Repositories["demo"]
+			repo.Sandbox = "test-template"
+			cfg.Repositories["demo"] = repo
+			p := &transactionProbe{itemStore: store, t: t, failAt: stage, cause: errors.New("reservation failed")}
+			s := NewService(Dependencies{Config: cfg, Transactions: p, Actors: p, Repository: p, Sandboxes: p, Client: store})
+			ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
+			id, err := s.CreateWorkItem(ctx, CreateRequest{
+				RequestID: "request",
+				Creation:  Creation{Title: "Review", Description: "Review change", Repository: "demo"},
+			})
+			require.ErrorIs(t, err, p.cause)
+			require.Empty(t, id)
+			require.Empty(t, store.allocations)
+			assertTransactionFailureCalls(t, stages[:i+1], p.calls)
+		})
+	}
+}
+
+func TestClosureDoesNotCommitParticipantFailures(t *testing.T) {
+	t.Parallel()
+	for _, operation := range []string{"completion", "cancellation"} {
+		t.Run(operation, func(t *testing.T) {
+			stages := []string{"begin", "read", "actor", "status"}
+			if operation == "cancellation" {
+				stages = append(stages, "queue")
+			}
+			stages = append(stages, "cleanup", "commit")
+			for i, stage := range stages {
+				t.Run(stage, func(t *testing.T) {
+					store := &itemStore{item: WorkItem{
+						ID: "item", Status: StatusOpen, Foreman: Session{ExpertID: "lead", SessionID: "session"},
+					}}
+					p := &transactionProbe{itemStore: store, t: t, failAt: stage, cause: errors.New("closure failed")}
+					s := NewService(Dependencies{Transactions: p, Actors: p, Repository: p, Queue: p, Sandboxes: p})
+					ctx := actors.WithActor(t.Context(), actors.Actor{
+						ID: "agent", Name: "lead", Agent: &actors.AgentSession{Name: "lead", SessionID: "session"},
+					})
+					var err error
+					if operation == "completion" {
+						err = s.CompleteWorkItem(ctx, "item", CompleteRequest{Summary: "Done"})
+					} else {
+						err = s.CancelWorkItem(ctx, "item")
+					}
+					require.ErrorIs(t, err, p.cause)
+					assertTransactionFailureCalls(t, stages[:i+1], p.calls)
+				})
+			}
+		})
+	}
+}
+
+// expertStore exposes binding writes without involving a provider or transaction manager.
+type expertStore struct {
+	Repository
+	t                    *testing.T
+	target               Session
+	lookupErr, updateErr error
+	writes               []Session
+}
+
+func (r *expertStore) GetExpert(_ context.Context, id ID, expert string) (Session, error) {
+	require.Equal(r.t, ID("item"), id)
+	require.Equal(r.t, "spec", expert)
+	return r.target, r.lookupErr
+}
+
+func (r *expertStore) UpdateSession(_ context.Context, id ID, session, expert string) error {
+	require.Equal(r.t, ID("item"), id)
+	bound := Session{ExpertID: expert, SessionID: session}
+	r.writes = append(r.writes, bound)
+	if r.updateErr != nil {
+		return r.updateErr
+	}
+	r.target = bound
+	return nil
+}
+
+func TestBindExpertPreservesAssignment(t *testing.T) {
+	t.Parallel()
+	failed := errors.New("persistence failed")
+	for _, tc := range []struct {
+		name, existing, requested     string
+		lookupErr, updateErr, wantErr error
+		write                         bool
+	}{
+		{name: "first binding", requested: "session"},
+		{name: "same conversation retry", existing: "session", requested: "session"},
+		{name: "reassignment", existing: "original", requested: "other", wantErr: apperr.ErrInvalid},
+		{name: "invalid provider session", requested: "bad/path", wantErr: apperr.ErrUnavailable},
+		{name: "empty provider session", requested: "", wantErr: apperr.ErrUnavailable},
+		{name: "unknown expert", requested: "session", lookupErr: apperr.ErrNotFound, wantErr: apperr.ErrNotFound},
+		{name: "binding write failure", requested: "session", updateErr: failed, wantErr: failed, write: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &expertStore{
+				t:         t,
+				target:    Session{ExpertID: "spec", SessionID: tc.existing},
+				lookupErr: tc.lookupErr, updateErr: tc.updateErr,
+			}
+			s := NewService(Dependencies{Repository: r})
+			err := s.BindExpert(t.Context(), "item", tc.requested, "spec")
+			require.ErrorIs(t, err, tc.wantErr)
+			if tc.wantErr == nil {
+				require.Equal(t, Session{ExpertID: "spec", SessionID: tc.requested}, r.target)
+			} else if tc.write {
+				require.Equal(t, []Session{{ExpertID: "spec", SessionID: tc.requested}}, r.writes)
+			} else {
+				require.Empty(t, r.writes)
+			}
+		})
+	}
+}
+
+func TestCreateWorkItemRejectsInvalidInputBeforeDependencies(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		actor     *actors.Actor
+		requestID RequestID
+		title     string
+	}{
+		{name: "missing actor", requestID: "request", title: "Review"},
+		{name: "blank actor ID", actor: &actors.Actor{ID: " \t", Name: "Alex"}, requestID: "request", title: "Review"},
+		{name: "blank actor name", actor: &actors.Actor{ID: "user", Name: " \n"}, requestID: "request", title: "Review"},
+		{name: "invalid retry ID", actor: &actors.Actor{ID: "user", Name: "Alex"}, requestID: "bad/path", title: "Review"},
+		{name: "missing retry ID", actor: &actors.Actor{ID: "user", Name: "Alex"}, title: "Review"},
+		{name: "blank title", actor: &actors.Actor{ID: "user", Name: "Alex"}, requestID: "request", title: " "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if tc.actor != nil {
+				ctx = actors.WithActor(ctx, *tc.actor)
+			}
+			s := NewService(Dependencies{})
+			id, err := s.CreateWorkItem(ctx, CreateRequest{
+				RequestID: tc.requestID,
+				Creation:  Creation{Title: tc.title, Description: "Review change", Repository: "demo"},
+			})
+			require.ErrorIs(t, err, apperr.ErrInvalid)
+			require.Empty(t, id)
+		})
+	}
+}
+
+func TestCompleteWorkItemRejectsInvalidSummaryBeforeDependencies(t *testing.T) {
+	t.Parallel()
+	s := NewService(Dependencies{})
+	require.ErrorIs(t, s.CompleteWorkItem(t.Context(), "item", CompleteRequest{Summary: " \n"}), apperr.ErrInvalid)
+}
+
+func TestCreateWorkItemRetryRejectsChangedFields(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"title", "description", "repository"} {
+		t.Run(field, func(t *testing.T) {
+			s, store, cfg := newItemService(t)
+			// Both repositories resolve, so the conflict must use the saved reservation.
+			cfg.Repositories["other"] = cfg.Repositories["demo"]
+			ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
+			req := CreateRequest{
+				RequestID: "request",
+				Creation:  Creation{Title: "Review", Description: "Review change", Repository: "demo"},
+			}
+			id, err := s.CreateWorkItem(ctx, req)
+			require.NoError(t, err)
+			switch field {
+			case "title":
+				req.Title = "Different"
+			case "description":
+				req.Description = "Different"
+			case "repository":
+				req.Repository = "other"
+			}
+			retryID, err := s.CreateWorkItem(ctx, req)
+			require.ErrorIs(t, err, ErrCreationConflict)
+			require.Empty(t, retryID)
+			require.Equal(t, id, store.item.ID)
+			require.Equal(t, []string{"foreman/" + string(id)}, store.allocations)
+		})
+	}
+}

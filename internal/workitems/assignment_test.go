@@ -1,0 +1,70 @@
+package workitems
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/ember-workbench/briquettes/internal/actors"
+	"github.com/ember-workbench/briquettes/internal/apperr"
+	"github.com/ember-workbench/briquettes/internal/config"
+)
+
+func TestSessionMatchesRequiresCompleteIdentity(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		session *Session
+		agent   *actors.AgentSession
+	}{
+		{name: "nil assignment", agent: &actors.AgentSession{Name: "lead", SessionID: "session"}},
+		{name: "nil caller", session: &Session{ExpertID: "lead", SessionID: "session"}},
+		{name: "empty names", session: &Session{SessionID: "session"}, agent: &actors.AgentSession{SessionID: "session"}},
+		{name: "empty sessions", session: &Session{ExpertID: "lead"}, agent: &actors.AgentSession{Name: "lead"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.False(t, tc.session.Matches(tc.agent))
+		})
+	}
+}
+
+func TestFreezeTeamRetainsRosterAndGuidance(t *testing.T) {
+	t.Parallel()
+	team := config.Team{
+		Name: "Delivery", Foreman: "lead",
+		Experts: map[string]config.Expert{
+			"review": {Description: "Review changes."},
+			"spec":   {Description: "Clarify requirements."},
+		},
+	}
+	frozen := freezeTeam(team)
+	team.Name, team.Foreman = "Replacement", "other"
+	team.Experts["spec"] = config.Expert{Description: "Changed"}
+	delete(team.Experts, "review")
+	require.Equal(t, "Delivery", frozen.Name)
+	require.Equal(t, "lead", frozen.Foreman)
+	require.ElementsMatch(t, []ExpertAssignment{
+		{ID: "review", Description: "Review changes."},
+		{ID: "spec", Description: "Clarify requirements."},
+	}, frozen.Experts)
+}
+
+func TestMemberRequiresItemScopeForUsersAndAgents(t *testing.T) {
+	t.Parallel()
+	binding := ConversationBinding{WorkItemID: "item", Session: Session{ExpertID: "spec", SessionID: "session"}}
+	for _, tc := range []struct {
+		name  string
+		actor actors.Actor
+	}{
+		{name: "shared workspace user", actor: actors.Actor{ID: "another-user", Name: "Taylor"}},
+		{name: "assigned expert", actor: actors.Actor{
+			ID: "agent", Name: "spec", Agent: &actors.AgentSession{Name: "spec", SessionID: "session"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := actors.WithActor(t.Context(), tc.actor)
+			require.NoError(t, binding.RequireMember(ctx, "item"))
+			require.ErrorIs(t, binding.RequireMember(ctx, "other-item"), apperr.ErrInvalid)
+		})
+	}
+}
