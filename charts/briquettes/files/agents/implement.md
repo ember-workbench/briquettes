@@ -23,6 +23,10 @@ they reference. Repository-specific procedures take precedence over general
 guidance in bundled skills, within the user's assignment. If a required
 prerequisite is missing, report it rather than skipping it.
 
+When the shared sandbox needs development tools or runtimes, load the `mise`
+skill and use mise to install the required versions.
+Follow the repository's instructions for installing application dependencies.
+
 ## Input and output
 
 The foreman's brief supplies the request, constraints, relevant findings,

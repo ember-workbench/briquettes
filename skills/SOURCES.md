@@ -48,6 +48,16 @@ agent prompts.
 at revision `8fb72a527961f05e708f53d2a0500709e12d7970`. The copy includes the
 upstream reference file and Apache-2.0 license.
 
+## Mise
+
+[mise](jdx/mise/SKILL.md) and its supporting documentation were extracted from
+`/mise/builtin-skills/mise` in the tested Briquettes mise sandbox image,
+`ghcr.io/example-org/project-21@sha256:96a7af846b1aac4ce02a6ce71241221ae2ab0d2c7ac9556478850692addadd63`.
+The bundled skill matches [mise v2026.12.12](https://github.com/jdx/mise/tree/v2026.12.12)
+and retains its `.mise-version` manifest. The accompanying MIT license is from
+that upstream release. Spec, Implement, and Review receive the skill because
+they can execute commands and write files in the shared sandbox.
+
 ## Shared Go metadata
 
 The cc-skills-golang instructions and supporting files are preserved. Their
