@@ -1,5 +1,6 @@
-{{- $name := printf "%s-catalogue" (include "br.name" .) -}}
-{{- $selector := dict "app.kubernetes.io/name" "briquettes-catalogue" "app.kubernetes.io/instance" .Release.Name -}}
+{{- $name := printf "%s-controller" (include "br.name" .) -}}
+{{- $lease := printf "%s-catalogue" (include "br.name" .) -}}
+{{- $selector := dict "app.kubernetes.io/name" "briquettes-controller" "app.kubernetes.io/instance" .Release.Name -}}
 {{- $labels := include "br.labels" . | fromYaml -}}
 {{- $metadata := dict "name" $name "namespace" .Release.Namespace "labels" $labels }}
 apiVersion: v1
@@ -23,7 +24,7 @@ rules:
     verbs: ["create"]
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
-    resourceNames: [{{ $name | quote }}]
+    resourceNames: [{{ $lease | quote }}]
     verbs: ["get", "update"]
   - apiGroups: [""]
     resources: ["events"]
@@ -50,7 +51,7 @@ spec:
   replicas: {{ .Values.briquettes.catalogueReplicas }}
   selector:
     matchLabels:
-      app.kubernetes.io/name: briquettes-catalogue
+      app.kubernetes.io/name: briquettes-controller
       app.kubernetes.io/instance: {{ .Release.Name | quote }}
   template:
     metadata:
@@ -76,7 +77,7 @@ spec:
           env:
             {{- include "br.databaseEnv" . | nindent 12 }}
       containers:
-        - name: catalogue
+        - name: controller
           {{- include "br.briquettesContainer" . | nindent 10 }}
           args: ["controller"]
           env:
@@ -87,5 +88,5 @@ spec:
                 fieldRef:
                   fieldPath: metadata.namespace
             - name: BRIQUETTES_CATALOGUE_LEASE
-              value: {{ $name | quote }}
+              value: {{ $lease | quote }}
             {{- include "br.databaseEnv" . | nindent 12 }}

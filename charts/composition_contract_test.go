@@ -104,7 +104,7 @@ poolAssignments:
 				}
 			}
 			require.ElementsMatch(t, tc.managedPools, pools)
-			require.ElementsMatch(t, append(tc.accounts, "trial-catalogue"), accounts)
+			require.ElementsMatch(t, append(tc.accounts, "trial-controller"), accounts)
 			for _, name := range []string{"trial-foreman", "trial-platform", "trial-codex"} {
 				harness := find(t, resources, "Harness", name)
 				require.Equal(t, tc.wantAgent, harness.Spec["substrate"].(map[string]any)["workerPoolRef"])
