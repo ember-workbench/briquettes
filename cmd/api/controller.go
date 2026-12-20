@@ -43,8 +43,9 @@ func runController(ctx context.Context, url string) error {
 	}
 	defer pool.Close()
 	repo := agentdb.NewRepository(pool)
+	inventory := agentdb.NewQueries(pool)
 	service := agents.NewService(namespace, repo, postgres.NewTransactions(pool))
-	if err := agentadapter.Register(mgr, namespace, repo, service); err != nil {
+	if err := agentadapter.Register(mgr, namespace, inventory, service); err != nil {
 		return fmt.Errorf("register catalogue watches: %w", err)
 	}
 	return mgr.Start(ctx)

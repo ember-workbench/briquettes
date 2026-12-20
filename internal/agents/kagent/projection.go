@@ -1,0 +1,128 @@
+package kagent
+
+import (
+	"cmp"
+
+	"github.com/google/uuid"
+	api "github.com/kagent-dev/kagent/go/api/v1alpha3"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+
+	"github.com/ember-workbench/briquettes/internal/agents"
+)
+
+const (
+	runtimeKagent = "kagent"
+	runtimeCodex  = "codex"
+	runtimeClaude = "claude"
+	runtimeBYO    = "byo"
+)
+
+func agent(id uuid.UUID, obj *api.Agent) *agents.Agent {
+	a := &agents.Agent{
+		ID:                       agents.ID(id),
+		HarnessName:              obj.Spec.HarnessRef.Name,
+		DesiredRevision:          obj.Status.DesiredRevision,
+		LatestSuccessfulRevision: obj.Status.LatestSuccessfulRevision,
+		ObservedGeneration:       obj.Status.ObservedGeneration,
+		WorkloadImage:            ptr.Deref(obj.Status.WorkloadImage, ""),
+		Warnings:                 obj.Status.Warnings,
+		Conditions:               conditions(obj.Status.Conditions),
+	}
+
+	if ref := obj.Spec.Template.Ref; ref != nil {
+		a.TemplateName = ref.Name
+	}
+	return a
+}
+
+func harness(id uuid.UUID, obj *api.Harness) *agents.Harness {
+	return &agents.Harness{
+		ID: id, Runtime: harnessRuntime(obj.Spec),
+		Models:        harnessModels(obj),
+		WorkloadImage: ptr.Deref(obj.Spec.Workload.Image, ""),
+	}
+}
+
+func harnessRuntime(spec api.HarnessSpec) string {
+	switch {
+	case spec.Kagent != nil:
+		return runtimeKagent
+	case spec.Codex != nil:
+		return runtimeCodex
+	case spec.Claude != nil:
+		return runtimeClaude
+	case spec.BYO != nil:
+		return runtimeBYO
+	default:
+		return ""
+	}
+}
+
+func conditions(values []metav1.Condition) []agents.Condition {
+	out := make([]agents.Condition, 0, len(values))
+	for _, c := range values {
+		out = append(out, agents.Condition{
+			Type: c.Type, Status: string(c.Status),
+			Reason: c.Reason, Message: c.Message,
+			ObservedGeneration: c.ObservedGeneration,
+			LastTransitionTime: c.LastTransitionTime.Time,
+		})
+	}
+	return out
+}
+
+func model(id uuid.UUID, obj *api.ModelConfig) *agents.ModelConfig {
+	return &agents.ModelConfig{
+		ID:                 id,
+		Provider:           string(cmp.Or(obj.Spec.Provider, api.ModelProviderOpenAI)),
+		Model:              obj.Spec.Model,
+		ObservedGeneration: obj.Status.ObservedGeneration,
+		Conditions:         conditions(obj.Status.Conditions),
+	}
+}
+
+func modelReference(owner string, ref api.ModelConfigReference) agents.ModelReference {
+	kind, target := ref.Target(owner)
+	result := agents.ModelReference{Namespace: target.Namespace, Name: target.Name}
+	if kind != api.ModelConfigGroupKind {
+		result.ExternalKind = kind.String()
+	}
+	return result
+}
+
+func template(id uuid.UUID, obj *api.AgentTemplate) *agents.AgentTemplate {
+	spec := &obj.Spec
+	t := &agents.AgentTemplate{
+		ID:               id,
+		Description:      spec.Description,
+		StructuredOutput: spec.OutputSchema != nil || spec.OutputSchemaFrom != nil,
+		StrictOutput:     spec.OutputSchemaStrict,
+	}
+	if spec.ModelConfig != nil {
+		ref := modelReference(obj.Namespace, *spec.ModelConfig)
+		t.Model = &ref
+	}
+	for _, skill := range spec.Skills {
+		t.Skills = append(t.Skills, skill.Name)
+	}
+	for _, plugin := range spec.Plugins {
+		t.Skills = append(t.Skills, plugin.Skills...)
+	}
+	return t
+}
+
+func harnessModels(obj *api.Harness) map[agents.ModelPurpose]agents.ModelReference {
+	h := obj.Spec.Kagent
+	if h == nil {
+		return nil
+	}
+	refs := make(map[agents.ModelPurpose]agents.ModelReference)
+	if h.Memory != nil {
+		refs[agents.MemoryModel] = modelReference(obj.Namespace, h.Memory.ModelConfigRef)
+	}
+	if c := h.Compaction; c != nil && c.Summarizer != nil && c.Summarizer.ModelConfigRef != nil {
+		refs[agents.SummarizerModel] = modelReference(obj.Namespace, *c.Summarizer.ModelConfigRef)
+	}
+	return refs
+}

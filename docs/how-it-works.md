@@ -173,7 +173,7 @@ acknowledge cancellation before the provider finishes stopping work.
 ## Ownership and tools
 
 One process hosts HTTP, MCP and River workers. Helm runs the catalogue
-controller in a separate Deployment. It watches kagent Agents and Harnesses
+controller in a separate Deployment. It watches kagent Agents, Harnesses, AgentTemplates and ModelConfigs
 through a namespace-scoped controller-runtime cache. Only the elected leader
 projects changes into the shared PostgreSQL database. The main application boundaries are listed below.
 
@@ -182,7 +182,7 @@ projects changes into the shared PostgreSQL database. The main application bound
 | `auth` | Authenticates callers. Its GitHub and kagent adapters handle provider credentials. |
 | `config` | Loads repository and team settings and lists the repository choices for HTTP and MCP. |
 | `actors` | Records identities for attribution independently of login credentials. |
-| `agents` | Maintains the [Agent and Harness catalogue](operations/storage-and-recovery.md#agent-catalogue) independently of Work item creation. |
+| `agents` | Maintains the [Agent catalogue](operations/storage-and-recovery.md#agent-catalogue) independently of Work item creation. |
 | `workitems` | Owns creation, the retained roster, conversation bindings, expert discovery and closure. |
 | `delegations` | Accepts expert messages, delivers them in order and processes saved response events and schedules foreman notifications. |
 | `sandboxes` | Prepares and deletes sandboxes, records clone progress and controls access to the shared checkout. |

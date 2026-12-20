@@ -1,0 +1,19 @@
+package agents
+
+import "context"
+
+// Repository archives superseded identities and saves the current occupant
+// in the caller's transaction. A nil occupant means confirmed absence.
+type Repository interface {
+	SaveAgent(context.Context, string, string, *Agent) error
+	SaveModel(context.Context, string, string, *ModelConfig) error
+	SaveTemplate(context.Context, string, string, *AgentTemplate) error
+	SaveHarness(context.Context, string, string, *Harness) error
+}
+
+// Transactions scopes a change and its affected links.
+type Transactions interface {
+	Begin(context.Context) (context.Context, error)
+	Commit(context.Context) error
+	Rollback(context.Context)
+}

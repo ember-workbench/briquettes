@@ -53,10 +53,10 @@ func TestCatalogueReconciliation(t *testing.T) {
 	h.ID = uuid.New()
 	require.NoError(t, s.ApplyHarness(ctx, "runtime", &h))
 	check(&h.ID, false)
-	keys, err := db.Active(ctx, "team")
+	keys, err := agentdb.NewQueries(pool).Active(ctx, "team")
 	require.NoError(t, err)
 	require.ElementsMatch(t, []agents.Key{{Kind: agents.AgentKind, Name: "review"}, {Kind: agents.HarnessKind, Name: "runtime"}}, keys)
-	other, err := db.Active(ctx, "other")
+	other, err := agentdb.NewQueries(pool).Active(ctx, "other")
 	require.NoError(t, err)
 	require.Empty(t, other)
 	b := a
@@ -78,4 +78,119 @@ func TestCatalogueReconciliation(t *testing.T) {
 	require.NoError(t, s.ApplyAgent(ctx, "review", nil))
 	require.NoError(t, s.ApplyAgent(ctx, "review", &a))
 	check(&h.ID, false)
+}
+
+func TestSharedTemplate(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+	repo := agentdb.NewRepository(pool)
+	s := agents.NewService("team", repo, postgres.NewTransactions(pool))
+	a := agents.Agent{ID: agents.ID(uuid.New()), HarnessName: "runtime", TemplateName: "shared"}
+	require.NoError(t, s.ApplyAgent(ctx, "one", &a))
+	b := a
+	b.ID = agents.ID(uuid.New())
+	require.NoError(t, s.ApplyAgent(ctx, "two", &b))
+	check := func(name string, ref *string, id *uuid.UUID) {
+		t.Helper()
+		var actual *uuid.UUID
+		var declared *string
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT
+    agent_template_name,
+    agent_template_id
+FROM agents
+WHERE namespace = 'team'
+  AND name = @name
+`, pgx.StrictNamedArgs{"name": name}).Scan(&declared, &actual))
+		require.Equal(t, ref, declared)
+		require.Equal(t, id, actual)
+	}
+	check("one", &a.TemplateName, nil)
+	template := agents.AgentTemplate{ID: uuid.New(), Description: "Review", Skills: []string{"go"}}
+	require.NoError(t, s.ApplyTemplate(ctx, "shared", &template))
+	check("one", &a.TemplateName, &template.ID)
+	check("two", &b.TemplateName, &template.ID)
+	require.NoError(t, s.ApplyAgent(ctx, "one", nil))
+	b.TemplateName = ""
+	require.NoError(t, s.ApplyAgent(ctx, "two", &b))
+	require.NoError(t, s.ApplyTemplate(ctx, "shared", nil))
+	check("one", &a.TemplateName, &template.ID)
+	check("two", nil, nil)
+	require.NoError(t, s.ApplyAgent(ctx, "one", &a))
+	check("one", &a.TemplateName, nil)
+	template.ID = uuid.New()
+	require.NoError(t, s.ApplyTemplate(ctx, "shared", &template))
+	check("one", &a.TemplateName, &template.ID)
+	keys, err := agentdb.NewQueries(pool).Active(ctx, "team")
+	require.NoError(t, err)
+	require.Contains(t, keys, agents.Key{Kind: "AgentTemplate", Name: "shared"})
+}
+
+func TestModelReferences(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+	repo := agentdb.NewRepository(pool)
+	s := agents.NewService("team", repo, postgres.NewTransactions(pool))
+	ref := agents.ModelReference{Namespace: "team", Name: "shared"}
+	template := agents.AgentTemplate{ID: uuid.New(), Model: &ref}
+	h := agents.Harness{ID: uuid.New(), Runtime: "kagent", Models: map[agents.ModelPurpose]agents.ModelReference{
+		"memory":     ref,
+		"summarizer": ref,
+	}}
+	require.NoError(t, s.ApplyTemplate(ctx, "review", &template))
+	require.NoError(t, s.ApplyHarness(ctx, "runtime", &h))
+	check := func(templateID, modelID *uuid.UUID, purposes int) {
+		t.Helper()
+		var link *uuid.UUID
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT model_config_id
+FROM agent_templates
+WHERE id = @id
+`, pgx.StrictNamedArgs{"id": template.ID}).Scan(&link))
+		require.Equal(t, templateID, link)
+		var count int
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT count(*)
+FROM harness_models
+WHERE harness_id = @harness
+  AND model_config_id IS NOT DISTINCT FROM @model::uuid
+`, pgx.StrictNamedArgs{"harness": h.ID, "model": modelID}).Scan(&count))
+		require.Equal(t, purposes, count)
+	}
+	check(nil, nil, 2)
+	model := agents.ModelConfig{ID: uuid.New(), Model: "fast", Provider: "Ollama"}
+	other := agents.NewService("other", repo, postgres.NewTransactions(pool))
+	require.NoError(t, other.ApplyModel(ctx, "shared", &model))
+	check(nil, nil, 2)
+	model.ID = uuid.New()
+	require.NoError(t, s.ApplyModel(ctx, "shared", &model))
+	check(&model.ID, &model.ID, 2)
+	keys, err := agentdb.NewQueries(pool).Active(ctx, "team")
+	require.NoError(t, err)
+	require.Contains(t, keys, agents.Key{Kind: "ModelConfig", Name: "shared"})
+	bad := model
+	bad.ID = uuid.New()
+	_, err = pool.Exec(ctx, `
+ALTER TABLE harness_models
+ADD CONSTRAINT reject_link
+CHECK (model_config_id IS NULL) NOT VALID`)
+	require.NoError(t, err)
+	require.Error(t, s.ApplyModel(ctx, "shared", &bad))
+	check(&model.ID, &model.ID, 2)
+	_, err = pool.Exec(ctx, "ALTER TABLE harness_models DROP CONSTRAINT reject_link")
+	require.NoError(t, err)
+	ref.Namespace = "other"
+	require.NoError(t, s.ApplyTemplate(ctx, "review", &template))
+	check(nil, &model.ID, 2)
+	delete(h.Models, "memory")
+	require.NoError(t, s.ApplyHarness(ctx, "runtime", &h))
+	require.NoError(t, s.ApplyModel(ctx, "shared", &bad))
+	check(nil, &bad.ID, 1)
+	require.NoError(t, s.ApplyModel(ctx, "shared", nil))
+	check(nil, nil, 1)
+	ref.Namespace = "team"
+	ref.ExternalKind = "Other.example.org"
+	require.NoError(t, s.ApplyTemplate(ctx, "review", &template))
+	require.NoError(t, s.ApplyModel(ctx, "shared", &model))
+	check(nil, &model.ID, 1)
 }

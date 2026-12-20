@@ -4,66 +4,9 @@ package agents
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 )
-
-// ID identifies an Agent across observations and archival.
-type ID uuid.UUID
-
-// Condition is an independent health signal reported by a resource.
-type Condition struct {
-	Type, Status, Reason, Message string
-	ObservedGeneration            int64
-	LastTransitionTime            time.Time
-}
-
-// Agent captures deployment identity and preparation status, independently of assignments.
-type Agent struct {
-	ID                                                       ID
-	HarnessName                                              string
-	DesiredRevision, LatestSuccessfulRevision, WorkloadImage string
-	ObservedGeneration                                       int64
-	Conditions                                               []Condition
-	Warnings                                                 []string
-}
-
-// Harness describes the runtime selected by an Agent.
-type Harness struct {
-	ID                     uuid.UUID
-	Runtime, WorkloadImage string
-}
-
-// Kind distinguishes resources that may share a deployed name.
-type Kind string
-
-const (
-	// AgentKind identifies deployed agents.
-	AgentKind Kind = "Agent"
-	// HarnessKind identifies agent runtimes.
-	HarnessKind Kind = "Harness"
-)
-
-// Key addresses the current occupant of a name within one namespace.
-type Key struct {
-	Kind Kind
-	Name string
-}
-
-// Repository archives superseded identities and saves the current occupant
-// in the caller's transaction. A nil occupant means confirmed absence.
-type Repository interface {
-	SaveAgent(context.Context, string, string, *Agent) error
-	SaveHarness(context.Context, string, string, *Harness) error
-}
-
-// Transactions scopes a change and its affected links.
-type Transactions interface {
-	Begin(context.Context) (context.Context, error)
-	Commit(context.Context) error
-	Rollback(context.Context)
-}
 
 // Service applies observations from one namespace.
 type Service struct {
@@ -89,10 +32,27 @@ func (s *Service) ApplyAgent(ctx context.Context, name string, a *Agent) error {
 // ApplyHarness updates the runtime and matching live Agent links together.
 // A nil observation archives the current Harness.
 func (s *Service) ApplyHarness(ctx context.Context, name string, h *Harness) error {
-	if h != nil && (h.ID == uuid.Nil || h.Runtime == "") {
+	if h != nil && !h.valid() {
 		return fmt.Errorf("invalid Harness %q", name)
 	}
 	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SaveHarness(tx, s.namespace, name, h) })
+}
+
+// ApplyTemplate updates shared capabilities and links, or archives a missing template.
+func (s *Service) ApplyTemplate(ctx context.Context, name string, t *AgentTemplate) error {
+	if t != nil && (t.ID == uuid.Nil || (t.Model != nil && !t.Model.valid())) {
+		return fmt.Errorf("invalid AgentTemplate %q", name)
+	}
+	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SaveTemplate(tx, s.namespace, name, t) })
+}
+
+// ApplyModel reconciles model metadata and its active references atomically.
+// A nil model archives the previous occupant.
+func (s *Service) ApplyModel(ctx context.Context, name string, m *ModelConfig) error {
+	if m != nil && (m.ID == uuid.Nil || m.Provider == "" || m.Model == "") {
+		return fmt.Errorf("invalid ModelConfig %q", name)
+	}
+	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SaveModel(tx, s.namespace, name, m) })
 }
 
 func (s *Service) apply(ctx context.Context, name string, write func(context.Context) error) error {

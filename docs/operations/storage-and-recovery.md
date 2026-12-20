@@ -52,17 +52,24 @@ Helm starts `briquettes controller` in a separate Deployment after its migration
 init container succeeds. Set `briquettes.catalogueReplicas` independently of the
 API replica count. One replica is sufficient. Additional replicas coordinate
 through the release's `-catalogue` Lease. The controller uses its own
-ServiceAccount with list/watch on namespace Agents and Harnesses, Lease
+ServiceAccount with list/watch on namespace Agents, Harnesses, AgentTemplates and ModelConfigs, Lease
 creation and named get/update, and event creation/patch for leader election.
 The API process and standalone development server do not start watches.
 
 On leadership the controller queues active database names alongside initial
-informer events. It waits for both caches before processing keys. A confirmed
+informer events. It waits for all four caches before processing keys. A confirmed
 absence archives the current UID. Same-name replacements receive new rows.
 A missing Harness leaves the Agent's declared name available and its
 `harness_id` null until the Harness arrives. Archived Agents retain the
 links they had at archival. A downgrade past 000004 requires all Harness
 links to be resolved. Restore a backup if historical links are unavailable.
+
+Migration 000005 adds named templates and models. A named reference can
+be pending while its target is missing. Inline Agent template contents are
+excluded. A template can omit its model. Harness memory and summarization
+can select different models. References to another namespace or kind never
+resolve against a local name. Downgrading 000005 drops these links and
+their catalogue history while retaining Agents and Harnesses.
 
 Check the Lease holder and controller logs for cache synchronization, RBAC
 and database failures. Compare active names and UIDs against the namespace.

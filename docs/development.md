@@ -44,6 +44,23 @@ sandbox fixtures. It covers conversation ownership, cross-replica creation,
 worker restarts, early and repeated callbacks, a lost dispatch write, cancellation
 and sandbox cleanup. It does not require cluster credentials or live models.
 
+### Catalogue controller
+
+Default tests use the controller-runtime fake client for resource mapping,
+malformed references and cache failures. CI also runs the manager against
+a local envtest API server, etcd, the [versioned kagent CRDs](../tests/integration/testdata/kagent-crds/README.md)
+and PostgreSQL. The integration command above includes the test. Run it alone with
+
+```sh
+go test -race -count=1 -tags=integration ./tests/integration -run TestCatalogueController
+```
+
+Envtest caches pinned binaries on the first run or uses a directory
+provided through `KUBEBUILDER_ASSETS`.
+It never uses the current cluster. It exercises Lease acquisition, offline
+deletion, retry and watch delivery. It does not verify deployed permissions
+or multi-pod failover.
+
 ## Generated REST contract
 
 Edit the [OpenAPI contract](../api/openapi.yaml) first, then run `go generate
