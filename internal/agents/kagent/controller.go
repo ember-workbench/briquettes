@@ -1,0 +1,228 @@
+// Package kagent projects namespace-scoped kagent resources into Briquettes.
+package kagent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+	api "github.com/kagent-dev/kagent/go/api/v1alpha3"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/utils/ptr"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
+	metrics "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
+
+	"github.com/ember-workbench/briquettes/internal/agents"
+	"github.com/ember-workbench/briquettes/internal/logging"
+)
+
+const (
+	controllerName  = "agent-catalogue"
+	disabledAddress = "0"
+	// Serialize Agent writes and Harness relinking on the elected leader.
+	catalogueWorkers = 1
+	inventoryTimeout = 30 * time.Second
+	changeTimeout    = 15 * time.Second
+	runtimeKagent    = "kagent"
+	runtimeCodex     = "codex"
+	runtimeClaude    = "claude"
+	runtimeBYO       = "byo"
+)
+
+// Commands commits a projection or archives a confirmed absence.
+type Commands interface {
+	ApplyAgent(context.Context, string, *agents.Agent) error
+	ApplyHarness(context.Context, string, *agents.Harness) error
+}
+
+// Inventory supplies keys that may have disappeared while offline.
+type Inventory interface {
+	Active(context.Context, string) ([]agents.Key, error)
+}
+
+// Options scopes the cache and leadership to the deployment namespace.
+func Options(namespace, lease string) (ctrl.Options, error) {
+	if namespace == "" || lease == "" {
+		return ctrl.Options{}, errors.New("catalogue namespace and lease required")
+	}
+	scheme := runtime.NewScheme()
+	if err := api.AddToScheme(scheme); err != nil {
+		return ctrl.Options{}, err
+	}
+	return ctrl.Options{
+		Scheme:                  scheme,
+		Cache:                   cache.Options{DefaultNamespaces: map[string]cache.Config{namespace: {}}, ReaderFailOnMissingInformer: true},
+		LeaderElection:          true,
+		LeaderElectionNamespace: namespace,
+		LeaderElectionID:        lease,
+		Metrics:                 metrics.Options{BindAddress: disabledAddress},
+		HealthProbeBindAddress:  disabledAddress,
+	}, nil
+}
+
+// Register adds watches and a one-shot leader startup source. The manager
+// owns their lifetime and waits for cache sync before running the worker.
+func Register(mgr manager.Manager, namespace string, inventory Inventory, commands Commands) error {
+	startup := make(chan event.TypedGenericEvent[agents.Key])
+	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		defer close(startup)
+		read, cancel := context.WithTimeout(ctx, inventoryTimeout)
+		keys, err := inventory.Active(read, namespace)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("load active catalogue keys: %w", err)
+		}
+		for _, key := range keys {
+			select {
+			case startup <- event.TypedGenericEvent[agents.Key]{Object: key}:
+			case <-ctx.Done():
+				return nil
+			}
+		}
+		return nil
+	})); err != nil {
+		return err
+	}
+	seed := source.TypedChannel(startup, handler.TypedEnqueueRequestsFromMapFunc(func(_ context.Context, key agents.Key) []agents.Key { return []agents.Key{key} }))
+	enqueue := func(kind agents.Kind) handler.TypedEventHandler[client.Object, agents.Key] {
+		return handler.TypedEnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []agents.Key {
+			return []agents.Key{{Kind: kind, Name: obj.GetName()}}
+		})
+	}
+	return builder.TypedControllerManagedBy[agents.Key](mgr).
+		Named(controllerName).
+		WithOptions(controller.TypedOptions[agents.Key]{MaxConcurrentReconciles: catalogueWorkers}).
+		Watches(&api.Agent{}, enqueue(agents.AgentKind)).
+		Watches(&api.Harness{}, enqueue(agents.HarnessKind)).
+		WatchesRawSource(seed).
+		Complete(&reconciler{mgr.GetCache(), namespace, commands})
+}
+
+type reconciler struct {
+	cache     client.Reader
+	namespace string
+	commands  Commands
+}
+
+// Reconcile retries failures via the controller queue, except on shutdown.
+func (r *reconciler) Reconcile(ctx context.Context, key agents.Key) (reconcile.Result, error) {
+	ctx = logging.NewContext(ctx, slog.String("namespace", r.namespace), slog.String("kind", string(key.Kind)), slog.String("name", key.Name))
+	ctx, cancel := context.WithTimeout(ctx, changeTimeout)
+	defer cancel()
+	err := r.apply(ctx, key)
+	if err == nil {
+		slog.DebugContext(ctx, "catalogue reconciled")
+	}
+	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+		return reconcile.Result{}, nil
+	}
+	if err != nil {
+		// The manager logs returned errors. Keep driver and resource payloads private.
+		return reconcile.Result{}, &changeError{key, err}
+	}
+	return reconcile.Result{}, nil
+}
+
+type changeError struct {
+	key   agents.Key
+	cause error
+}
+
+// Error identifies the failed key without exposing provider or SQL payloads.
+func (e *changeError) Error() string {
+	return fmt.Sprintf("reconcile %s %q failed", e.key.Kind, e.key.Name)
+}
+
+// Unwrap preserves the underlying failure for classification.
+func (e *changeError) Unwrap() error { return e.cause }
+
+// lookup reserves a nil UUID for a confirmed cache miss.
+func (r *reconciler) lookup(ctx context.Context, address client.ObjectKey, obj client.Object) (uuid.UUID, error) {
+	if err := r.cache.Get(ctx, address, obj); err != nil {
+		if apierrors.IsNotFound(err) {
+			return uuid.Nil, nil
+		}
+		return uuid.Nil, err
+	}
+	id, err := uuid.Parse(string(obj.GetUID()))
+	if err != nil || id == uuid.Nil {
+		return uuid.Nil, errors.New("invalid resource UID")
+	}
+	return id, nil
+}
+
+func (r *reconciler) apply(ctx context.Context, key agents.Key) error {
+	address := client.ObjectKey{Namespace: r.namespace, Name: key.Name}
+	switch key.Kind {
+	case agents.AgentKind:
+		var obj api.Agent
+		id, err := r.lookup(ctx, address, &obj)
+		if err != nil {
+			return err
+		}
+		if id == uuid.Nil {
+			return r.commands.ApplyAgent(ctx, key.Name, nil)
+		}
+		a := agents.Agent{
+			ID:                       agents.ID(id),
+			HarnessName:              obj.Spec.HarnessRef.Name,
+			DesiredRevision:          obj.Status.DesiredRevision,
+			LatestSuccessfulRevision: obj.Status.LatestSuccessfulRevision,
+			ObservedGeneration:       obj.Status.ObservedGeneration,
+			WorkloadImage:            ptr.Deref(obj.Status.WorkloadImage, ""),
+			Warnings:                 obj.Status.Warnings,
+		}
+		for _, c := range obj.Status.Conditions {
+			a.Conditions = append(a.Conditions, agents.Condition{
+				Type: c.Type, Status: string(c.Status),
+				Reason: c.Reason, Message: c.Message,
+				ObservedGeneration: c.ObservedGeneration,
+				LastTransitionTime: c.LastTransitionTime.Time,
+			})
+		}
+		return r.commands.ApplyAgent(ctx, key.Name, &a)
+	case agents.HarnessKind:
+		var obj api.Harness
+		id, err := r.lookup(ctx, address, &obj)
+		if err != nil {
+			return err
+		}
+		if id == uuid.Nil {
+			return r.commands.ApplyHarness(ctx, key.Name, nil)
+		}
+		return r.commands.ApplyHarness(ctx, key.Name, &agents.Harness{
+			ID: id, Runtime: harnessRuntime(obj.Spec),
+			WorkloadImage: ptr.Deref(obj.Spec.Workload.Image, ""),
+		})
+	default:
+		return fmt.Errorf("unknown catalogue kind %q", key.Kind)
+	}
+}
+
+func harnessRuntime(spec api.HarnessSpec) string {
+	switch {
+	case spec.Kagent != nil:
+		return runtimeKagent
+	case spec.Codex != nil:
+		return runtimeCodex
+	case spec.Claude != nil:
+		return runtimeClaude
+	case spec.BYO != nil:
+		return runtimeBYO
+	default:
+		return ""
+	}
+}

@@ -21,8 +21,9 @@ import (
 )
 
 type resource struct {
-	APIVersion string `yaml:"apiVersion"`
-	Kind       string `yaml:"kind"`
+	Rules      []struct{ Resources, Verbs []string } `yaml:"rules"`
+	APIVersion string                                `yaml:"apiVersion"`
+	Kind       string                                `yaml:"kind"`
 	Metadata   struct {
 		Name        string            `yaml:"name"`
 		Namespace   string            `yaml:"namespace"`
@@ -901,4 +902,22 @@ func TestChartSharedPoolAssignment(t *testing.T) {
 	require.Equal(t, map[string]any{"name": "trial-agents-pool"}, substrate["workerPoolRef"])
 	// An unassigned definition still belongs to this release.
 	find(t, resources, "WorkerPool", "trial-sandboxes-pool")
+}
+
+func TestCatalogueController(t *testing.T) {
+	resources := render(t, "trial", "team")
+	deployment := find(t, resources, "Deployment", "trial-catalogue")
+	require.Equal(t, 1, deployment.Spec["replicas"])
+	template := deployment.Spec["template"].(map[string]any)
+	labels := template["metadata"].(map[string]any)["labels"].(map[string]any)
+	require.NotEqual(t, "briquettes", labels["app.kubernetes.io/name"])
+	pod := template["spec"].(map[string]any)
+	require.Equal(t, "trial-catalogue", pod["serviceAccountName"])
+	containers := pod["containers"].([]any)
+	require.Len(t, containers, 1)
+	require.Equal(t, []any{"controller"}, containers[0].(map[string]any)["args"])
+	find(t, resources, "RoleBinding", "trial-catalogue")
+	role := find(t, resources, "Role", "trial-catalogue")
+	require.Equal(t, []string{"agents", "harnesses"}, role.Rules[0].Resources)
+	require.Equal(t, []string{"list", "watch"}, role.Rules[0].Verbs)
 }

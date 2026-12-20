@@ -172,14 +172,17 @@ acknowledge cancellation before the provider finishes stopping work.
 
 ## Ownership and tools
 
-One process hosts HTTP, MCP and River workers. Replicas share one PostgreSQL
-database. The main application boundaries are listed below.
+One process hosts HTTP, MCP and River workers. Helm runs the catalogue
+controller in a separate Deployment. It watches kagent Agents and Harnesses
+through a namespace-scoped controller-runtime cache. Only the elected leader
+projects changes into the shared PostgreSQL database. The main application boundaries are listed below.
 
 | Package | Responsibility |
 | --- | --- |
 | `auth` | Authenticates callers. Its GitHub and kagent adapters handle provider credentials. |
 | `config` | Loads repository and team settings and lists the repository choices for HTTP and MCP. |
 | `actors` | Records identities for attribution independently of login credentials. |
+| `agents` | Maintains the [Agent and Harness catalogue](operations/storage-and-recovery.md#agent-catalogue) independently of Work item creation. |
 | `workitems` | Owns creation, the retained roster, conversation bindings, expert discovery and closure. |
 | `delegations` | Accepts expert messages, delivers them in order and processes saved response events and schedules foreman notifications. |
 | `sandboxes` | Prepares and deletes sandboxes, records clone progress and controls access to the shared checkout. |
@@ -228,6 +231,7 @@ change rolls back and the caller can retry.
 
 | Package | Responsibilities |
 | --- | --- |
+| `agents/kagent` | Reads namespace-scoped Harnesses and paginated Agents from the shared control connection. |
 | `workitems/kagent` | Creates sessions for both the foreman and experts. Work item creation and delegation dispatch share this adapter. |
 | `delegations/kagent` | Sends messages, reads task outcomes and handles response webhook URLs and payloads. |
 | `conversations/kagent` | Reads history, delivers notices, cancels active requests and authorizes browser A2A operations through the conversation service. |

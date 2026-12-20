@@ -42,13 +42,14 @@ import (
 )
 
 const (
-	envDatabase    = "BRIQUETTES_DATABASE_URL"
-	migrateCommand = "migrate"
-	serviceName    = "briquettes"
-	listenNetwork  = "tcp"
-	logAddress     = "address"
-	logVersion     = "version"
-	logRevision    = "revision"
+	envDatabase       = "BRIQUETTES_DATABASE_URL"
+	migrateCommand    = "migrate"
+	controllerCommand = "controller"
+	serviceName       = "briquettes"
+	listenNetwork     = "tcp"
+	logAddress        = "address"
+	logVersion        = "version"
+	logRevision       = "revision"
 
 	shutdownTimeout       = 5 * time.Second
 	headerTimeout         = 5 * time.Second
@@ -82,7 +83,10 @@ func run(ctx context.Context) error {
 		if len(os.Args) == 2 && os.Args[1] == migrateCommand {
 			return postgres.Migrate(ctx, url)
 		}
-		return errors.New("usage: briquettes [migrate]")
+		if len(os.Args) == 2 && os.Args[1] == controllerCommand {
+			return runController(ctx, url)
+		}
+		return errors.New("usage: briquettes [migrate|controller]")
 	}
 	namespace := setting(envNamespace, config.DefaultNamespace)
 	if !config.ValidNamespace(namespace) {

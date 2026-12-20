@@ -46,6 +46,7 @@ briquettes:
     tag: ""
     pullPolicy: IfNotPresent
   replicas: 1
+  catalogueReplicas: 1
   imagePullSecrets: []
   # Placement applies only to Briquettes, independently of the worker pools.
   # Published Briquettes images currently target amd64; override for another image.

@@ -444,3 +444,12 @@ service is needed. Its Briquettes configuration selects the release’s foreman 
 conversation discovery and creation. Browser operations use Briquettes’s APIs;
 provider sessions and A2A traffic stay server-side. Preserve SSE streaming through
 your ingress (avoid response buffering or a timeout shorter than five minutes).
+
+## Catalogue controller
+
+The chart deploys the same Briquettes image as a separate `briquettes controller`
+pod with its own ServiceAccount. Set `briquettes.catalogueReplicas` to control
+its scale independently of the API. The default is one. Zero pauses updates.
+The namespace needs the kagent v1alpha3 Agent and Harness resource types.
+See [catalogue recovery](../../docs/operations/storage-and-recovery.md#agent-catalogue)
+for permissions, leader election and startup behaviour.

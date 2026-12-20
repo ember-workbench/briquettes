@@ -46,6 +46,32 @@ JOIN actors creator ON creator.id = w.created_by
 LEFT JOIN actors closer ON closer.id = w.closed_by;
 ```
 
+## Agent catalogue
+
+Helm starts `briquettes controller` in a separate Deployment after its migration
+init container succeeds. Set `briquettes.catalogueReplicas` independently of the
+API replica count. One replica is sufficient. Additional replicas coordinate
+through the release's `-catalogue` Lease. The controller uses its own
+ServiceAccount with list/watch on namespace Agents and Harnesses, Lease
+creation and named get/update, and event creation/patch for leader election.
+The API process and standalone development server do not start watches.
+
+On leadership the controller queues active database names alongside initial
+informer events. It waits for both caches before processing keys. A confirmed
+absence archives the current UID. Same-name replacements receive new rows.
+A missing Harness leaves the Agent's declared name available and its
+`harness_id` null until the Harness arrives. Archived Agents retain the
+links they had at archival. A downgrade past 000004 requires all Harness
+links to be resolved. Restore a backup if historical links are unavailable.
+
+Check the Lease holder and controller logs for cache synchronization, RBAC
+and database failures. Compare active names and UIDs against the namespace.
+A failed key retries with backoff while other keys proceed. A broken watch
+can leave stale data until the client reconnects. Restarting the controller
+forces a fresh list and rechecks deletions during downtime. Unchanged rows
+retain `last_seen_at`, so this timestamp is not a heartbeat. The catalogue
+tracks current observations and retained identities, not every transition.
+
 ## Browser sessions
 
 SCS stores browser sessions and short-lived GitHub OAuth challenges in the

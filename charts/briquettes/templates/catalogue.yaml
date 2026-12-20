@@ -1,0 +1,86 @@
+{{- $name := printf "%s-catalogue" (include "br.name" .) -}}
+{{- $selector := dict "app.kubernetes.io/name" "briquettes-catalogue" "app.kubernetes.io/instance" .Release.Name -}}
+{{- $labels := include "br.labels" . | fromYaml -}}
+{{- $metadata := dict "name" $name "namespace" .Release.Namespace "labels" $labels }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  {{- toYaml $metadata | nindent 2 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  {{- toYaml $metadata | nindent 2 }}
+rules:
+  - apiGroups: ["api.kagent.dev"]
+    resources: ["agents", "harnesses"]
+    verbs: ["list", "watch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["create"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: [{{ $name | quote }}]
+    verbs: ["get", "update"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  {{- toYaml $metadata | nindent 2 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name | quote }}
+    namespace: {{ .Release.Namespace | quote }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  {{- toYaml $metadata | nindent 2 }}
+spec:
+  replicas: {{ .Values.briquettes.catalogueReplicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: briquettes-catalogue
+      app.kubernetes.io/instance: {{ .Release.Name | quote }}
+  template:
+    metadata:
+      labels:
+        {{- merge $selector $labels | toYaml | nindent 8 }}
+    spec:
+      serviceAccountName: {{ $name | quote }}
+      automountServiceAccountToken: true
+      {{- range $field := list "imagePullSecrets" "nodeSelector" "tolerations" "affinity" "topologySpreadConstraints" "priorityClassName" }}
+      {{- with get $.Values.briquettes $field }}
+      {{ $field }}:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- end }}
+      {{- with .Values.briquettes.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: migrate
+          {{- include "br.briquettesContainer" . | nindent 10 }}
+          args: ["migrate"]
+          env:
+            {{- include "br.databaseEnv" . | nindent 12 }}
+      containers:
+        - name: catalogue
+          {{- include "br.briquettesContainer" . | nindent 10 }}
+          args: ["controller"]
+          env:
+            - name: BRIQUETTES_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: BRIQUETTES_CATALOGUE_LEASE
+              value: {{ $name | quote }}
+            {{- include "br.databaseEnv" . | nindent 12 }}
