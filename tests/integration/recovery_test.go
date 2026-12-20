@@ -25,7 +25,7 @@ import (
 )
 
 func TestConcurrentCreationAcrossReplicas(t *testing.T) {
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	remote, err := kagent.NewConnections(agentGateway(t, &toolAgent{}))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, remote.Close()) })
@@ -100,7 +100,7 @@ func TestDispatchRecovery(t *testing.T) {
 		loseReply bool
 	}{{"early duplicate and distinct callbacks", false}, {"accepted send with lost database write", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			pool := testPool(t)
+			pool := poolWithRoster(t, testConfig())
 			remote, err := kagent.NewConnections(agentGateway(t, &toolAgent{}))
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, remote.Close()) })
@@ -189,7 +189,7 @@ func (b *lateSandbox) StartProcess(context.Context, string, sandboxes.StartReque
 func (b *lateSandbox) Delete(_ context.Context, id string) error { b.deleted <- id; return nil }
 
 func TestCompletionDuringSandboxCreation(t *testing.T) {
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	remote, err := kagent.NewConnections(agentGateway(t, &toolAgent{}))
 	require.NoError(t, err)
 	defer remote.Close()
@@ -254,7 +254,7 @@ func (b *lostClone) StartProcess(context.Context, string, sandboxes.StartRequest
 }
 
 func TestSandboxRecoveryDoesNotRepeatUnconfirmedClone(t *testing.T) {
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	remote, err := kagent.NewConnections(agentGateway(t, &toolAgent{}))
 	require.NoError(t, err)
 	defer remote.Close()
@@ -310,7 +310,7 @@ func (p *lostSessionReply) CreateSession(ctx context.Context, target config.Agen
 }
 
 func TestLostForemanSessionReply(t *testing.T) {
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	remote, err := kagent.NewConnections(agentGateway(t, &toolAgent{}))
 	require.NoError(t, err)
 	defer remote.Close()
@@ -341,7 +341,7 @@ func TestLostForemanSessionReply(t *testing.T) {
 
 func TestLostExpertSessionReply(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	provider := &toolAgent{}
 	remote, err := kagent.NewConnections(agentGateway(t, provider))
 	require.NoError(t, err)

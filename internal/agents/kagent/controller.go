@@ -12,6 +12,8 @@ import (
 	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	api "github.com/kagent-dev/kagent/go/api/v1alpha3"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/labels"
@@ -30,6 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	"github.com/ember-workbench/briquettes/internal/agents"
+	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/logging"
 )
 
@@ -174,11 +177,36 @@ type changeError struct {
 
 // Error identifies the failed key without exposing provider or SQL payloads.
 func (e *changeError) Error() string {
-	return fmt.Sprintf("reconcile %s %q failed", e.key.Kind, e.key.Name)
+	operation := "apply observation"
+	var failure *sourceError
+	if errors.As(e.cause, &failure) {
+		operation = failure.operation
+	}
+	category := "failed"
+	switch {
+	case errors.Is(e.cause, context.DeadlineExceeded), status.Code(e.cause) == codes.DeadlineExceeded, apierrors.IsTimeout(e.cause):
+		category = "timeout"
+	case status.Code(e.cause) == codes.PermissionDenied, status.Code(e.cause) == codes.Unauthenticated, apierrors.IsForbidden(e.cause), apierrors.IsUnauthorized(e.cause):
+		category = "access denied"
+	case errors.Is(e.cause, apperr.ErrUnavailable), status.Code(e.cause) == codes.Unavailable:
+		category = "unavailable"
+	case errors.Is(e.cause, apperr.ErrInvalid):
+		category = "invalid observation"
+	}
+	return fmt.Sprintf("reconcile %s %q: %s: %s", e.key.Kind, e.key.Name, operation, category)
 }
 
 // Unwrap preserves the underlying failure for classification.
 func (e *changeError) Unwrap() error { return e.cause }
+
+// sourceError identifies a source operation independently of its private payload.
+type sourceError struct {
+	operation string
+	cause     error
+}
+
+func (e *sourceError) Error() string { return e.operation }
+func (e *sourceError) Unwrap() error { return e.cause }
 
 // lookup reserves a nil UUID for a confirmed cache miss.
 func (r *reconciler) lookup(ctx context.Context, address client.ObjectKey, obj client.Object) (uuid.UUID, error) {
@@ -186,11 +214,11 @@ func (r *reconciler) lookup(ctx context.Context, address client.ObjectKey, obj c
 		if apierrors.IsNotFound(err) {
 			return uuid.Nil, nil
 		}
-		return uuid.Nil, err
+		return uuid.Nil, &sourceError{"read informer cache", err}
 	}
 	id, err := uuid.Parse(string(obj.GetUID()))
 	if err != nil || id == uuid.Nil {
-		return uuid.Nil, errors.New("invalid resource UID")
+		return uuid.Nil, fmt.Errorf("invalid resource UID: %w", apperr.ErrInvalid)
 	}
 	return id, nil
 }
@@ -211,7 +239,7 @@ func (r *reconciler) apply(ctx context.Context, key agents.Key) error {
 		}
 		source := obj.Spec.Template
 		if (source.Ref == nil) == (source.Inline == nil) || (source.Ref != nil && source.Ref.Name == "") {
-			return errors.New("expected exactly one inline or named AgentTemplate")
+			return fmt.Errorf("expected exactly one inline or named AgentTemplate: %w", apperr.ErrInvalid)
 		}
 		return r.commands.ApplyAgent(ctx, key.Name, agent(id, &obj))
 	case agents.HarnessKind:
@@ -246,19 +274,19 @@ func applyResource[T client.Object, D any](ctx context.Context, r *reconciler, a
 func (r *reconciler) discover(ctx context.Context) error {
 	response, err := r.tools.ListToolServers(ctx, &apiv1.ListToolServersRequest{})
 	if err != nil {
-		return fmt.Errorf("list MCP servers: %w", err)
+		return &sourceError{"list MCP servers", err}
 	}
 	if response == nil {
-		return errors.New("missing discovery response")
+		return fmt.Errorf("missing discovery response: %w", apperr.ErrInvalid)
 	}
 	var servers []agents.MCPServer
 	for _, item := range response.ToolServers {
 		namespace, name, err := clientcache.SplitMetaNamespaceKey(item.GetRef())
 		if err != nil {
-			return fmt.Errorf("parse MCP server reference: %w", err)
+			return fmt.Errorf("parse MCP server reference: %w: %w", apperr.ErrInvalid, err)
 		}
 		if namespace == "" || name == "" {
-			return errors.New("invalid MCP server reference")
+			return fmt.Errorf("invalid MCP server reference: %w", apperr.ErrInvalid)
 		}
 		if namespace != r.namespace {
 			continue

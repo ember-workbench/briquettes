@@ -17,7 +17,7 @@ import (
 )
 
 func TestActorLifecycleAcrossLoginsAndRetries(t *testing.T) {
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	ctx := t.Context()
 	actorStore := actordb.NewActorRepository(pool)
 	original := github.Session{UserID: 42, Login: "original"}

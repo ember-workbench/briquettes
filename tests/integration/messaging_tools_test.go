@@ -192,9 +192,15 @@ func (a *toolAgent) GetTask(_ context.Context, r *a2a.GetTaskRequest) (*a2a.Task
 }
 func (a *toolAgent) waitForAcceptance(t *testing.T, ctx context.Context, responseID string) {
 	t.Helper()
+	a.waitForSend(t, ctx, responseID, func() bool { return a.accepted[responseID] != "" })
+}
+
+// waitForSend checks ready under the same lock that publishes a provider acknowledgement.
+func (a *toolAgent) waitForSend(t *testing.T, ctx context.Context, responseID string, ready func() bool) {
+	t.Helper()
 	for {
 		a.mu.Lock()
-		if a.accepted[responseID] != "" {
+		if ready() {
 			a.mu.Unlock()
 			return
 		}
@@ -270,7 +276,7 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	remote, err := kagent.NewConnections(agentGateway(t, agent))
 	require.NoError(t, err)
 	defer remote.Close()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	service := startService(t, pool, testConfig(), remote)
 	handler, err := fixtureHTTP(service, mcpserver.New(service.tools(), fixtureActor))
 	require.NoError(t, err)
@@ -338,11 +344,9 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	require.Equal(t, "Which greeting should I use?", response.Response)
 	require.NoError(t, callTool(ctx, foreman, "br_send_expert_message", map[string]any{"expert_id": "spec", "delegation_id": taskIDFromNotice, "message": "Use hello"}, &sent))
 	require.Equal(t, first, sent.DelegationID)
-	require.Eventually(t, func() bool {
-		agent.mu.Lock()
-		defer agent.mu.Unlock()
+	agent.waitForSend(t, ctx, first, func() bool {
 		return len(agent.tasks["briquettes/spec"][nativeID].History) == 2
-	}, time.Second, time.Millisecond)
+	})
 	agent.finishFor(t, ctx, "spec", first, "Hello foreman. This answer is not JSON.")
 	require.NoError(t, callTool(ctx, foreman, "br_get_expert_response", map[string]any{"delegation_id": first}, &response))
 	require.Equal(t, "completed", response.Status)
@@ -465,7 +469,7 @@ func TestCancellationStopsForemanAndExpertTasks(t *testing.T) {
 	remote, err := kagent.NewConnections(agentGateway(t, agent))
 	require.NoError(t, err)
 	defer remote.Close()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	service := startService(t, pool, testConfig(), remote)
 	created := createTestWorkItem(t, ctx, service, "Cancel me", "Stop all work")
 	id, foremanSession := created.ID, created.Foreman.SessionID

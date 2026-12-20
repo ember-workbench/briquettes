@@ -2,9 +2,8 @@
 
 The `*-kagent-558e3d761d8e.schema.json` fixtures are derived from
 `helm/kagent-crds/templates/api.kagent.dev_<resource>.yaml` at
-[kagent revision 558e3d761d8e](https://github.com/kagent-dev/kagent/tree/558e3d761d8e/helm/kagent-crds/templates),
-the revision pinned by this repository's Go dependency. The chart targets kagent
-1.0.1; changing the installation's CRDs requires checking this contract too.
+[kagent revision 558e3d761d8e](https://github.com/kagent-dev/kagent/tree/558e3d761d8e/helm/kagent-crds/templates). The chart targets kagent 1.1.0. Its EgressPolicy fixture uses the
+[1.1.0 CRD](../../tests/integration/testdata/kagent-crds/api.kagent.dev_egresspolicies.yaml).
 
 Each file contains the served v1alpha3 `openAPIV3Schema`. Descriptions, defaults
 and Kubernetes extensions are omitted. Objects with declared properties reject

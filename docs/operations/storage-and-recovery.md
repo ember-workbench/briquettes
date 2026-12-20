@@ -81,7 +81,9 @@ They also contain direct system prompts from named AgentTemplates.
 ### Troubleshooting stale or missing data
 
 Check the Lease holder and controller logs for cache, permission or database
-errors. The leader waits for all watched caches to sync before processing
+errors. Reconciliation errors identify the operation (cache read, MCP discovery,
+or catalogue update) and report access failures and timeouts without logging
+resource bodies. The leader waits for all watched caches to sync before processing
 changes. A failed resource retries independently. Restarting the controller
 forces a fresh list and checks for resources deleted during downtime.
 Unchanged rows retain `last_seen_at`, so use the Lease to check liveness.
@@ -90,6 +92,8 @@ A missing dependency leaves its declared name in the catalogue until the
 target appears. Check the namespace, kind and name of the target. For prompt
 libraries, also check the label. Inline Agent templates are excluded.
 Archived Agents retain their links even when a new Agent reuses the name.
+A ModelConfig with an empty model string retains its identity and links.
+Rolling back migration 000011 requires all stored model strings to be nonempty.
 
 ## Browser sessions
 

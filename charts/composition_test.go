@@ -185,7 +185,7 @@ agentTemplates:
     spec: {tools: null}
 `)
 	git := find(t, resources, "EgressPolicy", "trial-git")
-	authentication := git.Spec["destinations"].([]any)[0].(map[string]any)["authentication"].(map[string]any)
+	authentication := git.Spec["destinations"].([]any)[0].(map[string]any)["rules"].([]any)[0].(map[string]any)
 	require.Equal(t, map[string]any{"name": "github-credentials", "key": "git-authorization"}, authentication["secretKeyRef"])
 	for _, r := range resources {
 		require.NotEqual(t, "trial-github", r.Metadata.Name)

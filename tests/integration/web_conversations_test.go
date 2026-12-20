@@ -33,9 +33,9 @@ func TestWebConversationUsesNativeA2AAndRecordedExpertLinks(t *testing.T) {
 	remote, err := kagent.NewConnections(agentGateway(t, agent))
 	require.NoError(t, err)
 	defer remote.Close()
-	pool := testPool(t)
 	cfg := testConfig()
 
+	pool := poolWithRoster(t, cfg)
 	service := startService(t, pool, cfg, remote)
 	chats := conversations.NewService(chatadapter.NewReader(remote.Sessions(), remote.A2A()), service)
 	handler, err := serverHandler(service, chats, remote)
@@ -131,11 +131,11 @@ func TestRepositoryWorkItemBindsItsForemanBeforeFirstMessage(t *testing.T) {
 	remote, err := kagent.NewConnections(agentGateway(t, agent))
 	require.NoError(t, err)
 	defer remote.Close()
-	pool := testPool(t)
 	cfg := testConfig()
 	binding := config.AgentRef{Name: "platform-foreman"}
 	cfg.Teams["platform"] = config.Team{Name: "Platform", Foreman: binding.Name}
 	cfg.Repositories["infra"] = config.RepositoryConfig{URL: "https://github.com/example/infra.git", Team: "platform"}
+	pool := poolWithRoster(t, cfg)
 	service := startService(t, pool, cfg, remote)
 	chats := conversations.NewService(chatadapter.NewReader(remote.Sessions(), remote.A2A()), service)
 	h, err := serverHandler(service, chats, remote)
@@ -210,7 +210,7 @@ func TestForemanConversationRemainsWritableAfterClosure(t *testing.T) {
 			remote, err := kagent.NewConnections(agentGateway(t, &toolAgent{}))
 			require.NoError(t, err)
 			defer remote.Close()
-			service, _ := newService(t, testPool(t), testConfig(), testAdapters(remote))
+			service, _ := newService(t, poolWithRoster(t, testConfig()), testConfig(), testAdapters(remote))
 			item := createTestWorkItem(t, ctx, service, "Follow up", "Explain the result")
 			owner := actors.WithActor(ctx, testAgent(item.Foreman.SessionID, item.Foreman.ExpertID))
 			id := workitems.ID(item.ID)

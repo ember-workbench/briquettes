@@ -73,8 +73,8 @@ egressPolicies:
     spec:
       destinations:
       - origin: https://gateway.example.com
-        authentication:
-          header: Authorization
+        rules:
+        - header: Authorization
           prefix: 'Bearer '
           actorJwt:
             audiences:
@@ -83,8 +83,8 @@ egressPolicies:
     spec:
       destinations:
       - origin: https://api.githubcopilot.com
-        authentication:
-          header: Authorization
+        rules:
+        - header: Authorization
           prefix: 'Bearer '
           secretKeyRef:
             name: github-credentials

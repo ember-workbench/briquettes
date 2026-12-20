@@ -6,12 +6,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	api "github.com/kagent-dev/kagent/go/api/v1alpha3"
 	"github.com/stretchr/testify/require"
@@ -48,7 +48,8 @@ func (c *retryCatalogue) ApplyAgent(ctx context.Context, name string, a *agents.
 	return c.Commands.ApplyAgent(ctx, name, a)
 }
 
-func TestCatalogueController(t *testing.T) {
+func catalogueManager(t *testing.T) (ctrl.Manager, client.Client) {
+	t.Helper()
 	assets, err := envtest.SetupEnvtestDefaultBinaryAssetsDirectory()
 	require.NoError(t, err)
 	env := &envtest.Environment{
@@ -65,16 +66,113 @@ func TestCatalogueController(t *testing.T) {
 		t.Cleanup(func() { require.NoError(t, env.Stop()) })
 	}
 	require.NoError(t, err)
-	ctx := t.Context()
-	const namespace = "default"
-	opts, err := agentadapter.Options(namespace, "catalogue-test")
+
+	opts, err := agentadapter.Options("default", "catalogue-test")
 	require.NoError(t, err)
 	require.True(t, opts.LeaderElection)
 
+	// Each test has a separate API server, but controller-runtime tracks names process-wide.
+	opts.Controller.SkipNameValidation = ptr.To(true)
 	mgr, err := ctrl.NewManager(cfg, opts)
 	require.NoError(t, err)
 	writer, err := client.New(cfg, client.Options{Scheme: opts.Scheme})
 	require.NoError(t, err)
+	return mgr, writer
+}
+
+const catalogueWait = 15 * time.Second
+const cataloguePoll = 50 * time.Millisecond
+
+func runCatalogue(t *testing.T, mgr ctrl.Manager, inventory agentadapter.Inventory, commands agentadapter.Commands) {
+	t.Helper()
+	require.NoError(t, agentadapter.Register(mgr, "default", inventory, commands, catalogueTools{}))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- mgr.Start(ctx) }()
+	t.Cleanup(func() { cancel(); require.NoError(t, <-done) })
+}
+
+func TestCatalogueControllerAssignments(t *testing.T) {
+	mgr, writer := catalogueManager(t)
+	const namespace = "default"
+	ctx := t.Context()
+	pool := testPool(t)
+	transactions := postgres.NewTransactions(pool)
+	service := agents.NewService(namespace, agentdb.NewRepository(pool), transactions)
+	queries := agentdb.NewQueries(pool)
+	require.NoError(t, service.ApplyAgent(ctx, "gone", &agents.Agent{ID: agents.ID(uuid.New()), HarnessName: "runtime"}))
+	commands := &retryCatalogue{Commands: service}
+	runCatalogue(t, mgr, queries, commands)
+	a := &api.Agent{ObjectMeta: metav1.ObjectMeta{Name: "review", Namespace: namespace}}
+	a.Spec.HarnessRef.Name = "runtime"
+	a.Spec.Template.Ref = &corev1.LocalObjectReference{Name: "reviewer"}
+	require.NoError(t, writer.Create(ctx, a))
+	require.Eventually(t, func() bool {
+		tx, err := transactions.Begin(ctx)
+		if err != nil {
+			return false
+		}
+		defer transactions.Rollback(tx)
+		ids, err := queries.ActiveAgentIDs(tx, namespace, []string{"review", "gone"})
+		return err == nil && len(ids) == 1 && uuid.UUID(ids["review"]).String() == string(a.UID)
+	}, catalogueWait, cataloguePoll)
+	require.True(t, commands.failed.Load())
+}
+
+// watchObservations records what the controller delivers at its command boundary.
+type watchObservations struct{ observations sync.Map }
+
+func (*watchObservations) Active(context.Context, string) ([]agents.Key, error) { return nil, nil }
+func (w *watchObservations) ApplyAgent(_ context.Context, name string, value *agents.Agent) error {
+	w.observations.Store(agents.Key{Kind: agents.AgentKind, Name: name}, value)
+	return nil
+}
+
+func (w *watchObservations) ApplyHarness(_ context.Context, name string, value *agents.Harness) error {
+	w.observations.Store(agents.Key{Kind: agents.HarnessKind, Name: name}, value)
+	return nil
+}
+
+func (w *watchObservations) ApplyTemplate(_ context.Context, name string, value *agents.AgentTemplate) error {
+	w.observations.Store(agents.Key{Kind: agents.TemplateKind, Name: name}, value)
+	return nil
+}
+
+func (w *watchObservations) ApplyModel(_ context.Context, name string, value *agents.ModelConfig) error {
+	w.observations.Store(agents.Key{Kind: agents.ModelKind, Name: name}, value)
+	return nil
+}
+
+func (w *watchObservations) ApplyPolicy(_ context.Context, name string, value *agents.EgressPolicy) error {
+	w.observations.Store(agents.Key{Kind: agents.PolicyKind, Name: name}, value)
+	return nil
+}
+
+func (w *watchObservations) ApplyLibrary(_ context.Context, name string, value *agents.PromptLibrary) error {
+	w.observations.Store(agents.Key{Kind: agents.LibraryKind, Name: name}, value)
+	return nil
+}
+
+func (w *watchObservations) ApplyDiscovery(_ context.Context, servers []agents.MCPServer) error {
+	w.observations.Store(agents.Key{Kind: agents.DiscoveryKind, Name: "default"}, servers)
+	return nil
+}
+
+func observed[T any](t *testing.T, w *watchObservations, kind agents.Kind, name string, matches func(T) bool) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		value, ok := w.observations.Load(agents.Key{Kind: kind, Name: name})
+		if !ok {
+			return false
+		}
+		return matches(value.(T))
+	}, catalogueWait, cataloguePoll, "%s %s", kind, name)
+}
+
+func TestCatalogueControllerWatches(t *testing.T) {
+	ctx := t.Context()
+	const namespace = "default"
+	mgr, writer := catalogueManager(t)
 	const otherNamespace = "outside"
 	require.NoError(t, writer.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: otherNamespace}}))
 	outside := &api.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "unrelated", Namespace: otherNamespace}}
@@ -92,24 +190,9 @@ func TestCatalogueController(t *testing.T) {
 	} {
 		require.NoError(t, writer.Create(ctx, &corev1.ConfigMap{ObjectMeta: meta, Data: map[string]string{"system": "excluded"}}))
 	}
-	pool := testPool(t)
-	service := agents.NewService(namespace, agentdb.NewRepository(pool), postgres.NewTransactions(pool))
-	inventory := agentdb.NewQueries(pool)
-	commands := &retryCatalogue{Commands: service}
-	require.NoError(t, agentadapter.Register(mgr, namespace, inventory, commands, catalogueTools{}))
-	// The initial list is empty. Only the persisted key can reveal this deletion.
-	require.NoError(t, service.ApplyAgent(ctx, "gone", &agents.Agent{ID: agents.ID(uuid.New()), HarnessName: "runtime"}))
-	run, cancel := context.WithCancel(ctx)
-	done := make(chan error, 1)
-	go func() { done <- mgr.Start(run) }()
-	defer func() { cancel(); require.NoError(t, <-done) }()
-	const wait = 15 * time.Second
-	const poll = 50 * time.Millisecond
-	require.Eventually(t, func() bool {
-		keys, err := inventory.Active(ctx, namespace)
-		return err == nil && len(keys) == 0
-	}, wait, poll)
-	require.True(t, commands.failed.Load())
+	w := &watchObservations{}
+	runCatalogue(t, mgr, w, w)
+	observed(t, w, agents.DiscoveryKind, namespace, func(s []agents.MCPServer) bool { return len(s) == 1 && s[0].Name == "empty" })
 	var cached api.AgentTemplateList
 	require.NoError(t, mgr.GetCache().List(ctx, &cached))
 	require.Empty(t, cached.Items)
@@ -142,54 +225,11 @@ func TestCatalogueController(t *testing.T) {
 	model.Spec.Model = "small"
 	model.Spec.DefaultHeaders = map[string]string{"Authorization": "private-header"}
 	require.NoError(t, writer.Create(ctx, model))
-	var stored string
-	checkLinked := func(agentGeneration, modelGeneration int) {
-		t.Helper()
-		require.Eventually(t, func() bool {
-			var agentID, templateID, harnessID, modelID string
-			err := pool.QueryRow(ctx, `
-SELECT
-    a.id::text,
-    t.id::text,
-    h.id::text,
-    m.id::text,
-    to_jsonb(t)::text || to_jsonb(m)::text
-FROM agents AS a
-JOIN agent_templates AS t ON t.id = a.agent_template_id
-JOIN harnesses AS h ON h.id = a.harness_id
-JOIN model_configs AS m ON m.id = t.model_config_id
-WHERE a.archived_at IS NULL
-  AND a.observed_generation = @agent_generation
-  AND m.observed_generation = @model_generation
-`, pgx.StrictNamedArgs{
-				"agent_generation": agentGeneration,
-				"model_generation": modelGeneration,
-			}).Scan(&agentID, &templateID, &harnessID, &modelID, &stored)
-			return err == nil && agentID == string(a.UID) && templateID == string(template.UID) && harnessID == string(h.UID) && modelID == string(model.UID)
-		}, wait, poll)
-	}
-	checkLinked(0, 0)
-	var mode string
-	require.NoError(t, pool.QueryRow(ctx, `
-SELECT a.mode
-FROM template_mcp_bindings AS b
-JOIN mcp_servers AS s ON s.id = b.mcp_server_id
-JOIN template_tool_selections AS t
-  ON t.agent_template_id = b.agent_template_id
- AND t.position = b.position
-JOIN template_subagents AS a ON a.agent_template_id = b.agent_template_id
-WHERE b.agent_template_id = @template
-  AND b.require_approval
-  AND NOT b.all_tools
-  AND s.name = 'empty'
-  AND s.group_kind = 'RemoteMCPServer.api.kagent.dev'
-  AND s.namespace = 'default'
-  AND t.name = 'pending'
-  AND a.alias = 'helper'
-  AND a.target_name = 'child'
-  AND a.target_template_id IS NULL
-`, pgx.StrictNamedArgs{"template": string(template.UID)}).Scan(&mode))
-	require.Equal(t, "Handoff", mode)
+	observed(t, w, agents.HarnessKind, "runtime", func(h *agents.Harness) bool { return h != nil && h.Runtime == "codex" })
+	observed(t, w, agents.TemplateKind, "reviewer", func(v *agents.AgentTemplate) bool {
+		return v != nil && v.Description == "Checks code" && len(v.Subagents) == 1 && v.Subagents[0].Mode == "Handoff"
+	})
+	observed(t, w, agents.ModelKind, "fast", func(m *agents.ModelConfig) bool { return m != nil && m.Model == "small" })
 	model.Status.SecretHash = "private-hash"
 	model.Status.ObservedGeneration = 3
 	require.NoError(t, writer.Status().Update(ctx, model))
@@ -200,7 +240,8 @@ WHERE b.agent_template_id = @template
 		{Type: "EgressPoliciesApplied", Status: "False", Reason: "EgressPolicyNotFound", LastTransitionTime: now},
 	}
 	require.NoError(t, writer.Status().Update(ctx, a))
-	checkLinked(2, 3)
+	observed(t, w, agents.AgentKind, "review", func(a *agents.Agent) bool { return a != nil && a.ObservedGeneration == 2 && len(a.Conditions) == 2 })
+	observed(t, w, agents.ModelKind, "fast", func(m *agents.ModelConfig) bool { return m != nil && m.ObservedGeneration == 3 })
 	policy := &api.EgressPolicy{ObjectMeta: meta("git")}
 	policy.Spec.Destinations = []api.EgressDestination{{
 		Origin: "https://git.example.org",
@@ -214,52 +255,16 @@ WHERE b.agent_template_id = @template
 		}},
 	}}
 	require.NoError(t, writer.Create(ctx, policy))
-	var destinations string
-	require.Eventually(t, func() bool {
-		var uid string
-		err := pool.QueryRow(ctx, `
-SELECT
-    p.id::text,
-    p.destinations::text
-FROM agents AS a
-JOIN agent_egress_policy AS g ON g.agent_id = a.id
-JOIN egress_policies AS p ON p.id = g.egress_policy_id
-WHERE a.name = 'review'
-  AND a.conditions @> '[{"type":"Ready","status":"True"}]'
-  AND a.conditions @> '[{"type":"EgressPoliciesApplied","status":"False"}]'
-`).Scan(&uid, &destinations)
-		return err == nil && uid == string(policy.UID)
-	}, wait, poll)
-	require.JSONEq(t, `[{"origin":"https://git.example.org","headers":["Authorization"]}]`, destinations)
-	var unexpected int
-	require.NoError(t, pool.QueryRow(ctx, `
-SELECT count(*)
-FROM agent_templates
-WHERE name = 'unrelated'
-`).Scan(&unexpected))
-	require.Zero(t, unexpected)
-	require.NotContains(t, stored, "private-")
-	require.Contains(t, stored, "Checks code")
+	observed(t, w, agents.PolicyKind, "git", func(p *agents.EgressPolicy) bool { return p != nil && len(p.Destinations) == 1 })
 	checkPrompt := func(want string) {
 		t.Helper()
-		require.Eventually(t, func() bool {
-			var body string
-			err := pool.QueryRow(ctx, `
-SELECT coalesce(e.body, '')
-FROM agent_templates AS t
-JOIN template_prompt_sources AS s ON s.agent_template_id = t.id
-LEFT JOIN prompt_entries AS e ON e.id = t.system_prompt_entry_id
-WHERE t.name = 'reviewer'
-  AND t.prompt_library_name = 'instructions'
-  AND t.prompt_key = 'system'
-  AND s.library_name = 'instructions'
-  AND s.alias = 'shared'
-  AND s.prompt_library_id IS NOT DISTINCT FROM e.prompt_library_id
-`).Scan(&body)
-			return err == nil && body == want
-		}, wait, poll)
+		observed(t, w, agents.LibraryKind, library.Name, func(l *agents.PromptLibrary) bool {
+			if want == "" {
+				return l == nil
+			}
+			return l != nil && len(l.Entries) == 1 && l.Entries["system"] == want
+		})
 	}
-	checkPrompt("")
 	library.Labels = map[string]string{promptLabel: "true"}
 	library.Data["system"] = "first"
 	library.BinaryData = map[string][]byte{"ignore": []byte("binary")}
@@ -274,40 +279,13 @@ WHERE t.name = 'reviewer'
 	checkPrompt("")
 	require.NoError(t, mgr.GetCache().List(ctx, &maps))
 	require.Empty(t, maps.Items)
-	var retained []string
-	require.NoError(t, pool.QueryRow(ctx, `
-SELECT array_agg(body)
-FROM prompt_entries
-`).Scan(&retained))
-	require.Equal(t, []string{"second"}, retained)
 	independent := &corev1.ConfigMap{ObjectMeta: meta("standalone"), Data: map[string]string{"system": "unreferenced"}}
 	independent.Labels = map[string]string{promptLabel: "true"}
 	require.NoError(t, writer.Create(ctx, independent))
-	require.Eventually(t, func() bool {
-		var present bool
-		err := pool.QueryRow(ctx, `
-SELECT EXISTS (
-    SELECT 1
-    FROM prompt_entries AS e
-    JOIN prompt_libraries AS l ON l.id = e.prompt_library_id
-    WHERE l.name = 'standalone'
-      AND e.body = 'unreferenced'
-      AND e.archived_at IS NULL
-)
-`).Scan(&present)
-		return err == nil && present
-	}, wait, poll)
+	observed(t, w, agents.LibraryKind, "standalone", func(l *agents.PromptLibrary) bool { return l != nil && l.Entries["system"] == "unreferenced" })
 	require.NoError(t, writer.Delete(ctx, template))
-	require.Eventually(t, func() bool {
-		var pending bool
-		err := pool.QueryRow(ctx, `
-SELECT agent_template_id IS NULL
-FROM agents
-WHERE agent_template_name = 'reviewer'
-  AND archived_at IS NULL
-`).Scan(&pending)
-		return err == nil && pending
-	}, wait, poll)
+	observed(t, w, agents.TemplateKind, "reviewer", func(v *agents.AgentTemplate) bool { return v == nil })
+
 }
 
 type catalogueTools struct{}

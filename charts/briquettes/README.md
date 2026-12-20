@@ -290,7 +290,8 @@ the chart omits those fields from rendered specs.
 
 ### Git authentication
 
-Git credentials are independent of GitHub MCP. Set
+The chart targets kagent 1.1.0 and configures credential injection through
+EgressPolicy destination `rules`. Git credentials are independent of GitHub MCP. Set
 `git.githubCredentials.existingSecret` and `.key` to a complete Git Authorization
 header: `Basic ` followed by base64 of `username:token`. The sandbox's
 GitHub-scoped placeholder is replaced by the egress gateway for clone/fetch/push.
@@ -348,7 +349,7 @@ To use a single external entry for both assignments, select its key in both
 assignments and set any unused default pool entries to `null`.
 
 Each managed pool exposes native `replicas`, `workerImage`, `sandboxClasses`, and
-`template` settings from Substrate 1.0.1. The template supports `labels`,
+`template` settings from Substrate 1.1.0. The template supports `labels`,
 `annotations`, `nodeSelector`, `tolerations`, `nodeAffinity`, `priorityClassName`,
 `resources`, and `serviceAccountName`. It does not support full Pod affinity or
 topology-spread constraints; node eligibility does not guarantee distribution.

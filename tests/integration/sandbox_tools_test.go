@@ -241,7 +241,7 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	remote, err := kagent.NewConnections(agentGateway(t, agent, guest.register))
 	require.NoError(t, err)
 	defer remote.Close()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	cfg := testConfig()
 	cfg.Repositories["demo"] = config.RepositoryConfig{URL: "https://gateway.example/git/org/demo.git", Team: "delivery", Sandbox: "markdown"}
 	service := startService(t, pool, cfg, remote)

@@ -22,7 +22,7 @@ func TestForemenReadAndCompleteOnlyTheirOwnWorkItems(t *testing.T) {
 	remote, err := kagent.NewConnections(agentGateway(t, agent))
 	require.NoError(t, err)
 	defer remote.Close()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	service := startService(t, pool, testConfig(), remote)
 	handler, err := fixtureHTTP(service, mcpserver.New(service.tools(), fixtureActor))
 	require.NoError(t, err)

@@ -168,24 +168,27 @@ WHERE harness_id = @harness
 	keys, err := agentdb.NewQueries(pool).Active(ctx, "team")
 	require.NoError(t, err)
 	require.Contains(t, keys, agents.Key{Kind: "ModelConfig", Name: "shared"})
-	bad := model
-	bad.ID = uuid.New()
+	replacement := model
+	replacement.ID = uuid.New()
+	replacement.Model = ""
 	_, err = pool.Exec(ctx, `
 ALTER TABLE harness_models
 ADD CONSTRAINT reject_link
 CHECK (model_config_id IS NULL) NOT VALID`)
 	require.NoError(t, err)
-	require.Error(t, s.ApplyModel(ctx, "shared", &bad))
+	require.Error(t, s.ApplyModel(ctx, "shared", &replacement))
 	check(&model.ID, &model.ID, 2)
 	_, err = pool.Exec(ctx, "ALTER TABLE harness_models DROP CONSTRAINT reject_link")
 	require.NoError(t, err)
+	require.NoError(t, s.ApplyModel(ctx, "shared", &replacement))
+	check(&replacement.ID, &replacement.ID, 2)
 	ref.Namespace = "other"
 	require.NoError(t, s.ApplyTemplate(ctx, "review", &template))
-	check(nil, &model.ID, 2)
+	check(nil, &replacement.ID, 2)
 	delete(h.Models, "memory")
 	require.NoError(t, s.ApplyHarness(ctx, "runtime", &h))
-	require.NoError(t, s.ApplyModel(ctx, "shared", &bad))
-	check(nil, &bad.ID, 1)
+	require.NoError(t, s.ApplyModel(ctx, "shared", &replacement))
+	check(nil, &replacement.ID, 1)
 	require.NoError(t, s.ApplyModel(ctx, "shared", nil))
 	check(nil, nil, 1)
 	ref.Namespace = "team"

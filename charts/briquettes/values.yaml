@@ -200,8 +200,8 @@ egressPolicies:
     spec:
       destinations:
       - origin: https://api.githubcopilot.com
-        authentication:
-          header: Authorization
+        rules:
+        - header: Authorization
           prefix: 'Bearer '
           secretKeyRef:
             name: ''
@@ -426,7 +426,7 @@ poolAssignments:
 workerPools:
   agents:
     replicas: 1
-    workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.1
+    workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.1.0
     sandboxClasses:
       - name: gvisor
         configRef: {name: gvisor-default}
@@ -440,7 +440,7 @@ workerPools:
     template: {}
   sandboxes:
     replicas: 1
-    workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.0.1
+    workerImage: ghcr.io/kagent-dev/substrate/ateworker-gvisor:v1.1.0
     sandboxClasses:
       - name: gvisor
         configRef: {name: gvisor-default}

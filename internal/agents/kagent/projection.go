@@ -167,8 +167,7 @@ func policy(id uuid.UUID, obj *api.EgressPolicy) *agents.EgressPolicy {
 	p := &agents.EgressPolicy{ID: id}
 	for _, destination := range obj.Spec.Destinations {
 		headers := make([]string, 0, len(destination.Rules))
-		// The chart's Git policy still uses the single-rule field. Remove this
-		// read when the deployed policies all use rules.
+		// External policies can still use the single-rule field in kagent 1.1.
 		if single := destination.Authentication; single != nil {
 			headers = append(headers, single.Header)
 		}

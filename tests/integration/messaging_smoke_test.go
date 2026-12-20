@@ -19,7 +19,7 @@ import (
 func TestMessagingWorkerRestart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	agent := &toolAgent{}
 	remote, err := kagent.NewConnections(agentGateway(t, agent))
 	require.NoError(t, err)

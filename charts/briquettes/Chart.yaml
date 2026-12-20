@@ -8,5 +8,5 @@ home: https://github.com/ember-workbench/briquettes
 sources:
   - https://github.com/ember-workbench/briquettes
 annotations:
-  briquettes.dev/kagent-version: "1.0.1"
-  briquettes.dev/substrate-version: "1.0.1"
+  briquettes.dev/kagent-version: "1.1.0"
+  briquettes.dev/substrate-version: "1.1.0"

@@ -1,0 +1,1 @@
+ALTER TABLE model_configs DROP CONSTRAINT model_configs_model_check;

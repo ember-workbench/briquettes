@@ -139,7 +139,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 			find(t, resources, "Deployment", "briquettes")
 			find(t, resources, "WorkerPool", "briquettes-agents-pool")
 			github := find(t, resources, "EgressPolicy", "briquettes-github")
-			auth := github.Spec["destinations"].([]any)[0].(map[string]any)["authentication"].(map[string]any)
+			auth := github.Spec["destinations"].([]any)[0].(map[string]any)["rules"].([]any)[0].(map[string]any)
 			require.Equal(t, map[string]any{"name": "github-credentials", "key": "token"}, auth["secretKeyRef"])
 			model := find(t, resources, "ModelConfig", "briquettes-coding")
 			if gateway {
@@ -156,9 +156,9 @@ func TestSandboxGitAuthentication(t *testing.T) {
 	resources := render(t, "trial", "other", "--set-string", "git.githubCredentials.key=git-auth", "--set-string", "repositories.other.url=https://git.example.com/team/repo.git", "--set-string", "repositories.other.team=repository-delivery")
 	destinations := find(t, resources, "EgressPolicy", "trial-git").Spec["destinations"].([]any)
 	require.ElementsMatch(t, []any{
-		map[string]any{"origin": "https://github.com", "authentication": map[string]any{
+		map[string]any{"origin": "https://github.com", "rules": []any{map[string]any{
 			"header": "Authorization", "secretKeyRef": map[string]any{"name": "github-credentials", "key": "git-auth"},
-		}},
+		}}},
 		map[string]any{"origin": "https://git.example.com"},
 	}, destinations)
 	sandbox := find(t, resources, "SandboxTemplate", "trial-sandbox")
@@ -188,10 +188,10 @@ func TestPlatformAgentUsesOllamaAndReadOnlyPlatformTools(t *testing.T) {
 	providerPolicy := find(t, resources, "EgressPolicy", "trial-ollama")
 	require.Equal(t, []any{map[string]any{
 		"origin": "https://gateway.example.com",
-		"authentication": map[string]any{
+		"rules": []any{map[string]any{
 			"header": "Authorization", "prefix": "Bearer ",
 			"actorJwt": map[string]any{"audiences": []any{"example-gateway"}},
-		},
+		}},
 	}}, providerPolicy.Spec["destinations"])
 
 	harness := find(t, resources, "Harness", "trial-platform")
@@ -327,10 +327,10 @@ func TestChartSandboxEgress(t *testing.T) {
 			require.Equal(t, expectedRefs, refs)
 			require.Equal(t, []any{map[string]any{
 				"origin": "https://github.com",
-				"authentication": map[string]any{
+				"rules": []any{map[string]any{
 					"header":       "Authorization",
 					"secretKeyRef": map[string]any{"name": "github-credentials", "key": "git-authorization"},
-				},
+				}},
 			}}, find(t, resources, "EgressPolicy", "trial-git").Spec["destinations"])
 			for _, role := range []string{"foreman", "spec", "implement", "review", "platform"} {
 				agentRefs, _ := find(t, resources, "Agent", role).Spec["egressPolicyRefs"].([]any)
@@ -834,14 +834,14 @@ func TestChartWorkloadConfiguration(t *testing.T) {
 
 func TestChartRenderedNativeSchemas(t *testing.T) {
 	for _, row := range []struct{ kind, file string }{
-		{"WorkerPool", "workerpool-v1.0.1.schema.json"},
+		{"WorkerPool", "workerpool-v1.1.0.schema.json"},
 		{"Deployment", "deployment-v1.35.0.schema.json"},
 		{"Harness", "harnesses-kagent-558e3d761d8e.schema.json"},
 		{"Agent", "agents-kagent-558e3d761d8e.schema.json"},
 		{"AgentTemplate", "agenttemplates-kagent-558e3d761d8e.schema.json"},
 		{"ModelConfig", "modelconfigs-kagent-558e3d761d8e.schema.json"},
 		{"RemoteMCPServer", "remotemcpservers-kagent-558e3d761d8e.schema.json"},
-		{"EgressPolicy", "egresspolicies-kagent-558e3d761d8e.schema.json"},
+		{"EgressPolicy", "egresspolicies-kagent-1.1.0.schema.json"},
 	} {
 		t.Run(row.kind, func(t *testing.T) {
 			body, err := os.ReadFile(filepath.Join("testdata", row.file))

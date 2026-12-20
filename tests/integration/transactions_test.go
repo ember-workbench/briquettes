@@ -40,7 +40,7 @@ func queuedApp(t *testing.T, pool *pgxpool.Pool) *testApp {
 
 func TestDispatchBelongsToOneWorkItem(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	app := queuedApp(t, pool)
 	first := createTestWorkItem(t, ctx, app, "First", "Owns the delegation")
 	second := createTestWorkItem(t, ctx, app, "Second", "Has the same team")
@@ -65,7 +65,7 @@ func TestDispatchBelongsToOneWorkItem(t *testing.T) {
 
 func TestQueueFailureRollsBackAdmissionAndClosure(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	app := queuedApp(t, pool)
 	item := createTestWorkItem(t, ctx, app, "Atomic writes", "Exercise queue failure")
 	owner := actors.WithActor(ctx, testAgent(item.Foreman.SessionID, "foreman"))
@@ -95,7 +95,7 @@ func TestQueueFailureRollsBackAdmissionAndClosure(t *testing.T) {
 }
 
 func TestCreationRollsBackWhenSandboxReservationFails(t *testing.T) {
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	app := queuedApp(t, pool)
 	ctx := actors.WithActor(t.Context(), actors.Actor{ID: "creator", Name: "fixture"})
 	req := workitems.CreateRequest{
@@ -126,7 +126,7 @@ func TestCreationRollsBackWhenSandboxReservationFails(t *testing.T) {
 
 func TestTransactionContextAcrossRepositories(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	app := queuedApp(t, pool)
 	item := createTestWorkItem(t, ctx, app, "Atomic change", "Check transaction visibility")
 	const delegationID = "new-delegation"
@@ -164,7 +164,7 @@ func TestTransactionContextAcrossRepositories(t *testing.T) {
 }
 
 func TestCanceledTransactionDoesNotCommit(t *testing.T) {
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	app := queuedApp(t, pool)
 	item := createTestWorkItem(t, t.Context(), app, "Cancel", "Roll back dispatch")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -184,7 +184,7 @@ func TestCanceledTransactionDoesNotCommit(t *testing.T) {
 
 func TestClosureRollsBackWhenSandboxDeletionCannotBeQueued(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	app := queuedApp(t, pool)
 	item := createTestWorkItem(t, ctx, app, "Atomic cleanup", "Keep the sandbox if closure fails")
 	id := workitems.ID(item.ID)
@@ -223,7 +223,7 @@ func expertResponseEvent(t *testing.T, id delegations.ID, provider, session, sta
 
 func TestExpertResponseEventSurvivesRestartAndQueueFailures(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	app := queuedApp(t, pool)
 	item := createTestWorkItem(t, ctx, app, "Expert responses", "Process saved callbacks")
 	owner := actors.WithActor(ctx, testAgent(item.Foreman.SessionID, "foreman"))
@@ -286,7 +286,7 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 	repo := cfg.Repositories["demo"]
 	repo.Sandbox = "demo"
 	cfg.Repositories["demo"] = repo
-	app, _ := wireService(t, pool, cfg, testAdapters(remote))
+	app, _ := newService(t, pool, cfg, testAdapters(remote))
 	actor := actors.Actor{ID: "creator", Name: "fixture"}
 	ctx := actors.WithActor(t.Context(), actor)
 	req := workitems.CreateRequest{RequestID: "first", Creation: workitems.Creation{Repository: "demo", Title: "Review", Description: "Check this change"}}
@@ -347,7 +347,7 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 func TestRejectReplacementSessions(t *testing.T) {
 	for _, name := range []string{"foreman", "spec"} {
 		t.Run(name, func(t *testing.T) {
-			pool := testPool(t)
+			pool := poolWithRoster(t, testConfig())
 			provider := &toolAgent{sessionUIDs: map[string]uuid.UUID{name: uuid.New()}}
 			remote, err := kagent.NewConnections(agentGateway(t, provider))
 			require.NoError(t, err)
@@ -387,7 +387,7 @@ func TestRejectReplacementSessions(t *testing.T) {
 
 func TestSessionAndMarkerCommitTogether(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := poolWithRoster(t, testConfig())
 	app := queuedApp(t, pool)
 	item := createTestWorkItem(t, ctx, app, "Atomic send", "Verify first dispatch")
 	id := workitems.ID(item.ID)

@@ -12,6 +12,8 @@ import (
 	"github.com/go-logr/logr"
 	api "github.com/kagent-dev/kagent/go/api/v1alpha3"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
@@ -20,6 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/ember-workbench/briquettes/internal/agents"
+	"github.com/ember-workbench/briquettes/internal/apperr"
 )
 
 type recorder struct {
@@ -83,7 +86,25 @@ func TestLibraryWriteFailureLog(t *testing.T) {
 	logger := logr.FromSlogHandler(slog.NewJSONHandler(&logs, nil))
 	logger.Error(err, "Reconciler error")
 	require.Contains(t, logs.String(), cm.Name)
+	require.Contains(t, logs.String(), "apply observation")
 	require.NotContains(t, logs.String(), body)
+}
+
+func TestReconcileFailureCategories(t *testing.T) {
+	key := agents.Key{Kind: agents.DiscoveryKind, Name: "team"}
+	for _, tc := range []struct {
+		cause error
+		want  string
+	}{
+		{&sourceError{"list MCP servers", status.Error(codes.PermissionDenied, "private")}, "list MCP servers: access denied"},
+		{&sourceError{"list MCP servers", context.DeadlineExceeded}, "list MCP servers: timeout"},
+		{fmt.Errorf("private: %w", apperr.ErrUnavailable), "apply observation: unavailable"},
+		{fmt.Errorf("private: %w", apperr.ErrInvalid), "apply observation: invalid observation"},
+	} {
+		err := &changeError{key, tc.cause}
+		require.ErrorContains(t, err, tc.want)
+		require.NotContains(t, err.Error(), "private")
+	}
 }
 
 func testCache(t *testing.T) *fake.ClientBuilder {
@@ -175,6 +196,7 @@ func TestReadFailureDoesNotArchive(t *testing.T) {
 	for _, kind := range []agents.Kind{agents.AgentKind, agents.HarnessKind, agents.TemplateKind, agents.ModelKind, agents.PolicyKind, agents.LibraryKind} {
 		_, err := r.Reconcile(t.Context(), agents.Key{Kind: kind, Name: "shared"})
 		require.ErrorIs(t, err, cause)
+		require.Contains(t, err.Error(), "read informer cache")
 		require.NotContains(t, err.Error(), cause.Error())
 	}
 	require.Zero(t, rec.writes)

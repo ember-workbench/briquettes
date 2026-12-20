@@ -38,34 +38,37 @@ import (
 	itemdb "github.com/ember-workbench/briquettes/internal/workitems/postgres"
 )
 
-var postgresURL string
+// Start the shared container only for tests that request a database.
+var postgresContainer *tcpostgres.PostgresContainer
+var startPostgres = sync.OnceValues(func() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	pg, err := tcpostgres.Run(ctx, "postgres:17", tcpostgres.BasicWaitStrategies())
+	postgresContainer = pg
+	if err != nil {
+		return "", err
+	}
+	return pg.ConnectionString(ctx, "sslmode=disable")
+})
 
 func TestMain(m *testing.M) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	pg, err := tcpostgres.Run(ctx, "postgres:17", tcpostgres.BasicWaitStrategies())
-	if err != nil {
-		panic(err)
+	code := m.Run()
+	if postgresContainer != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		if err := postgresContainer.Terminate(ctx); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			code = 1
+		}
+		cancel()
 	}
-	postgresURL, err = pg.ConnectionString(ctx, "sslmode=disable")
-	cancel()
-	code := 1
-	if err == nil {
-		code = m.Run()
-	} else {
-		fmt.Fprintln(os.Stderr, err)
-	}
-	cleanup, stop := context.WithTimeout(context.Background(), time.Minute)
-	if err := pg.Terminate(cleanup); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		code = 1
-	}
-	stop()
 	os.Exit(code)
 }
 
 func testDatabase(t *testing.T) string {
 	t.Helper()
 	ctx := t.Context()
+	postgresURL, err := startPostgres()
+	require.NoError(t, err)
 	admin, err := pgx.Connect(ctx, postgresURL)
 	require.NoError(t, err)
 	name := "test_" + uuid.NewString()
@@ -151,13 +154,14 @@ func seedRoster(t *testing.T, pool *pgxpool.Pool, cfg *config.Config) {
 	}
 }
 
-func newService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, clients adapters) (*testApp, *jobdb.Queue) {
+func poolWithRoster(t *testing.T, cfg *config.Config) *pgxpool.Pool {
 	t.Helper()
+	pool := testPool(t)
 	seedRoster(t, pool, cfg)
-	return wireService(t, pool, cfg, clients)
+	return pool
 }
 
-func wireService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, clients adapters) (*testApp, *jobdb.Queue) {
+func newService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, clients adapters) (*testApp, *jobdb.Queue) {
 	t.Helper()
 	transactions := postgres.NewTransactions(pool)
 	workers := jobdb.NewQueue(pool)

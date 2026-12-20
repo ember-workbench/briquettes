@@ -38,7 +38,7 @@ go test -race -count=1 -tags=integration ./tests/integration
 ```
 
 CI runs the same command. Testcontainers starts one PostgreSQL 17 container
-per suite and provisions a separate migrated database for each persistence test.
+when a test first requests a database and provisions a separate migrated database for each persistence test.
 The suite runs River workers against that database, using local kagent and
 sandbox fixtures. It covers conversation ownership, cross-replica creation,
 worker restarts, early and repeated callbacks, a lost dispatch write, cancellation
@@ -48,8 +48,10 @@ and sandbox cleanup. It does not require cluster credentials or live models.
 
 Default tests use the controller-runtime fake client for resource mapping,
 malformed references and cache failures. CI also runs the manager against
-a local envtest API server, etcd, the [versioned kagent CRDs](../tests/integration/testdata/kagent-crds/README.md)
-and PostgreSQL. The integration command above includes the test. Run it alone with
+a local envtest API server and etcd with the [versioned kagent CRDs](../tests/integration/testdata/kagent-crds/README.md)
+to verify the observations delivered by namespace and label watches. A separate
+PostgreSQL test verifies that offline deletions and newly watched Agents reach
+the assignment query. Run both controller tests with
 
 ```sh
 go test -race -count=1 -tags=integration ./tests/integration -run TestCatalogueController
