@@ -257,7 +257,8 @@ compaction while keeping the kagent Harness.
 
 A Harness without `spec.substrate` uses `poolAssignments.agents` and
 `snapshotLocation`. Supply native `spec.substrate` to choose a different worker
-pool or snapshot location for that Harness; its native worker-pool name is literal.
+pool or snapshot location for that Harness; its native worker pool reference
+contains the literal name and optional namespace.
 
 Supplemental `egressPolicyRefs` on a model, MCP server, Harness or AgentTemplate
 entry, or in an Agent spec, refer to `egressPolicies` keys. The chart collects and
@@ -316,19 +317,42 @@ authenticates GitHub Git requests. See the [setup guide](../../README.md#run).
 
 ## Deployment configuration
 
-`workerPools` is a map of chart-owned pools. `poolAssignments.agents` selects the
-default pool for Harnesses without an explicit `spec.substrate`; `poolAssignments.sandbox` selects the SandboxTemplate
-pool. Assignments must name a defined pool. Both may select the same pool when
-shared capacity is wanted. An unassigned pool is still managed by the chart.
-Pool keys combine with the release name to create `<release>-<key>-pool`.
-No external default pool is selected.
+`workerPools` maps pool keys to managed WorkerPools or existing WorkerPool
+references. `poolAssignments.agents` selects the default pool for Harnesses
+without an explicit `spec.substrate`; `poolAssignments.sandbox` selects the
+SandboxTemplate pool. Both assignments must name a defined pool key and may
+select the same key to share capacity. A managed pool belongs to the release
+and uses the name `<release>-<key>-pool`, even when unassigned.
 
-Each pool exposes native `replicas`, `workerImage`, `sandboxClasses`, and
+To use existing pools, set `existingRef` on the appropriate entries:
+
+```yaml
+workerPools:
+  agents:
+    existingRef:
+      name: shared-agents
+      namespace: worker-system
+  sandboxes:
+    existingRef:
+      name: shared-sandboxes
+      namespace: worker-system
+```
+
+The default assignments select these two entries. An `existingRef` uses the
+literal WorkerPool name and optional namespace, and the release creates neither
+a WorkerPool nor its ServiceAccount for that entry. Managed settings for an
+external entry have no effect, including defaults inherited through Helm. Omit the namespace
+for a pool in the release namespace. Cross-namespace references require kagent
+1.1 or later with controller watch scope and RBAC that include the pool namespace.
+To use a single external entry for both assignments, select its key in both
+assignments and set any unused default pool entries to `null`.
+
+Each managed pool exposes native `replicas`, `workerImage`, `sandboxClasses`, and
 `template` settings from Substrate 1.0.1. The template supports `labels`,
 `annotations`, `nodeSelector`, `tolerations`, `nodeAffinity`, `priorityClassName`,
 `resources`, and `serviceAccountName`. It does not support full Pod affinity or
 topology-spread constraints; node eligibility does not guarantee distribution.
-The chart creates each pool's ServiceAccount by default. Set
+The chart creates each managed pool's ServiceAccount by default. Set
 `serviceAccount.create: false` and `template.serviceAccountName` to reference an
 existing account. Otherwise a supplied name names the account the chart creates.
 Use `serviceAccount.labels` and `serviceAccount.annotations` for identity metadata.

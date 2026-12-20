@@ -6155,6 +6155,26 @@
       },
       "additionalProperties": {
         "properties": {
+          "existingRef": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253,
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+              },
+              "namespace": {
+                "type": "string",
+                "maxLength": 63,
+                "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
           "replicas": {
             "format": "int32",
             "minimum": 0,
@@ -6495,13 +6515,22 @@
             ]
           }
         },
-        "required": [
-          "replicas",
-          "workerImage",
-          "sandboxClasses",
-          "template",
-          "serviceAccount"
-        ],
+        "if": {
+          "not": {
+            "required": [
+              "existingRef"
+            ]
+          }
+        },
+        "then": {
+          "required": [
+            "replicas",
+            "workerImage",
+            "sandboxClasses",
+            "template",
+            "serviceAccount"
+          ]
+        },
         "type": "object",
         "additionalProperties": false
       }
@@ -6756,6 +6785,14 @@
                           "string",
                           "null"
                         ]
+                      },
+                      "namespace": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 63,
+                        "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
                       }
                     },
                     "type": "object",

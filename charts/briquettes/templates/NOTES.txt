@@ -1,7 +1,9 @@
 Browser origin: {{ .Values.briquettes.authentication.browserOrigin }}
 Internal machine origin: {{ .Values.briquettes.origin }}
-Agent pool: {{ .Release.Name }}-{{ .Values.poolAssignments.agents }}-pool
-Sandbox pool: {{ .Release.Name }}-{{ .Values.poolAssignments.sandbox }}-pool
+{{- $agentPool := include "br.workerPoolRef" (dict "root" . "group" "agents") | fromYaml }}
+{{- $sandboxPool := include "br.workerPoolRef" (dict "root" . "group" "sandbox") | fromYaml }}
+Agent pool: {{ default .Release.Namespace $agentPool.namespace }}/{{ $agentPool.name }}
+Sandbox pool: {{ default .Release.Namespace $sandboxPool.namespace }}/{{ $sandboxPool.name }}
 
 Worker resources are aggregate capacity. Individual runtime limits belong in
 kagent's runtimeDefaults and sandboxes configuration. Verify node eligibility,

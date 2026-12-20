@@ -39,17 +39,95 @@ harnesses:
 	}
 }
 
+func TestChartExternalWorkerPools(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		values       string
+		wantAgent    map[string]any
+		wantSandbox  map[string]any
+		managedPools []string
+		accounts     []string
+	}{
+		{
+			name: "external agent and sandbox pools",
+			values: `
+briquettes:
+  serviceAccount:
+    create: true
+workerPools:
+  agents:
+    existingRef: {name: shared-agents, namespace: shared-workers}
+  sandboxes:
+    existingRef: {name: shared-sandboxes, namespace: shared-workers}
+`,
+			wantAgent:   map[string]any{"name": "shared-agents", "namespace": "shared-workers"},
+			wantSandbox: map[string]any{"name": "shared-sandboxes", "namespace": "shared-workers"},
+			accounts:    []string{"trial"},
+		},
+		{
+			name: "external local agent pool and managed sandbox pool",
+			values: `
+workerPools:
+  agents:
+    existingRef: {name: existing-agent-workers}
+`,
+			wantAgent:    map[string]any{"name": "existing-agent-workers"},
+			wantSandbox:  map[string]any{"name": "trial-sandboxes-pool"},
+			managedPools: []string{"trial-sandboxes-pool"},
+			accounts:     []string{"trial-sandboxes-pool"},
+		},
+		{
+			name: "one external pool for both assignments",
+			values: `
+workerPools:
+  agents: null
+  sandboxes: null
+  shared:
+    existingRef: {name: shared-pool, namespace: shared-workers}
+poolAssignments:
+  agents: shared
+  sandbox: shared
+`,
+			wantAgent:   map[string]any{"name": "shared-pool", "namespace": "shared-workers"},
+			wantSandbox: map[string]any{"name": "shared-pool", "namespace": "shared-workers"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resources := renderOverrides(t, tc.values)
+			var pools, accounts []string
+			for _, r := range resources {
+				switch r.Kind {
+				case "WorkerPool":
+					pools = append(pools, r.Metadata.Name)
+				case "ServiceAccount":
+					accounts = append(accounts, r.Metadata.Name)
+				}
+			}
+			require.ElementsMatch(t, tc.managedPools, pools)
+			require.ElementsMatch(t, tc.accounts, accounts)
+			for _, name := range []string{"trial-foreman", "trial-platform", "trial-codex"} {
+				harness := find(t, resources, "Harness", name)
+				require.Equal(t, tc.wantAgent, harness.Spec["substrate"].(map[string]any)["workerPoolRef"])
+				require.Equal(t, "other", harness.Metadata.Namespace)
+			}
+			sandbox := find(t, resources, "SandboxTemplate", "trial-sandbox")
+			require.Equal(t, tc.wantSandbox, sandbox.Spec["substrate"].(map[string]any)["workerPoolRef"])
+			require.Equal(t, "other", sandbox.Metadata.Namespace)
+		})
+	}
+}
+
 func TestChartExplicitHarnessSubstrate(t *testing.T) {
 	resources := renderOverrides(t, `
 harnesses:
   codex:
     spec:
       substrate:
-        workerPoolRef: {name: gpu-workers}
+        workerPoolRef: {name: gpu-workers, namespace: shared-workers}
         snapshotPolicy: {location: s3://custom/snapshots}
 `)
 	require.Equal(t, map[string]any{
-		"workerPoolRef":  map[string]any{"name": "gpu-workers"},
+		"workerPoolRef":  map[string]any{"name": "gpu-workers", "namespace": "shared-workers"},
 		"snapshotPolicy": map[string]any{"location": "s3://custom/snapshots"},
 	}, find(t, resources, "Harness", "trial-codex").Spec["substrate"])
 	require.Equal(t, map[string]any{"name": "trial-agents-pool"}, find(t, resources, "Harness", "trial-foreman").Spec["substrate"].(map[string]any)["workerPoolRef"])

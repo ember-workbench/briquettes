@@ -416,8 +416,9 @@ git:
     existingSecret: ''
     key: git-authorization
 
-# Pool keys are release-local names, not external Kubernetes resource names.
-# Every definition creates a WorkerPool and, by default, its ServiceAccount.
+# Assignments select pool keys. A pool creates a WorkerPool and its ServiceAccount
+# by default, or references an existing pool with existingRef: {name, namespace}.
+# existingRef takes precedence over the managed pool settings inherited by Helm.
 poolAssignments:
   agents: agents
   sandbox: sandboxes

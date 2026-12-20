@@ -19,7 +19,11 @@ Substrate settings may be omitted there because the chart supplies defaults.
 The Briquettes MCP registration may omit URL because `briquettesEndpoint` supplies it.
 Optional native fields accept null in values so Helm overlays can remove them;
 the templates strip null fields before rendering, and the rendered fixtures
-remain non-nullable. Existing references are a mutually exclusive entry form.
+remain non-nullable. Existing references are a mutually exclusive entry form
+for the composition resources. WorkerPool entries instead let `existingRef`
+take precedence over their inherited managed defaults. The optional
+WorkerPool reference namespace follows the [kagent 1.1.0 CRD](https://github.com/kagent-dev/kagent/blob/v1.1.0/helm/kagent-crds/templates/api.kagent.dev_harnesses.yaml)
+and is exercised in the external-pool and explicit Harness substrate contracts.
 
 `TestChartRenderedNativeSchemas` checks rendered resources against these pinned
 contracts, including the direct-credential and configurable workload fixtures.

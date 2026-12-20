@@ -29,9 +29,21 @@ repositories:
 teams:
 {{ toYaml .Values.teams | indent 2 }}
 {{- end -}}
+{{- define "br.workerPoolRef" -}}
+{{- $key := get .root.Values.poolAssignments .group -}}
+{{- if not (hasKey .root.Values.workerPools $key) -}}
+  {{- fail (printf "poolAssignments.%s refers to unknown pool %s" .group $key) -}}
+{{- end -}}
+{{- $pool := get .root.Values.workerPools $key -}}
+{{- if $pool.existingRef -}}
+{{ toYaml $pool.existingRef }}
+{{- else -}}
+name: {{ printf "%s-%s-pool" (include "br.name" .root) $key | quote }}
+{{- end -}}
+{{- end -}}
 {{- define "br.substrate" -}}
 workerPoolRef:
-  name: {{ printf "%s-%s-pool" (include "br.name" .root) (get .root.Values.poolAssignments .group) | quote }}
+  {{- include "br.workerPoolRef" . | nindent 2 }}
 snapshotPolicy:
   location: {{ .root.Values.snapshotLocation | quote }}
 {{- end -}}
@@ -56,10 +68,8 @@ snapshotPolicy:
   {{- end -}}
 {{- end -}}
 
-{{- range $group, $pool := .Values.poolAssignments -}}
-  {{- if not (hasKey $.Values.workerPools $pool) -}}
-    {{- fail (printf "poolAssignments.%s refers to unknown pool %s" $group $pool) -}}
-  {{- end -}}
+{{- range $group, $_ := .Values.poolAssignments -}}
+  {{- $_ := include "br.workerPoolRef" (dict "root" $ "group" $group) -}}
 {{- end -}}
 {{- $poolNameMaxLength := 63 -}}
 {{- $accounts := dict -}}
@@ -67,6 +77,7 @@ snapshotPolicy:
   {{- $_ := set $accounts (default (include "br.name" .) $.Values.briquettes.serviceAccount.name) true -}}
 {{- end -}}
 {{- range $key, $pool := .Values.workerPools -}}
+  {{- if $pool.existingRef -}}{{- continue -}}{{- end -}}
   {{- $name := printf "%s-%s-pool" (include "br.name" $) $key -}}
   {{- if gt (len $name) $poolNameMaxLength -}}{{- fail "release and pool names must produce names of at most 63 characters" -}}{{- end -}}
   {{- range $field := list "labels" "annotations" -}}
