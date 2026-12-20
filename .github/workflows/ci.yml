@@ -72,6 +72,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          # Give the backend build its own cache; the web job uses go.sum alone.
+          cache-dependency-path: |
+            go.mod
+            go.sum
       - uses: azure/setup-helm@v5.0.0
         with:
           version: ${{ env.HELM_VERSION }}
