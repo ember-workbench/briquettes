@@ -194,3 +194,65 @@ CHECK (model_config_id IS NULL) NOT VALID`)
 	require.NoError(t, s.ApplyModel(ctx, "shared", &model))
 	check(nil, &model.ID, 1)
 }
+
+func TestExplicitEgressGrants(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+	s := agents.NewService("team", agentdb.NewRepository(pool), postgres.NewTransactions(pool))
+	a := agents.Agent{ID: agents.ID(uuid.New()), HarnessName: "runtime", EgressPolicies: []agents.PolicyReference{{Name: "git"}, {Name: "other", ExternalKind: "Other.example.org"}}}
+	b := a
+	b.ID = agents.ID(uuid.New())
+	require.NoError(t, s.ApplyAgent(ctx, "one", &a))
+	require.NoError(t, s.ApplyAgent(ctx, "two", &b))
+	check := func(owner agents.ID, want map[string]*uuid.UUID) {
+		t.Helper()
+		rows, err := pool.Query(ctx, `
+SELECT
+    policy_name,
+    egress_policy_id
+FROM agent_egress_policy
+WHERE agent_id = @id
+`, pgx.StrictNamedArgs{"id": uuid.UUID(owner)})
+		require.NoError(t, err)
+		defer rows.Close()
+		got := map[string]*uuid.UUID{}
+		for rows.Next() {
+			var name string
+			var id *uuid.UUID
+			require.NoError(t, rows.Scan(&name, &id))
+			got[name] = id
+		}
+		require.NoError(t, rows.Err())
+		require.Equal(t, want, got)
+	}
+	pending := map[string]*uuid.UUID{"git": nil, "other": nil}
+	check(a.ID, pending)
+	policy := agents.EgressPolicy{ID: uuid.New(), Destinations: []agents.Destination{{Origin: "https://example.org"}}}
+	require.NoError(t, s.ApplyPolicy(ctx, "git", &policy))
+	first := policy.ID
+	linked := map[string]*uuid.UUID{"git": &first, "other": nil}
+	check(a.ID, linked)
+	check(b.ID, linked)
+	require.NoError(t, s.ApplyAgent(ctx, "one", nil))
+	policy.ID = uuid.New()
+	require.NoError(t, s.ApplyPolicy(ctx, "git", &policy))
+	check(a.ID, linked)
+	check(b.ID, map[string]*uuid.UUID{"git": &policy.ID, "other": nil})
+	require.NoError(t, s.ApplyPolicy(ctx, "git", nil))
+	check(a.ID, linked)
+	check(b.ID, pending)
+	other := policy
+	other.ID = uuid.New()
+	require.NoError(t, s.ApplyPolicy(ctx, "other", &other))
+	check(b.ID, pending)
+	b.EgressPolicies = nil
+	require.NoError(t, s.ApplyAgent(ctx, "two", &b))
+	check(b.ID, map[string]*uuid.UUID{})
+	check(a.ID, linked)
+	require.NoError(t, s.ApplyPolicy(ctx, "git", &policy))
+	require.NoError(t, s.ApplyAgent(ctx, "one", &a))
+	check(a.ID, map[string]*uuid.UUID{"git": &policy.ID, "other": nil})
+	keys, err := agentdb.NewQueries(pool).Active(ctx, "team")
+	require.NoError(t, err)
+	require.Contains(t, keys, agents.Key{Kind: "EgressPolicy", Name: "git"})
+}

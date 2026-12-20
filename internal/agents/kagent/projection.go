@@ -33,6 +33,13 @@ func agent(id uuid.UUID, obj *api.Agent) *agents.Agent {
 	if ref := obj.Spec.Template.Ref; ref != nil {
 		a.TemplateName = ref.Name
 	}
+	for _, ref := range obj.Spec.EgressPolicyRefs {
+		grant := agents.PolicyReference{Name: ref.Name}
+		if kind := ref.GroupKind(); kind != api.EgressPolicyGroupKind {
+			grant.ExternalKind = kind.String()
+		}
+		a.EgressPolicies = append(a.EgressPolicies, grant)
+	}
 	return a
 }
 
@@ -125,4 +132,21 @@ func harnessModels(obj *api.Harness) map[agents.ModelPurpose]agents.ModelReferen
 		refs[agents.SummarizerModel] = modelReference(obj.Namespace, *c.Summarizer.ModelConfigRef)
 	}
 	return refs
+}
+
+func policy(id uuid.UUID, obj *api.EgressPolicy) *agents.EgressPolicy {
+	p := &agents.EgressPolicy{ID: id}
+	for _, destination := range obj.Spec.Destinations {
+		headers := make([]string, 0, len(destination.Rules))
+		// The chart's Git policy still uses the single-rule field. Remove this
+		// read when the deployed policies all use rules.
+		if single := destination.Authentication; single != nil {
+			headers = append(headers, single.Header)
+		}
+		for _, rule := range destination.Rules {
+			headers = append(headers, rule.Header)
+		}
+		p.Destinations = append(p.Destinations, agents.Destination{Origin: destination.Origin, Headers: headers})
+	}
+	return p
 }

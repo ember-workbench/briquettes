@@ -20,6 +20,7 @@ import (
 )
 
 type recorder struct {
+	policy   *agents.EgressPolicy
 	agent    *agents.Agent
 	harness  *agents.Harness
 	template *agents.AgentTemplate
@@ -47,6 +48,12 @@ func (r *recorder) ApplyTemplate(_ context.Context, _ string, t *agents.AgentTem
 
 func (r *recorder) ApplyModel(_ context.Context, _ string, m *agents.ModelConfig) error {
 	r.model = m
+	r.writes++
+	return nil
+}
+
+func (r *recorder) ApplyPolicy(_ context.Context, _ string, p *agents.EgressPolicy) error {
+	r.policy = p
 	r.writes++
 	return nil
 }
@@ -136,7 +143,7 @@ func TestReadFailureDoesNotArchive(t *testing.T) {
 	}).Build()
 	rec := &recorder{}
 	r := reconciler{cache: cache, namespace: "team", commands: rec}
-	for _, kind := range []agents.Kind{agents.AgentKind, agents.HarnessKind, agents.TemplateKind, agents.ModelKind} {
+	for _, kind := range []agents.Kind{agents.AgentKind, agents.HarnessKind, agents.TemplateKind, agents.ModelKind, agents.PolicyKind} {
 		_, err := r.Reconcile(t.Context(), agents.Key{Kind: kind, Name: "shared"})
 		require.ErrorIs(t, err, cause)
 		require.NotContains(t, err.Error(), cause.Error())
@@ -165,4 +172,20 @@ func TestTemplateSource(t *testing.T) {
 	obj.Spec.Template.Ref.Name = ""
 	require.Error(t, run())
 	require.Equal(t, 1, rec.writes)
+}
+
+func TestPolicyProjection(t *testing.T) {
+	p := &api.EgressPolicy{ObjectMeta: metav1.ObjectMeta{Name: "git", Namespace: "team", UID: "52085c4a-fd14-4782-b1bc-5b9aa31631cd"}}
+	p.Spec.Destinations = []api.EgressDestination{
+		{Origin: "https://git.example.org", Authentication: &api.EgressRule{Header: "Authorization", Prefix: ptr.To("private")}},
+		{Origin: "https://*.example.org"},
+	}
+	rec := &recorder{}
+	r := reconciler{cache: testCache(t).WithObjects(p).Build(), namespace: "team", commands: rec}
+	_, err := r.Reconcile(t.Context(), agents.Key{Kind: "EgressPolicy", Name: "git"})
+	require.NoError(t, err)
+	require.Equal(t, []agents.Destination{
+		{Origin: "https://git.example.org", Headers: []string{"Authorization"}},
+		{Origin: "https://*.example.org", Headers: []string{}},
+	}, rec.policy.Destinations)
 }

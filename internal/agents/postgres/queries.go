@@ -32,6 +32,13 @@ WHERE namespace = @namespace
   AND archived_at IS NULL
 UNION ALL
 SELECT
+    @policy::text,
+    name
+FROM egress_policies
+WHERE namespace = @namespace
+  AND archived_at IS NULL
+UNION ALL
+SELECT
     @model::text,
     name
 FROM model_configs
@@ -53,6 +60,7 @@ WHERE namespace = @namespace
   AND archived_at IS NULL
 `, pgx.StrictNamedArgs{
 		"agent":     agents.AgentKind,
+		"policy":    agents.PolicyKind,
 		"template":  agents.TemplateKind,
 		"model":     agents.ModelKind,
 		"harness":   agents.HarnessKind,

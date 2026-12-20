@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +19,7 @@ type Condition struct {
 
 // Agent captures deployment identity and preparation status, independently of assignments.
 type Agent struct {
+	EgressPolicies                                           []PolicyReference
 	ID                                                       ID
 	HarnessName, TemplateName                                string
 	DesiredRevision, LatestSuccessfulRevision, WorkloadImage string
@@ -48,6 +50,8 @@ type Kind string
 const (
 	// AgentKind identifies deployed agents.
 	AgentKind Kind = "Agent"
+	// PolicyKind identifies explicit egress grants.
+	PolicyKind Kind = "EgressPolicy"
 	// ModelKind identifies provider model configurations.
 	ModelKind Kind = "ModelConfig"
 	// TemplateKind identifies named templates.
@@ -98,4 +102,50 @@ func (h Harness) valid() bool {
 		}
 	}
 	return true
+}
+
+// PolicyReference names a declared grant. Non-native kinds stay unresolved.
+type PolicyReference struct {
+	Name, ExternalKind string
+}
+
+// Destination describes an allowed origin and the headers affected by its rules.
+type Destination struct {
+	Origin  string
+	Headers []string
+}
+
+// EgressPolicy describes additional network access independently of Agent health.
+type EgressPolicy struct {
+	ID           uuid.UUID
+	Destinations []Destination
+}
+
+func (a Agent) valid() bool {
+	if uuid.UUID(a.ID) == uuid.Nil || a.HarnessName == "" {
+		return false
+	}
+	seen := make(map[string]bool, len(a.EgressPolicies))
+	for _, ref := range a.EgressPolicies {
+		if ref.Name == "" || seen[ref.Name] {
+			return false
+		}
+		seen[ref.Name] = true
+	}
+	return true
+}
+
+func (p EgressPolicy) validate() error {
+	if p.ID == uuid.Nil {
+		return errors.New("missing identity")
+	}
+	if len(p.Destinations) == 0 {
+		return errors.New("missing destinations")
+	}
+	for _, dest := range p.Destinations {
+		if dest.Origin == "" {
+			return errors.New("missing origin")
+		}
+	}
+	return nil
 }

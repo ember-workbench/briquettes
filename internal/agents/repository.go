@@ -6,6 +6,7 @@ import "context"
 // in the caller's transaction. A nil occupant means confirmed absence.
 type Repository interface {
 	SaveAgent(context.Context, string, string, *Agent) error
+	SavePolicy(context.Context, string, string, *EgressPolicy) error
 	SaveModel(context.Context, string, string, *ModelConfig) error
 	SaveTemplate(context.Context, string, string, *AgentTemplate) error
 	SaveHarness(context.Context, string, string, *Harness) error

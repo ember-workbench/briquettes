@@ -103,6 +103,7 @@ func TestCatalogueController(t *testing.T) {
 	meta := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: namespace} }
 	a := &api.Agent{ObjectMeta: meta("review")}
 	a.Spec.HarnessRef.Name = "runtime"
+	a.Spec.EgressPolicyRefs = []api.EgressPolicyReference{{Name: "git"}}
 	a.Spec.Template.Ref = &corev1.LocalObjectReference{Name: "reviewer"}
 	require.NoError(t, writer.Create(ctx, a))
 	h := &api.Harness{ObjectMeta: meta("runtime")}
@@ -151,8 +152,43 @@ WHERE a.archived_at IS NULL
 	model.Status.ObservedGeneration = 3
 	require.NoError(t, writer.Status().Update(ctx, model))
 	a.Status.ObservedGeneration = 2
+	now := metav1.Now()
+	a.Status.Conditions = []metav1.Condition{
+		{Type: "Ready", Status: "True", Reason: "Prepared", LastTransitionTime: now},
+		{Type: "EgressPoliciesApplied", Status: "False", Reason: "EgressPolicyNotFound", LastTransitionTime: now},
+	}
 	require.NoError(t, writer.Status().Update(ctx, a))
 	checkLinked(2, 3)
+	policy := &api.EgressPolicy{ObjectMeta: meta("git")}
+	policy.Spec.Destinations = []api.EgressDestination{{
+		Origin: "https://git.example.org",
+		Rules: []api.EgressRule{{
+			Header: "Authorization",
+			Prefix: ptr.To("private-prefix"),
+			SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "private-secret"},
+				Key:                  "private-key",
+			},
+		}},
+	}}
+	require.NoError(t, writer.Create(ctx, policy))
+	var destinations string
+	require.Eventually(t, func() bool {
+		var uid string
+		err := pool.QueryRow(ctx, `
+SELECT
+    p.id::text,
+    p.destinations::text
+FROM agents AS a
+JOIN agent_egress_policy AS g ON g.agent_id = a.id
+JOIN egress_policies AS p ON p.id = g.egress_policy_id
+WHERE a.name = 'review'
+  AND a.conditions @> '[{"type":"Ready","status":"True"}]'
+  AND a.conditions @> '[{"type":"EgressPoliciesApplied","status":"False"}]'
+`).Scan(&uid, &destinations)
+		return err == nil && uid == string(policy.UID)
+	}, wait, poll)
+	require.JSONEq(t, `[{"origin":"https://git.example.org","headers":["Authorization"]}]`, destinations)
 	var unexpected int
 	require.NoError(t, pool.QueryRow(ctx, `
 SELECT count(*)

@@ -134,7 +134,10 @@ func (db *Repository) SaveAgent(ctx context.Context, namespace, name string, a *
 		"warnings":   a.Warnings,
 		"conditions": conditions(a.Conditions),
 	})
-	return postgres.Classify(err)
+	if err != nil {
+		return postgres.Classify(err)
+	}
+	return postgres.Classify(saveGrants(ctx, tx, namespace, a))
 }
 
 const archiveHarness = `
@@ -515,4 +518,130 @@ func conditions(values []agents.Condition) []map[string]any {
 		})
 	}
 	return rows
+}
+
+// Reconcile the declared set in one statement, including an empty set.
+// Restrict deletion to this Agent so an index lookup can find obsolete grants.
+func saveGrants(ctx context.Context, tx pgx.Tx, namespace string, a *agents.Agent) error {
+	names := make([]string, len(a.EgressPolicies))
+	kinds := make([]string, len(a.EgressPolicies))
+	for i, ref := range a.EgressPolicies {
+		names[i], kinds[i] = ref.Name, ref.ExternalKind
+	}
+	_, err := tx.Exec(ctx, `
+WITH removed AS (
+    DELETE FROM agent_egress_policy
+    WHERE agent_id = @agent
+      AND policy_name <> ALL(@names::text[])
+)
+INSERT INTO agent_egress_policy (
+    agent_id,
+    policy_name,
+    external_kind,
+    egress_policy_id
+)
+SELECT
+    @agent,
+    refs.name,
+    NULLIF(refs.kind, ''),
+    p.id
+FROM unnest(@names::text[], @kinds::text[]) AS refs(name, kind)
+LEFT JOIN egress_policies AS p
+  ON p.namespace = @namespace
+ AND p.name = refs.name
+ AND refs.kind = ''
+ AND p.archived_at IS NULL
+ON CONFLICT (agent_id, policy_name) DO UPDATE
+SET
+    external_kind = excluded.external_kind,
+    egress_policy_id = excluded.egress_policy_id
+WHERE agent_egress_policy.external_kind IS DISTINCT FROM excluded.external_kind
+   OR agent_egress_policy.egress_policy_id IS DISTINCT FROM excluded.egress_policy_id
+`, pgx.StrictNamedArgs{
+		"agent":     uuid.UUID(a.ID),
+		"namespace": namespace,
+		"names":     names,
+		"kinds":     kinds,
+	})
+	return err
+}
+
+const upsertPolicy = `
+INSERT INTO egress_policies (
+    id,
+    namespace,
+    name,
+    destinations
+) VALUES (
+    @id,
+    @namespace,
+    @name,
+    @destinations
+)
+ON CONFLICT (id) DO UPDATE
+SET
+    destinations = excluded.destinations,
+    archived_at = NULL,
+    last_seen_at = now()
+WHERE egress_policies.namespace = excluded.namespace
+  AND egress_policies.name = excluded.name
+  AND (
+      egress_policies.archived_at IS NOT NULL
+      OR egress_policies.destinations IS DISTINCT FROM excluded.destinations
+  )
+`
+
+// SavePolicy preserves historical grants and resolves active local references.
+func (db *Repository) SavePolicy(ctx context.Context, namespace, name string, p *agents.EgressPolicy) error {
+	tx, err := pgxtx.RequireTx(ctx, db.pool)
+	if err != nil {
+		return postgres.Classify(err)
+	}
+	var id *uuid.UUID
+	if p != nil {
+		id = &p.ID
+	}
+	key := pgx.StrictNamedArgs{
+		"id":        id,
+		"namespace": namespace,
+		"name":      name,
+	}
+	_, err = tx.Exec(ctx, `
+UPDATE egress_policies
+SET archived_at = now()
+WHERE namespace = @namespace
+  AND name = @name
+  AND archived_at IS NULL
+  AND id IS DISTINCT FROM @id::uuid
+`, key)
+	if err != nil {
+		return postgres.Classify(err)
+	}
+	if p != nil {
+		destinations := make([]map[string]any, 0, len(p.Destinations))
+		for _, dest := range p.Destinations {
+			destinations = append(destinations, map[string]any{"origin": dest.Origin, "headers": dest.Headers})
+		}
+		_, err = tx.Exec(ctx, upsertPolicy, pgx.StrictNamedArgs{
+			"id":           id,
+			"namespace":    namespace,
+			"name":         name,
+			"destinations": destinations,
+		})
+		if err != nil {
+			return postgres.Classify(err)
+		}
+	}
+	_, err = tx.Exec(ctx, `
+UPDATE agent_egress_policy AS g
+SET egress_policy_id = @id
+FROM agents AS a
+WHERE a.id = g.agent_id
+  AND a.namespace = @namespace
+  AND a.archived_at IS NULL
+  AND g.policy_name = @name
+  AND g.external_kind IS NULL
+  AND g.egress_policy_id IS DISTINCT FROM @id::uuid
+`, key)
+	return postgres.Classify(err)
 }

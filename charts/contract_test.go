@@ -918,6 +918,6 @@ func TestCatalogueController(t *testing.T) {
 	require.Equal(t, []any{"controller"}, containers[0].(map[string]any)["args"])
 	find(t, resources, "RoleBinding", "trial-catalogue")
 	role := find(t, resources, "Role", "trial-catalogue")
-	require.Equal(t, []string{"agents", "harnesses", "agenttemplates", "modelconfigs"}, role.Rules[0].Resources)
+	require.Equal(t, []string{"agents", "harnesses", "agenttemplates", "modelconfigs", "egresspolicies"}, role.Rules[0].Resources)
 	require.Equal(t, []string{"list", "watch"}, role.Rules[0].Verbs)
 }

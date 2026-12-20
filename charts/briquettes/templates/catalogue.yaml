@@ -13,7 +13,7 @@ metadata:
   {{- toYaml $metadata | nindent 2 }}
 rules:
   - apiGroups: ["api.kagent.dev"]
-    resources: ["agents", "harnesses", "agenttemplates", "modelconfigs"]
+    resources: ["agents", "harnesses", "agenttemplates", "modelconfigs", "egresspolicies"]
     verbs: ["list", "watch"]
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]

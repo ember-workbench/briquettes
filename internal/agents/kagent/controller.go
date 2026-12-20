@@ -42,6 +42,7 @@ type Commands interface {
 	ApplyAgent(context.Context, string, *agents.Agent) error
 	ApplyTemplate(context.Context, string, *agents.AgentTemplate) error
 	ApplyModel(context.Context, string, *agents.ModelConfig) error
+	ApplyPolicy(context.Context, string, *agents.EgressPolicy) error
 	ApplyHarness(context.Context, string, *agents.Harness) error
 }
 
@@ -106,6 +107,7 @@ func Register(mgr manager.Manager, namespace string, inventory Inventory, comman
 		Watches(&api.Harness{}, enqueue(agents.HarnessKind)).
 		Watches(&api.AgentTemplate{}, enqueue(agents.TemplateKind)).
 		Watches(&api.ModelConfig{}, enqueue(agents.ModelKind)).
+		Watches(&api.EgressPolicy{}, enqueue(agents.PolicyKind)).
 		WatchesRawSource(seed).
 		Complete(&reconciler{mgr.GetCache(), namespace, commands})
 }
@@ -181,36 +183,26 @@ func (r *reconciler) apply(ctx context.Context, key agents.Key) error {
 		}
 		return r.commands.ApplyAgent(ctx, key.Name, agent(id, &obj))
 	case agents.HarnessKind:
-		var obj api.Harness
-		id, err := r.lookup(ctx, address, &obj)
-		if err != nil {
-			return err
-		}
-		if id == uuid.Nil {
-			return r.commands.ApplyHarness(ctx, key.Name, nil)
-		}
-		return r.commands.ApplyHarness(ctx, key.Name, harness(id, &obj))
+		return applyResource(ctx, r, address, &api.Harness{}, harness, r.commands.ApplyHarness)
 	case agents.TemplateKind:
-		var obj api.AgentTemplate
-		id, err := r.lookup(ctx, address, &obj)
-		if err != nil {
-			return err
-		}
-		if id == uuid.Nil {
-			return r.commands.ApplyTemplate(ctx, key.Name, nil)
-		}
-		return r.commands.ApplyTemplate(ctx, key.Name, template(id, &obj))
+		return applyResource(ctx, r, address, &api.AgentTemplate{}, template, r.commands.ApplyTemplate)
 	case agents.ModelKind:
-		var obj api.ModelConfig
-		id, err := r.lookup(ctx, address, &obj)
-		if err != nil {
-			return err
-		}
-		if id == uuid.Nil {
-			return r.commands.ApplyModel(ctx, key.Name, nil)
-		}
-		return r.commands.ApplyModel(ctx, key.Name, model(id, &obj))
+		return applyResource(ctx, r, address, &api.ModelConfig{}, model, r.commands.ApplyModel)
+	case agents.PolicyKind:
+		return applyResource(ctx, r, address, &api.EgressPolicy{}, policy, r.commands.ApplyPolicy)
 	default:
 		return fmt.Errorf("unknown catalogue kind %q", key.Kind)
 	}
+}
+
+// Only a confirmed cache miss reaches a command as a nil projection.
+func applyResource[T client.Object, D any](ctx context.Context, r *reconciler, address client.ObjectKey, obj T, project func(uuid.UUID, T) *D, apply func(context.Context, string, *D) error) error {
+	id, err := r.lookup(ctx, address, obj)
+	if err != nil {
+		return err
+	}
+	if id == uuid.Nil {
+		return apply(ctx, address.Name, nil)
+	}
+	return apply(ctx, address.Name, project(id, obj))
 }

@@ -450,6 +450,6 @@ your ingress (avoid response buffering or a timeout shorter than five minutes).
 The chart deploys the same Briquettes image as a separate `briquettes controller`
 pod with its own ServiceAccount. Set `briquettes.catalogueReplicas` to control
 its scale independently of the API. The default is one. Zero pauses updates.
-The namespace needs the kagent v1alpha3 Agent, Harness, AgentTemplate and ModelConfig resource types.
+The namespace needs the kagent v1alpha3 Agent, Harness, AgentTemplate, ModelConfig and EgressPolicy resource types.
 See [catalogue recovery](../../docs/operations/storage-and-recovery.md#agent-catalogue)
 for permissions, leader election and startup behaviour.

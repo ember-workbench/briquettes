@@ -23,7 +23,7 @@ func NewService(namespace string, repository Repository, transactions Transactio
 // ApplyAgent records identity independently of Harness availability.
 // A nil observation archives the current Agent.
 func (s *Service) ApplyAgent(ctx context.Context, name string, a *Agent) error {
-	if a != nil && (uuid.UUID(a.ID) == uuid.Nil || a.HarnessName == "") {
+	if a != nil && !a.valid() {
 		return fmt.Errorf("invalid Agent %q", name)
 	}
 	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SaveAgent(tx, s.namespace, name, a) })
@@ -53,6 +53,17 @@ func (s *Service) ApplyModel(ctx context.Context, name string, m *ModelConfig) e
 		return fmt.Errorf("invalid ModelConfig %q", name)
 	}
 	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SaveModel(tx, s.namespace, name, m) })
+}
+
+// ApplyPolicy updates explicit grants, or archives a missing policy.
+// Readiness and policy application remain independent Agent observations.
+func (s *Service) ApplyPolicy(ctx context.Context, name string, p *EgressPolicy) error {
+	if p != nil {
+		if err := p.validate(); err != nil {
+			return fmt.Errorf("invalid EgressPolicy %q: %w", name, err)
+		}
+	}
+	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SavePolicy(tx, s.namespace, name, p) })
 }
 
 func (s *Service) apply(ctx context.Context, name string, write func(context.Context) error) error {

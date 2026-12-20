@@ -52,12 +52,12 @@ Helm starts `briquettes controller` in a separate Deployment after its migration
 init container succeeds. Set `briquettes.catalogueReplicas` independently of the
 API replica count. One replica is sufficient. Additional replicas coordinate
 through the release's `-catalogue` Lease. The controller uses its own
-ServiceAccount with list/watch on namespace Agents, Harnesses, AgentTemplates and ModelConfigs, Lease
+ServiceAccount with list/watch on namespace Agents, Harnesses, AgentTemplates, ModelConfigs and EgressPolicies, Lease
 creation and named get/update, and event creation/patch for leader election.
 The API process and standalone development server do not start watches.
 
 On leadership the controller queues active database names alongside initial
-informer events. It waits for all four caches before processing keys. A confirmed
+informer events. It waits for all watched caches before processing keys. A confirmed
 absence archives the current UID. Same-name replacements receive new rows.
 A missing Harness leaves the Agent's declared name available and its
 `harness_id` null until the Harness arrives. Archived Agents retain the
@@ -70,6 +70,14 @@ excluded. A template can omit its model. Harness memory and summarization
 can select different models. References to another namespace or kind never
 resolve against a local name. Downgrading 000005 drops these links and
 their catalogue history while retaining Agents and Harnesses.
+
+Migration 000006 retains explicit Agent grants. A pending policy keeps its
+declared name. Replacing a policy relinks active Agents only. The catalogue
+stores destination origins and affected header names. Credentials, prefixes
+and credential references are excluded. A failed EgressPoliciesApplied
+condition belongs to the Agent and can coexist with Ready. Never infer
+effective access from this list, since kagent also grants model and tool
+access. Downgrading 000006 removes the policy inventory and grant history.
 
 Check the Lease holder and controller logs for cache synchronization, RBAC
 and database failures. Compare active names and UIDs against the namespace.
