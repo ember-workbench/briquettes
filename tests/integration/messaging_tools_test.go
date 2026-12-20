@@ -109,6 +109,7 @@ type toolAgent struct {
 	mu              sync.Mutex
 	tasks           map[string]map[a2a.TaskID]*a2a.Task
 	sessions        map[string]*apiv1.ResourceReference
+	sessionUIDs     map[string]uuid.UUID
 	accepted        map[string]a2a.TaskID
 	acceptedChanged chan struct{}
 	reads           int
@@ -411,8 +412,14 @@ func (a *toolAgent) CreateSession(_ context.Context, r *apiv1.CreateSessionReque
 		a.sessions = map[string]*apiv1.ResourceReference{}
 	}
 	a.sessions[id] = r.Agent
+	uid, ok := a.sessionUIDs[r.Agent.Name]
 	a.mu.Unlock()
-	return &apiv1.CreateSessionResponse{Session: &apiv1.Session{Id: id, Agent: &apiv1.AgentProvenance{Ref: r.Agent}}}, nil
+	if !ok {
+		uid = fixtureAgentID(r.Agent.Name)
+	}
+	return &apiv1.CreateSessionResponse{Session: &apiv1.Session{
+		Id: id, Agent: &apiv1.AgentProvenance{Ref: r.Agent, Uid: uid.String()}, PreparedRevision: "pinned-" + r.Agent.Name, AvailableRevision: "newer",
+	}}, nil
 }
 
 func (a *toolAgent) GetSession(_ context.Context, r *apiv1.GetSessionRequest) (*apiv1.GetSessionResponse, error) {

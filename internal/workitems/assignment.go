@@ -12,11 +12,19 @@ import (
 	"github.com/ember-workbench/briquettes/internal/config"
 )
 
+// Allocation identifies the Agent and revision used to open a conversation.
+type Allocation struct {
+	SessionID        string
+	AgentID          agents.ID
+	PreparedRevision string
+}
+
 // Session identifies one expert's conversation on a work item.
 type Session struct {
-	AgentID   agents.ID
-	ExpertID  string
-	SessionID string
+	AgentID          agents.ID
+	ExpertID         string
+	SessionID        string
+	PreparedRevision string
 }
 
 // Matches verifies the authenticated agent and its assigned conversation together.
@@ -94,15 +102,19 @@ func freezeTeam(team config.Team) TeamAssignment {
 	return a
 }
 
-// Bind accepts retries of the first conversation and refuses reassignment.
-func (s *Session) Bind(session string) error {
-	if !ValidSessionID(session) {
-		return fmt.Errorf("invalid session: %w", apperr.ErrUnavailable)
+// ErrSessionIdentity indicates an allocation that cannot safely serve the assignment.
+var ErrSessionIdentity = fmt.Errorf("session does not match the frozen Agent or lacks provenance: %w", apperr.ErrUnavailable)
+
+// Bind verifies the allocated identity and preserves the first session and revision.
+func (s *Session) Bind(a Allocation) error {
+	if !ValidSessionID(a.SessionID) || a.AgentID == (agents.ID{}) || a.AgentID != s.AgentID || strings.TrimSpace(a.PreparedRevision) == "" {
+		return ErrSessionIdentity
 	}
-	if s.SessionID != "" && s.SessionID != session {
+	if s.SessionID != "" && (s.SessionID != a.SessionID || s.PreparedRevision != a.PreparedRevision) {
 		return apperr.ErrInvalid
 	}
-	s.SessionID = session
+	s.SessionID = a.SessionID
+	s.PreparedRevision = a.PreparedRevision
 	return nil
 }
 

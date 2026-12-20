@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
+	"github.com/ember-workbench/briquettes/internal/agents"
 	"github.com/ember-workbench/briquettes/internal/apperr"
 )
 
@@ -49,12 +50,28 @@ func TestMembershipChecksBothConversationAndPinnedAgent(t *testing.T) {
 }
 
 func TestSessionCannotBeReassigned(t *testing.T) {
-	session := Session{ExpertID: "spec"}
-	require.ErrorIs(t, session.Bind("invalid/path"), apperr.ErrUnavailable)
-	require.NoError(t, session.Bind("original"))
-	require.NoError(t, session.Bind("original"))
-	require.ErrorIs(t, session.Bind("other"), apperr.ErrInvalid)
+	session := Session{ExpertID: "spec", AgentID: agents.ID{1}}
+	valid := Allocation{SessionID: "original", AgentID: agents.ID{1}, PreparedRevision: "rev"}
+	for _, invalid := range []Allocation{
+		{SessionID: "invalid/path", AgentID: valid.AgentID, PreparedRevision: "rev"},
+		{SessionID: "original", AgentID: valid.AgentID},
+		{SessionID: "original", PreparedRevision: "rev"},
+		{SessionID: "original", AgentID: agents.ID{2}, PreparedRevision: "rev"},
+	} {
+		require.ErrorIs(t, session.Bind(invalid), apperr.ErrUnavailable)
+		require.Empty(t, session.SessionID)
+		require.Empty(t, session.PreparedRevision)
+	}
+	require.NoError(t, session.Bind(valid))
+	require.NoError(t, session.Bind(valid))
+	changed := valid
+	changed.SessionID = "other"
+	require.ErrorIs(t, session.Bind(changed), apperr.ErrInvalid)
+	changed = valid
+	changed.PreparedRevision = "new"
+	require.ErrorIs(t, session.Bind(changed), apperr.ErrInvalid)
 	require.Equal(t, "original", session.SessionID)
+	require.Equal(t, "rev", session.PreparedRevision)
 }
 
 func TestValidationCountsUTF8Bytes(t *testing.T) {

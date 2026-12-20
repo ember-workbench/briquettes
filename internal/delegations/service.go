@@ -20,7 +20,7 @@ import (
 
 // Sessions allocates the conversation for a newly contacted expert.
 type Sessions interface {
-	CreateSession(context.Context, config.AgentRef, string) (string, error)
+	CreateSession(context.Context, config.AgentRef, string) (workitems.Allocation, error)
 }
 
 // Client sends expert messages and reads their provider tasks.
@@ -159,6 +159,7 @@ func (s *Service) Dispatch(ctx context.Context, d jobs.Dispatch) error {
 	}
 	target := config.AgentRef{Name: d.ExpertID}
 	session := pending.Session
+	var allocation *workitems.Allocation
 	finish := func(t Delegation) error { return s.finishDispatch(ctx, d, t) }
 	outcome := Delegation{ExpertID: d.ExpertID, Status: StatusDispatchUnconfirmed}
 	// A prior worker crossed the send boundary. It may have lost the acknowledgement.
@@ -171,13 +172,15 @@ func (s *Service) Dispatch(ctx context.Context, d jobs.Dispatch) error {
 	}
 	if session == "" {
 		attempt, cancel := context.WithTimeout(ctx, providerTimeout)
-		session, err = s.deps.Sessions.CreateSession(attempt, target, d.ItemID+"/"+d.ExpertID)
+		created, err := s.deps.Sessions.CreateSession(attempt, target, d.ItemID+"/"+d.ExpertID)
 		cancel()
-		if err != nil || !workitems.ValidSessionID(session) {
+		if err != nil {
 			slog.WarnContext(ctx, "expert session unavailable", "error", err)
 			outcome.Status = StatusFailed
 			return finish(outcome)
 		}
+		session = created.SessionID
+		allocation = &created
 	}
 	request := SendRequest{WorkItemID: d.ItemID, Target: target, MessageID: d.MessageID, DelegationID: d.DelegationID, Message: d.Message, SessionID: session}
 	if d.DelegationID != d.MessageID {
@@ -187,7 +190,12 @@ func (s *Service) Dispatch(ctx context.Context, d jobs.Dispatch) error {
 		request.ResponseWebhookURL = s.deps.WebhookURL(d.ItemID, d.DelegationID)
 	}
 	for attempt := 1; attempt <= expertDispatchAttempts; attempt++ {
-		open, err := s.markDispatch(ctx, d, session, true)
+		open, err := s.markDispatch(ctx, d, allocation, true)
+		if errors.Is(err, workitems.ErrSessionIdentity) {
+			slog.WarnContext(ctx, "expert session identity rejected", "delegation_id", d.DelegationID)
+			outcome.Status = StatusFailed
+			return finish(outcome)
+		}
 		if err != nil {
 			return err
 		}
@@ -195,6 +203,7 @@ func (s *Service) Dispatch(ctx context.Context, d jobs.Dispatch) error {
 			outcome.Status = StatusCanceled
 			return finish(outcome)
 		}
+		allocation = nil
 		send, cancel := context.WithTimeout(ctx, providerTimeout)
 		ref, err := s.deps.Client.Send(send, request)
 		cancel()
@@ -203,7 +212,7 @@ func (s *Service) Dispatch(ctx context.Context, d jobs.Dispatch) error {
 			outcome.Status, outcome.ProviderID = StatusPending, ref.TaskID
 		case s.deps.Client.DispatchBusy(err):
 			if attempt < expertDispatchAttempts {
-				_, err = s.markDispatch(ctx, d, session, false)
+				_, err = s.markDispatch(ctx, d, nil, false)
 				if err != nil {
 					return err
 				}
@@ -227,17 +236,17 @@ func (s *Service) Dispatch(ctx context.Context, d jobs.Dispatch) error {
 }
 
 // A closed item cannot begin a send. A rejected send can still clear its marker.
-func (s *Service) markDispatch(ctx context.Context, d jobs.Dispatch, session string, sending bool) (bool, error) {
+func (s *Service) markDispatch(ctx context.Context, d jobs.Dispatch, allocation *workitems.Allocation, sending bool) (bool, error) {
 	ctx, open, err := s.deps.Transactions.BeginWorkItem(ctx, workitems.ID(d.ItemID))
 	if err != nil {
 		return false, err
 	}
 	defer s.deps.Transactions.Rollback(ctx)
-	if sending {
-		if !open {
-			return false, nil
-		}
-		if err := s.deps.Binder.BindExpert(ctx, workitems.ID(d.ItemID), session, d.ExpertID); err != nil {
+	if sending && !open {
+		return false, nil
+	}
+	if sending && allocation != nil {
+		if err := s.deps.Binder.BindExpert(ctx, workitems.ID(d.ItemID), *allocation, d.ExpertID); err != nil {
 			return false, err
 		}
 	}

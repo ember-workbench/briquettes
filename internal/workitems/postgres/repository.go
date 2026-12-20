@@ -101,7 +101,8 @@ SELECT
     w.closed_by,
     w.closed_at,
     d.id,
-    e.agent_id
+    e.agent_id,
+    e.prepared_revision
 FROM work_items AS w
 JOIN delegations AS d ON d.work_item_id = w.id
 JOIN work_item_experts AS e ON e.work_item_id = w.id
@@ -123,7 +124,8 @@ SELECT
     w.team_key,
     f.expert_id,
     f.agent_id,
-    coalesce(f.session_id, '')
+    coalesce(f.session_id, ''),
+    coalesce(f.prepared_revision, '')
 FROM work_items AS w
 JOIN work_item_experts AS f
   ON f.work_item_id = w.id
@@ -132,7 +134,7 @@ JOIN work_item_experts AS f
 
 func scanReservation(row pgx.Row) (workitems.WorkItem, error) {
 	var w workitems.WorkItem
-	err := row.Scan(&w.ID, &w.Title, &w.Description, &w.Repository.Name, &w.Repository.URL, &w.Repository.BaseBranch, &w.Status, &w.Summary, &w.Team, &w.Foreman.ExpertID, &w.Foreman.AgentID, &w.Foreman.SessionID)
+	err := row.Scan(&w.ID, &w.Title, &w.Description, &w.Repository.Name, &w.Repository.URL, &w.Repository.BaseBranch, &w.Status, &w.Summary, &w.Team, &w.Foreman.ExpertID, &w.Foreman.AgentID, &w.Foreman.SessionID, &w.Foreman.PreparedRevision)
 	return w, postgres.Classify(err)
 }
 

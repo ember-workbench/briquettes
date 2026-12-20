@@ -31,7 +31,7 @@ type Repository interface {
 	GetByRequest(context.Context, string, string, RequestID) (WorkItem, error)
 	UpdateStatus(context.Context, ID, string, string, actors.ID) error
 	GetExpert(context.Context, ID, string) (Session, error)
-	UpdateSession(context.Context, ID, string, string) error
+	UpdateSession(context.Context, ID, Session) error
 }
 
 // Transactions serializes mutations under the item lock. Participants use

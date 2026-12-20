@@ -15,7 +15,7 @@ import (
 
 // Client creates the coordinating conversation with a stable request ID.
 type Client interface {
-	CreateSession(context.Context, config.AgentRef, string) (string, error)
+	CreateSession(context.Context, config.AgentRef, string) (Allocation, error)
 }
 
 // Dependencies supplies caller-owned dependencies for work item coordination.
@@ -128,8 +128,9 @@ func (s *Service) reserve(ctx context.Context, requestID RequestID, actor actors
 	return w, nil
 }
 
-// bindForeman returns the winning reservation when allocation attempts race.
-func (s *Service) bindForeman(ctx context.Context, id ID, session string) (ID, error) {
+// bindForeman checks the frozen identity under the item lock. Concurrent
+// attempts must agree on the session and prepared revision.
+func (s *Service) bindForeman(ctx context.Context, id ID, session Allocation) (ID, error) {
 	ctx, _, err := s.deps.Transactions.BeginWorkItem(ctx, id)
 	if err != nil {
 		return "", err
@@ -139,19 +140,17 @@ func (s *Service) bindForeman(ctx context.Context, id ID, session string) (ID, e
 	if err != nil {
 		return "", err
 	}
-	if item.Foreman.SessionID == "" {
-		if err := s.bind(ctx, id, item.Foreman, session); err != nil {
-			return "", err
-		}
-		if err := s.deps.Transactions.Commit(ctx); err != nil {
-			return "", err
-		}
+	if err := s.bind(ctx, id, item.Foreman, session); err != nil {
+		return "", err
+	}
+	if err := s.deps.Transactions.Commit(ctx); err != nil {
+		return "", err
 	}
 	return id, nil
 }
 
 // BindExpert binds an assigned delegate under the dispatcher's item lock.
-func (s *Service) BindExpert(ctx context.Context, id ID, session, expert string) error {
+func (s *Service) BindExpert(ctx context.Context, id ID, session Allocation, expert string) error {
 	target, err := s.deps.Repository.GetExpert(ctx, id, expert)
 	if err != nil {
 		return err
@@ -159,11 +158,15 @@ func (s *Service) BindExpert(ctx context.Context, id ID, session, expert string)
 	return s.bind(ctx, id, target, session)
 }
 
-func (s *Service) bind(ctx context.Context, id ID, target Session, session string) error {
+func (s *Service) bind(ctx context.Context, id ID, target Session, session Allocation) error {
+	bound := target.SessionID != ""
 	if err := target.Bind(session); err != nil {
 		return err
 	}
-	return s.deps.Repository.UpdateSession(ctx, id, target.SessionID, target.ExpertID)
+	if bound {
+		return nil
+	}
+	return s.deps.Repository.UpdateSession(ctx, id, target)
 }
 
 // CompleteWorkItem closes the item on behalf of its assigned foreman.

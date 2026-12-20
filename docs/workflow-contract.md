@@ -85,6 +85,12 @@ Sending returns Briquettes's `delegation_id` when the request and dispatch job c
 Dispatch runs in the background and records the accepted provider references
 privately. Each expert keeps a continuing session on the work item.
 
+Before binding a new Foreman or expert conversation, Briquettes checks the Agent
+UUID returned by kagent against the frozen assignment and records the session's
+prepared revision. A same-name replacement cannot take over the assignment.
+On an identity mismatch, Foreman creation fails or the expert delegation
+is marked failed without sending the message. Existing bindings are reused.
+
 Omit `delegation_id` to start a new delegation in the expert's session. To continue an
 eligible delegation, supply its `delegation_id` and original `expert_id`. Briquettes checks the
 provider state before dispatch, continues the original A2A task in the same

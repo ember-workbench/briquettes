@@ -20,7 +20,7 @@ type Assignments interface {
 
 // Binder records a session in the caller’s transaction.
 type Binder interface {
-	BindExpert(context.Context, workitems.ID, string, string) error
+	BindExpert(context.Context, workitems.ID, workitems.Allocation, string) error
 }
 
 // Repository stores delegations and dispatch checkpoints. Writes require

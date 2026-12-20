@@ -115,7 +115,9 @@ func (p *dispatchProbe) GetDelegation(context.Context, workitems.ID, ID) (Delega
 func (p *dispatchProbe) GetDispatch(context.Context, jobs.Dispatch) (PendingDispatch, error) {
 	return p.pending, nil
 }
-func (p *dispatchProbe) BindExpert(context.Context, workitems.ID, string, string) error { return nil }
+func (p *dispatchProbe) BindExpert(context.Context, workitems.ID, workitems.Allocation, string) error {
+	return nil
+}
 func (p *dispatchProbe) UpdateDispatchSending(_ context.Context, _ workitems.ID, _ ID, _ string, sending bool) error {
 	p.pending.Sending = sending
 	return nil

@@ -53,20 +53,27 @@ INSERT INTO work_item_experts (
 	return postgres.Classify(err)
 }
 
-// UpdateSession accepts the first conversation and retries with the same session ID.
-func (db *Repository) UpdateSession(ctx context.Context, itemID workitems.ID, session, expertID string) error {
+// UpdateSession stores the first verified conversation and its revision under the item lock.
+func (db *Repository) UpdateSession(ctx context.Context, itemID workitems.ID, session workitems.Session) error {
 	tx, err := pgxtx.RequireTx(ctx, db.pool)
 	if err != nil {
 		return postgres.Classify(err)
 	}
 	result, err := tx.Exec(ctx, `
 UPDATE work_item_experts
-SET session_id = @session
+SET
+    session_id = @session,
+    prepared_revision = @revision
 WHERE work_item_id = @item
   AND expert_id = @expert
-  AND (session_id IS NULL OR session_id = @session)
+  AND agent_id = @agent
+  AND session_id IS NULL
 `, pgx.StrictNamedArgs{
-		"session": session, "item": itemID, "expert": expertID,
+		"session":  session.SessionID,
+		"revision": session.PreparedRevision,
+		"item":     itemID,
+		"expert":   session.ExpertID,
+		"agent":    session.AgentID,
 	})
 	if err == nil && result.RowsAffected() != 1 {
 		return apperr.ErrInvalid
@@ -85,11 +92,12 @@ func (db *Repository) GetExpert(ctx context.Context, id workitems.ID, expert str
 SELECT
     expert_id,
     agent_id,
-    coalesce(session_id, '')
+    coalesce(session_id, ''),
+    coalesce(prepared_revision, '')
 FROM work_item_experts
 WHERE work_item_id = @item
   AND expert_id = @expert
   AND NOT is_foreman
-`, pgx.StrictNamedArgs{"item": id, "expert": expert}).Scan(&target.ExpertID, &target.AgentID, &target.SessionID)
+`, pgx.StrictNamedArgs{"item": id, "expert": expert}).Scan(&target.ExpertID, &target.AgentID, &target.SessionID, &target.PreparedRevision)
 	return target, postgres.Classify(err)
 }

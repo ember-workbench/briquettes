@@ -17,6 +17,14 @@ selected at creation. The deployment supplies the Kubernetes namespace.
 | `delegation_dispatches` | One row per pending message. Continuations share the original delegation ID. Position orders sends across the work item. |
 | `delegation_response_events` | A UUID identifies each accepted webhook. A unique constraint on delegation ID and body hash prevents duplicate processing jobs. |
 
+Briquettes saves `session_id` and `prepared_revision` together on the assignment.
+The revision identifies the configuration kagent prepared for that session.
+It can differ from the Agent's latest revision. If the returned Agent UUID
+differs from the assignment or the revision is missing, Briquettes leaves the
+assignment unbound. kagent may already have created an unused session.
+Briquettes leaves it in place because deleting it can invalidate the request ID
+used for recovery.
+
 The JSONB payload may include expert messages and artifacts. Treat database
 backups as containing conversation content. Briquettes retains processed events.
 A null `processed_at` means processing is outstanding. A timestamp means the

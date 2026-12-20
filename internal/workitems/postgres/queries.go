@@ -106,13 +106,14 @@ func (db *Queries) AuthorizeForeman(ctx context.Context, id workitems.ID) error 
 SELECT
     expert_id,
     agent_id,
-    session_id
+    session_id,
+    prepared_revision
 FROM work_item_experts
 WHERE work_item_id = @item
   AND is_foreman
   AND session_id IS NOT NULL
 `,
-		pgx.StrictNamedArgs{"item": id}).Scan(&s.ExpertID, &s.AgentID, &s.SessionID)
+		pgx.StrictNamedArgs{"item": id}).Scan(&s.ExpertID, &s.AgentID, &s.SessionID, &s.PreparedRevision)
 	if err != nil {
 		return postgres.Classify(err)
 	}
@@ -204,13 +205,14 @@ SELECT
     expert_id,
     agent_id,
     session_id,
+    prepared_revision,
     is_foreman
 FROM work_item_experts
 `
 
 func scanBinding(row pgx.Row) (workitems.ConversationBinding, error) {
 	var b workitems.ConversationBinding
-	err := row.Scan(&b.WorkItemID, &b.ExpertID, &b.AgentID, &b.SessionID, &b.IsForeman)
+	err := row.Scan(&b.WorkItemID, &b.ExpertID, &b.AgentID, &b.SessionID, &b.PreparedRevision, &b.IsForeman)
 	return b, err
 }
 

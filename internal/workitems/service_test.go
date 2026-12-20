@@ -100,15 +100,15 @@ func (r *itemStore) GetByRequest(_ context.Context, _, _ string, requestID Reque
 	return r.item, nil
 }
 
-func (r *itemStore) CreateSession(_ context.Context, target config.AgentRef, key string) (string, error) {
+func (r *itemStore) CreateSession(_ context.Context, target config.AgentRef, key string) (Allocation, error) {
 	r.allocations = append(r.allocations, target.Name+"/"+key)
-	return "session", r.allocationErr
+	return Allocation{SessionID: "session", AgentID: agents.ID{1}, PreparedRevision: "rev"}, r.allocationErr
 }
 
 func (r *itemStore) GetReservation(context.Context, ID) (WorkItem, error) { return r.item, nil }
 
-func (r *itemStore) UpdateSession(_ context.Context, _ ID, session, _ string) error {
-	r.item.Foreman.SessionID = session
+func (r *itemStore) UpdateSession(_ context.Context, _ ID, session Session) error {
+	r.item.Foreman = session
 	return nil
 }
 
@@ -158,7 +158,7 @@ func TestCreateWorkItemRecoversReservation(t *testing.T) {
 	item, err := s.CreateWorkItem(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, id, item)
-	require.Equal(t, Session{ExpertID: "foreman", AgentID: agents.ID{1}, SessionID: "session"}, r.item.Foreman)
+	require.Equal(t, Session{ExpertID: "foreman", AgentID: agents.ID{1}, SessionID: "session", PreparedRevision: "rev"}, r.item.Foreman)
 	require.Equal(t, "open", r.item.Status)
 	delete(cfg.Repositories, "demo")
 	retry, err := s.CreateWorkItem(ctx, req)
@@ -389,9 +389,8 @@ func (r *expertStore) GetExpert(_ context.Context, id ID, expert string) (Sessio
 	return r.target, r.lookupErr
 }
 
-func (r *expertStore) UpdateSession(_ context.Context, id ID, session, expert string) error {
+func (r *expertStore) UpdateSession(_ context.Context, id ID, bound Session) error {
 	require.Equal(r.t, ID("item"), id)
-	bound := Session{ExpertID: expert, SessionID: session}
 	r.writes = append(r.writes, bound)
 	if r.updateErr != nil {
 		return r.updateErr
@@ -419,16 +418,21 @@ func TestBindExpertPreservesAssignment(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := &expertStore{
 				t:         t,
-				target:    Session{ExpertID: "spec", SessionID: tc.existing},
+				target:    Session{ExpertID: "spec", SessionID: tc.existing, AgentID: agents.ID{2}},
 				lookupErr: tc.lookupErr, updateErr: tc.updateErr,
 			}
 			s := NewService(Dependencies{Repository: r})
-			err := s.BindExpert(t.Context(), "item", tc.requested, "spec")
+			if tc.existing != "" {
+				r.target.PreparedRevision = "rev"
+			}
+			allocation := Allocation{SessionID: tc.requested, AgentID: agents.ID{2}, PreparedRevision: "rev"}
+			err := s.BindExpert(t.Context(), "item", allocation, "spec")
+			expected := Session{ExpertID: "spec", SessionID: tc.requested, AgentID: allocation.AgentID, PreparedRevision: "rev"}
 			require.ErrorIs(t, err, tc.wantErr)
 			if tc.wantErr == nil {
-				require.Equal(t, Session{ExpertID: "spec", SessionID: tc.requested}, r.target)
+				require.Equal(t, expected, r.target)
 			} else if tc.write {
-				require.Equal(t, []Session{{ExpertID: "spec", SessionID: tc.requested}}, r.writes)
+				require.Equal(t, []Session{expected}, r.writes)
 			} else {
 				require.Empty(t, r.writes)
 			}

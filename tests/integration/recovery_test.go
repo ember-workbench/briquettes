@@ -15,6 +15,7 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/actors"
 	"github.com/ember-workbench/briquettes/internal/apperr"
+	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/conversations"
 	"github.com/ember-workbench/briquettes/internal/delegations"
 	jobdb "github.com/ember-workbench/briquettes/internal/jobs/postgres"
@@ -286,4 +287,90 @@ func TestSandboxRecoveryDoesNotRepeatUnconfirmedClone(t *testing.T) {
 	require.Equal(t, "error", recovered.Sandbox.Status)
 	require.Contains(t, recovered.Sandbox.Error, "clone start was not confirmed")
 	require.NotNil(t, recovered.Sandbox.ExpiresAt)
+}
+
+type lostSessionReply struct {
+	workitems.Client
+	target string
+	calls  []string
+	lost   workitems.Allocation
+}
+
+func (p *lostSessionReply) CreateSession(ctx context.Context, target config.AgentRef, key string) (workitems.Allocation, error) {
+	if target.Name != p.target {
+		return p.Client.CreateSession(ctx, target, key)
+	}
+	p.calls = append(p.calls, key)
+	allocation, err := p.Client.CreateSession(ctx, target, key)
+	if err == nil && len(p.calls) == 1 {
+		p.lost = allocation
+		return workitems.Allocation{}, context.DeadlineExceeded
+	}
+	return allocation, err
+}
+
+func TestLostForemanSessionReply(t *testing.T) {
+	pool := testPool(t)
+	remote, err := kagent.NewConnections(agentGateway(t, &toolAgent{}))
+	require.NoError(t, err)
+	defer remote.Close()
+	clients := testAdapters(remote)
+	probe := &lostSessionReply{Client: clients.sessions, target: "foreman"}
+	clients.sessions = probe
+	app, _ := newService(t, pool, testConfig(), clients)
+	actor := actors.Actor{ID: "creator", Name: "fixture"}
+	ctx := actors.WithActor(t.Context(), actor)
+	req := workitems.CreateRequest{RequestID: "retry", Creation: workitems.Creation{Repository: "demo", Title: "Retry", Description: "Recover session"}}
+	_, err = app.CreateWorkItem(ctx, req)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	first, err := app.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, req.RequestID)
+	require.NoError(t, err)
+	require.Empty(t, first.Foreman.SessionID)
+	require.Empty(t, first.Foreman.PreparedRevision)
+	for range 2 {
+		id, err := app.CreateWorkItem(ctx, req)
+		require.NoError(t, err)
+		require.Equal(t, first.ID, id)
+	}
+	require.Equal(t, []string{string(first.ID), string(first.ID)}, probe.calls)
+	saved, err := app.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, req.RequestID)
+	require.NoError(t, err)
+	require.NotEmpty(t, saved.Foreman.SessionID)
+	require.Equal(t, "pinned-foreman", saved.Foreman.PreparedRevision)
+}
+
+func TestLostExpertSessionReply(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+	provider := &toolAgent{}
+	remote, err := kagent.NewConnections(agentGateway(t, provider))
+	require.NoError(t, err)
+	defer remote.Close()
+	clients := testAdapters(remote)
+	probe := &lostSessionReply{Client: clients.sessions, target: "spec"}
+	clients.sessions = probe
+	app, _ := newService(t, pool, testConfig(), clients)
+	item := createTestWorkItem(t, ctx, app, "Lost reply", "Recover expert session")
+	id := workitems.ID(item.ID)
+	first := queueSpecDispatch(t, app, id, item.Foreman.SessionID, "First")
+	require.NoError(t, app.Experts.Dispatch(ctx, first))
+	failed, err := app.Delegations.GetDelegation(ctx, id, delegations.ID(first.DelegationID))
+	require.NoError(t, err)
+	require.Equal(t, delegations.StatusFailed, failed.Status)
+	require.Empty(t, failed.SessionID)
+	second := queueSpecDispatch(t, app, id, item.Foreman.SessionID, "Second")
+	require.NoError(t, app.Experts.Dispatch(ctx, second))
+	require.Equal(t, []string{item.ID + "/spec", item.ID + "/spec"}, probe.calls)
+	tx, _, err := app.Transactions.BeginWorkItem(ctx, id)
+	require.NoError(t, err)
+	defer app.Transactions.Rollback(tx)
+	saved, err := app.Repository.GetExpert(tx, id, "spec")
+	require.NoError(t, err)
+	require.NotEmpty(t, probe.lost.SessionID)
+	require.Equal(t, probe.lost.SessionID, saved.SessionID)
+	require.Equal(t, probe.lost.PreparedRevision, saved.PreparedRevision)
+	provider.mu.Lock()
+	defer provider.mu.Unlock()
+	require.Len(t, provider.requests, 1)
+	require.Equal(t, second.MessageID, provider.requests[0].Message.ID)
 }

@@ -5,10 +5,13 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/kagent-dev/kagent/go/api/client"
 	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 
+	"github.com/ember-workbench/briquettes/internal/agents"
 	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
 // Sessions creates foreman and expert conversations in one namespace.
@@ -24,13 +27,19 @@ func NewSessions(namespace string, sessions *client.SessionClient) *Sessions {
 
 // CreateSession creates a continuing agent conversation before its first dispatch.
 // Equal request IDs and inputs permit idempotent recovery of an uncertain creation.
-func (c *Sessions) CreateSession(ctx context.Context, target config.AgentRef, requestID string) (string, error) {
+func (c *Sessions) CreateSession(ctx context.Context, target config.AgentRef, requestID string) (workitems.Allocation, error) {
 	v, err := c.sessions.CreateSession(ctx, &apiv1.CreateSessionRequest{RequestId: requestID, Agent: &apiv1.ResourceReference{Namespace: c.namespace, Name: target.Name}})
 	if err != nil {
-		return "", err
+		return workitems.Allocation{}, err
 	}
-	if v.GetSession().GetId() == "" {
-		return "", fmt.Errorf("session creation returned no identity")
+	session := v.GetSession()
+	id, err := uuid.Parse(session.GetAgent().GetUid())
+	if err != nil {
+		return workitems.Allocation{}, fmt.Errorf("parse session Agent UID: %w", err)
 	}
-	return v.GetSession().GetId(), nil
+	return workitems.Allocation{
+		SessionID:        session.GetId(),
+		AgentID:          agents.ID(id),
+		PreparedRevision: session.GetPreparedRevision(),
+	}, nil
 }

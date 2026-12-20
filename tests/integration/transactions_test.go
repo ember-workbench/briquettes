@@ -235,7 +235,11 @@ func TestExpertResponseEventSurvivesRestartAndQueueFailures(t *testing.T) {
 		_, err := pool.Exec(ctx, sql, args...)
 		require.NoError(t, err)
 	}
-	exec("UPDATE work_item_experts SET session_id='session' WHERE work_item_id=@item AND expert_id='spec'", pgx.StrictNamedArgs{"item": itemID})
+	tx, _, err := app.Transactions.BeginWorkItem(ctx, itemID)
+	require.NoError(t, err)
+	defer app.Transactions.Rollback(tx)
+	require.NoError(t, app.BindExpert(tx, itemID, workitems.Allocation{AgentID: agents.ID(fixtureAgentID("spec")), SessionID: "session", PreparedRevision: "revision"}, "spec"))
+	require.NoError(t, app.Transactions.Commit(tx))
 	event := expertResponseEvent(t, id, "provider", "session", "TASK_STATE_COMPLETED")
 	exec("ALTER TABLE river_job ADD CONSTRAINT reject_processing CHECK (kind <> 'process_expert_response_event')")
 	require.ErrorIs(t, app.Experts.HandleExpertResponseEvent(ctx, itemID, event), apperr.ErrUnavailable)
@@ -274,7 +278,8 @@ func TestExpertResponseEventSurvivesRestartAndQueueFailures(t *testing.T) {
 
 func TestReservationFreezesAgentIDs(t *testing.T) {
 	pool := testPool(t)
-	remote, err := kagent.NewConnections(agentGateway(t, &toolAgent{}))
+	provider := &toolAgent{sessionUIDs: map[string]uuid.UUID{}}
+	remote, err := kagent.NewConnections(agentGateway(t, provider))
 	require.NoError(t, err)
 	defer remote.Close()
 	cfg := testConfig()
@@ -295,6 +300,9 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 	replace := func(name string) agents.ID {
 		t.Helper()
 		id := agents.ID(uuid.New())
+		provider.mu.Lock()
+		provider.sessionUIDs[name] = uuid.UUID(id)
+		provider.mu.Unlock()
 		require.NoError(t, catalogue.ApplyAgent(ctx, name, &agents.Agent{ID: id, HarnessName: "runtime", Conditions: []agents.Condition{{Type: "Ready", Status: "False"}}}))
 		return id
 	}
@@ -309,6 +317,7 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 		saved, err := app.Repository.GetReservation(tx, id)
 		require.NoError(t, err)
 		require.Equal(t, foreman, saved.Foreman.AgentID)
+		require.Equal(t, "pinned-foreman", saved.Foreman.PreparedRevision)
 		member, err := app.Repository.GetExpert(tx, id, "spec")
 		require.NoError(t, err)
 		require.Equal(t, expert, member.AgentID)
@@ -333,4 +342,88 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 	recovered, err = app.CreateWorkItem(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, first, recovered)
+}
+
+func TestRejectReplacementSessions(t *testing.T) {
+	for _, name := range []string{"foreman", "spec"} {
+		t.Run(name, func(t *testing.T) {
+			pool := testPool(t)
+			provider := &toolAgent{sessionUIDs: map[string]uuid.UUID{name: uuid.New()}}
+			remote, err := kagent.NewConnections(agentGateway(t, provider))
+			require.NoError(t, err)
+			defer remote.Close()
+			app, _ := newService(t, pool, testConfig(), testAdapters(remote))
+			actor := actors.Actor{ID: "creator", Name: "fixture"}
+			ctx := actors.WithActor(t.Context(), actor)
+			req := workitems.CreateRequest{RequestID: "mismatch", Creation: workitems.Creation{Repository: "demo", Title: "Review", Description: "Check the assignment"}}
+			id, err := app.CreateWorkItem(ctx, req)
+			if name == "foreman" {
+				require.ErrorIs(t, err, workitems.ErrSessionIdentity)
+				saved, err := app.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, req.RequestID)
+				require.NoError(t, err)
+				require.Empty(t, saved.Foreman.SessionID)
+				require.Empty(t, saved.Foreman.PreparedRevision)
+				require.Equal(t, agents.ID(fixtureAgentID(name)), saved.Foreman.AgentID)
+				return
+			}
+			require.NoError(t, err)
+			saved, err := app.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, req.RequestID)
+			require.NoError(t, err)
+			dispatch := queueSpecDispatch(t, app, id, saved.Foreman.SessionID, "Review")
+			require.NoError(t, app.Experts.Dispatch(ctx, dispatch))
+			require.NoError(t, app.Experts.Dispatch(ctx, dispatch))
+			_, err = app.Delegations.GetDispatch(ctx, dispatch)
+			require.ErrorIs(t, err, apperr.ErrNotFound)
+			result, err := app.Delegations.GetDelegation(ctx, id, delegations.ID(dispatch.DelegationID))
+			require.NoError(t, err)
+			require.Equal(t, delegations.StatusFailed, result.Status)
+			require.Empty(t, result.SessionID)
+			provider.mu.Lock()
+			defer provider.mu.Unlock()
+			require.Empty(t, provider.requests)
+		})
+	}
+}
+
+func TestSessionAndMarkerCommitTogether(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+	app := queuedApp(t, pool)
+	item := createTestWorkItem(t, ctx, app, "Atomic send", "Verify first dispatch")
+	id := workitems.ID(item.ID)
+	dispatch := queueSpecDispatch(t, app, id, item.Foreman.SessionID, "Review")
+	_, err := pool.Exec(ctx, `
+ALTER TABLE delegation_dispatches
+ADD CONSTRAINT reject_send CHECK (NOT sending)`)
+	require.NoError(t, err)
+	require.ErrorIs(t, app.Experts.Dispatch(ctx, dispatch), apperr.ErrUnavailable)
+	pending, err := app.Delegations.GetDispatch(ctx, dispatch)
+	require.NoError(t, err)
+	require.False(t, pending.Sending)
+	require.Empty(t, pending.Session)
+	_, err = pool.Exec(ctx, "ALTER TABLE delegation_dispatches DROP CONSTRAINT reject_send")
+	require.NoError(t, err)
+	require.NoError(t, app.Experts.Dispatch(ctx, dispatch))
+	require.NoError(t, app.Experts.Dispatch(ctx, dispatch))
+	tx, _, err := app.Transactions.BeginWorkItem(ctx, id)
+	require.NoError(t, err)
+	defer app.Transactions.Rollback(tx)
+	member, err := app.Repository.GetExpert(tx, id, "spec")
+	require.NoError(t, err)
+	require.Equal(t, uuid.NewSHA1(uuid.NameSpaceURL, []byte(item.ID+"/spec")).String(), member.SessionID)
+	require.Equal(t, "pinned-spec", member.PreparedRevision)
+}
+
+func queueSpecDispatch(t *testing.T, app *testApp, id workitems.ID, foremanSession, message string) jobs.Dispatch {
+	t.Helper()
+	owner := actors.WithActor(t.Context(), testAgent(foremanSession, "foreman"))
+	delegationID, err := app.Experts.SendExpertMessage(owner, id, delegations.MessageRequest{ExpertID: "spec", Message: message})
+	require.NoError(t, err)
+	return jobs.Dispatch{
+		ItemID:       string(id),
+		ExpertID:     "spec",
+		DelegationID: string(delegationID),
+		MessageID:    string(delegationID),
+		Message:      message,
+	}
 }
