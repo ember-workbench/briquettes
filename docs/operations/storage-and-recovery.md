@@ -11,7 +11,7 @@ selected at creation. The deployment supplies the Kubernetes namespace.
 
 | Table | Relationship and purpose |
 | --- | --- |
-| `work_item_experts` | One row per assigned agent, keyed by `(work_item_id, expert_id)`. Creation inserts one foreman. A unique index on rows with `is_foreman` prevents a second. Each session belongs to one assignment across the workspace. |
+| `work_item_experts` | One row per assigned agent, keyed by `(work_item_id, expert_id)`. The required `agent_id` retains the assigned catalogue Agent UUID across archival and same-name replacement. Creation inserts one foreman. A unique index on rows with `is_foreman` prevents a second. Each session belongs to one assignment across the workspace. |
 | `work_item_sandboxes` | At most one row per item. A configured template starts with a null status until preparation is requested. |
 | `delegations` | Each delegation references an assigned expert by `(work_item_id, expert_id)`. Its dispatch status describes local delivery. kagent owns the answer. |
 | `delegation_dispatches` | One row per pending message. Continuations share the original delegation ID. Position orders sends across the work item. |
@@ -102,8 +102,9 @@ A dedicated PostgreSQL connection holds an advisory lock across the embedded
 golang-migrate scripts and River migrations. Other starting replicas wait and
 then check for outstanding versions. A failed migration blocks the new pod.
 Inspect the `migrate` container logs before retrying a failed deployment.
-Plan schema changes so existing replicas can continue working during a rolling
-update. For standalone execution, run `briquettes migrate` before starting Briquettes.
+Use a rolling update only when existing writers can use the new schema.
+For incompatible changes, stop writers and back up the database before
+migrating. Resume writes after the new schema and application are ready. For standalone execution, run `briquettes migrate` before starting Briquettes.
 Compose stores development data in the `postgres-data` volume.
 
 Back up and restore the whole database, including the job tables. Stop workers

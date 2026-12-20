@@ -124,6 +124,9 @@ export const findWorkItems = <ThrowOnError extends boolean = false>(options?: Op
     ...options
 });
 
+/**
+ * If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+ */
 export const createWorkItem = <ThrowOnError extends boolean = false>(options: Options<CreateWorkItemData, ThrowOnError>): RequestResult<CreateWorkItemResponses, CreateWorkItemErrors, ThrowOnError> => (options.client ?? client).post<CreateWorkItemResponses, CreateWorkItemErrors, ThrowOnError>({
     security: [{
             in: 'cookie',

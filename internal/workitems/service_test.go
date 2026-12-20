@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
+	"github.com/ember-workbench/briquettes/internal/agents"
 	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/jobs"
@@ -76,13 +77,21 @@ func (r *itemStore) Rollback(context.Context)     {}
 
 func (r *itemStore) GetOrCreate(context.Context, actors.Actor) (actors.ID, error) { return 1, nil }
 
-func (r *itemStore) Create(_ context.Context, _ actors.ID, requestID RequestID, item WorkItem, team TeamAssignment) (bool, error) {
+func (r *itemStore) Create(_ context.Context, _ actors.ID, requestID RequestID, item WorkItem, _ string) (bool, error) {
 	if r.item.ID != "" {
 		return false, nil
 	}
 	r.item, r.requestID = item, requestID
-	r.item.Foreman = Session{ExpertID: team.Foreman}
 	return true, nil
+}
+
+func (r *itemStore) ActiveAgentIDs(context.Context, string, []string) (map[string]agents.ID, error) {
+	return map[string]agents.ID{"foreman": {1}, "spec": {2}}, nil
+}
+
+func (r *itemStore) Assign(_ context.Context, _ ID, team TeamAssignment) error {
+	r.item.Foreman = Session{ExpertID: team.Foreman.ID, AgentID: team.Foreman.AgentID}
+	return nil
 }
 func (r *itemStore) GetByRequest(_ context.Context, _, _ string, requestID RequestID) (WorkItem, error) {
 	if r.requestID != requestID {
@@ -129,7 +138,7 @@ func newItemService(t *testing.T) (*Service, *itemStore, *config.Config) {
 	cfg, err := config.Load(strings.NewReader(exampleConfig))
 	require.NoError(t, err)
 	r := &itemStore{}
-	return NewService(Dependencies{Config: cfg, Transactions: r, Actors: r, Repository: r, Client: r, Queue: r, Sandboxes: sandboxStore{items: r}}), r, cfg
+	return NewService(Dependencies{Config: cfg, Catalogue: r, Transactions: r, Actors: r, Repository: r, Client: r, Queue: r, Sandboxes: sandboxStore{items: r}}), r, cfg
 }
 
 func TestCreateWorkItemRecoversReservation(t *testing.T) {
@@ -149,7 +158,7 @@ func TestCreateWorkItemRecoversReservation(t *testing.T) {
 	item, err := s.CreateWorkItem(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, id, item)
-	require.Equal(t, Session{ExpertID: "foreman", SessionID: "session"}, r.item.Foreman)
+	require.Equal(t, Session{ExpertID: "foreman", AgentID: agents.ID{1}, SessionID: "session"}, r.item.Foreman)
 	require.Equal(t, "open", r.item.Status)
 	delete(cfg.Repositories, "demo")
 	retry, err := s.CreateWorkItem(ctx, req)
@@ -249,12 +258,26 @@ func (p *transactionProbe) Create(
 	by actors.ID,
 	requestID RequestID,
 	item WorkItem,
-	team TeamAssignment,
+	team string,
 ) (bool, error) {
 	if err := p.step(ctx, "create"); err != nil {
 		return false, err
 	}
 	return p.itemStore.Create(ctx, by, requestID, item, team)
+}
+
+func (p *transactionProbe) ActiveAgentIDs(ctx context.Context, namespace string, names []string) (map[string]agents.ID, error) {
+	require.ElementsMatch(p.t, []string{"foreman", "spec"}, names)
+	if err := p.step(ctx, "catalogue"); err != nil {
+		return nil, err
+	}
+	return p.itemStore.ActiveAgentIDs(ctx, namespace, names)
+}
+
+func (p *transactionProbe) Assign(ctx context.Context, id ID, team TeamAssignment) error {
+	require.Equal(p.t, agents.ID{1}, team.Foreman.AgentID)
+	require.Equal(p.t, agents.ID{2}, team.Experts[0].AgentID)
+	return p.step(ctx, "assign")
 }
 
 func (p *transactionProbe) GetReservation(ctx context.Context, id ID) (WorkItem, error) {
@@ -296,7 +319,7 @@ func assertTransactionFailureCalls(t *testing.T, attempted, calls []string) {
 
 func TestCreateWorkItemStopsBeforeAllocationOnReservationFailure(t *testing.T) {
 	t.Parallel()
-	stages := []string{"begin", "actor", "create", "reserve sandbox", "commit"}
+	stages := []string{"begin", "actor", "create", "catalogue", "assign", "reserve sandbox", "commit"}
 	for i, stage := range stages {
 		t.Run(stage, func(t *testing.T) {
 			_, store, cfg := newItemService(t)
@@ -304,7 +327,7 @@ func TestCreateWorkItemStopsBeforeAllocationOnReservationFailure(t *testing.T) {
 			repo.Sandbox = "test-template"
 			cfg.Repositories["demo"] = repo
 			p := &transactionProbe{itemStore: store, t: t, failAt: stage, cause: errors.New("reservation failed")}
-			s := NewService(Dependencies{Config: cfg, Transactions: p, Actors: p, Repository: p, Sandboxes: p, Client: store})
+			s := NewService(Dependencies{Config: cfg, Catalogue: p, Transactions: p, Actors: p, Repository: p, Sandboxes: p, Client: store})
 			ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
 			id, err := s.CreateWorkItem(ctx, CreateRequest{
 				RequestID: "request",

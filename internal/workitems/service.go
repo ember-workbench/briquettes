@@ -20,6 +20,8 @@ type Client interface {
 
 // Dependencies supplies caller-owned dependencies for work item coordination.
 type Dependencies struct {
+	Namespace    string
+	Catalogue    AgentCatalogue
 	Transactions Transactions
 	Queue        jobs.Scheduler
 	Actors       Actors
@@ -51,6 +53,10 @@ func (s *Service) CreateWorkItem(ctx context.Context, r CreateRequest) (ID, erro
 		return "", apperr.ErrInvalid
 	}
 	item, resolveErr := resolve(s.deps.Config, r.Creation)
+	team, ok := s.deps.Config.RepositoryTeam(r.Repository)
+	if resolveErr == nil && !ok {
+		resolveErr = apperr.ErrInvalid
+	}
 	var reserved WorkItem
 	var err error
 	if resolveErr != nil {
@@ -59,10 +65,6 @@ func (s *Service) CreateWorkItem(ctx context.Context, r CreateRequest) (ID, erro
 			return "", resolveErr
 		}
 	} else {
-		team, ok := s.deps.Config.RepositoryTeam(r.Repository)
-		if !ok {
-			return "", apperr.ErrInvalid
-		}
 		item.ID = NewID()
 		reserved, err = s.reserve(ctx, r.RequestID, actor, item, freezeTeam(team), s.deps.Config.Repositories[r.Repository].Sandbox)
 	}
@@ -97,12 +99,22 @@ func (s *Service) reserve(ctx context.Context, requestID RequestID, actor actors
 	if err != nil {
 		return WorkItem{}, err
 	}
-	inserted, err := s.deps.Repository.Create(txCtx, creator, requestID, w, team)
+	inserted, err := s.deps.Repository.Create(txCtx, creator, requestID, w, team.Name)
 	if err != nil {
 		return WorkItem{}, err
 	}
 	if !inserted {
 		return s.deps.Repository.GetByRequest(txCtx, actor.Issuer, actor.ID, requestID)
+	}
+	ids, err := s.deps.Catalogue.ActiveAgentIDs(txCtx, s.deps.Namespace, team.names())
+	if err != nil {
+		return WorkItem{}, fmt.Errorf("resolve assigned Agents: %w", err)
+	}
+	if err := team.bindAgents(ids); err != nil {
+		return WorkItem{}, err
+	}
+	if err := s.deps.Repository.Assign(txCtx, w.ID, team); err != nil {
+		return WorkItem{}, err
 	}
 	if template != "" {
 		if err := s.deps.Sandboxes.Reserve(txCtx, w.ID, template); err != nil {
@@ -112,7 +124,7 @@ func (s *Service) reserve(ctx context.Context, requestID RequestID, actor actors
 	if err := s.deps.Transactions.Commit(txCtx); err != nil {
 		return WorkItem{}, err
 	}
-	w.Foreman = Session{ExpertID: team.Foreman}
+	w.Foreman = Session{ExpertID: team.Foreman.ID, AgentID: team.Foreman.AgentID}
 	return w, nil
 }
 

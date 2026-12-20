@@ -175,6 +175,7 @@ export interface paths {
         };
         get: operations["findWorkItems"];
         put?: never;
+        /** @description If configured team members are missing from the catalogue, the 503 message lists their deployed names. */
         post: operations["createWorkItem"];
         delete?: never;
         options?: never;

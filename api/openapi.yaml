@@ -202,6 +202,7 @@ paths:
   /api/work-items:
     post:
       operationId: createWorkItem
+      description: If configured team members are missing from the catalogue, the 503 message lists their deployed names.
       parameters:
         - {$ref: '#/components/parameters/ExpectedUserID'}
       requestBody:

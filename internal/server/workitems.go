@@ -44,6 +44,10 @@ func (h *handlers) CreateWorkItem(ctx context.Context, r briquettesapi.CreateWor
 			Repository: r.Body.Repository, Title: r.Body.Title, Description: r.Body.Description},
 	})
 	auditAction(ctx, "create_work_item", string(id), err)
+	var missing *workitems.MissingAgentsError
+	if errors.As(err, &missing) {
+		return briquettesapi.CreateWorkItem503JSONResponse{UnavailableJSONResponse: briquettesapi.UnavailableJSONResponse{Code: errorCodeUnavailable, Message: missing.Error()}}, nil
+	}
 	if errors.Is(err, workitems.ErrCreationConflict) {
 		return briquettesapi.CreateWorkItem409JSONResponse{Code: errorCodeCreationConflict, Message: "This request ID already belongs to a different work item."}, nil
 	}

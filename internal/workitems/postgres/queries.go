@@ -103,9 +103,16 @@ func (db *Queries) AuthorizeForeman(ctx context.Context, id workitems.ID) error 
 	}
 	var s workitems.Session
 	err = conn.QueryRow(ctx, `
-		SELECT expert_id, session_id FROM work_item_experts
-		WHERE work_item_id = @item AND is_foreman AND session_id IS NOT NULL`,
-		pgx.StrictNamedArgs{"item": id}).Scan(&s.ExpertID, &s.SessionID)
+SELECT
+    expert_id,
+    agent_id,
+    session_id
+FROM work_item_experts
+WHERE work_item_id = @item
+  AND is_foreman
+  AND session_id IS NOT NULL
+`,
+		pgx.StrictNamedArgs{"item": id}).Scan(&s.ExpertID, &s.AgentID, &s.SessionID)
 	if err != nil {
 		return postgres.Classify(err)
 	}
@@ -191,6 +198,22 @@ func (db *Queries) ConversationWorkItemID(ctx context.Context, session string) (
 	return b.WorkItemID, nil
 }
 
+const conversationBindingQuery = `
+SELECT
+    work_item_id,
+    expert_id,
+    agent_id,
+    session_id,
+    is_foreman
+FROM work_item_experts
+`
+
+func scanBinding(row pgx.Row) (workitems.ConversationBinding, error) {
+	var b workitems.ConversationBinding
+	err := row.Scan(&b.WorkItemID, &b.ExpertID, &b.AgentID, &b.SessionID, &b.IsForeman)
+	return b, err
+}
+
 // FindByContext reads one binding, including on closed items.
 func (db *Queries) FindByContext(ctx context.Context, session string) (workitems.ConversationBinding, error) {
 	var b workitems.ConversationBinding
@@ -201,8 +224,7 @@ func (db *Queries) FindByContext(ctx context.Context, session string) (workitems
 	if err != nil {
 		return b, postgres.Classify(err)
 	}
-	err = conn.QueryRow(ctx, `SELECT work_item_id,expert_id,session_id,is_foreman
- FROM work_item_experts WHERE session_id=@session`, pgx.StrictNamedArgs{"session": session}).Scan(&b.WorkItemID, &b.ExpertID, &b.SessionID, &b.IsForeman)
+	b, err = scanBinding(conn.QueryRow(ctx, conversationBindingQuery+"WHERE session_id = @session", pgx.StrictNamedArgs{"session": session}))
 	if err != nil {
 		return b, postgres.Classify(err)
 	}
@@ -218,16 +240,18 @@ func (db *Queries) ListByWorkItem(ctx context.Context, id workitems.ID) ([]worki
 	if err != nil {
 		return nil, postgres.Classify(err)
 	}
-	rows, err := conn.Query(ctx, `SELECT work_item_id,expert_id,session_id,is_foreman
- FROM work_item_experts WHERE work_item_id=@item AND session_id IS NOT NULL
- ORDER BY is_foreman DESC,expert_id COLLATE "C"`, pgx.StrictNamedArgs{"item": id})
+	rows, err := conn.Query(ctx, conversationBindingQuery+`
+WHERE work_item_id = @item
+  AND session_id IS NOT NULL
+ORDER BY
+    is_foreman DESC,
+    expert_id COLLATE "C"
+`, pgx.StrictNamedArgs{"item": id})
 	if err != nil {
 		return nil, postgres.Classify(err)
 	}
 	bindings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (workitems.ConversationBinding, error) {
-		var b workitems.ConversationBinding
-		err := row.Scan(&b.WorkItemID, &b.ExpertID, &b.SessionID, &b.IsForeman)
-		return b, err
+		return scanBinding(row)
 	})
 	if err != nil {
 		return nil, postgres.Classify(err)

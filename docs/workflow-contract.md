@@ -47,8 +47,12 @@ An authenticated user creates a repository work item through
 `POST /api/work-items` with `request_id`, `repository`, `title`, and
 `description`. The repository is a configured name with an explicit team
 reference. Briquettes freezes its remote, base branch, sandbox template, and
-resolved team. A work item requires a saved team snapshot, its own identity, and a recorded active
-Foreman conversation.
+resolved team. Each assignment retains the Agent UUID and deployed name.
+New reservations require an active catalogue entry for the Foreman and
+each expert. A `503` response lists missing names. In that case Briquettes
+saves no reservation or sandbox request.
+Health conditions do not affect assignment. A retry recovers the original
+team even if the catalogue or repository configuration has changed.
 
 Success returns `201 Created`, the work item with its Foreman context ID, and
 a `Location` for the item. Briquettes exposes the item once its Foreman is assigned.

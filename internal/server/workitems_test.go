@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -129,4 +130,16 @@ func TestWorkItemResponsePreservesOptionalFields(t *testing.T) {
 	require.Nil(t, empty.Team)
 	require.Nil(t, empty.Summary)
 	require.Nil(t, empty.CancellationRequested)
+}
+
+func TestCreationReportsOnlyMissingAgentNames(t *testing.T) {
+	h, err := newFixture(&fakeService{create: func(context.Context, workitems.CreateRequest) (workitems.Detail, error) {
+		return workitems.Detail{}, fmt.Errorf("private diagnostic: %w", &workitems.MissingAgentsError{Names: []string{"lead", "review"}})
+	}}, http.NotFoundHandler())
+	require.NoError(t, err)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/work-items", strings.NewReader(
+		`{"request_id":"request-1","repository":"demo","title":"Investigate","description":"Collect evidence"}`)))
+	require.Equal(t, http.StatusServiceUnavailable, w.Code)
+	require.JSONEq(t, `{"code":"unavailable","message":"Agents missing from the catalogue: lead, review."}`, w.Body.String())
 }

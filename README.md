@@ -94,7 +94,9 @@ The Helm chart runs `briquettes migrate` automatically in an init container.
 It also deploys a separate [catalogue controller](docs/operations/storage-and-recovery.md#agent-catalogue)
 to watch Agents, Harnesses, AgentTemplates, ModelConfigs, EgressPolicies and
 labelled prompt libraries. Its Role permits namespace-wide ConfigMap list/watch.
-Starting the API locally leaves that controller off.
+Starting the API locally leaves that controller off. To create Work items,
+use a database populated by the controller for the same namespace. Every
+configured team member must be present in the Agent catalogue.
 Set `briquettes.databaseUrlSecret.name` to the PostgreSQL Secret name. The key
 `briquettes.databaseUrlSecret.key` defaults to `uri` for CloudNativePG.
 For standalone execution, run the migration command before starting the server.

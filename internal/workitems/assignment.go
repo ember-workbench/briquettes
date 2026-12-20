@@ -3,14 +3,18 @@ package workitems
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
+	"github.com/ember-workbench/briquettes/internal/agents"
 	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/config"
 )
 
 // Session identifies one expert's conversation on a work item.
 type Session struct {
+	AgentID   agents.ID
 	ExpertID  string
 	SessionID string
 }
@@ -32,15 +36,58 @@ func RequireForeman(ctx context.Context, foreman Session) error {
 
 // TeamAssignment freezes the configured roster before any session is allocated.
 type TeamAssignment struct {
-	Name, Foreman string
-	Experts       []ExpertAssignment
+	Name    string
+	Foreman ExpertAssignment
+	Experts []ExpertAssignment
 }
 
 // ExpertAssignment retains an expert's name and guidance for the foreman.
-type ExpertAssignment struct{ ID, Description string }
+type ExpertAssignment struct {
+	ID, Description string
+	AgentID         agents.ID
+}
+
+func (a TeamAssignment) names() []string {
+	names := make([]string, 1, len(a.Experts)+1)
+	names[0] = a.Foreman.ID
+	for _, e := range a.Experts {
+		names = append(names, e.ID)
+	}
+	return names
+}
+
+// MissingAgentsError lists configured names absent from the active catalogue.
+type MissingAgentsError struct{ Names []string }
+
+// Error contains only the deployed names, safe for the creation response.
+func (e *MissingAgentsError) Error() string {
+	return "Agents missing from the catalogue: " + strings.Join(e.Names, ", ") + "."
+}
+
+// Unwrap allows a later retry after catalogue reconciliation.
+func (e *MissingAgentsError) Unwrap() error { return apperr.ErrUnavailable }
+
+func (a *TeamAssignment) bindAgents(ids map[string]agents.ID) error {
+	var missing []string
+	bind := func(member *ExpertAssignment) {
+		member.AgentID = ids[member.ID]
+		if member.AgentID == (agents.ID{}) {
+			missing = append(missing, member.ID)
+		}
+	}
+	bind(&a.Foreman)
+	for i := range a.Experts {
+		bind(&a.Experts[i])
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return &MissingAgentsError{Names: missing}
+	}
+	return nil
+}
 
 func freezeTeam(team config.Team) TeamAssignment {
-	a := TeamAssignment{Name: team.Name, Foreman: team.Foreman}
+	a := TeamAssignment{Name: team.Name, Foreman: ExpertAssignment{ID: team.Foreman}}
 	for id, expert := range team.Experts {
 		a.Experts = append(a.Experts, ExpertAssignment{ID: id, Description: expert.Description})
 	}

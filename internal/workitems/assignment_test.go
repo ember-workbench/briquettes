@@ -42,7 +42,7 @@ func TestFreezeTeamRetainsRosterAndGuidance(t *testing.T) {
 	team.Experts["spec"] = config.Expert{Description: "Changed"}
 	delete(team.Experts, "review")
 	require.Equal(t, "Delivery", frozen.Name)
-	require.Equal(t, "lead", frozen.Foreman)
+	require.Equal(t, "lead", frozen.Foreman.ID)
 	require.ElementsMatch(t, []ExpertAssignment{
 		{ID: "review", Description: "Review changes."},
 		{ID: "spec", Description: "Clarify requirements."},

@@ -7,12 +7,16 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
+	"github.com/ember-workbench/briquettes/internal/agents"
+	agentdb "github.com/ember-workbench/briquettes/internal/agents/postgres"
 	"github.com/ember-workbench/briquettes/internal/apperr"
+	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/jobs"
 	"github.com/ember-workbench/briquettes/internal/kagent"
@@ -266,4 +270,67 @@ func TestExpertResponseEventSurvivesRestartAndQueueFailures(t *testing.T) {
 		SELECT count(*) FROM delegation_response_events e JOIN river_job j ON j.args->>'EventID' = e.id::text
 		WHERE e.processed_at IS NOT NULL AND j.kind = 'notify_foreman'`).Scan(&count))
 	require.Equal(t, 1, count)
+}
+
+func TestReservationFreezesAgentIDs(t *testing.T) {
+	pool := testPool(t)
+	remote, err := kagent.NewConnections(agentGateway(t, &toolAgent{}))
+	require.NoError(t, err)
+	defer remote.Close()
+	cfg := testConfig()
+	repo := cfg.Repositories["demo"]
+	repo.Sandbox = "demo"
+	cfg.Repositories["demo"] = repo
+	app, _ := wireService(t, pool, cfg, testAdapters(remote))
+	actor := actors.Actor{ID: "creator", Name: "fixture"}
+	ctx := actors.WithActor(t.Context(), actor)
+	req := workitems.CreateRequest{RequestID: "first", Creation: workitems.Creation{Repository: "demo", Title: "Review", Description: "Check this change"}}
+	_, err = app.CreateWorkItem(ctx, req)
+	require.ErrorIs(t, err, apperr.ErrUnavailable)
+	require.ErrorContains(t, err, "foreman, implement, platform, review, spec")
+	_, err = app.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, req.RequestID)
+	require.ErrorIs(t, err, apperr.ErrNotFound)
+	catalogue := agents.NewService(config.DefaultNamespace, agentdb.NewRepository(pool), app.Transactions)
+	seedRoster(t, pool, cfg)
+	replace := func(name string) agents.ID {
+		t.Helper()
+		id := agents.ID(uuid.New())
+		require.NoError(t, catalogue.ApplyAgent(ctx, name, &agents.Agent{ID: id, HarnessName: "runtime", Conditions: []agents.Condition{{Type: "Ready", Status: "False"}}}))
+		return id
+	}
+	lead, spec := replace("foreman"), replace("spec")
+	first, err := app.CreateWorkItem(ctx, req)
+	require.NoError(t, err)
+	check := func(id workitems.ID, foreman, expert agents.ID) {
+		t.Helper()
+		tx, _, err := app.Transactions.BeginWorkItem(ctx, id)
+		require.NoError(t, err)
+		defer app.Transactions.Rollback(tx)
+		saved, err := app.Repository.GetReservation(tx, id)
+		require.NoError(t, err)
+		require.Equal(t, foreman, saved.Foreman.AgentID)
+		member, err := app.Repository.GetExpert(tx, id, "spec")
+		require.NoError(t, err)
+		require.Equal(t, expert, member.AgentID)
+	}
+	check(first, lead, spec)
+	require.NoError(t, catalogue.ApplyAgent(ctx, "foreman", nil))
+	require.NoError(t, catalogue.ApplyAgent(ctx, "spec", nil))
+	recovered, err := app.CreateWorkItem(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, first, recovered)
+	req.RequestID = "second"
+	_, err = app.CreateWorkItem(ctx, req)
+	require.ErrorIs(t, err, apperr.ErrUnavailable)
+	require.ErrorContains(t, err, "foreman, spec")
+	newLead, newSpec := replace("foreman"), replace("spec")
+	second, err := app.CreateWorkItem(ctx, req)
+	require.NoError(t, err)
+	check(second, newLead, newSpec)
+	check(first, lead, spec)
+	delete(cfg.Repositories, "demo")
+	req.RequestID = "first"
+	recovered, err = app.CreateWorkItem(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, first, recovered)
 }

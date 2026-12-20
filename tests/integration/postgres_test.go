@@ -18,6 +18,8 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	actordb "github.com/ember-workbench/briquettes/internal/actors/postgres"
+	"github.com/ember-workbench/briquettes/internal/agents"
+	agentdb "github.com/ember-workbench/briquettes/internal/agents/postgres"
 	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/conversations"
 	chatadapter "github.com/ember-workbench/briquettes/internal/conversations/kagent"
@@ -129,7 +131,29 @@ func testAdapters(remote *kagent.Connections) adapters {
 	}
 }
 
+func seedRoster(t *testing.T, pool *pgxpool.Pool, cfg *config.Config) {
+	t.Helper()
+	catalogue := agents.NewService(config.DefaultNamespace, agentdb.NewRepository(pool), postgres.NewTransactions(pool))
+	seed := func(name string) {
+		t.Helper()
+		id := uuid.NewSHA1(uuid.NameSpaceURL, []byte(config.DefaultNamespace+"/"+name))
+		require.NoError(t, catalogue.ApplyAgent(t.Context(), name, &agents.Agent{ID: agents.ID(id), HarnessName: "runtime"}))
+	}
+	for _, team := range cfg.Teams {
+		seed(team.Foreman)
+		for name := range team.Experts {
+			seed(name)
+		}
+	}
+}
+
 func newService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, clients adapters) (*testApp, *jobdb.Queue) {
+	t.Helper()
+	seedRoster(t, pool, cfg)
+	return wireService(t, pool, cfg, clients)
+}
+
+func wireService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, clients adapters) (*testApp, *jobdb.Queue) {
 	t.Helper()
 	transactions := postgres.NewTransactions(pool)
 	workers := jobdb.NewQueue(pool)
@@ -145,6 +169,7 @@ func newService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, clients ad
 		Client: clients.runtime, Tools: clients.tools, Repository: store,
 	})
 	service := workitems.NewService(workitems.Dependencies{
+		Namespace: config.DefaultNamespace, Catalogue: agentdb.NewQueries(pool),
 		Transactions: transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
 		Config: cfg, Client: clients.sessions, Repository: items,
 	})

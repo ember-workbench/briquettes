@@ -16,6 +16,7 @@ import (
 	"github.com/alexedwards/scs/pgxstore"
 
 	actordb "github.com/ember-workbench/briquettes/internal/actors/postgres"
+	agentdb "github.com/ember-workbench/briquettes/internal/agents/postgres"
 	authdb "github.com/ember-workbench/briquettes/internal/auth/github/postgres"
 	kagentauth "github.com/ember-workbench/briquettes/internal/auth/kagent"
 	"github.com/ember-workbench/briquettes/internal/auth/signedtoken"
@@ -164,6 +165,7 @@ func run(ctx context.Context) error {
 		Client: runtime, Tools: tools, Repository: sandboxStore,
 	})
 	workService := workitems.NewService(workitems.Dependencies{
+		Namespace: namespace, Catalogue: agentdb.NewQueries(pool),
 		Transactions: transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
 		Config: cfg, Client: sessions, Repository: items,
 	})

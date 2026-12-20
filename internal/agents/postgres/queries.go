@@ -80,3 +80,35 @@ WHERE namespace = @namespace
 	keys, err := pgx.CollectRows(rows, pgx.RowToStructByPos[agents.Key])
 	return keys, postgres.Classify(err)
 }
+
+// ActiveAgentIDs reads one roster snapshot in the caller's reservation transaction.
+// Missing and archived names are omitted. Health has no bearing on identity.
+func (db *Queries) ActiveAgentIDs(ctx context.Context, namespace string, names []string) (map[string]agents.ID, error) {
+	tx, err := pgxtx.RequireTx(ctx, db.pool)
+	if err != nil {
+		return nil, postgres.Classify(err)
+	}
+	rows, err := tx.Query(ctx, `
+SELECT
+    name,
+    id
+FROM agents
+WHERE namespace = @namespace
+  AND name = ANY(@names::text[])
+  AND archived_at IS NULL
+`, pgx.StrictNamedArgs{"namespace": namespace, "names": names})
+	if err != nil {
+		return nil, postgres.Classify(err)
+	}
+	defer rows.Close()
+	ids := make(map[string]agents.ID, len(names))
+	for rows.Next() {
+		var name string
+		var id agents.ID
+		if err := rows.Scan(&name, &id); err != nil {
+			return nil, postgres.Classify(err)
+		}
+		ids[name] = id
+	}
+	return ids, postgres.Classify(rows.Err())
+}
