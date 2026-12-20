@@ -3,6 +3,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 
@@ -241,6 +242,10 @@ INSERT INTO agent_templates (
     namespace,
     name,
     description,
+    system_prompt,
+    prompt_library_name,
+    prompt_key,
+    system_prompt_entry_id,
     skills,
     structured_output,
     strict_output,
@@ -253,6 +258,19 @@ INSERT INTO agent_templates (
     @namespace,
     @name,
     @description,
+    NULLIF(@prompt, ''),
+    NULLIF(@library, ''),
+    NULLIF(@key, ''),
+    (
+        SELECT e.id
+        FROM prompt_entries AS e
+        JOIN prompt_libraries AS l ON l.id = e.prompt_library_id
+        WHERE l.namespace = @namespace
+          AND l.name = @library
+          AND l.archived_at IS NULL
+          AND e.key = @key
+          AND e.archived_at IS NULL
+    ),
     COALESCE(@skills::text[], '{}'),
     @structured,
     @strict,
@@ -264,6 +282,10 @@ INSERT INTO agent_templates (
 ON CONFLICT (id) DO UPDATE
 SET
     description = excluded.description,
+    system_prompt = excluded.system_prompt,
+    prompt_library_name = excluded.prompt_library_name,
+    prompt_key = excluded.prompt_key,
+    system_prompt_entry_id = excluded.system_prompt_entry_id,
     skills = excluded.skills,
     structured_output = excluded.structured_output,
     strict_output = excluded.strict_output,
@@ -282,6 +304,10 @@ WHERE agent_templates.namespace = excluded.namespace
       OR agent_templates.external_model_kind IS DISTINCT FROM excluded.external_model_kind
       OR agent_templates.model_config_id IS DISTINCT FROM excluded.model_config_id
       OR agent_templates.description IS DISTINCT FROM excluded.description
+      OR agent_templates.system_prompt IS DISTINCT FROM excluded.system_prompt
+      OR agent_templates.prompt_library_name IS DISTINCT FROM excluded.prompt_library_name
+      OR agent_templates.prompt_key IS DISTINCT FROM excluded.prompt_key
+      OR agent_templates.system_prompt_entry_id IS DISTINCT FROM excluded.system_prompt_entry_id
       OR agent_templates.skills IS DISTINCT FROM excluded.skills
       OR agent_templates.structured_output IS DISTINCT FROM excluded.structured_output
       OR agent_templates.strict_output IS DISTINCT FROM excluded.strict_output
@@ -319,7 +345,14 @@ WHERE namespace = @namespace
 		if t.Model != nil {
 			ref = *t.Model
 		}
+		var prompt agents.PromptReference
+		if t.PromptFrom != nil {
+			prompt = *t.PromptFrom
+		}
 		_, err = tx.Exec(ctx, upsertTemplate, pgx.StrictNamedArgs{
+			"library":         prompt.Library,
+			"key":             prompt.Key,
+			"prompt":          t.SystemPrompt,
 			"model_namespace": ref.Namespace,
 			"model_name":      ref.Name,
 			"external_kind":   ref.ExternalKind,
@@ -332,6 +365,9 @@ WHERE namespace = @namespace
 			"strict":          t.StrictOutput,
 		})
 		if err != nil {
+			return postgres.Classify(err)
+		}
+		if err := savePromptSources(ctx, tx, namespace, t); err != nil {
 			return postgres.Classify(err)
 		}
 	}
@@ -644,4 +680,187 @@ WHERE a.id = g.agent_id
   AND g.egress_policy_id IS DISTINCT FROM @id::uuid
 `, key)
 	return postgres.Classify(err)
+}
+
+func savePromptSources(ctx context.Context, tx pgx.Tx, namespace string, t *agents.AgentTemplate) error {
+	names := make([]string, len(t.PromptSources))
+	aliases := make([]string, len(t.PromptSources))
+	for i, source := range t.PromptSources {
+		names[i], aliases[i] = source.Name, source.Alias
+	}
+	_, err := tx.Exec(ctx, `
+WITH removed AS (
+    DELETE FROM template_prompt_sources
+    WHERE agent_template_id = @template
+      AND library_name <> ALL(@names::text[])
+)
+INSERT INTO template_prompt_sources (
+    agent_template_id,
+    library_name,
+    alias,
+    prompt_library_id
+)
+SELECT
+    @template,
+    refs.name,
+    NULLIF(refs.alias, ''),
+    l.id
+FROM unnest(@names::text[], @aliases::text[]) AS refs(name, alias)
+LEFT JOIN prompt_libraries AS l
+  ON l.namespace = @namespace
+ AND l.name = refs.name
+ AND l.archived_at IS NULL
+ON CONFLICT (agent_template_id, library_name) DO UPDATE
+SET
+    alias = excluded.alias,
+    prompt_library_id = excluded.prompt_library_id
+WHERE template_prompt_sources.alias IS DISTINCT FROM excluded.alias
+   OR template_prompt_sources.prompt_library_id IS DISTINCT FROM excluded.prompt_library_id
+`, pgx.StrictNamedArgs{
+		"namespace": namespace,
+		"template":  t.ID,
+		"names":     names,
+		"aliases":   aliases,
+	})
+	return err
+}
+
+// SaveLibrary archives removed entries and resolves the active templates
+// that refer to this library, all in the caller's transaction.
+func (db *Repository) SaveLibrary(ctx context.Context, namespace, name string, l *agents.PromptLibrary) error {
+	tx, err := pgxtx.RequireTx(ctx, db.pool)
+	if err != nil {
+		return postgres.Classify(err)
+	}
+	key := pgx.StrictNamedArgs{
+		"namespace": namespace,
+		"name":      name,
+	}
+	var id uuid.UUID
+	var entries map[string]string
+	if l == nil {
+		err = tx.QueryRow(ctx, `
+UPDATE prompt_libraries
+SET archived_at = now()
+WHERE namespace = @namespace
+  AND name = @name
+  AND archived_at IS NULL
+RETURNING id
+`, key).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+	} else {
+		entries = l.Entries
+		err = tx.QueryRow(ctx, `
+WITH restored AS (
+    INSERT INTO prompt_libraries (
+        namespace,
+        name
+    ) VALUES (
+        @namespace,
+        @name
+    )
+    ON CONFLICT (namespace, name) DO UPDATE
+    SET
+        archived_at = NULL,
+        last_seen_at = now()
+    WHERE prompt_libraries.archived_at IS NOT NULL
+    RETURNING id
+)
+SELECT id
+FROM restored
+UNION ALL
+SELECT id
+FROM prompt_libraries
+WHERE namespace = @namespace
+  AND name = @name
+  AND archived_at IS NULL
+`, key).Scan(&id)
+	}
+	if err != nil {
+		return postgres.Classify(err)
+	}
+	if err := saveEntries(ctx, tx, id, entries); err != nil {
+		return postgres.Classify(err)
+	}
+	if l == nil {
+		key["id"] = nil
+	} else {
+		key["id"] = id
+	}
+	_, err = tx.Exec(ctx, `
+UPDATE template_prompt_sources AS s
+SET prompt_library_id = @id
+FROM agent_templates AS t
+WHERE t.id = s.agent_template_id
+  AND t.namespace = @namespace
+  AND t.archived_at IS NULL
+  AND s.library_name = @name
+  AND s.prompt_library_id IS DISTINCT FROM @id::uuid
+`, key)
+	if err != nil {
+		return postgres.Classify(err)
+	}
+	_, err = tx.Exec(ctx, `
+WITH resolved AS (
+    SELECT
+        t.id,
+        e.id AS entry_id
+    FROM agent_templates AS t
+    LEFT JOIN prompt_entries AS e
+      ON e.prompt_library_id = @id
+     AND e.key = t.prompt_key
+     AND e.archived_at IS NULL
+    WHERE t.namespace = @namespace
+      AND t.prompt_library_name = @name
+      AND t.archived_at IS NULL
+)
+UPDATE agent_templates AS t
+SET system_prompt_entry_id = resolved.entry_id
+FROM resolved
+WHERE t.id = resolved.id
+  AND t.system_prompt_entry_id IS DISTINCT FROM resolved.entry_id
+`, key)
+	return postgres.Classify(err)
+}
+
+func saveEntries(ctx context.Context, tx pgx.Tx, id uuid.UUID, entries map[string]string) error {
+	keys := make([]string, 0, len(entries))
+	bodies := make([]string, 0, len(entries))
+	for key, body := range entries {
+		keys = append(keys, key)
+		bodies = append(bodies, body)
+	}
+	_, err := tx.Exec(ctx, `
+WITH removed AS (
+    UPDATE prompt_entries
+    SET archived_at = now()
+    WHERE prompt_library_id = @id
+      AND archived_at IS NULL
+      AND key <> ALL(@keys::text[])
+)
+INSERT INTO prompt_entries (
+    prompt_library_id,
+    key,
+    body
+)
+SELECT
+    @id,
+    entries.key,
+    entries.body
+FROM unnest(@keys::text[], @bodies::text[]) AS entries(key, body)
+ON CONFLICT (prompt_library_id, key) DO UPDATE
+SET
+    body = excluded.body,
+    archived_at = NULL,
+    last_seen_at = now()
+WHERE prompt_entries.archived_at IS NOT NULL
+   OR prompt_entries.body IS DISTINCT FROM excluded.body
+`, pgx.StrictNamedArgs{
+		"id":     id,
+		"keys":   keys,
+		"bodies": bodies,
+	})
+	return err
 }

@@ -40,7 +40,7 @@ func (s *Service) ApplyHarness(ctx context.Context, name string, h *Harness) err
 
 // ApplyTemplate updates shared capabilities and links, or archives a missing template.
 func (s *Service) ApplyTemplate(ctx context.Context, name string, t *AgentTemplate) error {
-	if t != nil && (t.ID == uuid.Nil || (t.Model != nil && !t.Model.valid())) {
+	if t != nil && !t.valid() {
 		return fmt.Errorf("invalid AgentTemplate %q", name)
 	}
 	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SaveTemplate(tx, s.namespace, name, t) })
@@ -64,6 +64,17 @@ func (s *Service) ApplyPolicy(ctx context.Context, name string, p *EgressPolicy)
 		}
 	}
 	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SavePolicy(tx, s.namespace, name, p) })
+}
+
+// ApplyLibrary commits the current text, key lifecycle and dependent links together.
+// A nil library archives it and retains its last known contents.
+func (s *Service) ApplyLibrary(ctx context.Context, name string, l *PromptLibrary) error {
+	if l != nil {
+		if _, invalid := l.Entries[""]; invalid {
+			return fmt.Errorf("invalid prompt key in %q", name)
+		}
+	}
+	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SaveLibrary(tx, s.namespace, name, l) })
 }
 
 func (s *Service) apply(ctx context.Context, name string, write func(context.Context) error) error {

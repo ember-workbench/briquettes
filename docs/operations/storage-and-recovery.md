@@ -48,44 +48,40 @@ LEFT JOIN actors closer ON closer.id = w.closed_by;
 
 ## Agent catalogue
 
-Helm starts `briquettes controller` in a separate Deployment after its migration
-init container succeeds. Set `briquettes.catalogueReplicas` independently of the
-API replica count. One replica is sufficient. Additional replicas coordinate
-through the release's `-catalogue` Lease. The controller uses its own
-ServiceAccount with list/watch on namespace Agents, Harnesses, AgentTemplates, ModelConfigs and EgressPolicies, Lease
-creation and named get/update, and event creation/patch for leader election.
-The API process and standalone development server do not start watches.
+Helm runs `briquettes controller` in a separate Deployment. Set
+`briquettes.catalogueReplicas` independently of the API replica count. One
+replica is sufficient. Additional replicas elect a leader through the
+release's `-catalogue` Lease. Only the controller needs watch permissions.
 
-On leadership the controller queues active database names alongside initial
-informer events. It waits for all watched caches before processing keys. A confirmed
-absence archives the current UID. Same-name replacements receive new rows.
-A missing Harness leaves the Agent's declared name available and its
-`harness_id` null until the Harness arrives. Archived Agents retain the
-links they had at archival. A downgrade past 000004 requires all Harness
-links to be resolved. Restore a backup if historical links are unavailable.
+### Data and permissions
 
-Migration 000005 adds named templates and models. A named reference can
-be pending while its target is missing. Inline Agent template contents are
-excluded. A template can omit its model. Harness memory and summarization
-can select different models. References to another namespace or kind never
-resolve against a local name. Downgrading 000005 drops these links and
-their catalogue history while retaining Agents and Harnesses.
+The controller watches Agents, Harnesses, AgentTemplates, ModelConfigs and
+EgressPolicies in the release namespace. It records explicit policy grants,
+destination origins and header names. It excludes credential values and
+references. An Agent can report `Ready` while `EgressPoliciesApplied` is
+false. Check kagent for effective access.
 
-Migration 000006 retains explicit Agent grants. A pending policy keeps its
-declared name. Replacing a policy relinks active Agents only. The catalogue
-stores destination origins and affected header names. Credentials, prefixes
-and credential references are excluded. A failed EgressPoliciesApplied
-condition belongs to the Agent and can coexist with Ready. Never infer
-effective access from this list, since kagent also grants model and tool
-access. Downgrading 000006 removes the policy inventory and grant history.
+The controller can list and watch **all ConfigMaps in the namespace**.
+It sends the selector `kagent.dev/prompt-library=true` with both requests.
+The Role grants no ConfigMap writes or Secret access.
 
-Check the Lease holder and controller logs for cache synchronization, RBAC
-and database failures. Compare active names and UIDs against the namespace.
-A failed key retries with backoff while other keys proceed. A broken watch
-can leave stale data until the client reconnects. Restarting the controller
-forces a fresh list and rechecks deletions during downtime. Unchanged rows
-retain `last_seen_at`, so this timestamp is not a heartbeat. The catalogue
-tracks current observations and retained identities, not every transition.
+Treat the label as permission to copy every text key in `data` into
+PostgreSQL, even when no template uses the library. Removing the label,
+key or ConfigMap archives the last stored text. Protect backups accordingly.
+They also contain direct system prompts from named AgentTemplates.
+
+### Troubleshooting stale or missing data
+
+Check the Lease holder and controller logs for cache, permission or database
+errors. The leader waits for all watched caches to sync before processing
+changes. A failed resource retries independently. Restarting the controller
+forces a fresh list and checks for resources deleted during downtime.
+Unchanged rows retain `last_seen_at`, so use the Lease to check liveness.
+
+A missing dependency leaves its declared name in the catalogue until the
+target appears. Check the namespace, kind and name of the target. For prompt
+libraries, also check the label. Inline Agent templates are excluded.
+Archived Agents retain their links even when a new Agent reuses the name.
 
 ## Browser sessions
 
@@ -96,9 +92,6 @@ login or OAuth challenge state. The GitHub identity resolves to the same durable
 actor across browser sessions. Browser sessions use PostgreSQL across Briquettes
 replicas and restarts. A database restore may restore still-unexpired session
 records.
-
-The migration from signed browser cookies to SCS requires users to sign in
-again after deployment. Explicit session lifetime overrides continue to apply.
 
 ## Installation and backup
 

@@ -30,6 +30,9 @@ type Agent struct {
 
 // AgentTemplate describes reusable capabilities independent of a deployment.
 type AgentTemplate struct {
+	SystemPrompt                   string
+	PromptFrom                     *PromptReference
+	PromptSources                  []PromptSource
 	Model                          *ModelReference
 	ID                             uuid.UUID
 	Description                    string
@@ -52,6 +55,8 @@ const (
 	AgentKind Kind = "Agent"
 	// PolicyKind identifies explicit egress grants.
 	PolicyKind Kind = "EgressPolicy"
+	// LibraryKind identifies a labelled prompt library.
+	LibraryKind Kind = "PromptLibrary"
 	// ModelKind identifies provider model configurations.
 	ModelKind Kind = "ModelConfig"
 	// TemplateKind identifies named templates.
@@ -148,4 +153,30 @@ func (p EgressPolicy) validate() error {
 		}
 	}
 	return nil
+}
+
+// PromptLibrary contains current text by key. Its identity is the namespace and name.
+type PromptLibrary struct{ Entries map[string]string }
+
+// PromptReference selects one library entry as a named template's system prompt.
+type PromptReference struct{ Library, Key string }
+
+// PromptSource declares a library available for includes, with an optional alias.
+type PromptSource struct{ Name, Alias string }
+
+func (t AgentTemplate) valid() bool {
+	if t.ID == uuid.Nil || (t.Model != nil && !t.Model.valid()) {
+		return false
+	}
+	if ref := t.PromptFrom; ref != nil && (ref.Library == "" || ref.Key == "" || t.SystemPrompt != "") {
+		return false
+	}
+	seen := make(map[string]bool, len(t.PromptSources))
+	for _, source := range t.PromptSources {
+		if source.Name == "" || seen[source.Name] {
+			return false
+		}
+		seen[source.Name] = true
+	}
+	return true
 }

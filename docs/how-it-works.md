@@ -173,7 +173,8 @@ acknowledge cancellation before the provider finishes stopping work.
 ## Ownership and tools
 
 One process hosts HTTP, MCP and River workers. Helm runs the catalogue
-controller in a separate Deployment. It watches kagent Agents, Harnesses, AgentTemplates, ModelConfigs and EgressPolicies
+controller in a separate Deployment. It watches kagent Agents, Harnesses,
+AgentTemplates, ModelConfigs, EgressPolicies and labelled prompt ConfigMaps
 through a namespace-scoped controller-runtime cache. Only the elected leader
 projects changes into the shared PostgreSQL database. The main application boundaries are listed below.
 

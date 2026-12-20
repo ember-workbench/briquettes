@@ -256,3 +256,91 @@ WHERE agent_id = @id
 	require.NoError(t, err)
 	require.Contains(t, keys, agents.Key{Kind: "EgressPolicy", Name: "git"})
 }
+
+func TestPromptLibraries(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+	s := agents.NewService("team", agentdb.NewRepository(pool), postgres.NewTransactions(pool))
+	template := agents.AgentTemplate{ID: uuid.New(), PromptFrom: &agents.PromptReference{Library: "common", Key: "system"}, PromptSources: []agents.PromptSource{{Name: "common", Alias: "shared"}}}
+	require.NoError(t, s.ApplyTemplate(ctx, "first", &template))
+	template.ID = uuid.New()
+	require.NoError(t, s.ApplyTemplate(ctx, "second", &template))
+	check := func(entries, libraries int, body string) {
+		t.Helper()
+		var linked, sources int
+		var text string
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT
+    count(t.system_prompt_entry_id),
+    count(s.prompt_library_id),
+    coalesce(max(e.body), '')
+FROM agent_templates AS t
+JOIN template_prompt_sources AS s ON s.agent_template_id = t.id
+LEFT JOIN prompt_entries AS e ON e.id = t.system_prompt_entry_id
+WHERE s.alias = 'shared'
+`).Scan(&linked, &sources, &text))
+		require.Equal(t, entries, linked)
+		require.Equal(t, libraries, sources)
+		require.Equal(t, body, text)
+	}
+	check(0, 0, "")
+	library := agents.PromptLibrary{Entries: map[string]string{"system": "first", "other": "extra"}}
+	require.NoError(t, s.ApplyLibrary(ctx, "common", &library))
+	check(2, 2, "first")
+	entryID := func() uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT e.id
+FROM prompt_entries AS e
+JOIN prompt_libraries AS l ON l.id = e.prompt_library_id
+WHERE l.namespace = 'team'
+  AND l.name = 'common'
+  AND e.key = 'system'
+`).Scan(&id))
+		return id
+	}
+	id := entryID()
+	library.Entries["system"] = "changed"
+	require.NoError(t, s.ApplyLibrary(ctx, "common", &library))
+	check(2, 2, "changed")
+	delete(library.Entries, "system")
+	require.NoError(t, s.ApplyLibrary(ctx, "common", &library))
+	check(0, 2, "")
+	require.NoError(t, s.ApplyLibrary(ctx, "common", nil))
+	check(0, 0, "")
+	var previous string
+	require.NoError(t, pool.QueryRow(ctx, `
+SELECT body
+FROM prompt_entries
+WHERE id = @id
+  AND archived_at IS NOT NULL
+`, pgx.StrictNamedArgs{"id": id}).Scan(&previous))
+	require.Equal(t, "changed", previous)
+	library.Entries["system"] = "restored"
+	require.NoError(t, s.ApplyLibrary(ctx, "common", &library))
+	check(2, 2, "restored")
+	require.Equal(t, id, entryID())
+	_, err := pool.Exec(ctx, `
+ALTER TABLE prompt_entries
+ADD CONSTRAINT reject_body
+CHECK (body <> 'fail') NOT VALID`)
+	require.NoError(t, err)
+	library.Entries = map[string]string{"system": "changed again", "bad": "fail"}
+	require.Error(t, s.ApplyLibrary(ctx, "common", &library))
+	check(2, 2, "restored")
+	template.SystemPrompt = "direct"
+	require.Error(t, s.ApplyTemplate(ctx, "second", &template))
+	template.PromptFrom = nil
+	template.PromptSources = nil
+	require.NoError(t, s.ApplyTemplate(ctx, "second", &template))
+	check(1, 1, "restored")
+	var direct string
+	require.NoError(t, pool.QueryRow(ctx, `
+SELECT system_prompt
+FROM agent_templates
+WHERE name = 'second'
+  AND system_prompt_entry_id IS NULL
+`).Scan(&direct))
+	require.Equal(t, "direct", direct)
+}

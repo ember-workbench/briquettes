@@ -1,12 +1,15 @@
 package kagent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr"
 	api "github.com/kagent-dev/kagent/go/api/v1alpha3"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
@@ -20,12 +23,13 @@ import (
 )
 
 type recorder struct {
-	policy   *agents.EgressPolicy
-	agent    *agents.Agent
-	harness  *agents.Harness
-	template *agents.AgentTemplate
-	model    *agents.ModelConfig
-	writes   int
+	policy     *agents.EgressPolicy
+	agent      *agents.Agent
+	harness    *agents.Harness
+	template   *agents.AgentTemplate
+	model      *agents.ModelConfig
+	libraryErr error
+	writes     int
 }
 
 func (r *recorder) ApplyAgent(_ context.Context, _ string, a *agents.Agent) error {
@@ -58,6 +62,29 @@ func (r *recorder) ApplyPolicy(_ context.Context, _ string, p *agents.EgressPoli
 	return nil
 }
 
+func (r *recorder) ApplyLibrary(context.Context, string, *agents.PromptLibrary) error {
+	r.writes++
+	return r.libraryErr
+}
+
+func TestLibraryWriteFailureLog(t *testing.T) {
+	const body = "private prompt text"
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "shared", Namespace: "team", UID: "4b800d67-4882-4c65-a6ac-adca91870b9c", Labels: map[string]string{"kagent.dev/prompt-library": "true"}},
+		Data:       map[string]string{"system": body},
+	}
+	cause := errors.New("rejected row containing " + body)
+	r := reconciler{cache: testCache(t).WithObjects(cm).Build(), namespace: "team", commands: &recorder{libraryErr: cause}}
+	_, err := r.Reconcile(t.Context(), agents.Key{Kind: agents.LibraryKind, Name: cm.Name})
+	require.ErrorIs(t, err, cause)
+
+	var logs bytes.Buffer
+	logger := logr.FromSlogHandler(slog.NewJSONHandler(&logs, nil))
+	logger.Error(err, "Reconciler error")
+	require.Contains(t, logs.String(), cm.Name)
+	require.NotContains(t, logs.String(), body)
+}
+
 func testCache(t *testing.T) *fake.ClientBuilder {
 	t.Helper()
 	opts, err := Options("team", "test")
@@ -86,7 +113,7 @@ func TestCatalogueProjection(t *testing.T) {
 	}
 	template := &api.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "reviewer", Namespace: "team", UID: "787b0bc2-e9d3-497d-b0fb-8c03712c7262"}}
 	template.Spec = api.AgentTemplateSpec{
-		Description: "Checks code", ModelConfig: fast, SystemPrompt: "private-prompt",
+		Description: "Checks code", ModelConfig: fast, SystemPrompt: "direct prompt",
 		Skills: []api.AgentTemplateSkill{{Name: "go"}}, Plugins: []api.PluginBundle{{Skills: []string{"lint"}}},
 		OutputSchemaFrom: &api.ConfigMapKeyReference{}, OutputSchemaStrict: true,
 	}
@@ -105,6 +132,7 @@ func TestCatalogueProjection(t *testing.T) {
 	projected := rec.template
 	require.Equal(t, "Checks code", projected.Description)
 	require.Equal(t, []string{"go", "lint"}, projected.Skills)
+	require.Equal(t, "direct prompt", projected.SystemPrompt)
 	require.True(t, projected.StructuredOutput)
 	require.True(t, projected.StrictOutput)
 	require.Equal(t, &agents.ModelReference{Namespace: "team", Name: "fast"}, projected.Model)
@@ -143,7 +171,7 @@ func TestReadFailureDoesNotArchive(t *testing.T) {
 	}).Build()
 	rec := &recorder{}
 	r := reconciler{cache: cache, namespace: "team", commands: rec}
-	for _, kind := range []agents.Kind{agents.AgentKind, agents.HarnessKind, agents.TemplateKind, agents.ModelKind, agents.PolicyKind} {
+	for _, kind := range []agents.Kind{agents.AgentKind, agents.HarnessKind, agents.TemplateKind, agents.ModelKind, agents.PolicyKind, agents.LibraryKind} {
 		_, err := r.Reconcile(t.Context(), agents.Key{Kind: kind, Name: "shared"})
 		require.ErrorIs(t, err, cause)
 		require.NotContains(t, err.Error(), cause.Error())

@@ -39,6 +39,13 @@ WHERE namespace = @namespace
   AND archived_at IS NULL
 UNION ALL
 SELECT
+    @library::text,
+    name
+FROM prompt_libraries
+WHERE namespace = @namespace
+  AND archived_at IS NULL
+UNION ALL
+SELECT
     @model::text,
     name
 FROM model_configs
@@ -62,6 +69,7 @@ WHERE namespace = @namespace
 		"agent":     agents.AgentKind,
 		"policy":    agents.PolicyKind,
 		"template":  agents.TemplateKind,
+		"library":   agents.LibraryKind,
 		"model":     agents.ModelKind,
 		"harness":   agents.HarnessKind,
 		"namespace": namespace,

@@ -10,7 +10,9 @@ import (
 
 	"github.com/google/uuid"
 	api "github.com/kagent-dev/kagent/go/api/v1alpha3"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -29,8 +31,9 @@ import (
 )
 
 const (
-	controllerName  = "agent-catalogue"
-	disabledAddress = "0"
+	promptLibraryValue = "true"
+	controllerName     = "agent-catalogue"
+	disabledAddress    = "0"
 	// Serialize Agent writes and Harness relinking on the elected leader.
 	catalogueWorkers = 1
 	inventoryTimeout = 30 * time.Second
@@ -39,6 +42,7 @@ const (
 
 // Commands commits a projection or archives a confirmed absence.
 type Commands interface {
+	ApplyLibrary(context.Context, string, *agents.PromptLibrary) error
 	ApplyAgent(context.Context, string, *agents.Agent) error
 	ApplyTemplate(context.Context, string, *agents.AgentTemplate) error
 	ApplyModel(context.Context, string, *agents.ModelConfig) error
@@ -60,9 +64,19 @@ func Options(namespace, lease string) (ctrl.Options, error) {
 	if err := api.AddToScheme(scheme); err != nil {
 		return ctrl.Options{}, err
 	}
+	if err := corev1.AddToScheme(scheme); err != nil {
+		return ctrl.Options{}, err
+	}
 	return ctrl.Options{
-		Scheme:                  scheme,
-		Cache:                   cache.Options{DefaultNamespaces: map[string]cache.Config{namespace: {}}, ReaderFailOnMissingInformer: true},
+		Scheme: scheme,
+		Cache: cache.Options{
+			DefaultNamespaces:           map[string]cache.Config{namespace: {}},
+			ReaderFailOnMissingInformer: true,
+			// Filter both LIST and WATCH at the API server, before the cache.
+			ByObject: map[client.Object]cache.ByObject{
+				&corev1.ConfigMap{}: {Label: labels.SelectorFromSet(labels.Set{api.PromptLibraryLabel: promptLibraryValue})},
+			},
+		},
 		LeaderElection:          true,
 		LeaderElectionNamespace: namespace,
 		LeaderElectionID:        lease,
@@ -108,6 +122,7 @@ func Register(mgr manager.Manager, namespace string, inventory Inventory, comman
 		Watches(&api.AgentTemplate{}, enqueue(agents.TemplateKind)).
 		Watches(&api.ModelConfig{}, enqueue(agents.ModelKind)).
 		Watches(&api.EgressPolicy{}, enqueue(agents.PolicyKind)).
+		Watches(&corev1.ConfigMap{}, enqueue(agents.LibraryKind)).
 		WatchesRawSource(seed).
 		Complete(&reconciler{mgr.GetCache(), namespace, commands})
 }
@@ -188,6 +203,8 @@ func (r *reconciler) apply(ctx context.Context, key agents.Key) error {
 		return applyResource(ctx, r, address, &api.AgentTemplate{}, template, r.commands.ApplyTemplate)
 	case agents.ModelKind:
 		return applyResource(ctx, r, address, &api.ModelConfig{}, model, r.commands.ApplyModel)
+	case agents.LibraryKind:
+		return applyResource(ctx, r, address, &corev1.ConfigMap{}, library, r.commands.ApplyLibrary)
 	case agents.PolicyKind:
 		return applyResource(ctx, r, address, &api.EgressPolicy{}, policy, r.commands.ApplyPolicy)
 	default:

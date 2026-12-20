@@ -92,7 +92,9 @@ Configure kagent callback signing and the internal route as described in the
 
 The Helm chart runs `briquettes migrate` automatically in an init container.
 It also deploys a separate [catalogue controller](docs/operations/storage-and-recovery.md#agent-catalogue)
-to watch Agents, Harnesses, AgentTemplates, ModelConfigs and EgressPolicies. Starting the API locally leaves that controller off.
+to watch Agents, Harnesses, AgentTemplates, ModelConfigs, EgressPolicies and
+labelled prompt libraries. Its Role permits namespace-wide ConfigMap list/watch.
+Starting the API locally leaves that controller off.
 Set `briquettes.databaseUrlSecret.name` to the PostgreSQL Secret name. The key
 `briquettes.databaseUrlSecret.key` defaults to `uri` for CloudNativePG.
 For standalone execution, run the migration command before starting the server.

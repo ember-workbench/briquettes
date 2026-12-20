@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	api "github.com/kagent-dev/kagent/go/api/v1alpha3"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
@@ -103,8 +104,17 @@ func template(id uuid.UUID, obj *api.AgentTemplate) *agents.AgentTemplate {
 	t := &agents.AgentTemplate{
 		ID:               id,
 		Description:      spec.Description,
+		SystemPrompt:     spec.SystemPrompt,
 		StructuredOutput: spec.OutputSchema != nil || spec.OutputSchemaFrom != nil,
 		StrictOutput:     spec.OutputSchemaStrict,
+	}
+	if ref := spec.SystemPromptFrom; ref != nil {
+		t.PromptFrom = &agents.PromptReference{Library: ref.Name, Key: ref.Key}
+	}
+	if prompt := spec.PromptTemplate; prompt != nil {
+		for _, source := range prompt.DataSources {
+			t.PromptSources = append(t.PromptSources, agents.PromptSource{Name: source.Name, Alias: source.Alias})
+		}
 	}
 	if spec.ModelConfig != nil {
 		ref := modelReference(obj.Namespace, *spec.ModelConfig)
@@ -149,4 +159,8 @@ func policy(id uuid.UUID, obj *api.EgressPolicy) *agents.EgressPolicy {
 		p.Destinations = append(p.Destinations, agents.Destination{Origin: destination.Origin, Headers: headers})
 	}
 	return p
+}
+
+func library(_ uuid.UUID, obj *corev1.ConfigMap) *agents.PromptLibrary {
+	return &agents.PromptLibrary{Entries: obj.Data}
 }

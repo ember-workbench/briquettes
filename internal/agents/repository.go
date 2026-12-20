@@ -7,6 +7,7 @@ import "context"
 type Repository interface {
 	SaveAgent(context.Context, string, string, *Agent) error
 	SavePolicy(context.Context, string, string, *EgressPolicy) error
+	SaveLibrary(context.Context, string, string, *PromptLibrary) error
 	SaveModel(context.Context, string, string, *ModelConfig) error
 	SaveTemplate(context.Context, string, string, *AgentTemplate) error
 	SaveHarness(context.Context, string, string, *Harness) error

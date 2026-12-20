@@ -69,7 +69,6 @@ func TestCatalogueController(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, opts.LeaderElection)
 
-	require.NoError(t, corev1.AddToScheme(opts.Scheme))
 	mgr, err := ctrl.NewManager(cfg, opts)
 	require.NoError(t, err)
 	writer, err := client.New(cfg, client.Options{Scheme: opts.Scheme})
@@ -79,6 +78,18 @@ func TestCatalogueController(t *testing.T) {
 	outside := &api.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "unrelated", Namespace: otherNamespace}}
 	outside.Spec.Description = "outside the catalogue"
 	require.NoError(t, writer.Create(ctx, outside))
+	const promptLabel = "kagent.dev/prompt-library"
+	library := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "instructions", Namespace: namespace},
+		Data:       map[string]string{"system": "unlabelled"},
+	}
+	require.NoError(t, writer.Create(ctx, library))
+	for _, meta := range []metav1.ObjectMeta{
+		{Name: "excluded", Namespace: namespace, Labels: map[string]string{promptLabel: "false"}},
+		{Name: "outside", Namespace: otherNamespace, Labels: map[string]string{promptLabel: "true"}},
+	} {
+		require.NoError(t, writer.Create(ctx, &corev1.ConfigMap{ObjectMeta: meta, Data: map[string]string{"system": "excluded"}}))
+	}
 	pool := testPool(t)
 	service := agents.NewService(namespace, agentdb.NewRepository(pool), postgres.NewTransactions(pool))
 	inventory := agentdb.NewQueries(pool)
@@ -100,6 +111,9 @@ func TestCatalogueController(t *testing.T) {
 	var cached api.AgentTemplateList
 	require.NoError(t, mgr.GetCache().List(ctx, &cached))
 	require.Empty(t, cached.Items)
+	var maps corev1.ConfigMapList
+	require.NoError(t, mgr.GetCache().List(ctx, &maps))
+	require.Empty(t, maps.Items)
 	meta := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: namespace} }
 	a := &api.Agent{ObjectMeta: meta("review")}
 	a.Spec.HarnessRef.Name = "runtime"
@@ -113,7 +127,8 @@ func TestCatalogueController(t *testing.T) {
 	require.NoError(t, writer.Create(ctx, h))
 	template := &api.AgentTemplate{ObjectMeta: meta("reviewer")}
 	template.Spec.Description = "Checks code"
-	template.Spec.SystemPrompt = "private-prompt"
+	template.Spec.SystemPromptFrom = &api.ConfigMapKeyReference{Name: "instructions", Key: "system"}
+	template.Spec.PromptTemplate = &api.AgentTemplatePromptTemplateSpec{DataSources: []api.AgentTemplatePromptSource{{Name: "instructions", Alias: "shared"}}}
 	template.Spec.ModelConfig = &api.ModelConfigReference{Name: "fast"}
 	require.NoError(t, writer.Create(ctx, template))
 	model := &api.ModelConfig{ObjectMeta: meta("fast")}
@@ -198,6 +213,63 @@ WHERE name = 'unrelated'
 	require.Zero(t, unexpected)
 	require.NotContains(t, stored, "private-")
 	require.Contains(t, stored, "Checks code")
+	checkPrompt := func(want string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			var body string
+			err := pool.QueryRow(ctx, `
+SELECT coalesce(e.body, '')
+FROM agent_templates AS t
+JOIN template_prompt_sources AS s ON s.agent_template_id = t.id
+LEFT JOIN prompt_entries AS e ON e.id = t.system_prompt_entry_id
+WHERE t.name = 'reviewer'
+  AND t.prompt_library_name = 'instructions'
+  AND t.prompt_key = 'system'
+  AND s.library_name = 'instructions'
+  AND s.alias = 'shared'
+  AND s.prompt_library_id IS NOT DISTINCT FROM e.prompt_library_id
+`).Scan(&body)
+			return err == nil && body == want
+		}, wait, poll)
+	}
+	checkPrompt("")
+	library.Labels = map[string]string{promptLabel: "true"}
+	library.Data["system"] = "first"
+	library.BinaryData = map[string][]byte{"ignore": []byte("binary")}
+	require.NoError(t, writer.Update(ctx, library))
+	checkPrompt("first")
+	library.Data["system"] = "second"
+	require.NoError(t, writer.Update(ctx, library))
+	checkPrompt("second")
+	library.Labels = nil
+	library.Data["system"] = "do not copy"
+	require.NoError(t, writer.Update(ctx, library))
+	checkPrompt("")
+	require.NoError(t, mgr.GetCache().List(ctx, &maps))
+	require.Empty(t, maps.Items)
+	var retained []string
+	require.NoError(t, pool.QueryRow(ctx, `
+SELECT array_agg(body)
+FROM prompt_entries
+`).Scan(&retained))
+	require.Equal(t, []string{"second"}, retained)
+	independent := &corev1.ConfigMap{ObjectMeta: meta("standalone"), Data: map[string]string{"system": "unreferenced"}}
+	independent.Labels = map[string]string{promptLabel: "true"}
+	require.NoError(t, writer.Create(ctx, independent))
+	require.Eventually(t, func() bool {
+		var present bool
+		err := pool.QueryRow(ctx, `
+SELECT EXISTS (
+    SELECT 1
+    FROM prompt_entries AS e
+    JOIN prompt_libraries AS l ON l.id = e.prompt_library_id
+    WHERE l.name = 'standalone'
+      AND e.body = 'unreferenced'
+      AND e.archived_at IS NULL
+)
+`).Scan(&present)
+		return err == nil && present
+	}, wait, poll)
 	require.NoError(t, writer.Delete(ctx, template))
 	require.Eventually(t, func() bool {
 		var pending bool
