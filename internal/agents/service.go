@@ -77,6 +77,17 @@ func (s *Service) ApplyLibrary(ctx context.Context, name string, l *PromptLibrar
 	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SaveLibrary(tx, s.namespace, name, l) })
 }
 
+// ApplyDiscovery commits one complete authorized inventory. An empty list
+// archives the namespace's previous advertisements without changing selections.
+func (s *Service) ApplyDiscovery(ctx context.Context, servers []MCPServer) error {
+	for _, server := range servers {
+		if !server.valid() {
+			return fmt.Errorf("missing MCP discovery identity")
+		}
+	}
+	return s.apply(ctx, s.namespace, func(tx context.Context) error { return s.repository.SaveDiscovery(tx, s.namespace, servers) })
+}
+
 func (s *Service) apply(ctx context.Context, name string, write func(context.Context) error) error {
 	if s.namespace == "" || name == "" {
 		return fmt.Errorf("missing catalogue namespace or name")

@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/go-logr/logr"
+	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -14,6 +15,7 @@ import (
 	agentadapter "github.com/ember-workbench/briquettes/internal/agents/kagent"
 	agentdb "github.com/ember-workbench/briquettes/internal/agents/postgres"
 	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/postgres"
 )
 
@@ -42,10 +44,19 @@ func runController(ctx context.Context, url string) error {
 		return err
 	}
 	defer pool.Close()
+	control, err := kagent.NewControlAPI(os.Getenv(envKagent))
+	if err != nil {
+		return fmt.Errorf("configure discovery: %w", err)
+	}
+	defer control.Close()
+	conn, err := control.Conn()
+	if err != nil {
+		return fmt.Errorf("connect discovery: %w", err)
+	}
 	repo := agentdb.NewRepository(pool)
 	inventory := agentdb.NewQueries(pool)
 	service := agents.NewService(namespace, repo, postgres.NewTransactions(pool))
-	if err := agentadapter.Register(mgr, namespace, inventory, service); err != nil {
+	if err := agentadapter.Register(mgr, namespace, inventory, service, apiv1.NewToolServiceClient(conn)); err != nil {
 		return fmt.Errorf("register catalogue watches: %w", err)
 	}
 	return mgr.Start(ctx)

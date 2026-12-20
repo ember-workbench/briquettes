@@ -12,8 +12,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	api "github.com/kagent-dev/kagent/go/api/v1alpha3"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
@@ -94,7 +96,7 @@ func TestCatalogueController(t *testing.T) {
 	service := agents.NewService(namespace, agentdb.NewRepository(pool), postgres.NewTransactions(pool))
 	inventory := agentdb.NewQueries(pool)
 	commands := &retryCatalogue{Commands: service}
-	require.NoError(t, agentadapter.Register(mgr, namespace, inventory, commands))
+	require.NoError(t, agentadapter.Register(mgr, namespace, inventory, commands, catalogueTools{}))
 	// The initial list is empty. Only the persisted key can reveal this deletion.
 	require.NoError(t, service.ApplyAgent(ctx, "gone", &agents.Agent{ID: agents.ID(uuid.New()), HarnessName: "runtime"}))
 	run, cancel := context.WithCancel(ctx)
@@ -127,6 +129,10 @@ func TestCatalogueController(t *testing.T) {
 	require.NoError(t, writer.Create(ctx, h))
 	template := &api.AgentTemplate{ObjectMeta: meta("reviewer")}
 	template.Spec.Description = "Checks code"
+	template.Spec.Tools = []api.ToolBinding{
+		{MCP: &api.MCPToolBinding{Server: api.MCPServerReference{Name: "empty"}, Tools: []string{"pending"}, RequireApproval: true}},
+		{SubAgent: &api.SubAgentToolBinding{Name: "helper", Description: "Review", TemplateRef: &corev1.LocalObjectReference{Name: "child"}}},
+	}
 	template.Spec.SystemPromptFrom = &api.ConfigMapKeyReference{Name: "instructions", Key: "system"}
 	template.Spec.PromptTemplate = &api.AgentTemplatePromptTemplateSpec{DataSources: []api.AgentTemplatePromptSource{{Name: "instructions", Alias: "shared"}}}
 	template.Spec.ModelConfig = &api.ModelConfigReference{Name: "fast"}
@@ -163,6 +169,27 @@ WHERE a.archived_at IS NULL
 		}, wait, poll)
 	}
 	checkLinked(0, 0)
+	var mode string
+	require.NoError(t, pool.QueryRow(ctx, `
+SELECT a.mode
+FROM template_mcp_bindings AS b
+JOIN mcp_servers AS s ON s.id = b.mcp_server_id
+JOIN template_tool_selections AS t
+  ON t.agent_template_id = b.agent_template_id
+ AND t.position = b.position
+JOIN template_subagents AS a ON a.agent_template_id = b.agent_template_id
+WHERE b.agent_template_id = @template
+  AND b.require_approval
+  AND NOT b.all_tools
+  AND s.name = 'empty'
+  AND s.group_kind = 'RemoteMCPServer.api.kagent.dev'
+  AND s.namespace = 'default'
+  AND t.name = 'pending'
+  AND a.alias = 'helper'
+  AND a.target_name = 'child'
+  AND a.target_template_id IS NULL
+`, pgx.StrictNamedArgs{"template": string(template.UID)}).Scan(&mode))
+	require.Equal(t, "Handoff", mode)
 	model.Status.SecretHash = "private-hash"
 	model.Status.ObservedGeneration = 3
 	require.NoError(t, writer.Status().Update(ctx, model))
@@ -281,4 +308,10 @@ WHERE agent_template_name = 'reviewer'
 `).Scan(&pending)
 		return err == nil && pending
 	}, wait, poll)
+}
+
+type catalogueTools struct{}
+
+func (catalogueTools) ListToolServers(context.Context, *apiv1.ListToolServersRequest, ...grpc.CallOption) (*apiv1.ListToolServersResponse, error) {
+	return &apiv1.ListToolServersResponse{ToolServers: []*apiv1.ToolServer{{Ref: "default/empty", GroupKind: "RemoteMCPServer.api.kagent.dev"}}}, nil
 }

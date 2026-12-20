@@ -120,6 +120,25 @@ func template(id uuid.UUID, obj *api.AgentTemplate) *agents.AgentTemplate {
 		ref := modelReference(obj.Namespace, *spec.ModelConfig)
 		t.Model = &ref
 	}
+	for _, binding := range spec.Tools {
+		if m := binding.MCP; m != nil {
+			kind, ref := m.Server.Target(obj.Namespace)
+			t.MCP = append(t.MCP, agents.MCPBinding{
+				Namespace:       ref.Namespace,
+				GroupKind:       kind.String(),
+				Name:            ref.Name,
+				Tools:           m.Tools,
+				RequireApproval: m.RequireApproval,
+			})
+		}
+		if a := binding.SubAgent; a != nil {
+			t.Subagents = append(t.Subagents, agents.Subagent{
+				Alias:    a.Name,
+				Template: ptr.Deref(a.TemplateRef, corev1.LocalObjectReference{}).Name,
+				Mode:     string(cmp.Or(a.Mode, api.SubAgentModeHandoff)),
+			})
+		}
+	}
 	for _, skill := range spec.Skills {
 		t.Skills = append(t.Skills, skill.Name)
 	}

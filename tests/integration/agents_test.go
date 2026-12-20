@@ -344,3 +344,140 @@ WHERE name = 'second'
 `).Scan(&direct))
 	require.Equal(t, "direct", direct)
 }
+
+func TestMCPDiscoveryAndBindings(t *testing.T) {
+	ctx := t.Context()
+	pool := testPool(t)
+	s := agents.NewService("team", agentdb.NewRepository(pool), postgres.NewTransactions(pool))
+	template := agents.AgentTemplate{ID: uuid.New(), MCP: []agents.MCPBinding{
+		{Namespace: "team", GroupKind: "Service", Name: "shared", RequireApproval: true, Tools: []string{"missing"}},
+		{Namespace: "team", GroupKind: "RemoteMCPServer.api.kagent.dev", Name: "shared"},
+		{Namespace: "outside", GroupKind: "Service", Name: "shared"},
+	}, Subagents: []agents.Subagent{{Alias: "review", Template: "child", Mode: "AsTool"}}}
+	require.NoError(t, s.ApplyTemplate(ctx, "parent", &template))
+	check := func(links int, child *uuid.UUID) {
+		t.Helper()
+		var count int
+		var target *uuid.UUID
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT
+    count(b.mcp_server_id),
+    a.target_template_id
+FROM template_mcp_bindings AS b
+JOIN template_subagents AS a USING (agent_template_id)
+LEFT JOIN template_tool_selections AS t ON t.agent_template_id = b.agent_template_id AND t.position = b.position
+WHERE a.alias = 'review'
+  AND a.mode = 'AsTool'
+  AND (
+      (b.require_approval AND NOT b.all_tools AND t.name = 'missing')
+      OR (NOT b.require_approval AND b.all_tools AND t.name IS NULL)
+  )
+GROUP BY a.target_template_id
+HAVING count(*) = 3
+`).Scan(&count, &target))
+		require.Equal(t, links, count)
+		require.Equal(t, child, target)
+	}
+	check(0, nil)
+	servers := []agents.MCPServer{
+		{GroupKind: "Service", Name: "shared", Tools: []agents.MCPTool{{Name: "read", Description: "first"}}},
+		{GroupKind: "RemoteMCPServer.api.kagent.dev", Name: "shared", Tools: []agents.MCPTool{{Name: "read", Description: "remote"}}},
+		{GroupKind: "Service", Name: "empty"},
+	}
+	require.NoError(t, s.ApplyDiscovery(ctx, servers))
+	child := agents.AgentTemplate{ID: uuid.New()}
+	require.NoError(t, s.ApplyTemplate(ctx, "child", &child))
+	check(2, &child.ID)
+	type identity struct {
+		server, tool uuid.UUID
+		version      string
+	}
+	inspect := func(description string, archived bool) identity {
+		t.Helper()
+		var id identity
+		var body string
+		var gone bool
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT
+    s.id,
+    t.id,
+    t.xmin::text,
+    t.description,
+    t.archived_at IS NOT NULL
+FROM mcp_tools AS t
+JOIN mcp_servers AS s ON s.id = t.mcp_server_id
+WHERE s.namespace = 'team'
+  AND s.name = 'shared'
+  AND s.group_kind = 'Service'
+  AND t.name = 'read'
+`).Scan(&id.server, &id.tool, &id.version, &body, &gone))
+		require.Equal(t, description, body)
+		require.Equal(t, archived, gone)
+		return id
+	}
+	original := inspect("first", false)
+	require.NoError(t, s.ApplyDiscovery(ctx, servers))
+	require.Equal(t, original, inspect("first", false))
+	_, err := pool.Exec(ctx, `
+ALTER TABLE mcp_tools
+ADD CONSTRAINT reject_tool
+CHECK (description <> 'fail') NOT VALID`)
+	require.NoError(t, err)
+	servers[0].Tools[0].Description = "fail"
+	require.Error(t, s.ApplyDiscovery(ctx, servers[:1]))
+	check(2, &child.ID)
+	inspect("first", false)
+	servers[0].Tools[0].Description = "updated"
+	require.NoError(t, s.ApplyDiscovery(ctx, servers))
+	require.Equal(t, original.tool, inspect("updated", false).tool)
+	require.NoError(t, s.ApplyDiscovery(ctx, servers[1:]))
+	check(1, &child.ID)
+	var remote string
+	require.NoError(t, pool.QueryRow(ctx, `
+SELECT t.description
+FROM template_mcp_bindings AS b
+JOIN mcp_tools AS t ON t.mcp_server_id = b.mcp_server_id
+WHERE b.agent_template_id = @template
+  AND b.group_kind = 'RemoteMCPServer.api.kagent.dev'
+  AND t.name = 'read'
+  AND t.archived_at IS NULL
+`, pgx.StrictNamedArgs{"template": template.ID}).Scan(&remote))
+	require.Equal(t, "remote", remote)
+	servers[0].Tools = nil
+	require.NoError(t, s.ApplyDiscovery(ctx, servers))
+	inspect("updated", true)
+	check(2, &child.ID)
+	require.NoError(t, s.ApplyDiscovery(ctx, nil))
+	require.NoError(t, s.ApplyTemplate(ctx, "child", nil))
+	check(0, nil)
+	servers[0].Tools = []agents.MCPTool{{Name: "read", Description: "restored"}}
+	require.NoError(t, s.ApplyDiscovery(ctx, servers))
+	restored := inspect("restored", false)
+	require.Equal(t, original.server, restored.server)
+	require.Equal(t, original.tool, restored.tool)
+	child.ID = uuid.New()
+	require.NoError(t, s.ApplyTemplate(ctx, "child", &child))
+	require.NoError(t, s.ApplyTemplate(ctx, "parent", &template))
+	check(2, &child.ID)
+	template.Subagents = append(template.Subagents, agents.Subagent{Alias: "review", Template: "second", Mode: "Handoff"})
+	require.NoError(t, s.ApplyTemplate(ctx, "parent", &template))
+	var targets []string
+	require.NoError(t, pool.QueryRow(ctx, `
+SELECT array_agg(target_name ORDER BY target_name)
+FROM template_subagents
+WHERE agent_template_id = @template
+  AND alias = 'review'
+`, pgx.StrictNamedArgs{"template": template.ID}).Scan(&targets))
+	require.Equal(t, []string{"child", "second"}, targets)
+	template.MCP = nil
+	template.Subagents = nil
+	require.NoError(t, s.ApplyTemplate(ctx, "parent", &template))
+	var count int
+	require.NoError(t, pool.QueryRow(ctx, `
+SELECT
+    (SELECT count(*) FROM template_mcp_bindings)
+  + (SELECT count(*) FROM template_tool_selections)
+  + (SELECT count(*) FROM template_subagents)
+`).Scan(&count))
+	require.Zero(t, count)
+}

@@ -916,6 +916,7 @@ func TestCatalogueController(t *testing.T) {
 	containers := pod["containers"].([]any)
 	require.Len(t, containers, 1)
 	require.Equal(t, []any{"controller"}, containers[0].(map[string]any)["args"])
+	require.Contains(t, containers[0].(map[string]any)["env"], map[string]any{"name": "KAGENT_URL", "value": "http://kagent-controller.kagent.svc:8083"})
 	find(t, resources, "RoleBinding", "trial-catalogue")
 	role := find(t, resources, "Role", "trial-catalogue")
 	require.Equal(t, []string{"agents", "harnesses", "agenttemplates", "modelconfigs", "egresspolicies"}, role.Rules[0].Resources)

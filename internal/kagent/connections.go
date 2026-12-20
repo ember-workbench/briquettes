@@ -24,13 +24,18 @@ type Connections struct {
 	api     *client.APIClientSet
 }
 
+// NewControlAPI opens the control plane without an agent gateway. The caller closes it.
+func NewControlAPI(base string) (*client.APIClientSet, error) {
+	return client.NewAPI(base, client.WithGRPCTimeout(controlAPITimeout), client.WithGRPCMaxMessageSize(controlWireMessageLimit))
+}
+
 // NewConnections opens both endpoints. Close them after stopping all users.
 func NewConnections(base string) (*Connections, error) {
 	gateway, err := client.NewGateway(base, client.WithGRPCTimeout(requestTimeout), client.WithGRPCMaxMessageSize(conversationWireMessageLimit))
 	if err != nil {
 		return nil, err
 	}
-	api, err := client.NewAPI(base, client.WithGRPCTimeout(controlAPITimeout), client.WithGRPCMaxMessageSize(controlWireMessageLimit))
+	api, err := NewControlAPI(base)
 	if err != nil {
 		_ = gateway.Close()
 		return nil, err

@@ -30,6 +30,8 @@ type Agent struct {
 
 // AgentTemplate describes reusable capabilities independent of a deployment.
 type AgentTemplate struct {
+	MCP                            []MCPBinding
+	Subagents                      []Subagent
 	SystemPrompt                   string
 	PromptFrom                     *PromptReference
 	PromptSources                  []PromptSource
@@ -51,6 +53,8 @@ type Harness struct {
 type Kind string
 
 const (
+	// DiscoveryKind addresses the authorized namespace tool inventory.
+	DiscoveryKind Kind = "MCPDiscovery"
 	// AgentKind identifies deployed agents.
 	AgentKind Kind = "Agent"
 	// PolicyKind identifies explicit egress grants.
@@ -171,12 +175,53 @@ func (t AgentTemplate) valid() bool {
 	if ref := t.PromptFrom; ref != nil && (ref.Library == "" || ref.Key == "" || t.SystemPrompt != "") {
 		return false
 	}
+	for _, b := range t.MCP {
+		if b.Namespace == "" || b.Name == "" || b.GroupKind == "" {
+			return false
+		}
+	}
+	for _, a := range t.Subagents {
+		if a.Template == "" || a.Alias == "" || a.Mode == "" {
+			return false
+		}
+	}
 	seen := make(map[string]bool, len(t.PromptSources))
 	for _, source := range t.PromptSources {
 		if source.Name == "" || seen[source.Name] {
 			return false
 		}
 		seen[source.Name] = true
+	}
+	return true
+}
+
+// MCPServer identifies an advertised endpoint in the catalogue namespace.
+type MCPServer struct {
+	GroupKind, Name string
+	Tools           []MCPTool
+}
+
+// MCPTool describes one advertisement, independent of configured access.
+type MCPTool struct{ Name, Description string }
+
+// MCPBinding selects tools by name. An empty selection includes future tools.
+type MCPBinding struct {
+	Namespace, GroupKind, Name string
+	Tools                      []string
+	RequireApproval            bool
+}
+
+// Subagent exposes a named template under a local alias.
+type Subagent struct{ Alias, Template, Mode string }
+
+func (s MCPServer) valid() bool {
+	if s.GroupKind == "" || s.Name == "" {
+		return false
+	}
+	for _, tool := range s.Tools {
+		if tool.Name == "" {
+			return false
+		}
 	}
 	return true
 }

@@ -9,11 +9,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	api "github.com/kagent-dev/kagent/go/api/v1alpha3"
+	"google.golang.org/grpc"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	clientcache "k8s.io/client-go/tools/cache"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
@@ -31,6 +34,7 @@ import (
 )
 
 const (
+	discoveryInterval  = time.Minute
 	promptLibraryValue = "true"
 	controllerName     = "agent-catalogue"
 	disabledAddress    = "0"
@@ -42,6 +46,7 @@ const (
 
 // Commands commits a projection or archives a confirmed absence.
 type Commands interface {
+	ApplyDiscovery(context.Context, []agents.MCPServer) error
 	ApplyLibrary(context.Context, string, *agents.PromptLibrary) error
 	ApplyAgent(context.Context, string, *agents.Agent) error
 	ApplyTemplate(context.Context, string, *agents.AgentTemplate) error
@@ -85,9 +90,14 @@ func Options(namespace, lease string) (ctrl.Options, error) {
 	}, nil
 }
 
+// ToolDiscovery supplies the complete list visible to the controller.
+type ToolDiscovery interface {
+	ListToolServers(context.Context, *apiv1.ListToolServersRequest, ...grpc.CallOption) (*apiv1.ListToolServersResponse, error)
+}
+
 // Register adds watches and a one-shot leader startup source. The manager
 // owns their lifetime and waits for cache sync before running the worker.
-func Register(mgr manager.Manager, namespace string, inventory Inventory, commands Commands) error {
+func Register(mgr manager.Manager, namespace string, inventory Inventory, commands Commands, tools ToolDiscovery) error {
 	startup := make(chan event.TypedGenericEvent[agents.Key])
 	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
 		defer close(startup)
@@ -97,6 +107,7 @@ func Register(mgr manager.Manager, namespace string, inventory Inventory, comman
 		if err != nil {
 			return fmt.Errorf("load active catalogue keys: %w", err)
 		}
+		keys = append(keys, agents.Key{Kind: agents.DiscoveryKind, Name: namespace})
 		for _, key := range keys {
 			select {
 			case startup <- event.TypedGenericEvent[agents.Key]{Object: key}:
@@ -124,13 +135,14 @@ func Register(mgr manager.Manager, namespace string, inventory Inventory, comman
 		Watches(&api.EgressPolicy{}, enqueue(agents.PolicyKind)).
 		Watches(&corev1.ConfigMap{}, enqueue(agents.LibraryKind)).
 		WatchesRawSource(seed).
-		Complete(&reconciler{mgr.GetCache(), namespace, commands})
+		Complete(&reconciler{mgr.GetCache(), namespace, commands, tools})
 }
 
 type reconciler struct {
 	cache     client.Reader
 	namespace string
 	commands  Commands
+	tools     ToolDiscovery
 }
 
 // Reconcile retries failures via the controller queue, except on shutdown.
@@ -141,6 +153,9 @@ func (r *reconciler) Reconcile(ctx context.Context, key agents.Key) (reconcile.R
 	err := r.apply(ctx, key)
 	if err == nil {
 		slog.DebugContext(ctx, "catalogue reconciled")
+		if key.Kind == agents.DiscoveryKind {
+			return reconcile.Result{RequeueAfter: discoveryInterval}, nil
+		}
 	}
 	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 		return reconcile.Result{}, nil
@@ -183,6 +198,8 @@ func (r *reconciler) lookup(ctx context.Context, address client.ObjectKey, obj c
 func (r *reconciler) apply(ctx context.Context, key agents.Key) error {
 	address := client.ObjectKey{Namespace: r.namespace, Name: key.Name}
 	switch key.Kind {
+	case agents.DiscoveryKind:
+		return r.discover(ctx)
 	case agents.AgentKind:
 		var obj api.Agent
 		id, err := r.lookup(ctx, address, &obj)
@@ -222,4 +239,35 @@ func applyResource[T client.Object, D any](ctx context.Context, r *reconciler, a
 		return apply(ctx, address.Name, nil)
 	}
 	return apply(ctx, address.Name, project(id, obj))
+}
+
+// discover reads the authorized aggregate once. Only a complete response
+// can establish that a previously visible endpoint has disappeared.
+func (r *reconciler) discover(ctx context.Context) error {
+	response, err := r.tools.ListToolServers(ctx, &apiv1.ListToolServersRequest{})
+	if err != nil {
+		return fmt.Errorf("list MCP servers: %w", err)
+	}
+	if response == nil {
+		return errors.New("missing discovery response")
+	}
+	var servers []agents.MCPServer
+	for _, item := range response.ToolServers {
+		namespace, name, err := clientcache.SplitMetaNamespaceKey(item.GetRef())
+		if err != nil {
+			return fmt.Errorf("parse MCP server reference: %w", err)
+		}
+		if namespace == "" || name == "" {
+			return errors.New("invalid MCP server reference")
+		}
+		if namespace != r.namespace {
+			continue
+		}
+		server := agents.MCPServer{Name: name, GroupKind: item.GetGroupKind()}
+		for _, tool := range item.GetDiscoveredTools() {
+			server.Tools = append(server.Tools, agents.MCPTool{Name: tool.GetName(), Description: tool.GetDescription()})
+		}
+		servers = append(servers, server)
+	}
+	return r.commands.ApplyDiscovery(ctx, servers)
 }

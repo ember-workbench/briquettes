@@ -23,6 +23,7 @@ import (
 )
 
 type recorder struct {
+	servers    []agents.MCPServer
 	policy     *agents.EgressPolicy
 	agent      *agents.Agent
 	harness    *agents.Harness
@@ -216,4 +217,10 @@ func TestPolicyProjection(t *testing.T) {
 		{Origin: "https://git.example.org", Headers: []string{"Authorization"}},
 		{Origin: "https://*.example.org", Headers: []string{}},
 	}, rec.policy.Destinations)
+}
+
+func (r *recorder) ApplyDiscovery(_ context.Context, servers []agents.MCPServer) error {
+	r.servers = servers
+	r.writes++
+	return nil
 }

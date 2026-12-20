@@ -5,6 +5,7 @@ import "context"
 // Repository archives superseded identities and saves the current occupant
 // in the caller's transaction. A nil occupant means confirmed absence.
 type Repository interface {
+	SaveDiscovery(context.Context, string, []MCPServer) error
 	SaveAgent(context.Context, string, string, *Agent) error
 	SavePolicy(context.Context, string, string, *EgressPolicy) error
 	SaveLibrary(context.Context, string, string, *PromptLibrary) error

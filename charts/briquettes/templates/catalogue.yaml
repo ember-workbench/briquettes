@@ -80,6 +80,8 @@ spec:
           {{- include "br.briquettesContainer" . | nindent 10 }}
           args: ["controller"]
           env:
+            - name: KAGENT_URL
+              value: {{ .Values.kagent.url | quote }}
             - name: BRIQUETTES_NAMESPACE
               valueFrom:
                 fieldRef:

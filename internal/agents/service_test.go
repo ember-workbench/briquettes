@@ -9,6 +9,9 @@ import (
 
 func TestInvalidChangesNeverOpenATransaction(t *testing.T) {
 	s := NewService("team", nil, nil)
+	require.Error(t, s.ApplyDiscovery(t.Context(), []MCPServer{{Name: "missing-kind"}}))
+	require.Error(t, s.ApplyDiscovery(t.Context(), []MCPServer{{GroupKind: "Service"}}))
+	require.Error(t, s.ApplyDiscovery(t.Context(), []MCPServer{{GroupKind: "Service", Name: "tools", Tools: []MCPTool{{}}}}))
 	require.Error(t, s.ApplyAgent(t.Context(), "review", &Agent{ID: ID(uuid.New()), HarnessName: "runtime", EgressPolicies: []PolicyReference{{Name: "git"}, {Name: "git"}}}))
 	require.Error(t, s.ApplyPolicy(t.Context(), "git", &EgressPolicy{ID: uuid.New()}))
 	require.ErrorContains(t, s.ApplyPolicy(t.Context(), "git", &EgressPolicy{ID: uuid.New(), Destinations: []Destination{{}}}), "missing origin")

@@ -176,7 +176,14 @@ One process hosts HTTP, MCP and River workers. Helm runs the catalogue
 controller in a separate Deployment. It watches kagent Agents, Harnesses,
 AgentTemplates, ModelConfigs, EgressPolicies and labelled prompt ConfigMaps
 through a namespace-scoped controller-runtime cache. Only the elected leader
-projects changes into the shared PostgreSQL database. The main application boundaries are listed below.
+projects changes into the shared PostgreSQL database.
+
+The leader also calls kagent's `ListToolServers` every minute. It keeps the
+servers and advertised tools visible in the configured namespace. A failed
+request leaves the previous inventory intact. Named templates retain their
+own tool selections and approval settings even when discovery omits a tool.
+Neither source establishes what a running session can use. Subagent aliases
+refer to other named templates in the same namespace.
 
 | Package | Responsibility |
 | --- | --- |
