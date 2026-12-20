@@ -63,6 +63,26 @@ A shared execution environment dedicated to one **Work item** where its
 **Experts** can work with repository files and processes. A **Sandbox** has
 its own lifecycle, and cleanup can continue after the **Work item** closes.
 
+**Agent**:
+A deployed participant with a set of capabilities. An **Agent** can belong to
+several **Agent teams** or none.
+
+**Agent ID**:
+The stable identity of one **Agent** throughout its lifetime. A replacement
+that reuses the same name has a different **Agent ID**.
+
+**Agent catalogue**:
+The **Workspace**’s inventory of **Agents**, their capabilities and the
+resources they use, including **Harnesses** and tools.
+
+**Archived Agent**:
+An **Agent** that has disappeared from the deployment. Its identity and
+last known details remain available for historical **Team assignments**.
+
+**Harness**:
+The runtime that executes an **Agent** and determines which capabilities
+it can use.
+
 **Foreman**:
 The **Expert** who coordinates a **Work item** and serves as the **User**’s point of
 contact through its **Conversation**.
@@ -72,17 +92,19 @@ A group of **Experts** with one member designated as **Foreman**. Each configure
 assigns one team to its new **Work items**. A team can consist of the Foreman alone.
 
 **Expert**:
-An agent on an **Agent team**. The **Foreman** delegates to
+An **Agent** on an **Agent team**. The **Foreman** delegates to
 other experts on the team.
 An **Expert** can participate in several **Work items** with independent **Conversations**.
 
 **Expert ID**:
-The deployed agent name that identifies an **Expert** on its **Agent team**.
+The deployed name used to address an **Expert** within an **Agent team**.
+The same name can refer to different **Agents** over time.
 
 **Team assignment** is the **Agent team** selected for one **Work item** at creation.
 It preserves the team’s identity and membership for the lifetime of that item.
 
-**Expert assignment** records one member of a **Team assignment** and whether that member is the **Foreman**.
+**Expert assignment** records the **Agent ID** of one member of a
+**Team assignment** and whether that member is the **Foreman**.
 Each **Expert assignment** can have one **Conversation**, created when needed.
 
 **Conversation binding**:
