@@ -1,6 +1,6 @@
 //go:build integration
 
-package integration
+package postgres_test
 
 import (
 	"testing"
@@ -11,11 +11,14 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/auth/github"
 	authdb "github.com/ember-workbench/briquettes/internal/auth/github/postgres"
+	"github.com/ember-workbench/briquettes/tests/fixtures/postgrestest"
 )
+
+func TestMain(m *testing.M) { postgrestest.Run(m) }
 
 func TestBrowserSessionRenewalCannotRestoreRevokedSession(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := postgrestest.Pool(t)
 	store := pgxstore.NewWithCleanupInterval(pool, 0)
 	first := authdb.NewRenewalStore(pool, store)
 	second := authdb.NewRenewalStore(pool, store)

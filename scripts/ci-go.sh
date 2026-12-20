@@ -11,7 +11,7 @@ if grep -E '^(github.com/(jackc/pgx|riverqueue/river|kagent-dev/kagent|a2aprojec
 fi
 
 case "${1:-run}" in
-  run) go vet ./...; go test ./...; go test -race ./... ;;
+  run) go test -vet=all -race -count=1 -tags=integration ./... ;;
   test) go test ./... ;;
   race) go test -race ./... ;;
   vet) go vet ./... ;;

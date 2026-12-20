@@ -27,6 +27,7 @@ import (
 	agentadapter "github.com/ember-workbench/briquettes/internal/agents/kagent"
 	agentdb "github.com/ember-workbench/briquettes/internal/agents/postgres"
 	"github.com/ember-workbench/briquettes/internal/postgres"
+	"github.com/ember-workbench/briquettes/tests/fixtures/postgrestest"
 )
 
 const (
@@ -96,7 +97,7 @@ func TestCatalogueControllerAssignments(t *testing.T) {
 	mgr, writer := catalogueManager(t)
 	const namespace = "default"
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := postgrestest.Pool(t)
 	transactions := postgres.NewTransactions(pool)
 	service := agents.NewService(namespace, agentdb.NewRepository(pool), transactions)
 	queries := agentdb.NewQueries(pool)

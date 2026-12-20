@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -93,13 +94,15 @@ func TestSendExpertMessageUsesOneScope(t *testing.T) {
 type dispatchProbe struct {
 	*dispatchStore
 	Client
-	task    Delegation
-	pending PendingDispatch
-	queued  []jobs.Args
-	sent    []SendRequest
-	sendErr error
-	removed bool
-	event   StoredExpertResponseEvent
+	task        Delegation
+	pending     PendingDispatch
+	queued      []jobs.Args
+	sent        []SendRequest
+	sendErr     error
+	sendResults []error
+	markers     []bool
+	removed     bool
+	event       StoredExpertResponseEvent
 }
 
 func (p *dispatchProbe) service() *Service {
@@ -119,6 +122,7 @@ func (p *dispatchProbe) BindExpert(context.Context, workitems.ID, workitems.Allo
 	return nil
 }
 func (p *dispatchProbe) UpdateDispatchSending(_ context.Context, _ workitems.ID, _ ID, _ string, sending bool) error {
+	p.markers = append(p.markers, sending)
 	p.pending.Sending = sending
 	return nil
 }
@@ -149,10 +153,18 @@ func (p *dispatchProbe) Insert(_ context.Context, job jobs.Args) error {
 }
 func (p *dispatchProbe) Send(_ context.Context, r SendRequest) (TaskRef, error) {
 	p.sent = append(p.sent, r)
-	return TaskRef{SessionID: r.SessionID, TaskID: "provider"}, p.sendErr
+	err := p.sendErr
+	if len(p.sendResults) > 0 {
+		err, p.sendResults = p.sendResults[0], p.sendResults[1:]
+	}
+	return TaskRef{SessionID: r.SessionID, TaskID: "provider"}, err
 }
-func (p *dispatchProbe) DispatchBusy(error) bool     { return false }
-func (p *dispatchProbe) DispatchRejected(error) bool { return false }
+
+var errTestBusy = errors.New("provider busy")
+var errTestRejected = errors.New("provider rejected send")
+
+func (p *dispatchProbe) DispatchBusy(err error) bool     { return errors.Is(err, errTestBusy) }
+func (p *dispatchProbe) DispatchRejected(err error) bool { return errors.Is(err, errTestRejected) }
 
 func newDispatchProbe() *dispatchProbe {
 	return &dispatchProbe{dispatchStore: &dispatchStore{scope: &dispatchScope{open: true}}, pending: PendingDispatch{Next: true, Open: true, Session: "session"}}
@@ -229,6 +241,54 @@ func TestDispatchRecovery(t *testing.T) {
 			require.Equal(t, []jobs.Args{jobs.NotifyForeman{WorkItemID: "item", ExpertID: "spec", DelegationID: "task", EventID: "task", Status: "dispatch_unconfirmed"}}, p.queued)
 		})
 	}
+}
+
+func TestDispatchProviderOutcomes(t *testing.T) {
+	d := jobs.Dispatch{ItemID: "item", ExpertID: "spec", DelegationID: "task", MessageID: "task"}
+	for _, tc := range []struct {
+		name    string
+		results []error
+		markers []bool
+		status  string
+		notices int
+	}{
+		{"busy then accepted", []error{errTestBusy, nil}, []bool{true, false, true}, "pending", 0},
+		{"busy until exhausted", []error{errTestBusy, errTestBusy, errTestBusy}, []bool{true, false, true, false, true}, "failed", 1},
+		{"explicit rejection", []error{errTestRejected}, []bool{true}, "failed", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := newDispatchProbe()
+				p.sendResults = tc.results
+				require.NoError(t, p.service().Dispatch(t.Context(), d))
+				require.Len(t, p.sent, len(tc.results))
+				require.Equal(t, tc.markers, p.markers)
+				require.Equal(t, tc.status, p.task.Status)
+				require.Len(t, p.queued, tc.notices)
+				require.True(t, p.removed)
+			})
+		})
+	}
+}
+
+func TestDispatchCanceledDuringBusyBackoff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newDispatchProbe()
+		p.sendErr = errTestBusy
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			done <- p.service().Dispatch(ctx, jobs.Dispatch{ItemID: "item", ExpertID: "spec", DelegationID: "task", MessageID: "task"})
+		}()
+		synctest.Wait()
+		cancel()
+		require.ErrorIs(t, <-done, context.Canceled)
+		require.Equal(t, []bool{true, false}, p.markers)
+		require.Len(t, p.sent, 1)
+		require.False(t, p.removed)
+		require.Empty(t, p.queued)
+	})
 }
 
 func TestEarlyResponseWaitsForMatchingAcknowledgement(t *testing.T) {

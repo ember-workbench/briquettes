@@ -22,6 +22,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/pgxtx"
+	"github.com/ember-workbench/briquettes/tests/fixtures/postgrestest"
 )
 
 // Leave workers stopped so each assertion sees exactly the committed writes.
@@ -132,7 +133,7 @@ func TestTransactionContextAcrossRepositories(t *testing.T) {
 	const delegationID = "new-delegation"
 	require.Error(t, app.Delegations.CreateDelegation(ctx, workitems.ID(item.ID), delegationID, "spec"))
 	require.Error(t, app.Queue.Insert(ctx, jobs.NotifyForeman{WorkItemID: item.ID}))
-	other := testPool(t)
+	other := postgrestest.Pool(t)
 	txCtx, open, err := app.Transactions.BeginWorkItem(ctx, workitems.ID(item.ID))
 	require.NoError(t, err)
 	defer app.Transactions.Rollback(txCtx)
@@ -277,7 +278,7 @@ func TestExpertResponseEventSurvivesRestartAndQueueFailures(t *testing.T) {
 }
 
 func TestReservationFreezesAgentIDs(t *testing.T) {
-	pool := testPool(t)
+	pool := postgrestest.Pool(t)
 	provider := &toolAgent{sessionUIDs: map[string]uuid.UUID{}}
 	remote, err := kagent.NewConnections(agentGateway(t, provider))
 	require.NoError(t, err)

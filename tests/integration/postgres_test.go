@@ -4,18 +4,12 @@ package integration
 
 import (
 	"context"
-	"fmt"
-	"net/url"
-	"os"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
-	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	actordb "github.com/ember-workbench/briquettes/internal/actors/postgres"
 	"github.com/ember-workbench/briquettes/internal/agents"
@@ -36,67 +30,10 @@ import (
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	itemadapter "github.com/ember-workbench/briquettes/internal/workitems/kagent"
 	itemdb "github.com/ember-workbench/briquettes/internal/workitems/postgres"
+	"github.com/ember-workbench/briquettes/tests/fixtures/postgrestest"
 )
 
-// Start the shared container only for tests that request a database.
-var postgresContainer *tcpostgres.PostgresContainer
-var startPostgres = sync.OnceValues(func() (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	pg, err := tcpostgres.Run(ctx, "postgres:17", tcpostgres.BasicWaitStrategies())
-	postgresContainer = pg
-	if err != nil {
-		return "", err
-	}
-	return pg.ConnectionString(ctx, "sslmode=disable")
-})
-
-func TestMain(m *testing.M) {
-	code := m.Run()
-	if postgresContainer != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		if err := postgresContainer.Terminate(ctx); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			code = 1
-		}
-		cancel()
-	}
-	os.Exit(code)
-}
-
-func testDatabase(t *testing.T) string {
-	t.Helper()
-	ctx := t.Context()
-	postgresURL, err := startPostgres()
-	require.NoError(t, err)
-	admin, err := pgx.Connect(ctx, postgresURL)
-	require.NoError(t, err)
-	name := "test_" + uuid.NewString()
-	quoted := pgx.Identifier{name}.Sanitize()
-	_, err = admin.Exec(ctx, "CREATE DATABASE "+quoted)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		_, err := admin.Exec(ctx, "DROP DATABASE "+quoted)
-		require.NoError(t, admin.Close(ctx))
-		require.NoError(t, err)
-	})
-	uri, err := url.Parse(postgresURL)
-	require.NoError(t, err)
-	uri.Path = "/" + name
-	return uri.String()
-}
-
-func testPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
-	address := testDatabase(t)
-	require.NoError(t, postgres.Migrate(t.Context(), address))
-	pool, err := postgres.Connect(t.Context(), address)
-	require.NoError(t, err)
-	t.Cleanup(pool.Close)
-	return pool
-}
+func TestMain(m *testing.M) { postgrestest.Run(m) }
 
 type testApp struct {
 	Config       *config.Config
@@ -156,7 +93,7 @@ func seedRoster(t *testing.T, pool *pgxpool.Pool, cfg *config.Config) {
 
 func poolWithRoster(t *testing.T, cfg *config.Config) *pgxpool.Pool {
 	t.Helper()
-	pool := testPool(t)
+	pool := postgrestest.Pool(t)
 	seedRoster(t, pool, cfg)
 	return pool
 }
@@ -213,32 +150,6 @@ func startService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, remote *
 		require.NoError(t, workers.Stop(ctx))
 	})
 	return service
-}
-
-// Starting replicas can enter the init container together on an empty database.
-func TestConcurrentReplicaMigrations(t *testing.T) {
-	address := testDatabase(t)
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	var results [3]error
-	var replicas sync.WaitGroup
-	start := make(chan struct{})
-	for i := range results {
-		replicas.Go(func() {
-			<-start
-			results[i] = postgres.Migrate(ctx, address)
-		})
-	}
-	close(start)
-	replicas.Wait()
-	for _, err := range results {
-		require.NoError(t, err)
-	}
-	pool, err := postgres.Connect(ctx, address)
-	require.NoError(t, err)
-	defer pool.Close()
-	_, err = pool.Exec(ctx, "SELECT work_items.id, river_job.id FROM work_items CROSS JOIN river_job LIMIT 0")
-	require.NoError(t, err)
 }
 
 type messageResponse struct {

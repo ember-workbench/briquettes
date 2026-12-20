@@ -4,9 +4,7 @@ Use the Go version declared in [go.mod](../go.mod). Run
 [scripts/ci-go.sh](../scripts/ci-go.sh) for local verification.
 The chart tests run as part of `go test ./...`. They use Helm on `PATH` or
 the optional `HELM_BIN` override and run the chart preparation script with
-Bash. Missing tools fail the tests. Default tests
-should stay cheap and require no external infrastructure, credentials, or model
-calls.
+Bash. Missing tools fail the tests. Unit tests run without external infrastructure, credentials, or model calls.
 
 Application/provider errors retain their causes until the HTTP or MCP boundary,
 which owns unexpected-failure logging and public error translation. Expected
@@ -31,14 +29,22 @@ revision. Initial pushes without a previous revision run the normal pipeline.
 ## Test boundaries
 
 Use unit tests for work-item rules and transport tests with substituted dependencies.
-Run the PostgreSQL suite with a running Docker-compatible engine such as OrbStack.
+The standard verification command includes the PostgreSQL suite.
 
 ```sh
-go test -race -count=1 -tags=integration ./tests/integration
+scripts/ci-go.sh
 ```
 
-CI runs the same command. Testcontainers starts one PostgreSQL 17 container
-when a test first requests a database and provisions a separate migrated database for each persistence test.
+CI runs this command once for the whole module, including the chart tests,
+with vet and race detection. Helm lint runs separately. Pure rules and service
+decisions use package-local tests. Tagged repository tests live beside their
+SQL implementation. Cross-layer tests live in `tests/integration`.
+
+CI uses Testcontainers with PostgreSQL 17. Each test package shares its container,
+and each persistence test creates and drops an isolated database. On workers
+without Docker, supply a PostgreSQL test service via `BRIQUETTES_TEST_POSTGRES_URL`.
+Its role needs permission to create databases. The same tests run with either
+backend. An unavailable database fails verification.
 The suite runs River workers against that database, using local kagent and
 sandbox fixtures. It covers conversation ownership, cross-replica creation,
 worker restarts, early and repeated callbacks, a lost dispatch write, cancellation

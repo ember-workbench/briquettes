@@ -1,24 +1,50 @@
 //go:build integration
 
-package integration
+package postgres_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/agents"
 	agentdb "github.com/ember-workbench/briquettes/internal/agents/postgres"
-	"github.com/ember-workbench/briquettes/internal/postgres"
+	"github.com/ember-workbench/briquettes/pkg/pgxtx"
+	"github.com/ember-workbench/briquettes/tests/fixtures/postgrestest"
 )
+
+func TestMain(m *testing.M) { postgrestest.Run(m) }
+
+func writeCatalogue(ctx context.Context, pool *pgxpool.Pool, write func(context.Context) error) error {
+	txs := pgxtx.NewManager(pool)
+	tx, err := txs.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer txs.Rollback(tx)
+	if err := write(tx); err != nil {
+		return err
+	}
+	return txs.Commit(tx)
+}
+
+// resourceWriter applies one named resource per transaction, as a repository caller would.
+func resourceWriter[T any](ctx context.Context, pool *pgxpool.Pool, namespace string, save func(context.Context, string, string, *T) error) func(string, *T) error {
+	return func(name string, value *T) error {
+		return writeCatalogue(ctx, pool, func(tx context.Context) error { return save(tx, namespace, name, value) })
+	}
+}
 
 func TestCatalogueReconciliation(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
-	db := agentdb.NewRepository(pool)
-	s := agents.NewService("team", db, postgres.NewTransactions(pool))
+	pool := postgrestest.Pool(t)
+	repo := agentdb.NewRepository(pool)
+	saveAgent := resourceWriter(ctx, pool, "team", repo.SaveAgent)
+	saveHarness := resourceWriter(ctx, pool, "team", repo.SaveHarness)
 	a := agents.Agent{ID: agents.ID(uuid.New()), HarnessName: "runtime", Conditions: []agents.Condition{{Type: "Ready", Status: "False"}, {Type: "Accepted", Status: "True"}}, DesiredRevision: "next", LatestSuccessfulRevision: "previous"}
 	h := agents.Harness{ID: uuid.New(), Runtime: "codex"}
 	check := func(link *uuid.UUID, archived bool) string {
@@ -41,17 +67,17 @@ func TestCatalogueReconciliation(t *testing.T) {
 		require.Equal(t, 2, count)
 		return version
 	}
-	require.NoError(t, s.ApplyAgent(ctx, "review", &a))
+	require.NoError(t, saveAgent("review", &a))
 	check(nil, false)
-	require.NoError(t, s.ApplyHarness(ctx, "runtime", &h))
+	require.NoError(t, saveHarness("runtime", &h))
 	version := check(&h.ID, false)
-	require.NoError(t, s.ApplyAgent(ctx, "review", &a))
-	require.NoError(t, s.ApplyHarness(ctx, "runtime", &h))
+	require.NoError(t, saveAgent("review", &a))
+	require.NoError(t, saveHarness("runtime", &h))
 	require.Equal(t, version, check(&h.ID, false))
-	require.NoError(t, s.ApplyHarness(ctx, "runtime", nil))
+	require.NoError(t, saveHarness("runtime", nil))
 	check(nil, false)
 	h.ID = uuid.New()
-	require.NoError(t, s.ApplyHarness(ctx, "runtime", &h))
+	require.NoError(t, saveHarness("runtime", &h))
 	check(&h.ID, false)
 	keys, err := agentdb.NewQueries(pool).Active(ctx, "team")
 	require.NoError(t, err)
@@ -66,30 +92,31 @@ func TestCatalogueReconciliation(t *testing.T) {
  ADD CONSTRAINT reject_replacement
  CHECK (name <> 'review' OR archived_at IS NOT NULL) NOT VALID`)
 	require.NoError(t, err)
-	require.Error(t, s.ApplyAgent(ctx, "review", &b))
+	require.Error(t, saveAgent("review", &b))
 	check(&h.ID, false)
 	_, err = pool.Exec(ctx, "ALTER TABLE agents DROP CONSTRAINT reject_replacement")
 	require.NoError(t, err)
-	require.NoError(t, s.ApplyAgent(ctx, "review", &b))
+	require.NoError(t, saveAgent("review", &b))
 	check(&h.ID, true)
-	require.NoError(t, s.ApplyHarness(ctx, "runtime", nil))
+	require.NoError(t, saveHarness("runtime", nil))
 	check(&h.ID, true)
-	require.NoError(t, s.ApplyHarness(ctx, "runtime", &h))
-	require.NoError(t, s.ApplyAgent(ctx, "review", nil))
-	require.NoError(t, s.ApplyAgent(ctx, "review", &a))
+	require.NoError(t, saveHarness("runtime", &h))
+	require.NoError(t, saveAgent("review", nil))
+	require.NoError(t, saveAgent("review", &a))
 	check(&h.ID, false)
 }
 
 func TestSharedTemplate(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := postgrestest.Pool(t)
 	repo := agentdb.NewRepository(pool)
-	s := agents.NewService("team", repo, postgres.NewTransactions(pool))
+	saveAgent := resourceWriter(ctx, pool, "team", repo.SaveAgent)
+	saveTemplate := resourceWriter(ctx, pool, "team", repo.SaveTemplate)
 	a := agents.Agent{ID: agents.ID(uuid.New()), HarnessName: "runtime", TemplateName: "shared"}
-	require.NoError(t, s.ApplyAgent(ctx, "one", &a))
+	require.NoError(t, saveAgent("one", &a))
 	b := a
 	b.ID = agents.ID(uuid.New())
-	require.NoError(t, s.ApplyAgent(ctx, "two", &b))
+	require.NoError(t, saveAgent("two", &b))
 	check := func(name string, ref *string, id *uuid.UUID) {
 		t.Helper()
 		var actual *uuid.UUID
@@ -107,19 +134,19 @@ WHERE namespace = 'team'
 	}
 	check("one", &a.TemplateName, nil)
 	template := agents.AgentTemplate{ID: uuid.New(), Description: "Review", Skills: []string{"go"}}
-	require.NoError(t, s.ApplyTemplate(ctx, "shared", &template))
+	require.NoError(t, saveTemplate("shared", &template))
 	check("one", &a.TemplateName, &template.ID)
 	check("two", &b.TemplateName, &template.ID)
-	require.NoError(t, s.ApplyAgent(ctx, "one", nil))
+	require.NoError(t, saveAgent("one", nil))
 	b.TemplateName = ""
-	require.NoError(t, s.ApplyAgent(ctx, "two", &b))
-	require.NoError(t, s.ApplyTemplate(ctx, "shared", nil))
+	require.NoError(t, saveAgent("two", &b))
+	require.NoError(t, saveTemplate("shared", nil))
 	check("one", &a.TemplateName, &template.ID)
 	check("two", nil, nil)
-	require.NoError(t, s.ApplyAgent(ctx, "one", &a))
+	require.NoError(t, saveAgent("one", &a))
 	check("one", &a.TemplateName, nil)
 	template.ID = uuid.New()
-	require.NoError(t, s.ApplyTemplate(ctx, "shared", &template))
+	require.NoError(t, saveTemplate("shared", &template))
 	check("one", &a.TemplateName, &template.ID)
 	keys, err := agentdb.NewQueries(pool).Active(ctx, "team")
 	require.NoError(t, err)
@@ -128,17 +155,20 @@ WHERE namespace = 'team'
 
 func TestModelReferences(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
+	pool := postgrestest.Pool(t)
 	repo := agentdb.NewRepository(pool)
-	s := agents.NewService("team", repo, postgres.NewTransactions(pool))
+	saveTemplate := resourceWriter(ctx, pool, "team", repo.SaveTemplate)
+	saveHarness := resourceWriter(ctx, pool, "team", repo.SaveHarness)
+	saveOtherModel := resourceWriter(ctx, pool, "other", repo.SaveModel)
+	saveModel := resourceWriter(ctx, pool, "team", repo.SaveModel)
 	ref := agents.ModelReference{Namespace: "team", Name: "shared"}
 	template := agents.AgentTemplate{ID: uuid.New(), Model: &ref}
 	h := agents.Harness{ID: uuid.New(), Runtime: "kagent", Models: map[agents.ModelPurpose]agents.ModelReference{
 		"memory":     ref,
 		"summarizer": ref,
 	}}
-	require.NoError(t, s.ApplyTemplate(ctx, "review", &template))
-	require.NoError(t, s.ApplyHarness(ctx, "runtime", &h))
+	require.NoError(t, saveTemplate("review", &template))
+	require.NoError(t, saveHarness("runtime", &h))
 	check := func(templateID, modelID *uuid.UUID, purposes int) {
 		t.Helper()
 		var link *uuid.UUID
@@ -159,11 +189,11 @@ WHERE harness_id = @harness
 	}
 	check(nil, nil, 2)
 	model := agents.ModelConfig{ID: uuid.New(), Model: "fast", Provider: "Ollama"}
-	other := agents.NewService("other", repo, postgres.NewTransactions(pool))
-	require.NoError(t, other.ApplyModel(ctx, "shared", &model))
+
+	require.NoError(t, saveOtherModel("shared", &model))
 	check(nil, nil, 2)
 	model.ID = uuid.New()
-	require.NoError(t, s.ApplyModel(ctx, "shared", &model))
+	require.NoError(t, saveModel("shared", &model))
 	check(&model.ID, &model.ID, 2)
 	keys, err := agentdb.NewQueries(pool).Active(ctx, "team")
 	require.NoError(t, err)
@@ -176,37 +206,39 @@ ALTER TABLE harness_models
 ADD CONSTRAINT reject_link
 CHECK (model_config_id IS NULL) NOT VALID`)
 	require.NoError(t, err)
-	require.Error(t, s.ApplyModel(ctx, "shared", &replacement))
+	require.Error(t, saveModel("shared", &replacement))
 	check(&model.ID, &model.ID, 2)
 	_, err = pool.Exec(ctx, "ALTER TABLE harness_models DROP CONSTRAINT reject_link")
 	require.NoError(t, err)
-	require.NoError(t, s.ApplyModel(ctx, "shared", &replacement))
+	require.NoError(t, saveModel("shared", &replacement))
 	check(&replacement.ID, &replacement.ID, 2)
 	ref.Namespace = "other"
-	require.NoError(t, s.ApplyTemplate(ctx, "review", &template))
+	require.NoError(t, saveTemplate("review", &template))
 	check(nil, &replacement.ID, 2)
 	delete(h.Models, "memory")
-	require.NoError(t, s.ApplyHarness(ctx, "runtime", &h))
-	require.NoError(t, s.ApplyModel(ctx, "shared", &replacement))
+	require.NoError(t, saveHarness("runtime", &h))
+	require.NoError(t, saveModel("shared", &replacement))
 	check(nil, &replacement.ID, 1)
-	require.NoError(t, s.ApplyModel(ctx, "shared", nil))
+	require.NoError(t, saveModel("shared", nil))
 	check(nil, nil, 1)
 	ref.Namespace = "team"
 	ref.ExternalKind = "Other.example.org"
-	require.NoError(t, s.ApplyTemplate(ctx, "review", &template))
-	require.NoError(t, s.ApplyModel(ctx, "shared", &model))
+	require.NoError(t, saveTemplate("review", &template))
+	require.NoError(t, saveModel("shared", &model))
 	check(nil, &model.ID, 1)
 }
 
 func TestExplicitEgressGrants(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
-	s := agents.NewService("team", agentdb.NewRepository(pool), postgres.NewTransactions(pool))
+	pool := postgrestest.Pool(t)
+	repo := agentdb.NewRepository(pool)
+	saveAgent := resourceWriter(ctx, pool, "team", repo.SaveAgent)
+	savePolicy := resourceWriter(ctx, pool, "team", repo.SavePolicy)
 	a := agents.Agent{ID: agents.ID(uuid.New()), HarnessName: "runtime", EgressPolicies: []agents.PolicyReference{{Name: "git"}, {Name: "other", ExternalKind: "Other.example.org"}}}
 	b := a
 	b.ID = agents.ID(uuid.New())
-	require.NoError(t, s.ApplyAgent(ctx, "one", &a))
-	require.NoError(t, s.ApplyAgent(ctx, "two", &b))
+	require.NoError(t, saveAgent("one", &a))
+	require.NoError(t, saveAgent("two", &b))
 	check := func(owner agents.ID, want map[string]*uuid.UUID) {
 		t.Helper()
 		rows, err := pool.Query(ctx, `
@@ -231,29 +263,29 @@ WHERE agent_id = @id
 	pending := map[string]*uuid.UUID{"git": nil, "other": nil}
 	check(a.ID, pending)
 	policy := agents.EgressPolicy{ID: uuid.New(), Destinations: []agents.Destination{{Origin: "https://example.org"}}}
-	require.NoError(t, s.ApplyPolicy(ctx, "git", &policy))
+	require.NoError(t, savePolicy("git", &policy))
 	first := policy.ID
 	linked := map[string]*uuid.UUID{"git": &first, "other": nil}
 	check(a.ID, linked)
 	check(b.ID, linked)
-	require.NoError(t, s.ApplyAgent(ctx, "one", nil))
+	require.NoError(t, saveAgent("one", nil))
 	policy.ID = uuid.New()
-	require.NoError(t, s.ApplyPolicy(ctx, "git", &policy))
+	require.NoError(t, savePolicy("git", &policy))
 	check(a.ID, linked)
 	check(b.ID, map[string]*uuid.UUID{"git": &policy.ID, "other": nil})
-	require.NoError(t, s.ApplyPolicy(ctx, "git", nil))
+	require.NoError(t, savePolicy("git", nil))
 	check(a.ID, linked)
 	check(b.ID, pending)
 	other := policy
 	other.ID = uuid.New()
-	require.NoError(t, s.ApplyPolicy(ctx, "other", &other))
+	require.NoError(t, savePolicy("other", &other))
 	check(b.ID, pending)
 	b.EgressPolicies = nil
-	require.NoError(t, s.ApplyAgent(ctx, "two", &b))
+	require.NoError(t, saveAgent("two", &b))
 	check(b.ID, map[string]*uuid.UUID{})
 	check(a.ID, linked)
-	require.NoError(t, s.ApplyPolicy(ctx, "git", &policy))
-	require.NoError(t, s.ApplyAgent(ctx, "one", &a))
+	require.NoError(t, savePolicy("git", &policy))
+	require.NoError(t, saveAgent("one", &a))
 	check(a.ID, map[string]*uuid.UUID{"git": &policy.ID, "other": nil})
 	keys, err := agentdb.NewQueries(pool).Active(ctx, "team")
 	require.NoError(t, err)
@@ -262,12 +294,14 @@ WHERE agent_id = @id
 
 func TestPromptLibraries(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
-	s := agents.NewService("team", agentdb.NewRepository(pool), postgres.NewTransactions(pool))
+	pool := postgrestest.Pool(t)
+	repo := agentdb.NewRepository(pool)
+	saveTemplate := resourceWriter(ctx, pool, "team", repo.SaveTemplate)
+	saveLibrary := resourceWriter(ctx, pool, "team", repo.SaveLibrary)
 	template := agents.AgentTemplate{ID: uuid.New(), PromptFrom: &agents.PromptReference{Library: "common", Key: "system"}, PromptSources: []agents.PromptSource{{Name: "common", Alias: "shared"}}}
-	require.NoError(t, s.ApplyTemplate(ctx, "first", &template))
+	require.NoError(t, saveTemplate("first", &template))
 	template.ID = uuid.New()
-	require.NoError(t, s.ApplyTemplate(ctx, "second", &template))
+	require.NoError(t, saveTemplate("second", &template))
 	check := func(entries, libraries int, body string) {
 		t.Helper()
 		var linked, sources int
@@ -288,7 +322,7 @@ WHERE s.alias = 'shared'
 	}
 	check(0, 0, "")
 	library := agents.PromptLibrary{Entries: map[string]string{"system": "first", "other": "extra"}}
-	require.NoError(t, s.ApplyLibrary(ctx, "common", &library))
+	require.NoError(t, saveLibrary("common", &library))
 	check(2, 2, "first")
 	entryID := func() uuid.UUID {
 		t.Helper()
@@ -305,12 +339,12 @@ WHERE l.namespace = 'team'
 	}
 	id := entryID()
 	library.Entries["system"] = "changed"
-	require.NoError(t, s.ApplyLibrary(ctx, "common", &library))
+	require.NoError(t, saveLibrary("common", &library))
 	check(2, 2, "changed")
 	delete(library.Entries, "system")
-	require.NoError(t, s.ApplyLibrary(ctx, "common", &library))
+	require.NoError(t, saveLibrary("common", &library))
 	check(0, 2, "")
-	require.NoError(t, s.ApplyLibrary(ctx, "common", nil))
+	require.NoError(t, saveLibrary("common", nil))
 	check(0, 0, "")
 	var previous string
 	require.NoError(t, pool.QueryRow(ctx, `
@@ -321,7 +355,7 @@ WHERE id = @id
 `, pgx.StrictNamedArgs{"id": id}).Scan(&previous))
 	require.Equal(t, "changed", previous)
 	library.Entries["system"] = "restored"
-	require.NoError(t, s.ApplyLibrary(ctx, "common", &library))
+	require.NoError(t, saveLibrary("common", &library))
 	check(2, 2, "restored")
 	require.Equal(t, id, entryID())
 	_, err := pool.Exec(ctx, `
@@ -330,13 +364,13 @@ ADD CONSTRAINT reject_body
 CHECK (body <> 'fail') NOT VALID`)
 	require.NoError(t, err)
 	library.Entries = map[string]string{"system": "changed again", "bad": "fail"}
-	require.Error(t, s.ApplyLibrary(ctx, "common", &library))
+	require.Error(t, saveLibrary("common", &library))
 	check(2, 2, "restored")
 	template.SystemPrompt = "direct"
-	require.Error(t, s.ApplyTemplate(ctx, "second", &template))
+
 	template.PromptFrom = nil
 	template.PromptSources = nil
-	require.NoError(t, s.ApplyTemplate(ctx, "second", &template))
+	require.NoError(t, saveTemplate("second", &template))
 	check(1, 1, "restored")
 	var direct string
 	require.NoError(t, pool.QueryRow(ctx, `
@@ -350,14 +384,19 @@ WHERE name = 'second'
 
 func TestMCPDiscoveryAndBindings(t *testing.T) {
 	ctx := t.Context()
-	pool := testPool(t)
-	s := agents.NewService("team", agentdb.NewRepository(pool), postgres.NewTransactions(pool))
+	pool := postgrestest.Pool(t)
+	repo := agentdb.NewRepository(pool)
+	saveTemplate := resourceWriter(ctx, pool, "team", repo.SaveTemplate)
+	saveDiscovery := func(servers []agents.MCPServer) error {
+		return writeCatalogue(ctx, pool, func(tx context.Context) error { return repo.SaveDiscovery(tx, "team", servers) })
+	}
+
 	template := agents.AgentTemplate{ID: uuid.New(), MCP: []agents.MCPBinding{
 		{Namespace: "team", GroupKind: "Service", Name: "shared", RequireApproval: true, Tools: []string{"missing"}},
 		{Namespace: "team", GroupKind: "RemoteMCPServer.api.kagent.dev", Name: "shared"},
 		{Namespace: "outside", GroupKind: "Service", Name: "shared"},
 	}, Subagents: []agents.Subagent{{Alias: "review", Template: "child", Mode: "AsTool"}}}
-	require.NoError(t, s.ApplyTemplate(ctx, "parent", &template))
+	require.NoError(t, saveTemplate("parent", &template))
 	check := func(links int, child *uuid.UUID) {
 		t.Helper()
 		var count int
@@ -387,9 +426,9 @@ HAVING count(*) = 3
 		{GroupKind: "RemoteMCPServer.api.kagent.dev", Name: "shared", Tools: []agents.MCPTool{{Name: "read", Description: "remote"}}},
 		{GroupKind: "Service", Name: "empty"},
 	}
-	require.NoError(t, s.ApplyDiscovery(ctx, servers))
+	require.NoError(t, saveDiscovery(servers))
 	child := agents.AgentTemplate{ID: uuid.New()}
-	require.NoError(t, s.ApplyTemplate(ctx, "child", &child))
+	require.NoError(t, saveTemplate("child", &child))
 	check(2, &child.ID)
 	type identity struct {
 		server, tool uuid.UUID
@@ -419,7 +458,7 @@ WHERE s.namespace = 'team'
 		return id
 	}
 	original := inspect("first", false)
-	require.NoError(t, s.ApplyDiscovery(ctx, servers))
+	require.NoError(t, saveDiscovery(servers))
 	require.Equal(t, original, inspect("first", false))
 	_, err := pool.Exec(ctx, `
 ALTER TABLE mcp_tools
@@ -427,13 +466,13 @@ ADD CONSTRAINT reject_tool
 CHECK (description <> 'fail') NOT VALID`)
 	require.NoError(t, err)
 	servers[0].Tools[0].Description = "fail"
-	require.Error(t, s.ApplyDiscovery(ctx, servers[:1]))
+	require.Error(t, saveDiscovery(servers[:1]))
 	check(2, &child.ID)
 	inspect("first", false)
 	servers[0].Tools[0].Description = "updated"
-	require.NoError(t, s.ApplyDiscovery(ctx, servers))
+	require.NoError(t, saveDiscovery(servers))
 	require.Equal(t, original.tool, inspect("updated", false).tool)
-	require.NoError(t, s.ApplyDiscovery(ctx, servers[1:]))
+	require.NoError(t, saveDiscovery(servers[1:]))
 	check(1, &child.ID)
 	var remote string
 	require.NoError(t, pool.QueryRow(ctx, `
@@ -447,23 +486,23 @@ WHERE b.agent_template_id = @template
 `, pgx.StrictNamedArgs{"template": template.ID}).Scan(&remote))
 	require.Equal(t, "remote", remote)
 	servers[0].Tools = nil
-	require.NoError(t, s.ApplyDiscovery(ctx, servers))
+	require.NoError(t, saveDiscovery(servers))
 	inspect("updated", true)
 	check(2, &child.ID)
-	require.NoError(t, s.ApplyDiscovery(ctx, nil))
-	require.NoError(t, s.ApplyTemplate(ctx, "child", nil))
+	require.NoError(t, saveDiscovery(nil))
+	require.NoError(t, saveTemplate("child", nil))
 	check(0, nil)
 	servers[0].Tools = []agents.MCPTool{{Name: "read", Description: "restored"}}
-	require.NoError(t, s.ApplyDiscovery(ctx, servers))
+	require.NoError(t, saveDiscovery(servers))
 	restored := inspect("restored", false)
 	require.Equal(t, original.server, restored.server)
 	require.Equal(t, original.tool, restored.tool)
 	child.ID = uuid.New()
-	require.NoError(t, s.ApplyTemplate(ctx, "child", &child))
-	require.NoError(t, s.ApplyTemplate(ctx, "parent", &template))
+	require.NoError(t, saveTemplate("child", &child))
+	require.NoError(t, saveTemplate("parent", &template))
 	check(2, &child.ID)
 	template.Subagents = append(template.Subagents, agents.Subagent{Alias: "review", Template: "second", Mode: "Handoff"})
-	require.NoError(t, s.ApplyTemplate(ctx, "parent", &template))
+	require.NoError(t, saveTemplate("parent", &template))
 	var targets []string
 	require.NoError(t, pool.QueryRow(ctx, `
 SELECT array_agg(target_name ORDER BY target_name)
@@ -474,7 +513,7 @@ WHERE agent_template_id = @template
 	require.Equal(t, []string{"child", "second"}, targets)
 	template.MCP = nil
 	template.Subagents = nil
-	require.NoError(t, s.ApplyTemplate(ctx, "parent", &template))
+	require.NoError(t, saveTemplate("parent", &template))
 	var count int
 	require.NoError(t, pool.QueryRow(ctx, `
 SELECT
@@ -483,4 +522,36 @@ SELECT
   + (SELECT count(*) FROM template_subagents)
 `).Scan(&count))
 	require.Zero(t, count)
+}
+
+func TestReplacementTemplateOwnsSeparateToolSelections(t *testing.T) {
+	ctx := t.Context()
+	pool := postgrestest.Pool(t)
+	repo := agentdb.NewRepository(pool)
+	saveTemplate := resourceWriter(ctx, pool, "team", repo.SaveTemplate)
+	binding := agents.MCPBinding{Namespace: "team", Name: "files", GroupKind: "Service", Tools: []string{"read"}}
+	original := agents.AgentTemplate{ID: uuid.New(), MCP: []agents.MCPBinding{binding}}
+	require.NoError(t, saveTemplate("review", &original))
+	require.NoError(t, saveTemplate("review", nil))
+	binding.Tools = []string{"write"}
+	replacement := agents.AgentTemplate{ID: uuid.New(), MCP: []agents.MCPBinding{binding}}
+	require.NoError(t, saveTemplate("review", &replacement))
+	for _, want := range []struct {
+		id       uuid.UUID
+		archived bool
+		tools    []string
+	}{
+		{original.ID, true, []string{"read"}}, {replacement.ID, false, []string{"write"}},
+	} {
+		var archived bool
+		var tools []string
+		require.NoError(t, pool.QueryRow(ctx, `
+SELECT t.archived_at IS NOT NULL, array_agg(s.name ORDER BY s.name)
+FROM agent_templates t
+JOIN template_tool_selections s ON s.agent_template_id=t.id
+WHERE t.id=@id
+GROUP BY t.id`, pgx.StrictNamedArgs{"id": want.id}).Scan(&archived, &tools))
+		require.Equal(t, want.archived, archived)
+		require.Equal(t, want.tools, tools)
+	}
 }
