@@ -20,12 +20,5 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	helmBinary = path
-	// Fresh checkouts have no generated skill bindings for rendering and packaging.
-	prepare := exec.Command("bash", "../scripts/prepare-chart.sh")
-	prepare.Stdout, prepare.Stderr = os.Stdout, os.Stderr
-	if err := prepare.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "prepare chart for tests: %v\n", err)
-		os.Exit(1)
-	}
 	os.Exit(m.Run())
 }

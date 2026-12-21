@@ -1,30 +1,28 @@
 # Briquettes chart
 
-This chart deploys Briquettes, the Agent catalogue controller, agent resources,
-worker pools, and a sandbox template. See [values.yaml](values.yaml) for the
-available settings and defaults.
+This chart deploys Briquettes, the Agent catalogue controller, and the Briquettes MCP
+registration. See [values.yaml](values.yaml) for settings and defaults.
 
 ## Installation
 
 Provide these prerequisites before installation:
 
 - kagent and Substrate installations compatible with [Chart.yaml](Chart.yaml).
-- A dedicated PostgreSQL database and snapshot storage accessible to Substrate.
-- The Kubernetes namespace and referenced Secrets. kagent must watch that
-  namespace. Substrate must have access to the worker resources and storage.
+- A dedicated PostgreSQL database and accessible snapshot storage.
+- The Kubernetes namespace and referenced Secrets. kagent must watch that namespace.
 
-Use the [Flux example](../../examples/flux/briquettes.yaml) to configure a
-release.
+Use the [Flux example](../../examples/flux/briquettes.yaml) to configure a release.
 
 1. Select a published chart release.
 2. Set `kagent.url` to the kagent gateway.
 3. Configure [database access](#database) and [authentication](#authentication).
-4. Set the model, MCP, and GitHub installation token settings.
-5. Select the worker pools and sandbox image. See [Deployment configuration](#deployment-configuration).
+4. Set the [GitHub installation token](#github-installation-token).
+5. Set `sandboxTemplate` if the existing template uses a name other than `sandbox`.
+6. Deploy the chart.
+7. Configure [Agents](#agent-resources), WorkerPools, and a [SandboxTemplate](#sandbox-template) before you start work.
 
 Briquettes discovers repositories from the GitHub App installation. Create teams
-and assign repositories in the Workspace. The chart supplies the default
-sandbox template in the release namespace.
+and assign repositories in the Workspace when the catalogue contains Agents.
 
 ## Database
 
@@ -62,8 +60,7 @@ Configure the machine listener.
    the first audience.
 
 Use origins without paths or trailing slashes. The chart appends
-`kagent-agent-info` to the Briquettes MCP registration for identity lookup. Include
-that audience if you supply your own registration.
+`kagent-agent-info` to the Briquettes MCP registration for identity lookup.
 
 In kagent, enable callback signing with `controller.push.signing.secretName`.
 Configure `config.push.issuer`. Make the issuer's `/.well-known/jwks.json` and gRPC
@@ -75,209 +72,53 @@ To use a private certificate authority, mount its trust bundle with
 `briquettes.volumes` and `briquettes.volumeMounts`. Set `BRIQUETTES_ACTOR_CA_FILE` or
 `BRIQUETTES_CALLBACK_CA_FILE` through `briquettes.env`.
 
-## Agent resources and composition
+## Agent resources
 
-Each map entry creates one managed resource or references an existing resource.
-Managed Agents use the map key as their name. Other managed resources use
-`<release>-<key>`. All reside in the release namespace.
+Deploy native Agents, AgentTemplates, Harnesses, and their dependencies in the
+release namespace. Configure models, skills, prompts, and external MCP servers
+in those resources. The catalogue discovers Agents in the namespace.
 
-| Values | Kubernetes resource |
-| --- | --- |
-| `models` | ModelConfig |
-| `harnesses` | Harness |
-| `mcpServers` | RemoteMCPServer |
-| `egressPolicies` | EgressPolicy |
-| `agentTemplates` | AgentTemplate |
-| `agents` | Agent |
-
-Use the native `spec` for managed resources. Set `existingRef` to reference a
-resource that another deployment manages. The `agents` entries contain the
-Agent spec directly. Managed resource entries also support `labels` and
-`annotations`. Chart-owned labels have precedence.
-
-Use map keys for resource references in specs. For example, use the matching
-key for `modelConfig.name`, `harnessRef.name`, `template.ref.name`, and MCP
-`server.name`. The chart converts keys to resource names. For `existingRef`,
-use the literal resource name. Existing ModelConfig and RemoteMCPServer
-references can specify a namespace. Harness, AgentTemplate and EgressPolicy
-references remain namespace-local.
-
-The following example pairs an Agent with a model, Harness, and template.
+The chart creates one `RemoteMCPServer` named `briquettes`. Its URL and actor JWT
+settings come from [Briquettes authentication](#authentication). Add a tool binding
+in an AgentTemplate to give an Agent access to Briquettes tools.
 
 ```yaml
-models:
-  primary:
-    spec:
-      provider: OpenAI
-      model: your-model
-      apiKeySecret: model-credentials
-      apiKeySecretKey: api-key
-      openAI:
-        baseUrl: https://api.openai.com/v1
-        apiFormat: responses
-harnesses:
-  general:
-    spec:
-      kagent: {}
-agentTemplates:
-  platform:
-    spec:
-      modelConfig: {name: primary}
-agents:
-  platform:
-    harnessRef: {name: general}
-    template:
-      ref: {name: platform}
+spec:
+  tools:
+    - mcp:
+        server: {kind: RemoteMCPServer, name: briquettes}
 ```
 
-Agents can share Harnesses and templates. Native runtime restrictions apply.
-For a Codex/OpenAI pairing, use the Responses API. Only `baseUrl` and `apiFormat`
-OpenAI options are permitted. The chart checks managed pairings.
-kagent validates admission and compatibility for all referenced resources.
-See the [pinned schema information](../testdata/README.md).
+This binding makes all Briquettes tools available to the Agent. Select specific
+tool names with `mcp.tools` to limit its capabilities. See the
+[tool definitions](../../internal/mcpserver/) and
+[work item contract](../../docs/workflow-contract.md#briquettes-tools).
 
-### MCP registrations and tools
+## Sandbox template
 
-A RemoteMCPServer registration identifies an existing MCP server. Deploy the
-server separately. Use its native `spec` for protocol, TLS, header, timeout, and
-JWT settings. Add bindings to the AgentTemplate that needs the tools.
+Set `sandboxTemplate` to the name of a SandboxTemplate in the release namespace.
+The default name is `sandbox`. Configure the template's WorkerPool, snapshot
+storage, and network grants in kagent.
 
-```yaml
-mcpServers:
-  docs:
-    spec:
-      description: Library documentation
-      url: https://docs.example.com/mcp
-agentTemplates:
-  review:
-    additionalTools:
-      - mcp:
-          server: {kind: RemoteMCPServer, name: docs}
-          tools: [resolve-library-id, query-docs]
-```
+Use a digest-pinned sandbox image with Git, Bash, `ls`, `grep`, and the tools
+that repositories need. Configure network access for repository Git operations
+and dependency downloads. Git operations require the appropriate credentials
+in the egress gateway.
 
-The chart combines an AgentTemplate's `spec.tools` and its `additionalTools`.
-Set `spec.tools` to replace its base list. Set `spec.tools: []` to clear that base
-list. Additions still apply. Helm replaces `additionalTools` lists across values
-files. An empty additions list leaves the base list in place.
+## GitHub installation token
 
-If you omit `mcp.tools`, the agent can access all tools from that server. An
-explicit empty list is invalid. The chart combines explicit tool lists for the
-same resolved server and removes duplicates. Conflicts in binding options or
-between all-tools and explicit selections cause rendering to fail. Native
-subagent bindings use their own template's tool configuration. Conflicting
-subagent definitions also cause rendering to fail.
-
-See [values.yaml](values.yaml) for default role bindings. Preserve the bindings
-that the selected agent requires. Briquettes separately checks caller authorization.
-
-The default `mcpServers.briquettes.briquettesEndpoint` derives its URL and actor JWT from
-`briquettes.origin` and `briquettes.actorJwt`. To override the URL or JWT, set
-`briquettesEndpoint: false` and configure the native `spec`.
-
-Secret-backed MCP headers contain the full header value, including the required
-prefix. Put credential values in Secrets. Actor JWT servers use
-`spec.actorJwt.audiences`. When a model or MCP endpoint changes, check the
-supplemental EgressPolicies. Endpoint settings and policy destinations are
-independent. kagent checks the effective network grants.
-
-### Prompts, skills, policies and existing resources
-
-`agentTemplates.<key>.promptFile` selects a packaged prompt. Native
-`spec.systemPrompt` or `spec.systemPromptFrom` takes precedence.
-`skillSet` selects the packaged skills by role independently of the template key.
-Native `spec.skills` can add skills. The chart rejects duplicate skill names.
-
-`harnesses.<key>.compactionPromptFile` selects a packaged summarizer prompt.
-An explicit `spec.kagent.compaction.summarizer.promptTemplate` takes precedence.
-Custom summary prompts must contain `{conversation_history}`. To disable
-compaction, set both `spec.kagent.compaction` and `compactionPromptFile` to `null`.
-
-Set `egressPolicyRefs` on models, MCP servers, Harnesses, AgentTemplates, or Agents
-to include supplemental policies by map key. The chart collects these policies
-from selected dependencies, including subagents and compaction and memory models.
-It cannot inspect the dependencies of an existing resource. Supply supplemental
-references for those resources where necessary. The global
-`egressPolicyRefs.agents` and `egressPolicyRefs.sandbox` lists use literal policy
-names.
-
-```yaml
-mcpServers:
-  shared:
-    existingRef: {name: shared-tools, namespace: example}
-    egressPolicyRefs: [{name: extra-access}]
-egressPolicies:
-  extra-access:
-    existingRef: {name: example-access}
-```
-
-When you replace a managed entry with `existingRef`, set `spec: null`. Remove
-chart-only prompt, skill, or endpoint settings that no longer apply. Use a new
-map key to avoid merging with an existing default. Remove references before you
-set a default resource entry to `null`.
-
-### Git authentication
-
-To authenticate sandbox Git operations to GitHub, set
-`git.githubCredentials.existingSecret` and `git.githubCredentials.key`.
-The referenced key contains the full Git Authorization header. For example,
-use `Basic ` followed by the base64 encoding of `x-access-token:<installation-token>`.
-The egress gateway replaces the placeholder header on Git requests.
-Set `git.githubCredentials: null` to use anonymous Git.
-
-GitHub MCP uses its own `egressPolicies.github` Secret reference. That Secret
-key contains the raw token because the policy supplies the `Bearer ` prefix.
 Set `briquettes.githubInstallationTokenSecret.name` and
-`briquettes.githubInstallationTokenSecret.key` to the Secret with the raw token.
-Briquettes mounts this Secret as a read-only volume and reads the token for each
-request. An external credential issuer can refresh the Secret keys.
-Use the GitHub App permissions that the selected repository operations require.
+`briquettes.githubInstallationTokenSecret.key` to the Secret with the raw GitHub
+App installation token. Briquettes mounts this Secret as a read-only volume and
+reads the token for repository discovery and lookup.
 
-Set `sandbox.image` to an image with Git, Bash, `ls`, `grep`, and the development
-tools that repositories need. Pin the image by digest. Set `sandbox.egressOrigins`
-to the HTTP(S) origins that the sandbox needs for development downloads. Origin
-grants permit all paths. Helm replaces the full list when it applies an override.
-An empty list removes the development grants. Repository-origin grants and
-`egressPolicyRefs.sandbox` continue to apply.
+Configure the credentials for sandbox Git and GitHub MCP in their own native
+resources. An external credential issuer can refresh the Secret keys. Use the
+GitHub App permissions that the selected repository operations require.
 
 ## Deployment configuration
 
-`workerPools` defines managed WorkerPools or references existing pools.
-`poolAssignments.agents` selects the default pool for Harnesses without an
-explicit `spec.substrate`. `poolAssignments.sandbox` selects the sandbox pool.
-Both assignments use defined map keys. They can select the same pool.
-Each managed pool uses the name `<release>-<key>-pool`.
-
-To use an existing pool, set `existingRef` with its literal name and optional
-namespace. The chart creates no WorkerPool or ServiceAccount for that entry.
-The existing pool must permit access from the release namespace.
-
-```yaml
-workerPools:
-  agents:
-    existingRef:
-      name: shared-agents
-      namespace: example
-  sandboxes:
-    existingRef:
-      name: shared-sandboxes
-      namespace: example
-```
-
-Managed pools accept `replicas`, `workerImage`, `sandboxClasses`, and the native
-WorkerPool `template` settings. Use `template.nodeAffinity` for node eligibility.
-Worker pools do not support full Pod affinity or topology-spread constraints.
-Set `serviceAccount.create: false` and `template.serviceAccountName` to use an
-existing ServiceAccount. Otherwise the chart creates an account. See
-[values.yaml](values.yaml) for the worker and API workload settings.
-
-Worker `resources.requests` control Kubernetes scheduling. Worker limits control
-the shared capacity for actors. Configure individual agent and sandbox resource
-limits in kagent. Include worker overhead in the capacity budget. With gVisor,
-workspace files and temporary files use the same actor memory limit as processes.
-Set `snapshotLocation` to existing snapshot storage that Substrate can access.
-
-Set Briquettes's own workload and container settings under `briquettes`. A null startup,
+Set Briquettes's workload and container settings under `briquettes`. A null startup,
 readiness, or liveness probe omits that probe. To set `strategy.type: Recreate`,
 also set `strategy.rollingUpdate: null`. Briquettes's connection environment variables,
 selectors, and config mount belong to the chart. Do not mount over `/app/config`.
@@ -287,21 +128,12 @@ HTTPS origin. The release image serves the Ember workspace and API from its
 browser listener. Use ingress settings that permit SSE streaming without response
 buffering. See [Browser task subscriptions](../../docs/events.md#browser-task-subscriptions).
 
-For changes to worker pools and agent resources, follow
+Release charts use the matching Briquettes image tag. Leave `briquettes.image.tag` empty
+to select the chart's appVersion. `briquettes.imagePullSecrets` applies to Briquettes Pods.
+Configure worker image access through Substrate.
+
+For changes to worker pools and Agent resources, see
 [storage and recovery](../../docs/operations/storage-and-recovery.md#worker-pool-reconfiguration).
-
-## Images and skills
-
-Release charts use the matching Briquettes image tag. Leave `briquettes.image.tag`
-empty to select the chart's appVersion. Releases also pin `skills.image` to the
-matching skill image digest. Source charts can use a digest-pinned skills image.
-An empty `skills.image` omits packaged skill bindings. The bundled agents need
-their workflow skills. See the [skills guide](../../skills/README.md) for packaging.
-
-Set `skills.registry` to the host and optional port of a registry proxy to
-replace only the registry in `skills.image`. The proxy must serve the same
-repository path and digest. Configure worker access to private images through
-Substrate. `briquettes.imagePullSecrets` applies to Briquettes Pods.
 
 ## Catalogue controller
 

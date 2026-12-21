@@ -10,8 +10,8 @@ at `/mcp`. The [tool definitions](../internal/mcpserver/) give the tool names,
 arguments, limits, descriptions, and result schemas. File and command tools
 return MCP text content. Expert answers are free-form text.
 
-See the [chart guide](../charts/briquettes/README.md#mcp-registrations-and-tools)
-for role bindings. Provider sessions retain their prepared configuration. Create
+See the [chart guide](../charts/briquettes/README.md#agent-resources)
+for tool bindings. Provider sessions retain their prepared configuration. Create
 new conversations to use changed bindings.
 Briquettes resolves a work item from the authenticated agent's recorded conversation.
 Work item tools do not accept a work item ID. Delegation, completion, and sandbox

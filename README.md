@@ -15,9 +15,9 @@ For local development requirements, see [Contributing](CONTRIBUTING.md).
 
 ## Deploy with Helm
 
-Use the [Helm chart](charts/briquettes/README.md) to configure Briquettes, the
-Agents, worker pools, and sandbox templates. Supply model and provider settings,
-credential references, and network grants.
+Use the [Helm chart](charts/briquettes/README.md) to deploy Briquettes and its
+MCP registration. Configure Agents, worker pools, and sandbox templates with
+native kagent and Substrate resources.
 The [Flux example](examples/flux/briquettes.yaml) shows a sample deployment.
 
 ## Run
@@ -27,8 +27,7 @@ Before you start Briquettes, complete these steps.
 1. Set up the GitHub App and kagent authentication. See the
    [chart guide](charts/briquettes/README.md#authentication).
 2. Configure the default sandbox template in [config/briquettes.yaml](config/briquettes.yaml).
-3. Supply the GitHub installation token file and sandbox image. See
-   [Git authentication](charts/briquettes/README.md#git-authentication).
+3. Supply the [GitHub installation token](charts/briquettes/README.md#github-installation-token) file.
 4. Copy the example environment file if `.env` does not exist.
 
    ```sh
@@ -113,4 +112,3 @@ work item.
 - [Storage and recovery](docs/operations/storage-and-recovery.md) — persistence and operations.
 - [OpenAPI](api/openapi.yaml) — REST interface definitions.
 - [Helm chart](charts/briquettes/README.md) — deployment and configuration.
-- [Skills](skills/README.md) — skill selection and packaging.

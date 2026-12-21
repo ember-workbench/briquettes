@@ -1,6 +1,6 @@
 apiVersion: v2
 name: briquettes
-description: Briquettes and its dedicated agent team for an existing kagent installation.
+description: Briquettes for an existing kagent installation.
 type: application
 version: 0.0.0-dev
 appVersion: "0.0.0-dev"

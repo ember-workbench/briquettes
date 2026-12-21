@@ -83,25 +83,23 @@ An older Ready observation can show Pending for new desired configuration.
 
 Check the `sync_repositories` River job when discovery stops. Briquettes retains
 the last successful scan. Check the installation access and the mounted token
-file. See the [chart guide](../../charts/briquettes/README.md#git-authentication).
+file. See the [chart guide](../../charts/briquettes/README.md#github-installation-token).
 
-## Team configuration cutover
+## Agent resource transfer
 
-Before the first deployment with stored Agent teams, stop new work item creation.
-Use the old Briquettes version for these steps.
+Before you replace a chart-managed Agent deployment with native resources, pin
+the existing chart release. Prepare native manifests for the Agents and their
+dependencies. Complete or cancel open work items and wait for sandbox cleanup.
 
-1. Cancel or complete all open work items.
-2. Wait for work item jobs and sandbox cleanup to finish.
-3. Check for remaining owned sandboxes and delete them through kagent.
-4. Stop the Briquettes API replicas and their workers.
-5. Delete the work item conversations in the Briquettes namespace through kagent.
-6. Back up the database.
-7. Install the new version with the installation token Secret configured.
+1. Upgrade Briquettes with the new chart values, including its SandboxTemplate name.
+2. Check that Helm removes the old chart-owned Agent resources.
+3. Apply the native Agent and sandbox resources.
+4. Check that the Agent catalogue contains the new Agents.
+5. Update Agent team membership and repository assignments as necessary.
+6. Start a work item and check its delegation, sandbox, and completion behavior.
 
-The migration clears the work item records and dependent data. It retains
-authentication and Agent
-catalogue records. The repository catalogue and Agent teams start empty on the
-first installation of this feature. Briquettes discovers repositories after startup.
+New Agents have new Agent IDs. Briquettes retains the archived Agents and previous
+work item assignments in its database.
 
 ## Browser sessions
 
@@ -251,18 +249,14 @@ remove a pool or change its bindings:
 4. Start new sessions and sandboxes for the new bindings.
 5. Check the worker Pods and Substrate capacity.
 
-See the [chart deployment configuration](../../charts/briquettes/README.md#deployment-configuration)
-for worker resource settings. Check worker capacity and individual runtime
-resource limits separately.
+Check worker capacity and individual runtime resource limits separately.
 
 Node affinity controls which nodes can run WorkerPool Pods. Check placement and
-resource pressure after updates. For maintenance, scale down the chart-owned
-pools. Follow the applicable maintenance procedure for other pools.
+resource pressure after updates. Follow the maintenance procedure for each pool.
 
 ### Agent resource reconfiguration
 
-Review rendered resource references before changing agent configuration. Finish
+Review native resource references before changing Agent configuration. Finish
 or stop affected work before you retire resources. Existing sessions retain their
 prepared revision. Start new conversations to use changed Harness, template,
-model, or tool bindings. See the [chart guide](../../charts/briquettes/README.md)
-for configuration.
+model, or tool bindings.

@@ -5,20 +5,14 @@ the goal, the assigned team, and their conversation links. The Foreman delegates
 work to experts. Briquettes manages delivery, notifications, and access to a shared
 sandbox. The agent platform manages execution and conversation history.
 
-For agent responsibilities and work procedures, see the
-[agent prompts](../charts/briquettes/files/agents/) and
-[skills](../skills/README.md).
-
 ## Deployment resources
 
-The Helm chart deploys the API, catalogue controller, and kagent resources.
-It defines named WorkerPools for agent Harnesses and standalone sandboxes.
-An installation can share a pool between agents and sandboxes. Substrate creates
-and manages the worker Pods. Briquettes has its own Deployment.
+The Helm chart deploys the API, catalogue controller, and Briquettes MCP registration.
+Operators configure native Agent resources and sandbox templates in kagent.
+Substrate creates and manages worker Pods. An installation can share a
+WorkerPool between Agents and sandboxes.
 
-Repository settings, credential references, model selection, placement, and
-resource budgets are installation settings. See the
-[chart guide](../charts/briquettes/README.md#deployment-configuration).
+See the [chart guide](../charts/briquettes/README.md) for Briquettes configuration.
 
 ## Request middleware
 
@@ -138,12 +132,9 @@ operations into provider operations.
 The operation that opens a provider session connection also releases it.
 Shutdown drains workers before it closes the shared connections and database pool.
 
-The chart supplies agent resources, prompt files, and tool bindings.
-Each agent pairs a Harness with a template. Skills are available through the
-agent runtime from a separate OCI image. The chart derives the skill selection
-from the links in [skills/agents](../skills/agents/). See the
-[skills guide](../skills/README.md) for packaging and the
-[tool contract](workflow-contract.md#briquettes-tools) for tool behavior.
+Each Agent pairs a Harness with a template. Agent configuration defines its
+prompts, skills, and tool bindings. Briquettes registers its [tools](workflow-contract.md#briquettes-tools)
+through MCP.
 
 ## Durable coordination
 
@@ -190,10 +181,8 @@ deletion through durable jobs. See the
 lifecycle and access rules.
 
 The sandbox has its own network grants. Expert integrations operate in their
-agent sessions. The chart configures grants for repository access and development
-dependencies. Origin grants permit every path on an allowed HTTP(S) origin.
-Other destinations are denied by default. See the chart guide for network and
-credential configuration.
+agent sessions. Operators configure the sandbox network grants for repository
+access and development dependencies in kagent.
 
 Briquettes uses the provider's file and process APIs for sandbox tools. It formats
 file reads and applies exact text edits. The guest retains command state and

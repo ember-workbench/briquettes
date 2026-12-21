@@ -1,0 +1,15 @@
+{{- $jwt := deepCopy .Values.briquettes.actorJwt -}}
+{{- $_ := set $jwt "audiences" (uniq (append $jwt.audiences "kagent-agent-info")) -}}
+apiVersion: {{ include "br.kagentAPI" . }}
+kind: RemoteMCPServer
+metadata:
+  name: briquettes
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" . | nindent 4 }}
+spec:
+  description: Briquettes work items and sandbox tools
+  protocol: STREAMABLE_HTTP
+  url: {{ printf "%s/mcp" .Values.briquettes.origin | quote }}
+  actorJwt:
+    {{- toYaml $jwt | nindent 4 }}

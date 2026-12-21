@@ -81,7 +81,6 @@ comments when behavior changes.
 
 Keep prompts and instruction templates in separate files. Use `go:embed` for
 prompts that Briquettes needs at runtime. Pass request-specific values as data.
-Keep kagent deployment prompts in the [chart prompt files](charts/briquettes/files/agents/).
 
 Keep authored JSON Schemas in separate `.json` files. Use `go:embed` for schemas
 that Briquettes needs at runtime. The owning module compiles and validates them. See the
@@ -193,8 +192,6 @@ Install the Helm version in the CI workflow. Run the chart checks locally.
 ```sh
 scripts/ci-helm.sh
 ```
-
-See the [skills guide](skills/README.md) for skill selection and packaging.
 
 CI cancels older runs for the same open pull request. Each push to `main` runs
 independently. CI skips build, test, and publication jobs for changes only to

@@ -1,31 +1,3 @@
-poolAssignments:
-  agents: sandboxes
-  sandbox: agents
-workerPools:
-  agents:
-    replicas: 0
-    serviceAccount:
-      annotations: {identity.example.com/role: build}
-    template:
-      labels: {workload: builds}
-      annotations: {example.com/owner: operations}
-      nodeSelector: {pool: builds}
-      tolerations: [{key: dedicated, operator: Equal, value: builds, effect: NoSchedule}]
-      priorityClassName: builds
-      nodeAffinity:
-        requiredDuringSchedulingIgnoredDuringExecution:
-          nodeSelectorTerms:
-            - matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [builder]}]
-      resources:
-        requests: {cpu: "2", memory: 6Gi}
-        limits: {cpu: "4", memory: 6Gi}
-  sandboxes:
-    serviceAccount: {create: false}
-    template:
-      serviceAccountName: existing-worker
-      resources:
-        requests: {cpu: "1", memory: 4Gi}
-        limits: {cpu: "2", memory: 4Gi}
 briquettes:
   replicas: 2
   image: {pullPolicy: Always}

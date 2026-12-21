@@ -1,10 +1,7 @@
 Browser origin: {{ .Values.briquettes.authentication.browserOrigin }}
 Internal machine origin: {{ .Values.briquettes.origin }}
-{{- $agentPool := include "br.workerPoolRef" (dict "root" . "group" "agents") | fromYaml }}
-{{- $sandboxPool := include "br.workerPoolRef" (dict "root" . "group" "sandbox") | fromYaml }}
-Agent pool: {{ default .Release.Namespace $agentPool.namespace }}/{{ $agentPool.name }}
-Sandbox pool: {{ default .Release.Namespace $sandboxPool.namespace }}/{{ $sandboxPool.name }}
+Sandbox template: {{ .Release.Namespace }}/{{ .Values.sandboxTemplate }}
+Briquettes MCP registration: {{ .Release.Namespace }}/briquettes
 
-Worker resources are aggregate capacity. Individual runtime limits belong in
-kagent's runtimeDefaults and sandboxes configuration. Verify node eligibility,
-worker capacity and new sessions after a coordinated pool replacement.
+Deploy native Agents and their dependencies in the release namespace.
+Create Agent teams and assign repositories in the Workspace.
