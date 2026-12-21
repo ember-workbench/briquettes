@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"sort"
 	"testing"
 	"time"
 
@@ -24,9 +25,13 @@ import (
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/postgres"
+	"github.com/ember-workbench/briquettes/internal/repositories"
+	repodb "github.com/ember-workbench/briquettes/internal/repositories/postgres"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	sandboxadapter "github.com/ember-workbench/briquettes/internal/sandboxes/kagent"
 	sandboxdb "github.com/ember-workbench/briquettes/internal/sandboxes/postgres"
+	"github.com/ember-workbench/briquettes/internal/teams"
+	teamdb "github.com/ember-workbench/briquettes/internal/teams/postgres"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	itemadapter "github.com/ember-workbench/briquettes/internal/workitems/kagent"
 	itemdb "github.com/ember-workbench/briquettes/internal/workitems/postgres"
@@ -36,7 +41,9 @@ import (
 func TestMain(m *testing.M) { postgrestest.Run(m) }
 
 type testApp struct {
-	Config       *config.Config
+	Config       *repositories.Service
+	Teams        *teams.Service
+	RepoLookup   sandboxes.RepositoryResolver
 	Transactions *postgres.Transactions
 	Queue        *jobdb.Queue
 	Repository   workitems.Repository
@@ -75,32 +82,123 @@ func fixtureAgentID(name string) uuid.UUID {
 	return uuid.NewSHA1(uuid.NameSpaceURL, []byte(config.DefaultNamespace+"/"+name))
 }
 
-func seedRoster(t *testing.T, pool *pgxpool.Pool, cfg *config.Config) {
+func seedRoster(t *testing.T, pool *pgxpool.Pool, cfg *testConfiguration) {
 	t.Helper()
 	catalogue := agents.NewService(config.DefaultNamespace, agentdb.NewRepository(pool), postgres.NewTransactions(pool))
-	seed := func(name string) {
+	seed := func(name, description string) {
 		t.Helper()
 		id := fixtureAgentID(name)
-		require.NoError(t, catalogue.ApplyAgent(t.Context(), name, &agents.Agent{ID: agents.ID(id), HarnessName: "runtime"}))
+		require.NoError(t, catalogue.ApplyTemplate(t.Context(), name, &agents.AgentTemplate{ID: uuid.NewSHA1(uuid.NameSpaceURL, []byte("template/"+name)), Description: description, MCP: []agents.MCPBinding{{Namespace: config.DefaultNamespace, GroupKind: "RemoteMCPServer", Name: "briquettes", Tools: []string{}}}}))
+		require.NoError(t, catalogue.ApplyAgent(t.Context(), name, &agents.Agent{ID: agents.ID(id), HarnessName: "runtime", TemplateName: name}))
 	}
 	for _, team := range cfg.Teams {
-		seed(team.Foreman)
-		for name := range team.Experts {
-			seed(name)
+		seed(team.Foreman, "Coordinate work.")
+		for name, expert := range team.Experts {
+			seed(name, expert.Description)
 		}
 	}
 }
 
-func poolWithRoster(t *testing.T, cfg *config.Config) *pgxpool.Pool {
+func poolWithRoster(t *testing.T, cfg *testConfiguration) *pgxpool.Pool {
 	t.Helper()
 	pool := postgrestest.Pool(t)
 	seedRoster(t, pool, cfg)
 	return pool
 }
 
-func newService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, clients adapters) (*testApp, *jobdb.Queue) {
+type testConfiguration struct {
+	Teams        map[string]testTeam
+	Repositories map[string]testRepository
+}
+type testExpert struct{ Description string }
+type testTeam struct {
+	Name, Foreman string
+	Experts       map[string]testExpert
+}
+type testRepository struct{ URL, Team, Sandbox string }
+
+type fixtureSource []repositories.Repository
+
+func (f fixtureSource) List(context.Context) ([]repositories.Repository, error) { return f, nil }
+
+type fixtureLookup struct{ catalogue *repositories.Service }
+
+func (f fixtureLookup) Resolve(ctx context.Context, id string) (repositories.Repository, error) {
+	return f.catalogue.Get(ctx, id)
+}
+
+func seedConfiguration(t *testing.T, pool *pgxpool.Pool, cfg *testConfiguration) (*repositories.Service, *teams.Service, *teamdb.Repository, string) {
+	t.Helper()
+	ctx := t.Context()
+	tx := postgres.NewTransactions(pool)
+	teamStore := teamdb.New(pool)
+	teamService := teams.New(teamStore, agentdb.NewQueries(pool), tx, config.DefaultNamespace)
+	store := repodb.New(pool)
+	service := repositories.NewService(store, teamStore, tx)
+	list, err := teamStore.List(ctx)
+	require.NoError(t, err)
+	catalogue, err := agentdb.NewQueries(pool).ListAgents(ctx, config.DefaultNamespace, false)
+	require.NoError(t, err)
+	ids := map[string]agents.ID{}
+	for _, a := range catalogue {
+		ids[a.Name] = a.ID
+	}
+	teamIDs := map[string]uuid.UUID{}
+	for key, team := range cfg.Teams {
+		if ids[team.Foreman] == (agents.ID{}) {
+			continue
+		}
+		model := teams.Team{Name: team.Name, Foreman: ids[team.Foreman], Experts: []agents.ID{}}
+		names := []string{}
+		for name := range team.Experts {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if id := ids[name]; id != (agents.ID{}) {
+				model.Experts = append(model.Experts, id)
+			}
+		}
+		for _, old := range list {
+			if old.Name == team.Name {
+				model.ID = old.ID
+				model.Version = old.Version
+			}
+		}
+		if model.ID == uuid.Nil {
+			model.ID, err = teamService.Create(ctx, model)
+		} else {
+			err = teamService.Update(ctx, model)
+		}
+		require.NoError(t, err)
+		teamIDs[key] = model.ID
+	}
+	observed := []repositories.Repository{}
+	template := ""
+	for id, repo := range cfg.Repositories {
+		observed = append(observed, repositories.Repository{ID: id, Name: id, URL: repo.URL, DefaultBranch: "main", Available: true})
+		if repo.Sandbox != "" {
+			template = repo.Sandbox
+		}
+	}
+	require.NoError(t, repositories.NewSynchronizer(fixtureSource(observed), store, tx).Sync(ctx))
+	for id, repo := range cfg.Repositories {
+		team := teamIDs[repo.Team]
+		if team == uuid.Nil {
+			continue
+		}
+		current, err := store.Get(ctx, id)
+		require.NoError(t, err)
+		require.NoError(t, service.Assign(ctx, id, &team, current.AssignmentVersion))
+	}
+	return service, teamService, teamStore, template
+}
+
+func newService(t *testing.T, pool *pgxpool.Pool, cfg *testConfiguration, clients adapters) (*testApp, *jobdb.Queue) {
 	t.Helper()
 	transactions := postgres.NewTransactions(pool)
+	repositoryService, teamService, teamStore, template := seedConfiguration(t, pool, cfg)
+	lookup := fixtureLookup{catalogue: repositoryService}
 	workers := jobdb.NewQueue(pool)
 	locks := jobdb.NewLocks(pool)
 	actors := actordb.NewActorRepository(pool)
@@ -114,9 +212,9 @@ func newService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, clients ad
 		Client: clients.runtime, Tools: clients.tools, Repository: store,
 	})
 	service := workitems.NewService(workitems.Dependencies{
-		Namespace: config.DefaultNamespace, Catalogue: agentdb.NewQueries(pool),
-		Transactions: transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
-		Config: cfg, Client: clients.sessions, Repository: items,
+		Configuration: workitems.NewResolver(repositoryService, teamService, teamStore, template),
+		Transactions:  transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
+		Client: clients.sessions, Repository: items,
 	})
 	delegates := delegations.NewService(delegations.Dependencies{
 		DecodeResponseWebhook: delegateadapter.DecodeResponseWebhook,
@@ -127,7 +225,7 @@ func newService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, clients ad
 
 	worker := sandboxes.NewWorker(sandboxes.WorkerDependencies{
 		Transactions: transactions, Queue: workers,
-		Client: clients.runtime, Repository: store, Locks: locks,
+		Client: clients.runtime, Repository: store, Locks: locks, Repositories: lookup,
 	})
 	delivery := conversations.NewDelivery(conversations.DeliveryDependencies{Client: clients.notices, Assignments: workQueries, Experts: delegates, Sandboxes: boxes, Locks: locks})
 	err := workers.Configure(jobdb.Handlers{
@@ -137,10 +235,10 @@ func newService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, clients ad
 		CancelConversations: delivery.CancelConversations,
 	}, sandboxes.WorkerTimeout)
 	require.NoError(t, err)
-	return &testApp{Config: cfg, Transactions: transactions, Queue: workers, Repository: items, Delegations: delegationStore, Queries: workQueries, Service: service, Experts: delegates, Sandboxes: boxes, SandboxStore: store}, workers
+	return &testApp{Config: repositoryService, Teams: teamService, RepoLookup: lookup, Transactions: transactions, Queue: workers, Repository: items, Delegations: delegationStore, Queries: workQueries, Service: service, Experts: delegates, Sandboxes: boxes, SandboxStore: store}, workers
 }
 
-func startService(t *testing.T, pool *pgxpool.Pool, cfg *config.Config, remote *kagent.Connections) *testApp {
+func startService(t *testing.T, pool *pgxpool.Pool, cfg *testConfiguration, remote *kagent.Connections) *testApp {
 	t.Helper()
 	service, workers := newService(t, pool, cfg, testAdapters(remote))
 	require.NoError(t, workers.Start(t.Context()))

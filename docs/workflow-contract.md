@@ -21,12 +21,22 @@ necessary tool binding.
 
 ## Creation and ownership
 
-An authenticated user creates a work item with `POST /api/work-items`. Briquettes
-saves the selected repository, remote, base branch, optional sandbox template,
-and team assignment. The assignment includes the Agent UUID and name for each
-member. All members must have active catalogue entries. If entries are missing,
-Briquettes returns HTTP 503 with their names and saves no new work item.
-Agent health does not prevent assignment.
+Users can manage teams and repository assignments through the Workspace.
+Briquettes retains repository identity through GitHub renames and access changes.
+The repository catalogue updates at startup and every hour. Failed scans keep
+the last successful data. A complete scan publishes all pages in one transaction.
+
+A team has one Foreman and zero or more additional Experts. Briquettes retains
+archived teams and their members. Remove all repository assignments before
+archiving a team. Team and assignment changes require their current resource
+version. Stale changes return a conflict.
+
+An authenticated User creates a work item with the repository ID. Briquettes checks
+that the repository is available, has an active team, and has no team validation
+errors. Capability warnings and Agent readiness do not prevent creation.
+Briquettes reserves the repository, default branch, sandbox template, and team in
+one transaction. The assignment retains Agent IDs, names, and descriptions
+from the Agent profiles. Changes to the catalogue apply to new work items.
 
 Briquettes creates the Foreman conversation. The provider must return the assigned
 Agent UUID and a prepared revision before Briquettes records the binding.
@@ -126,7 +136,8 @@ change remains committed.
 
 ## Sandbox preparation and tools
 
-Briquettes uses the sandbox template from the saved repository configuration.
+Briquettes uses the saved sandbox template and default branch. It resolves the
+current clone URL by repository ID before preparation.
 `br_request_sandbox` fails if the work item has no template. It returns before
 preparation completes. Repeated requests return the same result, including a
 failure. They do not create another sandbox.

@@ -223,6 +223,15 @@
         "actorJwt": {
           "$ref": "#/definitions/actorJwt"
         },
+        "githubInstallationTokenSecret": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "name": {"type": "string", "minLength": 1},
+            "key": {"type": "string", "minLength": 1}
+          },
+          "required": ["name", "key"]
+        },
         "databaseUrlSecret": {
           "type": "object",
           "additionalProperties": false,
@@ -5006,54 +5015,6 @@
         "volumeMounts"
       ]
     },
-    "repositories": {
-      "type": "object",
-      "minProperties": 1,
-      "propertyNames": {
-        "type": "string",
-        "minLength": 1,
-        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-      },
-      "additionalProperties": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "team": {"type": "string", "minLength": 1},
-          "sandbox": {"type": "string", "minLength": 1},
-          "url": {
-            "type": "string",
-            "pattern": "^https://[^/@\\s?#]+/[^\\s?#]*$"
-          }
-        },
-        "required": [
-          "url",
-          "team"
-        ]
-      }
-    },
-    "teams": {
-      "type": "object",
-      "additionalProperties": {
-        "type": "object",
-        "required": ["name", "foreman"],
-        "additionalProperties": false,
-        "properties": {
-          "name": {"type": "string", "minLength": 1},
-          "foreman": {"type": "string", "minLength": 1},
-          "experts": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "object",
-              "required": ["description"],
-              "additionalProperties": false,
-              "properties": {
-                "description": {"type": "string", "minLength": 1}
-              }
-            }
-          }
-        }
-      }
-    },
     "models": {
       "type": "object",
       "propertyNames": {
@@ -8432,7 +8393,6 @@
     "ingress",
     "kagent",
     "briquettes",
-    "repositories",
     "models",
     "agents",
     "snapshotLocation",

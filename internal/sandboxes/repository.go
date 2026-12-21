@@ -38,10 +38,11 @@ type Checkpoints interface {
 // Preparation records the durable clone checkpoint and source.
 type Preparation struct {
 	Summary
-	Template                 string
-	ID                       ProviderID
-	Process, BaseBranch, URL string
-	CloneStarted             bool
+	Template            string
+	ID                  ProviderID
+	Process, BaseBranch string
+	RepositoryID        string
+	CloneStarted        bool
 }
 
 // Deletion records the cleanup target and deadline across retries.

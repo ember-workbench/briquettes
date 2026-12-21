@@ -44,9 +44,9 @@ func (h *handlers) CreateWorkItem(ctx context.Context, r briquettesapi.CreateWor
 			Repository: r.Body.Repository, Title: r.Body.Title, Description: r.Body.Description},
 	})
 	auditAction(ctx, "create_work_item", string(id), err)
-	var missing *workitems.MissingAgentsError
-	if errors.As(err, &missing) {
-		return briquettesapi.CreateWorkItem503JSONResponse{UnavailableJSONResponse: briquettesapi.UnavailableJSONResponse{Code: errorCodeUnavailable, Message: missing.Error()}}, nil
+	var invalid *workitems.SelectionError
+	if errors.As(err, &invalid) {
+		return briquettesapi.CreateWorkItem400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse{Code: errorCodeInvalidRequest, Message: invalid.Error()}}, nil
 	}
 	if errors.Is(err, workitems.ErrCreationConflict) {
 		return briquettesapi.CreateWorkItem409JSONResponse{Code: errorCodeCreationConflict, Message: "This request ID already belongs to a different work item."}, nil
@@ -114,7 +114,7 @@ func workItemResponse(item workitems.Detail) briquettesapi.WorkItem {
 		ID: item.ID, Title: item.Title, Description: item.Description,
 		Status: briquettesapi.WorkItemStatus(item.Status), Team: optional(item.Team),
 		Summary: optional(item.Summary), CancellationRequested: optional(item.CancellationRequested),
-		Repository: briquettesapi.Repository{Name: item.Repository.Name, URL: item.Repository.URL, BaseBranch: item.Repository.BaseBranch},
+		Repository: briquettesapi.Repository{ID: item.Repository.ID, Name: item.Repository.Name, URL: item.Repository.URL, BaseBranch: item.Repository.BaseBranch},
 		Foreman:    briquettesapi.Foreman(item.Foreman),
 		Experts:    make(map[string]briquettesapi.ExpertSession, len(item.Experts)),
 	}

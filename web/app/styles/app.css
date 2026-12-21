@@ -3257,3 +3257,94 @@ svg {
     transition: none;
   }
 }
+
+.repository-list {
+  display: grid;
+  gap: 0.75rem;
+}
+.repository-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+.repository-row strong {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .repository-row { grid-template-columns: 1fr; gap: 0.5rem; }
+}
+
+.team-heading, .team-controls, .team-stats, .team-avatars, .repository-filters {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.team-heading { justify-content: space-between; align-items: flex-start; }
+.member-heading { align-items: center; margin-bottom: 1rem; }
+.member-heading h2 { margin: 0; font-size: 1.15rem; }
+.team-avatars { gap: 0; }
+.team-avatars > * + * { margin-left: -0.4rem; }
+.team-stats { color: var(--muted); margin-top: 0.75rem; }
+.team-stats a, .team-profile-link, .foreman-designation { color: var(--accent); }
+.team-member.directory-card { min-height: auto; }
+.team-member.team-foreman { border-color: var(--accent); }
+.team-member .directory-card-top { margin-bottom: 0.5rem; }
+.team-member [data-slot='card-description'] { display: block; overflow: visible; -webkit-line-clamp: unset; }
+.foreman-designation { font-size: 0.8rem; font-weight: 500; }
+.team-agent-detail { display: grid; grid-template-columns: 4.5rem 1fr; margin: 0.5rem 0; gap: .35rem; font-size: .85rem; }
+.team-agent-detail dt { color: var(--muted); }
+.team-agent-detail dd { margin: 0; overflow-wrap: anywhere; }
+.team-profile-link { display: inline-flex; align-items: center; gap: .4rem; font-size: .85rem; }
+.team-member [data-slot='card-footer'].team-member-actions { justify-content: flex-start; flex-wrap: wrap; gap: .4rem; }
+.team-member-actions .button { font-size: .8rem; min-height: 2.1rem; padding: .4rem .6rem; }
+.team-remove, .team-error { color: #f5a8a8; }
+.team-warning { color: #e4c28f; }
+.team-saved { text-align: right; color: #a8d49a; }
+.team-form { display: grid; gap: 1rem; }
+.team-form label { display: grid; gap: .4rem; }
+.team-picker { display: grid; gap: .5rem; margin-top: 1rem; max-height: 45vh; overflow: auto; }
+.team-form input, .team-form textarea, .team-form select, .repository-filters select, .repository-row select {
+  color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: .5rem; padding: .65rem; max-width: 100%;
+}
+.repository-list { gap: 0; border: 1px solid var(--border); border-radius: .75rem; overflow: hidden; }
+.repository-row { grid-template-columns: minmax(0,1.7fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,1.5fr); border: 0; border-radius: 0; background: var(--surface); }
+.repository-row + .repository-row { border-top: 1px solid var(--border); }
+.repository-row strong { display:flex; align-items:center; gap:.65rem; }
+.repository-table-heading { font-size:.8rem; color:var(--muted); font-weight:600; }
+@media(max-width:640px) {
+  .repository-row { grid-template-columns: 1fr; gap:.5rem; }
+  .repository-table-heading { display:none; }
+  .team-member-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-height: 650px) {
+  .mobile-navigation { padding-top: 18px; padding-bottom: 12px; }
+  .mobile-navigation .brand { margin-bottom: 16px; }
+  .mobile-navigation .primary-nav { margin-top: 12px; gap: 2px; }
+  .mobile-navigation .primary-nav a { min-height: 36px; padding-block: 6px; }
+  .mobile-navigation .recent-heading { margin-top: 12px; margin-bottom: 6px; }
+  .mobile-navigation .recent-nav { min-height: 0; }
+  .mobile-navigation .sidebar-footer { padding-top: 10px; }
+}
+.team-page [data-jn-page-header] { display: block; }
+.team-heading { width: 100%; }
+.team-editor .team-heading { margin-top: .5rem; }
+.team-editor [data-jn-page-body] { padding-top: 42px; }
+.team-editor .team-stats { margin-top: 1rem; }
+.team-editor .team-heading .button, .team-page .team-heading .button { min-height: 36px; padding-block: 8px; }
+.team-member .directory-card-top { margin-bottom: .1rem; }
+.team-member [data-slot='card-description'] { min-height: 0; }
+.team-agent-detail { margin-top: 14px; }
+.team-foreman .foreman-designation { margin-left: 4px; }
+@media(max-width:640px) {
+  .team-editor .team-heading { flex-direction: column; gap: 1rem; }
+  .team-editor .member-heading { flex-direction: row; align-items: center; }
+  .team-editor [data-jn-page-title] { font-size: 28px; }
+  .team-editor .team-controls { gap: .5rem; }
+  .team-editor [data-jn-page-body] { padding-top: 32px; }
+}

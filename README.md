@@ -8,7 +8,7 @@ users start work, read conversations, and monitor progress.
 
 - A kagent gateway compatible with the client version in [go.mod](go.mod).
 - A PostgreSQL database accessible to all Briquettes replicas. CI uses PostgreSQL 17.
-- A GitHub App for browser authentication.
+- A GitHub App for browser authentication and repository discovery.
 - Agent resources and tool bindings. See the [Helm chart](charts/briquettes/README.md).
 
 For local development requirements, see [Contributing](CONTRIBUTING.md).
@@ -16,8 +16,8 @@ For local development requirements, see [Contributing](CONTRIBUTING.md).
 ## Deploy with Helm
 
 Use the [Helm chart](charts/briquettes/README.md) to configure Briquettes, the
-agent team, worker pools, and sandbox templates. Supply repository settings,
-model and provider settings, credential references, and network grants.
+Agents, worker pools, and sandbox templates. Supply model and provider settings,
+credential references, and network grants.
 The [Flux example](examples/flux/briquettes.yaml) shows a sample deployment.
 
 ## Run
@@ -26,9 +26,8 @@ Before you start Briquettes, complete these steps.
 
 1. Set up the GitHub App and kagent authentication. See the
    [chart guide](charts/briquettes/README.md#authentication).
-2. Configure repositories and teams in [config/briquettes.yaml](config/briquettes.yaml).
-   Each repository must select a team. A team can consist of the Foreman alone.
-3. If repositories need sandboxes, select a sandbox template and image. See
+2. Configure the default sandbox template in [config/briquettes.yaml](config/briquettes.yaml).
+3. Supply the GitHub installation token file and sandbox image. See
    [Git authentication](charts/briquettes/README.md#git-authentication).
 4. Copy the example environment file if `.env` does not exist.
 
@@ -56,7 +55,8 @@ docker compose up --build
 Compose runs the database migrations before it starts Briquettes. It uses the default
 namespace `briquettes`. Provide HTTPS routes to both Briquettes listeners.
 A fresh Compose database has an empty catalogue. To create work items, the
-controller must populate that database.
+controller must populate that database. Open Teams to create an Agent team.
+Open Repositories to assign the team to a repository discovered by Briquettes.
 
 ### From source
 

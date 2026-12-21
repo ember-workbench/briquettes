@@ -2,16 +2,23 @@ package sandboxes
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/jobs"
+	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
 type workerProbe struct {
+	preparation *Preparation
+	repository  repositories.Repository
+	resolveErr  error
+	command     []string
+	resolvedID  string
 	lifecycleStore
 	Runtime
 	process   string
@@ -22,17 +29,25 @@ type workerProbe struct {
 }
 
 func (p *workerProbe) worker() *Worker {
-	return NewWorker(WorkerDependencies{Transactions: p, Client: p, Repository: p, Locks: p, Queue: p})
+	return NewWorker(WorkerDependencies{Transactions: p, Client: p, Repository: p, Locks: p, Queue: p, Repositories: p})
 }
 
 func (p *workerProbe) TryLock(context.Context, string, string) (func(), error) { return func() {}, nil }
 func (p *workerProbe) GetPreparation(context.Context, workitems.ID) (Preparation, error) {
+	if p.preparation != nil {
+		return *p.preparation, nil
+	}
 	return Preparation{Summary: p.state, ID: "box", CloneStarted: true, Process: p.process}, nil
+}
+func (p *workerProbe) Resolve(_ context.Context, id string) (repositories.Repository, error) {
+	p.resolvedID = id
+	return p.repository, p.resolveErr
 }
 func (p *workerProbe) Create(context.Context, CreateRequest) (RuntimeSandbox, error) {
 	return RuntimeSandbox{ID: "box", State: "ready", ExpiresAt: *p.state.ExpiresAt}, nil
 }
-func (p *workerProbe) StartProcess(context.Context, string, StartRequest) (Process, error) {
+func (p *workerProbe) StartProcess(_ context.Context, _ string, request StartRequest) (Process, error) {
+	p.command = request.Command
 	p.starts++
 	return Process{ID: "started"}, nil
 }
@@ -115,5 +130,26 @@ func TestDeleteSandboxRespectsRetainedDeadline(t *testing.T) {
 			require.Equal(t, tc.status, p.state.Status)
 			require.Equal(t, tc.calls, p.deleted)
 		})
+	}
+}
+
+func TestPrepareSandboxResolvesCurrentRemoteAndRetainsBranch(t *testing.T) {
+	expiry := time.Now().Add(time.Hour)
+	for _, unavailable := range []bool{false, true} {
+		p := &workerProbe{repository: repositories.Repository{ID: "41", URL: "https://github.com/example/renamed.git", DefaultBranch: "other", Available: true}}
+		p.state = Summary{Status: "preparing", ExpiresAt: &expiry}
+		p.preparation = &Preparation{Summary: p.state, RepositoryID: "41", BaseBranch: "retained", Template: "sandbox"}
+		if unavailable {
+			p.resolveErr = errors.New("inaccessible")
+		}
+		require.NoError(t, p.worker().PrepareSandbox(t.Context(), "item", time.Now()))
+		require.Equal(t, "41", p.resolvedID)
+		if unavailable {
+			require.Zero(t, p.starts)
+			require.Equal(t, "error", p.state.Status)
+		} else {
+			require.Equal(t, []string{"git", "clone", "--branch", "retained", "--", "https://github.com/example/renamed.git", CheckoutPath}, p.command)
+			require.Equal(t, "prepared", p.state.Status)
+		}
 	}
 }

@@ -33,13 +33,13 @@ func (db *Repository) GetPreparation(ctx context.Context, id workitems.ID) (sand
 	err = conn.QueryRow(ctx, `
 		SELECT s.status, s.template_name, coalesce(s.provider_id, ''),
 		       s.clone_started, coalesce(s.clone_process_id, ''), s.expires_at,
-		       w.base_branch, w.repository_url
+		       w.base_branch, w.repository_id
 		FROM work_item_sandboxes s
 		JOIN work_items w ON w.id = s.work_item_id
 		WHERE s.work_item_id = @item`, pgx.StrictNamedArgs{"item": id},
 	).Scan(
 		&p.Status, &p.Template, &p.ID,
-		&p.CloneStarted, &p.Process, &p.ExpiresAt, &p.BaseBranch, &p.URL,
+		&p.CloneStarted, &p.Process, &p.ExpiresAt, &p.BaseBranch, &p.RepositoryID,
 	)
 	return p, postgres.Classify(err)
 }

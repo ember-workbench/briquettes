@@ -199,6 +199,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/repositories/{id}/assignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["assignRepository"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTeams"];
+        put?: never;
+        post: operations["createTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/teams/{id}": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getTeam"];
+        put: operations["updateTeam"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/work-items": {
         parameters: {
             query?: never;
@@ -208,7 +261,7 @@ export interface paths {
         };
         get: operations["findWorkItems"];
         put?: never;
-        /** @description If configured team members are missing from the catalogue, the 503 message lists their deployed names. */
+        /** @description Briquettes validates the repository and assigned Agent team before reservation. */
         post: operations["createWorkItem"];
         delete?: never;
         options?: never;
@@ -491,10 +544,52 @@ export interface components {
             answers: string[][];
         };
         RepositoryOption: {
+            id: string;
             name: string;
             url: string;
+            default_branch: string;
+            archived: boolean;
+            available: boolean;
+            /** Format: uuid */
+            team_id?: string;
+            team_name?: string;
+            /** Format: int64 */
+            assignment_version: number;
+        };
+        TeamCreation: {
+            name: string;
+            description?: string;
+            /** Format: uuid */
+            foreman_id: string;
+        };
+        TeamConfiguration: {
+            name: string;
+            description: string;
+            /** Format: uuid */
+            foreman_id: string;
+            expert_ids: string[];
+            archived: boolean;
+        };
+        Team: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            /** Format: uuid */
+            foreman_id: string;
+            expert_ids: string[];
+            archived: boolean;
+            /** Format: int64 */
+            version: number;
+            members: components["schemas"]["AgentSummary"][];
+            feedback: {
+                error: boolean;
+                message: string;
+            }[];
+            repository_count: number;
         };
         Repository: {
+            id: string;
             name: string;
             url: string;
             base_branch: string;
@@ -546,6 +641,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description A resource version or configuration conflict. */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description The browser's displayed user no longer matches the active session. */
         SessionChanged: {
             headers: {
@@ -603,6 +707,7 @@ export interface components {
         };
     };
     parameters: {
+        IfMatch: string;
         /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
         ExpectedUserID: string;
         ConversationID: string;
@@ -986,7 +1091,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Configured repositories available for work-item creation. */
+            /** @description Retained GitHub repository catalogue. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -999,6 +1104,172 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    assignRepository: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    team_id: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Repository assignment after the change. */
+            200: {
+                headers: {
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryOption"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listTeams: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retained Agent teams. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        teams: components["schemas"]["Team"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createTeam: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamCreation"];
+            };
+        };
+        responses: {
+            /** @description Created Agent team. */
+            201: {
+                headers: {
+                    ETag: string;
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getTeam: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Agent team configuration. */
+            200: {
+                headers: {
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateTeam: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamConfiguration"];
+            };
+        };
+        responses: {
+            /** @description Updated Agent team. */
+            200: {
+                headers: {
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Team"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -1042,6 +1313,7 @@ export interface operations {
             content: {
                 "application/json": {
                     request_id: string;
+                    /** @description Stable GitHub repository ID. */
                     repository: string;
                     title: string;
                     description: string;

@@ -40,6 +40,7 @@ services:
       BRIQUETTES_GITHUB_ORGANIZATION: ${BRIQUETTES_GITHUB_ORGANIZATION:?Set the GitHub organization}
       BRIQUETTES_GITHUB_TEAM: ${BRIQUETTES_GITHUB_TEAM:?Set the GitHub team}
       BRIQUETTES_GITHUB_CLIENT_ID: ${BRIQUETTES_GITHUB_CLIENT_ID:?Set the GitHub App client ID}
+      BRIQUETTES_GITHUB_INSTALLATION_TOKEN_FILE: /app/github/token
       BRIQUETTES_GITHUB_CLIENT_SECRET: ${BRIQUETTES_GITHUB_CLIENT_SECRET:?Set the GitHub App client secret}
       BRIQUETTES_SESSION_LIFETIME: ${BRIQUETTES_SESSION_LIFETIME:-8h}
       BRIQUETTES_SESSION_IDLE_TIMEOUT: ${BRIQUETTES_SESSION_IDLE_TIMEOUT:-30m}
@@ -48,6 +49,7 @@ services:
       BRIQUETTES_CALLBACK_ISSUER: ${BRIQUETTES_CALLBACK_ISSUER:?Set the kagent callback JWT issuer}
     volumes:
       - ./config/briquettes.yaml:/app/config/briquettes.yaml:ro
+      - ${BRIQUETTES_GITHUB_INSTALLATION_TOKEN_DIR:?Set the installation token directory}:/app/github:ro
 
 volumes:
   postgres-data:

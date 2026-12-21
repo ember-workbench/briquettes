@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/apperr"
-	"github.com/ember-workbench/briquettes/internal/config"
 )
 
 // CompleteRequest supplies a summary for the current conversation's work item.
@@ -39,6 +38,7 @@ type CreateRequest struct {
 
 // RepositoryBinding is the repository binding frozen into a work item at creation.
 type RepositoryBinding struct {
+	ID         string
 	Name       string
 	URL        string
 	BaseBranch string
@@ -75,7 +75,8 @@ func (w *WorkItem) checkClosure(ctx context.Context, status, summary string) err
 }
 
 const (
-	summaryLimit = 16 * 1024
+	summaryLimit      = 16 * 1024
+	repositoryIDLimit = 128
 
 	// TitleLimit bounds a work-item title in bytes.
 	TitleLimit = 16 * 1024
@@ -83,11 +84,11 @@ const (
 	DescriptionLimit = 1024 * 1024
 )
 
-// ValidateCreation checks required request fields and repository-name syntax.
+// ValidateCreation checks required request fields and repository ID.
 // It does not resolve the repository; invalid creation inputs wrap apperr.ErrInvalid.
 func ValidateCreation(s Creation) error {
-	if strings.TrimSpace(s.Title) == "" || len(s.Title) > TitleLimit || strings.TrimSpace(s.Description) == "" || len(s.Description) > DescriptionLimit || !config.ValidRepositoryName(s.Repository) {
-		return fmt.Errorf("title, description, and repository name are required: %w", apperr.ErrInvalid)
+	if strings.TrimSpace(s.Title) == "" || len(s.Title) > TitleLimit || strings.TrimSpace(s.Description) == "" || len(s.Description) > DescriptionLimit || strings.TrimSpace(s.Repository) == "" || len(s.Repository) > repositoryIDLimit || strings.ContainsAny(s.Repository, "/\\") {
+		return fmt.Errorf("title, description, and repository ID are required: %w", apperr.ErrInvalid)
 	}
 	return nil
 }

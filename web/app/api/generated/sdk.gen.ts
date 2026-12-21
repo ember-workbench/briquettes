@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { BeginGitHubLoginData, BeginGitHubLoginErrors, CallAgentData, CallAgentErrors, CallAgentResponses, CancelWorkItemData, CancelWorkItemErrors, CancelWorkItemResponses, CreateWorkItemData, CreateWorkItemErrors, CreateWorkItemResponses, EndBrowserSessionData, EndBrowserSessionErrors, EndBrowserSessionResponses, FindWorkItemsData, FindWorkItemsErrors, FindWorkItemsResponses, FinishGitHubLoginData, GetAgentCardData, GetAgentCardResponses, GetAgentData, GetAgentErrors, GetAgentResponses, GetBrowserSessionData, GetBrowserSessionErrors, GetBrowserSessionResponses, GetWorkItemConversationData, GetWorkItemConversationErrors, GetWorkItemConversationResponses, GetWorkItemData, GetWorkItemErrors, GetWorkItemResponses, GetWorkItemTaskViewData, GetWorkItemTaskViewErrors, GetWorkItemTaskViewResponses, ListAgentsData, ListAgentsErrors, ListAgentsResponses, ListRepositoriesData, ListRepositoriesErrors, ListRepositoriesResponses, ListWorkItemConversationsData, ListWorkItemConversationsErrors, ListWorkItemConversationsResponses, ReceiveResponseData, ReceiveResponseErrors, ReceiveResponseResponses } from './types.gen';
+import type { AssignRepositoryData, AssignRepositoryErrors, AssignRepositoryResponses, BeginGitHubLoginData, BeginGitHubLoginErrors, CallAgentData, CallAgentErrors, CallAgentResponses, CancelWorkItemData, CancelWorkItemErrors, CancelWorkItemResponses, CreateTeamData, CreateTeamErrors, CreateTeamResponses, CreateWorkItemData, CreateWorkItemErrors, CreateWorkItemResponses, EndBrowserSessionData, EndBrowserSessionErrors, EndBrowserSessionResponses, FindWorkItemsData, FindWorkItemsErrors, FindWorkItemsResponses, FinishGitHubLoginData, GetAgentCardData, GetAgentCardResponses, GetAgentData, GetAgentErrors, GetAgentResponses, GetBrowserSessionData, GetBrowserSessionErrors, GetBrowserSessionResponses, GetTeamData, GetTeamErrors, GetTeamResponses, GetWorkItemConversationData, GetWorkItemConversationErrors, GetWorkItemConversationResponses, GetWorkItemData, GetWorkItemErrors, GetWorkItemResponses, GetWorkItemTaskViewData, GetWorkItemTaskViewErrors, GetWorkItemTaskViewResponses, ListAgentsData, ListAgentsErrors, ListAgentsResponses, ListRepositoriesData, ListRepositoriesErrors, ListRepositoriesResponses, ListTeamsData, ListTeamsErrors, ListTeamsResponses, ListWorkItemConversationsData, ListWorkItemConversationsErrors, ListWorkItemConversationsResponses, ReceiveResponseData, ReceiveResponseErrors, ReceiveResponseResponses, UpdateTeamData, UpdateTeamErrors, UpdateTeamResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -137,6 +137,68 @@ export const listRepositories = <ThrowOnError extends boolean = false>(options?:
     ...options
 });
 
+export const assignRepository = <ThrowOnError extends boolean = false>(options: Options<AssignRepositoryData, ThrowOnError>): RequestResult<AssignRepositoryResponses, AssignRepositoryErrors, ThrowOnError> => (options.client ?? client).put<AssignRepositoryResponses, AssignRepositoryErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/repositories/{id}/assignment',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const listTeams = <ThrowOnError extends boolean = false>(options?: Options<ListTeamsData, ThrowOnError>): RequestResult<ListTeamsResponses, ListTeamsErrors, ThrowOnError> => (options?.client ?? client).get<ListTeamsResponses, ListTeamsErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/teams',
+    ...options
+});
+
+export const createTeam = <ThrowOnError extends boolean = false>(options: Options<CreateTeamData, ThrowOnError>): RequestResult<CreateTeamResponses, CreateTeamErrors, ThrowOnError> => (options.client ?? client).post<CreateTeamResponses, CreateTeamErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/teams',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const getTeam = <ThrowOnError extends boolean = false>(options: Options<GetTeamData, ThrowOnError>): RequestResult<GetTeamResponses, GetTeamErrors, ThrowOnError> => (options.client ?? client).get<GetTeamResponses, GetTeamErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/teams/{id}',
+    ...options
+});
+
+export const updateTeam = <ThrowOnError extends boolean = false>(options: Options<UpdateTeamData, ThrowOnError>): RequestResult<UpdateTeamResponses, UpdateTeamErrors, ThrowOnError> => (options.client ?? client).put<UpdateTeamResponses, UpdateTeamErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/teams/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
 export const findWorkItems = <ThrowOnError extends boolean = false>(options?: Options<FindWorkItemsData, ThrowOnError>): RequestResult<FindWorkItemsResponses, FindWorkItemsErrors, ThrowOnError> => (options?.client ?? client).get<FindWorkItemsResponses, FindWorkItemsErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
@@ -148,7 +210,7 @@ export const findWorkItems = <ThrowOnError extends boolean = false>(options?: Op
 });
 
 /**
- * If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+ * Briquettes validates the repository and assigned Agent team before reservation.
  */
 export const createWorkItem = <ThrowOnError extends boolean = false>(options: Options<CreateWorkItemData, ThrowOnError>): RequestResult<CreateWorkItemResponses, CreateWorkItemErrors, ThrowOnError> => (options.client ?? client).post<CreateWorkItemResponses, CreateWorkItemErrors, ThrowOnError>({
     security: [{

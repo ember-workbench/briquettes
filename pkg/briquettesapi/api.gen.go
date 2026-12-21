@@ -537,14 +537,22 @@ type QuestionRequest struct {
 // Repository defines model for Repository.
 type Repository struct {
 	BaseBranch string `json:"base_branch"`
+	ID         string `json:"id"`
 	Name       string `json:"name"`
 	URL        string `json:"url"`
 }
 
 // RepositoryOption defines model for RepositoryOption.
 type RepositoryOption struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	Archived          bool                `json:"archived"`
+	AssignmentVersion int64               `json:"assignment_version"`
+	Available         bool                `json:"available"`
+	DefaultBranch     string              `json:"default_branch"`
+	ID                string              `json:"id"`
+	Name              string              `json:"name"`
+	TeamID            *openapi_types.UUID `json:"team_id,omitempty"`
+	TeamName          *string             `json:"team_name,omitempty"`
+	URL               string              `json:"url"`
 }
 
 // Sandbox defines model for Sandbox.
@@ -613,6 +621,39 @@ type TaskView struct {
 // TaskViewStatus defines model for TaskView.Status.
 type TaskViewStatus string
 
+// Team defines model for Team.
+type Team struct {
+	Archived    bool                 `json:"archived"`
+	Description string               `json:"description"`
+	ExpertIds   []openapi_types.UUID `json:"expert_ids"`
+	Feedback    []struct {
+		Error   bool   `json:"error"`
+		Message string `json:"message"`
+	} `json:"feedback"`
+	ForemanID       openapi_types.UUID `json:"foreman_id"`
+	ID              openapi_types.UUID `json:"id"`
+	Members         []AgentSummary     `json:"members"`
+	Name            string             `json:"name"`
+	RepositoryCount int                `json:"repository_count"`
+	Version         int64              `json:"version"`
+}
+
+// TeamConfiguration defines model for TeamConfiguration.
+type TeamConfiguration struct {
+	Archived    bool                 `json:"archived"`
+	Description string               `json:"description"`
+	ExpertIds   []openapi_types.UUID `json:"expert_ids"`
+	ForemanID   openapi_types.UUID   `json:"foreman_id"`
+	Name        string               `json:"name"`
+}
+
+// TeamCreation defines model for TeamCreation.
+type TeamCreation struct {
+	Description *string            `json:"description,omitempty"`
+	ForemanID   openapi_types.UUID `json:"foreman_id"`
+	Name        string             `json:"name"`
+}
+
 // TranscriptEntry defines model for TranscriptEntry.
 type TranscriptEntry struct {
 	CreatedAt *time.Time `json:"created_at,omitempty"`
@@ -661,11 +702,17 @@ type ConversationID = string
 // ExpectedUserID defines model for ExpectedUserID.
 type ExpectedUserID = string
 
+// IfMatch defines model for IfMatch.
+type IfMatch = string
+
 // PageToken At most 4096 UTF-8 bytes.
 type PageToken = string
 
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
+
+// Conflict defines model for Conflict.
+type Conflict = Error
 
 // Forbidden defines model for Forbidden.
 type Forbidden = Error
@@ -737,6 +784,44 @@ type ListRepositoriesParams struct {
 	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
 }
 
+// AssignRepositoryJSONBody defines parameters for AssignRepository.
+type AssignRepositoryJSONBody struct {
+	TeamID *openapi_types.UUID `json:"team_id"`
+}
+
+// AssignRepositoryParams defines parameters for AssignRepository.
+type AssignRepositoryParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+	IfMatch           IfMatch         `json:"If-Match"`
+}
+
+// ListTeamsParams defines parameters for ListTeams.
+type ListTeamsParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
+// CreateTeamParams defines parameters for CreateTeam.
+type CreateTeamParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
+// GetTeamParams defines parameters for GetTeam.
+type GetTeamParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
+// UpdateTeamParams defines parameters for UpdateTeam.
+type UpdateTeamParams struct {
+	IfMatch IfMatch `json:"If-Match"`
+
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
 // FindWorkItemsParams defines parameters for FindWorkItems.
 type FindWorkItemsParams struct {
 	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
@@ -746,9 +831,11 @@ type FindWorkItemsParams struct {
 // CreateWorkItemJSONBody defines parameters for CreateWorkItem.
 type CreateWorkItemJSONBody struct {
 	Description string `json:"description"`
-	Repository  string `json:"repository"`
-	RequestID   string `json:"request_id"`
-	Title       string `json:"title"`
+
+	// Repository Stable GitHub repository ID.
+	Repository string `json:"repository"`
+	RequestID  string `json:"request_id"`
+	Title      string `json:"title"`
 }
 
 // CreateWorkItemParams defines parameters for CreateWorkItem.
@@ -797,6 +884,15 @@ type ReceiveResponseJSONBody map[string]interface{}
 
 // CallAgentJSONRequestBody defines body for CallAgent for application/json ContentType.
 type CallAgentJSONRequestBody = AgentRequest
+
+// AssignRepositoryJSONRequestBody defines body for AssignRepository for application/json ContentType.
+type AssignRepositoryJSONRequestBody AssignRepositoryJSONBody
+
+// CreateTeamJSONRequestBody defines body for CreateTeam for application/json ContentType.
+type CreateTeamJSONRequestBody = TeamCreation
+
+// UpdateTeamJSONRequestBody defines body for UpdateTeam for application/json ContentType.
+type UpdateTeamJSONRequestBody = TeamConfiguration
 
 // CreateWorkItemJSONRequestBody defines body for CreateWorkItem for application/json ContentType.
 type CreateWorkItemJSONRequestBody CreateWorkItemJSONBody
@@ -916,19 +1012,49 @@ type ClientInterface interface {
 	// ListRepositories performs a GET /api/repositories (the `ListRepositories` operationId) request.
 	ListRepositories(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// AssignRepositoryWithBody performs a PUT /api/repositories/{id}/assignment (the `AssignRepository` operationId) request,
+	// with any type of body and a specified content type.
+	AssignRepositoryWithBody(ctx context.Context, id string, params *AssignRepositoryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AssignRepository performs a PUT /api/repositories/{id}/assignment (the `AssignRepository` operationId) request.
+	// Takes a body of the `application/json` content type.
+	AssignRepository(ctx context.Context, id string, params *AssignRepositoryParams, body AssignRepositoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListTeams performs a GET /api/teams (the `ListTeams` operationId) request.
+	ListTeams(ctx context.Context, params *ListTeamsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateTeamWithBody performs a POST /api/teams (the `CreateTeam` operationId) request,
+	// with any type of body and a specified content type.
+	CreateTeamWithBody(ctx context.Context, params *CreateTeamParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateTeam performs a POST /api/teams (the `CreateTeam` operationId) request.
+	// Takes a body of the `application/json` content type.
+	CreateTeam(ctx context.Context, params *CreateTeamParams, body CreateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetTeam performs a GET /api/teams/{id} (the `GetTeam` operationId) request.
+	GetTeam(ctx context.Context, id openapi_types.UUID, params *GetTeamParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateTeamWithBody performs a PUT /api/teams/{id} (the `UpdateTeam` operationId) request,
+	// with any type of body and a specified content type.
+	UpdateTeamWithBody(ctx context.Context, id openapi_types.UUID, params *UpdateTeamParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UpdateTeam performs a PUT /api/teams/{id} (the `UpdateTeam` operationId) request.
+	// Takes a body of the `application/json` content type.
+	UpdateTeam(ctx context.Context, id openapi_types.UUID, params *UpdateTeamParams, body UpdateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	FindWorkItems(ctx context.Context, params *FindWorkItemsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateWorkItemWithBody performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+	// Briquettes validates the repository and assigned Agent team before reservation.
 	CreateWorkItemWithBody(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateWorkItem performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+	// Briquettes validates the repository and assigned Agent team before reservation.
 	CreateWorkItem(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkItem performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
@@ -1095,6 +1221,116 @@ func (c *Client) ListRepositories(ctx context.Context, params *ListRepositoriesP
 	return c.Client.Do(req)
 }
 
+// AssignRepositoryWithBody performs a PUT /api/repositories/{id}/assignment (the `AssignRepository` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) AssignRepositoryWithBody(ctx context.Context, id string, params *AssignRepositoryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAssignRepositoryRequestWithBody(c.Server, id, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AssignRepository performs a PUT /api/repositories/{id}/assignment (the `AssignRepository` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) AssignRepository(ctx context.Context, id string, params *AssignRepositoryParams, body AssignRepositoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAssignRepositoryRequest(c.Server, id, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListTeams performs a GET /api/teams (the `ListTeams` operationId) request.
+func (c *Client) ListTeams(ctx context.Context, params *ListTeamsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListTeamsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateTeamWithBody performs a POST /api/teams (the `CreateTeam` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CreateTeamWithBody(ctx context.Context, params *CreateTeamParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateTeamRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateTeam performs a POST /api/teams (the `CreateTeam` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) CreateTeam(ctx context.Context, params *CreateTeamParams, body CreateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateTeamRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetTeam performs a GET /api/teams/{id} (the `GetTeam` operationId) request.
+func (c *Client) GetTeam(ctx context.Context, id openapi_types.UUID, params *GetTeamParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetTeamRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateTeamWithBody performs a PUT /api/teams/{id} (the `UpdateTeam` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) UpdateTeamWithBody(ctx context.Context, id openapi_types.UUID, params *UpdateTeamParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateTeamRequestWithBody(c.Server, id, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// UpdateTeam performs a PUT /api/teams/{id} (the `UpdateTeam` operationId) request.
+// Takes a body of the `application/json` content type.
+func (c *Client) UpdateTeam(ctx context.Context, id openapi_types.UUID, params *UpdateTeamParams, body UpdateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUpdateTeamRequest(c.Server, id, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // FindWorkItems performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 func (c *Client) FindWorkItems(ctx context.Context, params *FindWorkItemsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewFindWorkItemsRequest(c.Server, params)
@@ -1111,7 +1347,7 @@ func (c *Client) FindWorkItems(ctx context.Context, params *FindWorkItemsParams,
 // CreateWorkItemWithBody performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
 // with any type of body and a specified content type.
 //
-// If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+// Briquettes validates the repository and assigned Agent team before reservation.
 func (c *Client) CreateWorkItemWithBody(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateWorkItemRequestWithBody(c.Server, params, contentType, body)
 	if err != nil {
@@ -1127,7 +1363,7 @@ func (c *Client) CreateWorkItemWithBody(ctx context.Context, params *CreateWorkI
 // CreateWorkItem performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+// Briquettes validates the repository and assigned Agent team before reservation.
 func (c *Client) CreateWorkItem(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateWorkItemRequest(c.Server, params, body)
 	if err != nil {
@@ -1714,6 +1950,294 @@ func NewListRepositoriesRequest(server string, params *ListRepositoriesParams) (
 	return req, nil
 }
 
+// NewAssignRepositoryRequest calls the generic AssignRepository builder with application/json body
+func NewAssignRepositoryRequest(server string, id string, params *AssignRepositoryParams, body AssignRepositoryJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAssignRepositoryRequestWithBody(server, id, params, "application/json", bodyReader)
+}
+
+// NewAssignRepositoryRequestWithBody constructs an http.Request for the AssignRepository method, with any body, and a specified content type
+func NewAssignRepositoryRequestWithBody(server string, id string, params *AssignRepositoryParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/repositories/%s/assignment", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+		var headerParam1 string
+
+		headerParam1, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam1)
+
+	}
+
+	return req, nil
+}
+
+// NewListTeamsRequest constructs an http.Request for the ListTeams method
+func NewListTeamsRequest(server string, params *ListTeamsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/teams")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewCreateTeamRequest calls the generic CreateTeam builder with application/json body
+func NewCreateTeamRequest(server string, params *CreateTeamParams, body CreateTeamJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateTeamRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewCreateTeamRequestWithBody constructs an http.Request for the CreateTeam method, with any body, and a specified content type
+func NewCreateTeamRequestWithBody(server string, params *CreateTeamParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/teams")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetTeamRequest constructs an http.Request for the GetTeam method
+func NewGetTeamRequest(server string, id openapi_types.UUID, params *GetTeamParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/teams/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewUpdateTeamRequest calls the generic UpdateTeam builder with application/json body
+func NewUpdateTeamRequest(server string, id openapi_types.UUID, params *UpdateTeamParams, body UpdateTeamJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewUpdateTeamRequestWithBody(server, id, params, "application/json", bodyReader)
+}
+
+// NewUpdateTeamRequestWithBody constructs an http.Request for the UpdateTeam method, with any body, and a specified content type
+func NewUpdateTeamRequestWithBody(server string, id openapi_types.UUID, params *UpdateTeamParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/teams/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("If-Match", headerParam0)
+
+		if params.XBriquettesUserID != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewFindWorkItemsRequest constructs an http.Request for the FindWorkItems method
 func NewFindWorkItemsRequest(server string, params *FindWorkItemsParams) (*http.Request, error) {
 	var err error
@@ -2258,6 +2782,46 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	ListRepositoriesWithResponse(ctx context.Context, params *ListRepositoriesParams, reqEditors ...RequestEditorFn) (*ListRepositoriesResponse, error)
 
+	// AssignRepositoryWithBodyWithResponse performs a PUT /api/repositories/{id}/assignment (the `AssignRepository` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	AssignRepositoryWithBodyWithResponse(ctx context.Context, id string, params *AssignRepositoryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AssignRepositoryResponse, error)
+
+	// AssignRepositoryWithResponse performs a PUT /api/repositories/{id}/assignment (the `AssignRepository` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	AssignRepositoryWithResponse(ctx context.Context, id string, params *AssignRepositoryParams, body AssignRepositoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AssignRepositoryResponse, error)
+
+	// ListTeamsWithResponse performs a GET /api/teams (the `ListTeams` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListTeamsWithResponse(ctx context.Context, params *ListTeamsParams, reqEditors ...RequestEditorFn) (*ListTeamsResponse, error)
+
+	// CreateTeamWithBodyWithResponse performs a POST /api/teams (the `CreateTeam` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CreateTeamWithBodyWithResponse(ctx context.Context, params *CreateTeamParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateTeamResponse, error)
+
+	// CreateTeamWithResponse performs a POST /api/teams (the `CreateTeam` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CreateTeamWithResponse(ctx context.Context, params *CreateTeamParams, body CreateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateTeamResponse, error)
+
+	// GetTeamWithResponse performs a GET /api/teams/{id} (the `GetTeam` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetTeamWithResponse(ctx context.Context, id openapi_types.UUID, params *GetTeamParams, reqEditors ...RequestEditorFn) (*GetTeamResponse, error)
+
+	// UpdateTeamWithBodyWithResponse performs a PUT /api/teams/{id} (the `UpdateTeam` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	UpdateTeamWithBodyWithResponse(ctx context.Context, id openapi_types.UUID, params *UpdateTeamParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateTeamResponse, error)
+
+	// UpdateTeamWithResponse performs a PUT /api/teams/{id} (the `UpdateTeam` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	UpdateTeamWithResponse(ctx context.Context, id openapi_types.UUID, params *UpdateTeamParams, body UpdateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateTeamResponse, error)
+
 	// FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -2266,7 +2830,7 @@ type ClientWithResponsesInterface interface {
 	// CreateWorkItemWithBodyWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+	// Briquettes validates the repository and assigned Agent team before reservation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateWorkItemWithBodyWithResponse(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error)
@@ -2274,7 +2838,7 @@ type ClientWithResponsesInterface interface {
 	// CreateWorkItemWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+	// Briquettes validates the repository and assigned Agent team before reservation.
 	CreateWorkItemWithResponse(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error)
 
 	// GetWorkItemWithResponse performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
@@ -2913,6 +3477,405 @@ func (r ListRepositoriesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListRepositoriesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// AssignRepositoryResponse200Headers the declared response headers of an HTTP 200 response for AssignRepository
+type AssignRepositoryResponse200Headers struct {
+	ETag string
+}
+
+type AssignRepositoryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RepositoryOption
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *AssignRepositoryResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AssignRepositoryResponse) GetJSON200() *RepositoryOption {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r AssignRepositoryResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r AssignRepositoryResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r AssignRepositoryResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r AssignRepositoryResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r AssignRepositoryResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r AssignRepositoryResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AssignRepositoryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AssignRepositoryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AssignRepositoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListTeamsResponse409Headers the declared response headers of an HTTP 409 response for ListTeams
+type ListTeamsResponse409Headers struct {
+	XBriquettesSessionChanged string
+}
+
+type ListTeamsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Teams []Team `json:"teams"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *ListTeamsResponse409Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListTeamsResponse) GetJSON200() *struct {
+	Teams []Team `json:"teams"`
+} {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListTeamsResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListTeamsResponse) GetJSON409() *SessionChanged {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListTeamsResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListTeamsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListTeamsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListTeamsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListTeamsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CreateTeamResponse201Headers the declared response headers of an HTTP 201 response for CreateTeam
+type CreateTeamResponse201Headers struct {
+	ETag     string
+	Location string
+}
+
+type CreateTeamResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Team
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers201 the parsed response headers for an HTTP 201 response
+	Headers201 *CreateTeamResponse201Headers
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateTeamResponse) GetJSON201() *Team {
+	return r.JSON201
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CreateTeamResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CreateTeamResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CreateTeamResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CreateTeamResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateTeamResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateTeamResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateTeamResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateTeamResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetTeamResponse200Headers the declared response headers of an HTTP 200 response for GetTeam
+type GetTeamResponse200Headers struct {
+	ETag string
+}
+
+// GetTeamResponse409Headers the declared response headers of an HTTP 409 response for GetTeam
+type GetTeamResponse409Headers struct {
+	XBriquettesSessionChanged string
+}
+
+type GetTeamResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Team
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *GetTeamResponse200Headers
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *GetTeamResponse409Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetTeamResponse) GetJSON200() *Team {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetTeamResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetTeamResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetTeamResponse) GetJSON409() *SessionChanged {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetTeamResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetTeamResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetTeamResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetTeamResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetTeamResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// UpdateTeamResponse200Headers the declared response headers of an HTTP 200 response for UpdateTeam
+type UpdateTeamResponse200Headers struct {
+	ETag string
+}
+
+type UpdateTeamResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Team
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *Conflict
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers200 the parsed response headers for an HTTP 200 response
+	Headers200 *UpdateTeamResponse200Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r UpdateTeamResponse) GetJSON200() *Team {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r UpdateTeamResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r UpdateTeamResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r UpdateTeamResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r UpdateTeamResponse) GetJSON409() *Conflict {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r UpdateTeamResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r UpdateTeamResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r UpdateTeamResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UpdateTeamResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r UpdateTeamResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -3682,6 +4645,94 @@ func (c *ClientWithResponses) ListRepositoriesWithResponse(ctx context.Context, 
 	return ParseListRepositoriesResponse(rsp)
 }
 
+// AssignRepositoryWithBodyWithResponse performs a PUT /api/repositories/{id}/assignment (the `AssignRepository` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AssignRepositoryWithBodyWithResponse(ctx context.Context, id string, params *AssignRepositoryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AssignRepositoryResponse, error) {
+	rsp, err := c.AssignRepositoryWithBody(ctx, id, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAssignRepositoryResponse(rsp)
+}
+
+// AssignRepositoryWithResponse performs a PUT /api/repositories/{id}/assignment (the `AssignRepository` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) AssignRepositoryWithResponse(ctx context.Context, id string, params *AssignRepositoryParams, body AssignRepositoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AssignRepositoryResponse, error) {
+	rsp, err := c.AssignRepository(ctx, id, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAssignRepositoryResponse(rsp)
+}
+
+// ListTeamsWithResponse performs a GET /api/teams (the `ListTeams` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListTeamsWithResponse(ctx context.Context, params *ListTeamsParams, reqEditors ...RequestEditorFn) (*ListTeamsResponse, error) {
+	rsp, err := c.ListTeams(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListTeamsResponse(rsp)
+}
+
+// CreateTeamWithBodyWithResponse performs a POST /api/teams (the `CreateTeam` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateTeamWithBodyWithResponse(ctx context.Context, params *CreateTeamParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateTeamResponse, error) {
+	rsp, err := c.CreateTeamWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateTeamResponse(rsp)
+}
+
+// CreateTeamWithResponse performs a POST /api/teams (the `CreateTeam` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CreateTeamWithResponse(ctx context.Context, params *CreateTeamParams, body CreateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateTeamResponse, error) {
+	rsp, err := c.CreateTeam(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateTeamResponse(rsp)
+}
+
+// GetTeamWithResponse performs a GET /api/teams/{id} (the `GetTeam` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetTeamWithResponse(ctx context.Context, id openapi_types.UUID, params *GetTeamParams, reqEditors ...RequestEditorFn) (*GetTeamResponse, error) {
+	rsp, err := c.GetTeam(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetTeamResponse(rsp)
+}
+
+// UpdateTeamWithBodyWithResponse performs a PUT /api/teams/{id} (the `UpdateTeam` operationId) request,
+// with any type of body and a specified content type.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateTeamWithBodyWithResponse(ctx context.Context, id openapi_types.UUID, params *UpdateTeamParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateTeamResponse, error) {
+	rsp, err := c.UpdateTeamWithBody(ctx, id, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateTeamResponse(rsp)
+}
+
+// UpdateTeamWithResponse performs a PUT /api/teams/{id} (the `UpdateTeam` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) UpdateTeamWithResponse(ctx context.Context, id openapi_types.UUID, params *UpdateTeamParams, body UpdateTeamJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateTeamResponse, error) {
+	rsp, err := c.UpdateTeam(ctx, id, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUpdateTeamResponse(rsp)
+}
+
 // FindWorkItemsWithResponse performs a GET /api/work-items (the `FindWorkItems` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -3696,7 +4747,7 @@ func (c *ClientWithResponses) FindWorkItemsWithResponse(ctx context.Context, par
 // CreateWorkItemWithBodyWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
 // with any type of body and a specified content type.
 //
-// If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+// Briquettes validates the repository and assigned Agent team before reservation.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateWorkItemWithBodyWithResponse(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error) {
@@ -3710,7 +4761,7 @@ func (c *ClientWithResponses) CreateWorkItemWithBodyWithResponse(ctx context.Con
 // CreateWorkItemWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+// Briquettes validates the repository and assigned Agent team before reservation.
 func (c *ClientWithResponses) CreateWorkItemWithResponse(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error) {
 	rsp, err := c.CreateWorkItem(ctx, params, body, reqEditors...)
 	if err != nil {
@@ -4321,6 +5372,367 @@ func ParseListRepositoriesResponse(rsp *http.Response) (*ListRepositoriesRespons
 	return response, nil
 }
 
+// ParseAssignRepositoryResponse parses an HTTP response from a AssignRepositoryWithResponse call
+func ParseAssignRepositoryResponse(rsp *http.Response) (*AssignRepositoryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AssignRepositoryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RepositoryOption
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers AssignRepositoryResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListTeamsResponse parses an HTTP response from a ListTeamsWithResponse call
+func ParseListTeamsResponse(rsp *http.Response) (*ListTeamsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListTeamsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Teams []Team `json:"teams"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SessionChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 409:
+		var headers ListTeamsResponse409Headers
+		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XBriquettesSessionChanged = value
+		}
+		response.Headers409 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCreateTeamResponse parses an HTTP response from a CreateTeamWithResponse call
+func ParseCreateTeamResponse(rsp *http.Response) (*CreateTeamResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateTeamResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Team
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 201:
+		var headers CreateTeamResponse201Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		if values := rsp.Header.Values("Location"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "Location", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.Location = value
+		}
+		response.Headers201 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetTeamResponse parses an HTTP response from a GetTeamWithResponse call
+func ParseGetTeamResponse(rsp *http.Response) (*GetTeamResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetTeamResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Team
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SessionChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers GetTeamResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		response.Headers200 = &headers
+	case rsp.StatusCode == 409:
+		var headers GetTeamResponse409Headers
+		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XBriquettesSessionChanged = value
+		}
+		response.Headers409 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseUpdateTeamResponse parses an HTTP response from a UpdateTeamWithResponse call
+func ParseUpdateTeamResponse(rsp *http.Response) (*UpdateTeamResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UpdateTeamResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Team
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest Conflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 200:
+		var headers UpdateTeamResponse200Headers
+		if values := rsp.Header.Values("ETag"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "ETag", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.ETag = value
+		}
+		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseFindWorkItemsResponse parses an HTTP response from a FindWorkItemsWithResponse call
 func ParseFindWorkItemsResponse(rsp *http.Response) (*FindWorkItemsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -4921,6 +6333,21 @@ type ServerInterface interface {
 	// (GET /api/repositories)
 	ListRepositories(w http.ResponseWriter, r *http.Request, params ListRepositoriesParams)
 
+	// (PUT /api/repositories/{id}/assignment)
+	AssignRepository(w http.ResponseWriter, r *http.Request, id string, params AssignRepositoryParams)
+
+	// (GET /api/teams)
+	ListTeams(w http.ResponseWriter, r *http.Request, params ListTeamsParams)
+
+	// (POST /api/teams)
+	CreateTeam(w http.ResponseWriter, r *http.Request, params CreateTeamParams)
+
+	// (GET /api/teams/{id})
+	GetTeam(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetTeamParams)
+
+	// (PUT /api/teams/{id})
+	UpdateTeam(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateTeamParams)
+
 	// (GET /api/work-items)
 	FindWorkItems(w http.ResponseWriter, r *http.Request, params FindWorkItemsParams)
 
@@ -5364,6 +6791,284 @@ func (siw *ServerInterfaceWrapper) ListRepositories(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListRepositories(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AssignRepository operation middleware
+func (siw *ServerInterfaceWrapper) AssignRepository(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AssignRepositoryParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AssignRepository(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTeams operation middleware
+func (siw *ServerInterfaceWrapper) ListTeams(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTeamsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTeams(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTeam operation middleware
+func (siw *ServerInterfaceWrapper) CreateTeam(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateTeamParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTeam(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTeam operation middleware
+func (siw *ServerInterfaceWrapper) GetTeam(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTeamParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTeam(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateTeam operation middleware
+func (siw *ServerInterfaceWrapper) UpdateTeam(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateTeamParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateTeam(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5913,6 +7618,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view", wrapper.GetWorkItemTaskView)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/cancel", wrapper.CancelWorkItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/repositories", wrapper.ListRepositories)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/repositories/{id}/assignment", wrapper.AssignRepository)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/teams", wrapper.ListTeams)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/teams", wrapper.CreateTeam)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/teams/{id}", wrapper.GetTeam)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/teams/{id}", wrapper.UpdateTeam)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items", wrapper.FindWorkItems)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items", wrapper.CreateWorkItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}", wrapper.GetWorkItem)
@@ -5922,6 +7632,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 }
 
 type BadRequestJSONResponse Error
+
+type ConflictJSONResponse Error
 
 type ForbiddenJSONResponse Error
 
@@ -6535,6 +8247,454 @@ func (response ListRepositories409JSONResponse) VisitListRepositoriesResponse(w 
 type ListRepositories503JSONResponse struct{ UnavailableJSONResponse }
 
 func (response ListRepositories503JSONResponse) VisitListRepositoriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AssignRepositoryRequestObject struct {
+	ID     string `json:"id"`
+	Params AssignRepositoryParams
+	Body   *AssignRepositoryJSONRequestBody
+}
+
+type AssignRepositoryResponseObject interface {
+	VisitAssignRepositoryResponse(w http.ResponseWriter) error
+}
+
+type AssignRepository200ResponseHeaders struct {
+	ETag string
+}
+
+type AssignRepository200JSONResponse struct {
+	Body    RepositoryOption
+	Headers AssignRepository200ResponseHeaders
+}
+
+func (response AssignRepository200JSONResponse) VisitAssignRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AssignRepository400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response AssignRepository400JSONResponse) VisitAssignRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AssignRepository401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response AssignRepository401JSONResponse) VisitAssignRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AssignRepository404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AssignRepository404JSONResponse) VisitAssignRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AssignRepository409JSONResponse struct{ ConflictJSONResponse }
+
+func (response AssignRepository409JSONResponse) VisitAssignRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AssignRepository503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response AssignRepository503JSONResponse) VisitAssignRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeamsRequestObject struct {
+	Params ListTeamsParams
+}
+
+type ListTeamsResponseObject interface {
+	VisitListTeamsResponse(w http.ResponseWriter) error
+}
+
+type ListTeams200JSONResponse struct {
+	Teams []Team `json:"teams"`
+}
+
+func (response ListTeams200JSONResponse) VisitListTeamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeams401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListTeams401JSONResponse) VisitListTeamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeams409JSONResponse struct{ SessionChangedJSONResponse }
+
+func (response ListTeams409JSONResponse) VisitListTeamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTeams503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response ListTeams503JSONResponse) VisitListTeamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeamRequestObject struct {
+	Params CreateTeamParams
+	Body   *CreateTeamJSONRequestBody
+}
+
+type CreateTeamResponseObject interface {
+	VisitCreateTeamResponse(w http.ResponseWriter) error
+}
+
+type CreateTeam201ResponseHeaders struct {
+	ETag     string
+	Location string
+}
+
+type CreateTeam201JSONResponse struct {
+	Body    Team
+	Headers CreateTeam201ResponseHeaders
+}
+
+func (response CreateTeam201JSONResponse) VisitCreateTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.Header().Set("Location", fmt.Sprint(response.Headers.Location))
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeam400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateTeam400JSONResponse) VisitCreateTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeam401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateTeam401JSONResponse) VisitCreateTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeam409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CreateTeam409JSONResponse) VisitCreateTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTeam503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response CreateTeam503JSONResponse) VisitCreateTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamRequestObject struct {
+	ID     openapi_types.UUID `json:"id"`
+	Params GetTeamParams
+}
+
+type GetTeamResponseObject interface {
+	VisitGetTeamResponse(w http.ResponseWriter) error
+}
+
+type GetTeam200ResponseHeaders struct {
+	ETag string
+}
+
+type GetTeam200JSONResponse struct {
+	Body    Team
+	Headers GetTeam200ResponseHeaders
+}
+
+func (response GetTeam200JSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeam401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetTeam401JSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeam404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetTeam404JSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeam409JSONResponse struct{ SessionChangedJSONResponse }
+
+func (response GetTeam409JSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeam503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response GetTeam503JSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeamRequestObject struct {
+	ID     openapi_types.UUID `json:"id"`
+	Params UpdateTeamParams
+	Body   *UpdateTeamJSONRequestBody
+}
+
+type UpdateTeamResponseObject interface {
+	VisitUpdateTeamResponse(w http.ResponseWriter) error
+}
+
+type UpdateTeam200ResponseHeaders struct {
+	ETag string
+}
+
+type UpdateTeam200JSONResponse struct {
+	Body    Team
+	Headers UpdateTeam200ResponseHeaders
+}
+
+func (response UpdateTeam200JSONResponse) VisitUpdateTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeam400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response UpdateTeam400JSONResponse) VisitUpdateTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeam401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateTeam401JSONResponse) VisitUpdateTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeam404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UpdateTeam404JSONResponse) VisitUpdateTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeam409JSONResponse struct{ ConflictJSONResponse }
+
+func (response UpdateTeam409JSONResponse) VisitUpdateTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTeam503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response UpdateTeam503JSONResponse) VisitUpdateTeamResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -7319,6 +9479,21 @@ type StrictServerInterface interface {
 	// (GET /api/repositories)
 	ListRepositories(ctx context.Context, request ListRepositoriesRequestObject) (ListRepositoriesResponseObject, error)
 
+	// (PUT /api/repositories/{id}/assignment)
+	AssignRepository(ctx context.Context, request AssignRepositoryRequestObject) (AssignRepositoryResponseObject, error)
+
+	// (GET /api/teams)
+	ListTeams(ctx context.Context, request ListTeamsRequestObject) (ListTeamsResponseObject, error)
+
+	// (POST /api/teams)
+	CreateTeam(ctx context.Context, request CreateTeamRequestObject) (CreateTeamResponseObject, error)
+
+	// (GET /api/teams/{id})
+	GetTeam(ctx context.Context, request GetTeamRequestObject) (GetTeamResponseObject, error)
+
+	// (PUT /api/teams/{id})
+	UpdateTeam(ctx context.Context, request UpdateTeamRequestObject) (UpdateTeamResponseObject, error)
+
 	// (GET /api/work-items)
 	FindWorkItems(ctx context.Context, request FindWorkItemsRequestObject) (FindWorkItemsResponseObject, error)
 
@@ -7623,6 +9798,160 @@ func (sh *strictHandler) ListRepositories(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// AssignRepository operation middleware
+func (sh *strictHandler) AssignRepository(w http.ResponseWriter, r *http.Request, id string, params AssignRepositoryParams) {
+	var request AssignRepositoryRequestObject
+
+	request.ID = id
+	request.Params = params
+
+	var body AssignRepositoryJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AssignRepository(ctx, request.(AssignRepositoryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AssignRepository")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AssignRepositoryResponseObject); ok {
+		if err := validResponse.VisitAssignRepositoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTeams operation middleware
+func (sh *strictHandler) ListTeams(w http.ResponseWriter, r *http.Request, params ListTeamsParams) {
+	var request ListTeamsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTeams(ctx, request.(ListTeamsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTeams")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTeamsResponseObject); ok {
+		if err := validResponse.VisitListTeamsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTeam operation middleware
+func (sh *strictHandler) CreateTeam(w http.ResponseWriter, r *http.Request, params CreateTeamParams) {
+	var request CreateTeamRequestObject
+
+	request.Params = params
+
+	var body CreateTeamJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateTeam(ctx, request.(CreateTeamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTeam")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTeamResponseObject); ok {
+		if err := validResponse.VisitCreateTeamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTeam operation middleware
+func (sh *strictHandler) GetTeam(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetTeamParams) {
+	var request GetTeamRequestObject
+
+	request.ID = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTeam(ctx, request.(GetTeamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTeam")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTeamResponseObject); ok {
+		if err := validResponse.VisitGetTeamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateTeam operation middleware
+func (sh *strictHandler) UpdateTeam(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params UpdateTeamParams) {
+	var request UpdateTeamRequestObject
+
+	request.ID = id
+	request.Params = params
+
+	var body UpdateTeamJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateTeam(ctx, request.(UpdateTeamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateTeam")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateTeamResponseObject); ok {
+		if err := validResponse.VisitUpdateTeamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // FindWorkItems operation middleware
 func (sh *strictHandler) FindWorkItems(w http.ResponseWriter, r *http.Request, params FindWorkItemsParams) {
 	var request FindWorkItemsRequestObject
@@ -7859,92 +10188,100 @@ func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"EV9aDRKfbh5uHlqjmq0ZZtT/DgA=",
+	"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",
+	"/27e1FNTyz83isw/3jzePDZG1cvb9aj/GwA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

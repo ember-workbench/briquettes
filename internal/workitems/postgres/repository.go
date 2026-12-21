@@ -33,6 +33,7 @@ INSERT INTO work_items (
     title,
     description,
     status,
+    repository_id,
     repository_name,
     repository_url,
     base_branch,
@@ -45,6 +46,7 @@ INSERT INTO work_items (
     @title,
     @description,
     @status,
+    @repo_id,
     @repo,
     @url,
     @branch,
@@ -55,7 +57,7 @@ ON CONFLICT (created_by, request_id) DO NOTHING
 `, pgx.StrictNamedArgs{
 		"id": w.ID, "creator": creator, "request": requestID,
 		"title": w.Title, "description": w.Description, "status": w.Status,
-		"repo": w.Repository.Name, "url": w.Repository.URL, "branch": w.Repository.BaseBranch,
+		"repo_id": w.Repository.ID, "repo": w.Repository.Name, "url": w.Repository.URL, "branch": w.Repository.BaseBranch,
 		"team": w.Team, "name": teamName,
 	})
 	if err != nil || result.RowsAffected() == 0 {
@@ -97,6 +99,7 @@ SELECT
     w.id,
     w.created_by,
     w.team_key,
+    w.repository_id,
     w.team_name,
     w.closed_by,
     w.closed_at,
@@ -116,6 +119,7 @@ SELECT
     w.id,
     w.title,
     w.description,
+    w.repository_id,
     w.repository_name,
     w.repository_url,
     w.base_branch,
@@ -134,7 +138,7 @@ JOIN work_item_experts AS f
 
 func scanReservation(row pgx.Row) (workitems.WorkItem, error) {
 	var w workitems.WorkItem
-	err := row.Scan(&w.ID, &w.Title, &w.Description, &w.Repository.Name, &w.Repository.URL, &w.Repository.BaseBranch, &w.Status, &w.Summary, &w.Team, &w.Foreman.ExpertID, &w.Foreman.AgentID, &w.Foreman.SessionID, &w.Foreman.PreparedRevision)
+	err := row.Scan(&w.ID, &w.Title, &w.Description, &w.Repository.ID, &w.Repository.Name, &w.Repository.URL, &w.Repository.BaseBranch, &w.Status, &w.Summary, &w.Team, &w.Foreman.ExpertID, &w.Foreman.AgentID, &w.Foreman.SessionID, &w.Foreman.PreparedRevision)
 	return w, postgres.Classify(err)
 }
 

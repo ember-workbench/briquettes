@@ -26,7 +26,6 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/actors"
 	"github.com/ember-workbench/briquettes/internal/auth/signedtoken"
-	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/conversations"
 	chatadapter "github.com/ember-workbench/briquettes/internal/conversations/kagent"
 	"github.com/ember-workbench/briquettes/internal/delegations"
@@ -45,6 +44,7 @@ func fixtureHTTP(service *testApp, mcp http.Handler, options ...server.Options) 
 		opts = options[0]
 	}
 	opts.Catalog = service.Config
+	opts.Teams = service.Teams
 	opts.Surface, opts.Browser = server.BrowserSurface, briquetteshttp.Browser{}
 	opts.Commands, opts.Queries = service.Service, service.Queries
 	browserHandler, err := server.New(nil, opts)
@@ -251,12 +251,12 @@ func agentGateway(t *testing.T, agent *toolAgent, register ...func(*grpc.Server)
 	t.Cleanup(grpcServer.Stop)
 	return gateway.URL
 }
-func testConfig() *config.Config {
-	bindings := map[string]config.Expert{}
+func testConfig() *testConfiguration {
+	bindings := map[string]testExpert{}
 	for _, id := range []string{"spec", "implement", "review", "platform"} {
-		bindings[id] = config.Expert{Description: "Consult " + id}
+		bindings[id] = testExpert{Description: "Consult " + id}
 	}
-	return &config.Config{Teams: map[string]config.Team{"delivery": {Name: "Delivery", Foreman: "foreman", Experts: bindings}}, Repositories: map[string]config.RepositoryConfig{"demo": {URL: "https://github.com/example/demo.git", Team: "delivery"}}}
+	return &testConfiguration{Teams: map[string]testTeam{"delivery": {Name: "Delivery", Foreman: "foreman", Experts: bindings}}, Repositories: map[string]testRepository{"demo": {URL: "https://github.com/example/demo.git", Team: "delivery"}}}
 }
 
 func TestForemanMessageResponseAndCompletion(t *testing.T) {
@@ -354,7 +354,8 @@ func TestForemanMessageResponseAndCompletion(t *testing.T) {
 	// A fresh application/MCP transport uses the same durable references.
 	changedConfig := testConfig()
 	delete(changedConfig.Teams["delivery"].Experts, "spec")
-	changedConfig.Teams["delivery"].Experts["changed-spec"] = config.Expert{Description: "New guidance"}
+	changedConfig.Teams["delivery"].Experts["changed-spec"] = testExpert{Description: "New guidance"}
+	seedRoster(t, pool, changedConfig)
 	recovered := startService(t, pool, changedConfig, remote)
 	recoveredHandler, err := fixtureHTTP(recovered, mcpserver.New(recovered.tools(), fixtureActor))
 	require.NoError(t, err)

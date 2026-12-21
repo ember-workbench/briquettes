@@ -25,6 +25,8 @@ const (
 // writeResponseError handles application and encoding errors from the strict OpenAPI handler.
 func writeResponseError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, apperr.ErrConflict):
+		writeError(w, http.StatusConflict, "resource_conflict", "The resource changed or the requested change conflicts with its current state.")
 	case errors.Is(err, apperr.ErrInvalid):
 		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, invalidRequestMessage)
 	case errors.Is(err, apperr.ErrNotFound):

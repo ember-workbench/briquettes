@@ -19,16 +19,16 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/actors"
 	"github.com/ember-workbench/briquettes/internal/apperr"
-	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
 type fakeService struct {
 	Sandboxes
-	repositories []config.RepositoryOption
+	repositories []repositories.Repository
 	item         workitems.Detail
 	calls        int
 	caller       actors.Actor
@@ -58,9 +58,9 @@ func (s *fakeService) ListExperts(_ context.Context, id workitems.ID) ([]workite
 	s.item.ID = string(id)
 	return []workitems.Expert{{ID: "release-spec", Description: "Spec clarifies requirements."}}, s.err
 }
-func (s *fakeService) ListRepositories() []config.RepositoryOption {
+func (s *fakeService) List(context.Context) ([]repositories.Repository, error) {
 	s.calls++
-	return s.repositories
+	return s.repositories, nil
 }
 func (s *fakeService) FindWorkItems(context.Context) ([]workitems.Detail, error) {
 	s.calls++
@@ -335,13 +335,13 @@ func TestWorkItemToolsRetainSandboxLifecycle(t *testing.T) {
 func TestMCPListRepositories(t *testing.T) {
 	for _, row := range []struct {
 		name         string
-		repositories []config.RepositoryOption
+		repositories []repositories.Repository
 		want         string
 	}{
-		{name: "configured", repositories: []config.RepositoryOption{
-			{Name: "alpha", URL: "https://github.com/example/a.git"},
-			{Name: "zebra", URL: "https://github.com/example/z.git"},
-		}, want: `{"repositories":[{"name":"alpha","url":"https://github.com/example/a.git"},{"name":"zebra","url":"https://github.com/example/z.git"}]}`},
+		{name: "configured", repositories: []repositories.Repository{
+			{ID: "1", Name: "alpha", URL: "https://github.com/example/a.git", DefaultBranch: "main", Available: true},
+			{ID: "2", Name: "zebra", URL: "https://github.com/example/z.git", DefaultBranch: "main", Archived: true},
+		}, want: `{"repositories":[{"id":"1","name":"alpha","url":"https://github.com/example/a.git","default_branch":"main","available":true,"archived":false},{"id":"2","name":"zebra","url":"https://github.com/example/z.git","default_branch":"main","available":false,"archived":true}]}`},
 		{name: "empty", want: `{"repositories":[]}`},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -418,11 +418,9 @@ func TestMCPListRepositoriesSchemas(t *testing.T) {
 		require.ElementsMatch(t, []any{"null", "array"}, collection["type"])
 		item := collection["items"].(map[string]any)
 		require.Equal(t, "object", item["type"])
-		require.ElementsMatch(t, []any{"name", "url"}, item["required"])
-		require.Equal(t, map[string]any{"name": map[string]any{"type": "string"}, "url": map[string]any{"type": "string"}}, item["properties"])
-		require.Contains(t, tool.Description, "exact name")
-		require.Contains(t, tool.Description, "url")
-		require.Contains(t, tool.Description, "live")
+		require.ElementsMatch(t, []any{"id", "name", "url", "default_branch", "available", "archived"}, item["required"])
+		require.Contains(t, item["properties"], "team_name")
+		require.Contains(t, tool.Description, "repository ID")
 		return
 	}
 	t.Fatal("br_list_repositories missing")

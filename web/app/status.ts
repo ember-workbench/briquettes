@@ -107,3 +107,16 @@ export class AgentReadiness extends BadgeStatus {
   static readonly Failed = AgentReadiness.of('failed', AlertCircle, 'Preparation failed');
   static readonly Unknown = AgentReadiness.of('unknown', Circle, 'Status unknown');
 }
+
+export class TeamStatus extends BadgeStatus {
+  static readonly Ready = TeamStatus.of('ready', Check, 'Ready');
+  static readonly Attention = TeamStatus.of('failed', AlertCircle, 'Needs attention');
+  static readonly Warnings = TeamStatus.of('unknown', Circle, 'Warnings');
+  static readonly Archived = TeamStatus.of('archived', Circle, 'Archived');
+}
+
+export class RepositoryAvailability extends BadgeStatus {
+  static readonly Available = RepositoryAvailability.of('ready', Check, 'Available');
+  static readonly Unavailable = RepositoryAvailability.of('failed', AlertCircle, 'Unavailable');
+  static readonly Archived = RepositoryAvailability.of('archived', Circle, 'Archived');
+}

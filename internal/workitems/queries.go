@@ -30,6 +30,7 @@ type ExpertSession struct {
 
 // RepositoryView exposes the repository frozen at creation.
 type RepositoryView struct {
+	ID         string `json:"id"`
 	Name       string `json:"name"`
 	URL        string `json:"url"`
 	BaseBranch string `json:"base_branch"`

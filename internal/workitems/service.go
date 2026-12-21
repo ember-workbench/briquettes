@@ -20,15 +20,13 @@ type Client interface {
 
 // Dependencies supplies caller-owned dependencies for work item coordination.
 type Dependencies struct {
-	Namespace    string
-	Catalogue    AgentCatalogue
-	Transactions Transactions
-	Queue        jobs.Scheduler
-	Actors       Actors
-	Sandboxes    Sandboxes
-	Config       *config.Config
-	Client       Client
-	Repository   Repository
+	Transactions  Transactions
+	Queue         jobs.Scheduler
+	Actors        Actors
+	Sandboxes     Sandboxes
+	Configuration Configuration
+	Client        Client
+	Repository    Repository
 }
 
 // Service owns work-item creation, assignment and closure.
@@ -52,26 +50,11 @@ func (s *Service) CreateWorkItem(ctx context.Context, r CreateRequest) (ID, erro
 	if !ok || !r.RequestID.Valid() || strings.TrimSpace(actor.ID) == "" || strings.TrimSpace(actor.Name) == "" {
 		return "", apperr.ErrInvalid
 	}
-	item, resolveErr := resolve(s.deps.Config, r.Creation)
-	team, ok := s.deps.Config.RepositoryTeam(r.Repository)
-	if resolveErr == nil && !ok {
-		resolveErr = apperr.ErrInvalid
-	}
-	var reserved WorkItem
-	var err error
-	if resolveErr != nil {
-		reserved, err = s.deps.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, r.RequestID)
-		if errors.Is(err, apperr.ErrNotFound) {
-			return "", resolveErr
-		}
-	} else {
-		item.ID = NewID()
-		reserved, err = s.reserve(ctx, r.RequestID, actor, item, freezeTeam(team), s.deps.Config.Repositories[r.Repository].Sandbox)
-	}
+	reserved, err := s.reserve(ctx, r, actor)
 	if err != nil {
 		return "", err
 	}
-	if reserved.Title != r.Title || reserved.Description != r.Description || reserved.Repository.Name != r.Repository {
+	if reserved.Title != r.Title || reserved.Description != r.Description || reserved.Repository.ID != r.Repository {
 		return "", ErrCreationConflict
 	}
 	if reserved.Foreman.SessionID != "" {
@@ -89,35 +72,47 @@ func (s *Service) CreateWorkItem(ctx context.Context, r CreateRequest) (ID, erro
 
 // reserve saves the work item, team and optional sandbox template together.
 // Concurrent retries recover the first successful reservation.
-func (s *Service) reserve(ctx context.Context, requestID RequestID, actor actors.Actor, w WorkItem, team TeamAssignment, template string) (WorkItem, error) {
+func (s *Service) reserve(ctx context.Context, request CreateRequest, actor actors.Actor) (WorkItem, error) {
 	txCtx, err := s.deps.Transactions.Begin(ctx)
 	if err != nil {
 		return WorkItem{}, err
 	}
 	defer s.deps.Transactions.Rollback(txCtx)
+	// Acquire the configuration lock before resolving a repository. Check a
+	// reservation first so retries survive assignment and catalogue changes.
+	reserved, err := s.deps.Repository.GetByRequest(txCtx, actor.Issuer, actor.ID, request.RequestID)
+	if err == nil {
+		return reserved, nil
+	}
+	if !errors.Is(err, apperr.ErrNotFound) {
+		return WorkItem{}, err
+	}
+	selection, err := s.deps.Configuration.Resolve(txCtx, request.Repository)
+	if err != nil {
+		reserved, retryErr := s.deps.Repository.GetByRequest(txCtx, actor.Issuer, actor.ID, request.RequestID)
+		if retryErr == nil {
+			return reserved, nil
+		}
+		return WorkItem{}, err
+	}
+	team := selection.Team
+	w := WorkItem{ID: NewID(), Team: selection.TeamID, Title: request.Title, Description: request.Description, Repository: selection.Repository, Status: StatusOpen}
 	creator, err := s.deps.Actors.GetOrCreate(txCtx, actor)
 	if err != nil {
 		return WorkItem{}, err
 	}
-	inserted, err := s.deps.Repository.Create(txCtx, creator, requestID, w, team.Name)
+	inserted, err := s.deps.Repository.Create(txCtx, creator, request.RequestID, w, team.Name)
 	if err != nil {
 		return WorkItem{}, err
 	}
 	if !inserted {
-		return s.deps.Repository.GetByRequest(txCtx, actor.Issuer, actor.ID, requestID)
-	}
-	ids, err := s.deps.Catalogue.ActiveAgentIDs(txCtx, s.deps.Namespace, team.names())
-	if err != nil {
-		return WorkItem{}, fmt.Errorf("resolve assigned Agents: %w", err)
-	}
-	if err := team.bindAgents(ids); err != nil {
-		return WorkItem{}, err
+		return s.deps.Repository.GetByRequest(txCtx, actor.Issuer, actor.ID, request.RequestID)
 	}
 	if err := s.deps.Repository.Assign(txCtx, w.ID, team); err != nil {
 		return WorkItem{}, err
 	}
-	if template != "" {
-		if err := s.deps.Sandboxes.Reserve(txCtx, w.ID, template); err != nil {
+	if selection.SandboxTemplate != "" {
+		if err := s.deps.Sandboxes.Reserve(txCtx, w.ID, selection.SandboxTemplate); err != nil {
 			return WorkItem{}, err
 		}
 	}
@@ -216,17 +211,4 @@ func (s *Service) close(ctx context.Context, id ID, status, summary string) erro
 		return err
 	}
 	return s.deps.Transactions.Commit(ctx)
-}
-
-const startingBranch = "main"
-
-// resolve freezes the configured repository binding for a validated request.
-// It returns an open work item without an ID; the application service allocates
-// that identity. Unknown repositories wrap apperr.ErrInvalid.
-func resolve(c *config.Config, s Creation) (WorkItem, error) {
-	repo, ok := c.Repositories[s.Repository]
-	if !ok {
-		return WorkItem{}, fmt.Errorf("unknown repository %q: %w", s.Repository, apperr.ErrInvalid)
-	}
-	return WorkItem{Team: repo.Team, Title: s.Title, Description: s.Description, Repository: RepositoryBinding{Name: s.Repository, URL: repo.URL, BaseBranch: startingBranch}, Status: StatusOpen}, nil
 }

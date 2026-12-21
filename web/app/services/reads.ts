@@ -178,6 +178,25 @@ export default class Reads extends Service {
       dataChanged,
     );
   }
+  teams(owner: object) {
+    return new Read(owner, this.client, { queryKey: ['teams'], queryFn: () => api.teams() });
+  }
+  team(owner: object, id: string) {
+    return new Read(owner, this.client, { queryKey: ['team', id], queryFn: () => api.team(id) });
+  }
+  async refreshConfiguration() {
+    await Promise.all([
+      this.client.invalidateQueries({ queryKey: ['teams'] }),
+      this.client.invalidateQueries({ queryKey: ['team'] }),
+      this.client.invalidateQueries({ queryKey: ['repositories'] }),
+    ]);
+  }
+  repositories(owner: object) {
+    return new Read(owner, this.client, {
+      queryKey: ['repositories'],
+      queryFn: () => api.repositories(),
+    });
+  }
   agents(owner: object) {
     return new Read(owner, this.client, {
       queryKey: ['agents'],

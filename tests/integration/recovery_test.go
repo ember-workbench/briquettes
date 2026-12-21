@@ -276,7 +276,7 @@ func TestSandboxRecoveryDoesNotRepeatUnconfirmedClone(t *testing.T) {
 
 	// Run each attempt directly so the queue cannot race the simulated restart.
 	worker := func() *sandboxes.Worker {
-		return sandboxes.NewWorker(sandboxes.WorkerDependencies{Transactions: service.Transactions, Queue: service.Queue, Client: client, Repository: service.SandboxStore, Locks: jobdb.NewLocks(pool)})
+		return sandboxes.NewWorker(sandboxes.WorkerDependencies{Transactions: service.Transactions, Queue: service.Queue, Client: client, Repository: service.SandboxStore, Locks: jobdb.NewLocks(pool), Repositories: service.RepoLookup})
 	}
 	created := time.Now()
 	require.ErrorIs(t, worker().PrepareSandbox(attempt, item.ID, created), context.Canceled)

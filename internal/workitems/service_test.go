@@ -3,7 +3,6 @@ package workitems
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,42 +14,14 @@ import (
 	"github.com/ember-workbench/briquettes/internal/jobs"
 )
 
-const exampleConfig = `repositories:
-  demo:
-    url: https://github.com/example/demo.git
-    team: delivery
-teams:
-  delivery:
-    name: Delivery
-    foreman: foreman
-    experts:
-      spec:
-        description: Clarify the requirements.
-`
+type selections map[string]Selection
 
-func TestResolveFreezesRepositoryBinding(t *testing.T) {
-	cfg, err := config.Load(strings.NewReader(exampleConfig))
-	if err != nil {
-		t.Fatal(err)
+func (s selections) Resolve(_ context.Context, id string) (Selection, error) {
+	selection, ok := s[id]
+	if !ok {
+		return Selection{}, apperr.ErrInvalid
 	}
-	item, err := resolve(cfg, Creation{Title: "Summarize", Description: "Describe the change.", Repository: "demo"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Repositories["demo"] = config.RepositoryConfig{URL: "https://github.com/example/other.git"}
-	if item.Repository.Name != "demo" || item.Repository.URL != "https://github.com/example/demo.git" || item.Repository.BaseBranch != "main" {
-		t.Fatalf("binding changed: %+v", item.Repository)
-	}
-}
-
-func TestResolveRejectsUnknownRepository(t *testing.T) {
-	cfg, err := config.Load(strings.NewReader(exampleConfig))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := resolve(cfg, Creation{Title: "Task", Description: "Description", Repository: "missing"}); err == nil {
-		t.Fatal("unknown repository accepted")
-	}
+	return selection, nil
 }
 
 // itemStore retains one reservation and its effects across service retries.
@@ -83,10 +54,6 @@ func (r *itemStore) Create(_ context.Context, _ actors.ID, requestID RequestID, 
 	}
 	r.item, r.requestID = item, requestID
 	return true, nil
-}
-
-func (r *itemStore) ActiveAgentIDs(context.Context, string, []string) (map[string]agents.ID, error) {
-	return map[string]agents.ID{"foreman": {1}, "spec": {2}}, nil
 }
 
 func (r *itemStore) Assign(_ context.Context, _ ID, team TeamAssignment) error {
@@ -133,12 +100,11 @@ func (s sandboxStore) RequestCleanup(_ context.Context, id ID) error {
 	s.items.cleanups = append(s.items.cleanups, id)
 	return nil
 }
-func newItemService(t *testing.T) (*Service, *itemStore, *config.Config) {
+func newItemService(t *testing.T) (*Service, *itemStore, selections) {
 	t.Helper()
-	cfg, err := config.Load(strings.NewReader(exampleConfig))
-	require.NoError(t, err)
+	cfg := selections{"demo": {Repository: RepositoryBinding{ID: "demo", Name: "example/demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, TeamID: "delivery", Team: TeamAssignment{Name: "Delivery", Foreman: ExpertAssignment{ID: "foreman", AgentID: agents.ID{1}}, Experts: []ExpertAssignment{{ID: "spec", AgentID: agents.ID{2}}}}}}
 	r := &itemStore{}
-	return NewService(Dependencies{Config: cfg, Catalogue: r, Transactions: r, Actors: r, Repository: r, Client: r, Queue: r, Sandboxes: sandboxStore{items: r}}), r, cfg
+	return NewService(Dependencies{Configuration: cfg, Transactions: r, Actors: r, Repository: r, Client: r, Queue: r, Sandboxes: sandboxStore{items: r}}), r, cfg
 }
 
 func TestCreateWorkItemRecoversReservation(t *testing.T) {
@@ -160,7 +126,7 @@ func TestCreateWorkItemRecoversReservation(t *testing.T) {
 	require.Equal(t, id, item)
 	require.Equal(t, Session{ExpertID: "foreman", AgentID: agents.ID{1}, SessionID: "session", PreparedRevision: "rev"}, r.item.Foreman)
 	require.Equal(t, "open", r.item.Status)
-	delete(cfg.Repositories, "demo")
+	delete(cfg, "demo")
 	retry, err := s.CreateWorkItem(ctx, req)
 	require.NoError(t, err)
 	require.Equal(t, item, retry)
@@ -217,6 +183,7 @@ func TestWorkItemClosureIsFinal(t *testing.T) {
 // transactionProbe verifies service transaction ownership, not database rollback.
 // Participant calls must share the context returned by Begin/BeginWorkItem.
 type transactionProbe struct {
+	selections selections
 	*itemStore
 	t      *testing.T
 	failAt string
@@ -266,12 +233,11 @@ func (p *transactionProbe) Create(
 	return p.itemStore.Create(ctx, by, requestID, item, team)
 }
 
-func (p *transactionProbe) ActiveAgentIDs(ctx context.Context, namespace string, names []string) (map[string]agents.ID, error) {
-	require.ElementsMatch(p.t, []string{"foreman", "spec"}, names)
+func (p *transactionProbe) Resolve(ctx context.Context, id string) (Selection, error) {
 	if err := p.step(ctx, "catalogue"); err != nil {
-		return nil, err
+		return Selection{}, err
 	}
-	return p.itemStore.ActiveAgentIDs(ctx, namespace, names)
+	return p.selections.Resolve(ctx, id)
 }
 
 func (p *transactionProbe) Assign(ctx context.Context, id ID, team TeamAssignment) error {
@@ -319,15 +285,15 @@ func assertTransactionFailureCalls(t *testing.T, attempted, calls []string) {
 
 func TestCreateWorkItemStopsBeforeAllocationOnReservationFailure(t *testing.T) {
 	t.Parallel()
-	stages := []string{"begin", "actor", "create", "catalogue", "assign", "reserve sandbox", "commit"}
+	stages := []string{"begin", "catalogue", "actor", "create", "assign", "reserve sandbox", "commit"}
 	for i, stage := range stages {
 		t.Run(stage, func(t *testing.T) {
 			_, store, cfg := newItemService(t)
-			repo := cfg.Repositories["demo"]
-			repo.Sandbox = "test-template"
-			cfg.Repositories["demo"] = repo
-			p := &transactionProbe{itemStore: store, t: t, failAt: stage, cause: errors.New("reservation failed")}
-			s := NewService(Dependencies{Config: cfg, Catalogue: p, Transactions: p, Actors: p, Repository: p, Sandboxes: p, Client: store})
+			repo := cfg["demo"]
+			repo.SandboxTemplate = "test-template"
+			cfg["demo"] = repo
+			p := &transactionProbe{itemStore: store, t: t, failAt: stage, cause: errors.New("reservation failed"), selections: cfg}
+			s := NewService(Dependencies{Configuration: p, Transactions: p, Actors: p, Repository: p, Sandboxes: p, Client: store})
 			ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
 			id, err := s.CreateWorkItem(ctx, CreateRequest{
 				RequestID: "request",
@@ -483,7 +449,7 @@ func TestCreateWorkItemRetryRejectsChangedFields(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			s, store, cfg := newItemService(t)
 			// Both repositories resolve, so the conflict must use the saved reservation.
-			cfg.Repositories["other"] = cfg.Repositories["demo"]
+			cfg["other"] = cfg["demo"]
 			ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
 			req := CreateRequest{
 				RequestID: "request",

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
-	"github.com/ember-workbench/briquettes/internal/agents"
 )
 
 // Actors records attribution in the caller's transaction.
@@ -16,11 +15,6 @@ type Actors interface {
 type Sandboxes interface {
 	Reserve(context.Context, ID, string) error
 	RequestCleanup(context.Context, ID) error
-}
-
-// AgentCatalogue resolves the current roster within the caller's transaction.
-type AgentCatalogue interface {
-	ActiveAgentIDs(context.Context, string, []string) (map[string]agents.ID, error)
 }
 
 // Repository persists work items and their frozen assignments.

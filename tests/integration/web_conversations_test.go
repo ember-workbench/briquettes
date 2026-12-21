@@ -133,8 +133,8 @@ func TestRepositoryWorkItemBindsItsForemanBeforeFirstMessage(t *testing.T) {
 	defer remote.Close()
 	cfg := testConfig()
 	binding := config.AgentRef{Name: "platform-foreman"}
-	cfg.Teams["platform"] = config.Team{Name: "Platform", Foreman: binding.Name}
-	cfg.Repositories["infra"] = config.RepositoryConfig{URL: "https://github.com/example/infra.git", Team: "platform"}
+	cfg.Teams["platform"] = testTeam{Name: "Platform", Foreman: binding.Name}
+	cfg.Repositories["infra"] = testRepository{URL: "https://github.com/example/infra.git", Team: "platform"}
 	pool := poolWithRoster(t, cfg)
 	service := startService(t, pool, cfg, remote)
 	chats := conversations.NewService(chatadapter.NewReader(remote.Sessions(), remote.A2A()), service)
@@ -172,7 +172,7 @@ func TestRepositoryWorkItemBindsItsForemanBeforeFirstMessage(t *testing.T) {
 	require.Equal(t, "platform-foreman", item.Foreman.ExpertID)
 	require.NotEqual(t, item.ID, item.Foreman.SessionID)
 	require.Equal(t, "infra", item.Repository.Name)
-	require.Equal(t, "platform", *item.Team)
+	require.NotEmpty(t, *item.Team)
 
 	turn := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(input.Description))
 	turn.ID, turn.ContextID = "first-message", item.Foreman.SessionID

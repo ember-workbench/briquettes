@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/apperr"
-	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/conversations"
 	"github.com/ember-workbench/briquettes/internal/delegations"
+	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/tests/fixtures/briquetteshttp"
 )
@@ -117,10 +117,19 @@ func TestRemovedCallbackRoute(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, w.Code)
 }
 
-func TestListRepositoriesExposesOnlyPublicChoices(t *testing.T) {
-	cfg := &config.Config{Repositories: map[string]config.RepositoryConfig{
-		"second": {URL: "https://github.com/example/b.git", Team: "delivery", Sandbox: "private"},
-		"first":  {URL: "https://github.com/example/a.git"},
+type repositoryFixture struct {
+	Catalog
+	items []repositories.Repository
+}
+
+func (f repositoryFixture) List(context.Context) ([]repositories.Repository, error) {
+	return f.items, nil
+}
+
+func TestListRepositoriesExposesAllRetainedRepositories(t *testing.T) {
+	cfg := repositoryFixture{items: []repositories.Repository{
+		{ID: "101", Name: "example/first", URL: "https://github.com/example/first.git", DefaultBranch: "main", Available: true, AssignmentVersion: 1},
+		{ID: "102", Name: "example/second", URL: "https://github.com/example/second.git", DefaultBranch: "trunk", Archived: true, AssignmentVersion: 3},
 	}}
 	h, err := newFixture(&fakeService{}, http.NotFoundHandler(), Options{Catalog: cfg})
 	require.NoError(t, err)
@@ -128,8 +137,8 @@ func TestListRepositoriesExposesOnlyPublicChoices(t *testing.T) {
 	h.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/repositories", nil))
 	require.Equal(t, http.StatusOK, response.Code)
 	require.JSONEq(t, `{"repositories":[
-		{"name":"first","url":"https://github.com/example/a.git"},
-		{"name":"second","url":"https://github.com/example/b.git"}
+	{"id":"101","name":"example/first","url":"https://github.com/example/first.git","default_branch":"main","archived":false,"available":true,"assignment_version":1},
+	{"id":"102","name":"example/second","url":"https://github.com/example/second.git","default_branch":"trunk","archived":true,"available":false,"assignment_version":3}
 	]}`, response.Body.String())
 }
 

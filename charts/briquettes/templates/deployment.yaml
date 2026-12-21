@@ -115,6 +115,11 @@ spec:
           {{- end }}
           {{- end }}
           volumeMounts:
+            {{- with .Values.briquettes.githubInstallationTokenSecret }}
+            - name: github-installation
+              mountPath: /app/github
+              readOnly: true
+            {{- end }}
             - name: config
               mountPath: /app/config
               readOnly: true
@@ -122,6 +127,14 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
       volumes:
+        {{- with .Values.briquettes.githubInstallationTokenSecret }}
+        - name: github-installation
+          secret:
+            secretName: {{ .name | quote }}
+            items:
+              - key: {{ .key | quote }}
+                path: token
+        {{- end }}
         - name: config
           configMap:
             name: {{ include "br.name" . }}-config

@@ -98,5 +98,5 @@ func New(files fs.FS) http.Handler {
 func IsWorkspacePath(value string) bool {
 	clean := path.Clean(value)
 	return clean == "/" || clean == workItemsPath || strings.HasPrefix(clean, workItemsPath+"/") ||
-		clean == agentsPath || strings.HasPrefix(clean, agentsPath+"/")
+		clean == agentsPath || strings.HasPrefix(clean, agentsPath+"/") || clean == "/repositories" || clean == "/teams" || strings.HasPrefix(clean, "/teams/")
 }

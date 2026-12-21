@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ember-workbench/briquettes/internal/jobs"
+	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -33,8 +34,14 @@ type Runtime interface {
 	ObserveProcess(context.Context, string, string) (Process, error)
 }
 
+// RepositoryResolver obtains the current repository URL by stable ID.
+type RepositoryResolver interface {
+	Resolve(context.Context, string) (repositories.Repository, error)
+}
+
 // WorkerDependencies supplies caller-owned dependencies for sandbox preparation and cleanup.
 type WorkerDependencies struct {
+	Repositories RepositoryResolver
 	Transactions Transactions
 	Queue        jobs.Scheduler
 	Client       Runtime
@@ -70,6 +77,13 @@ func (s *Worker) PrepareSandbox(ctx context.Context, id string, createdAt time.T
 		return s.finishPreparation(ctx, id, "Sandbox preparation deadline exceeded.")
 	}
 	if !w.CloneStarted {
+		repo, err := s.deps.Repositories.Resolve(attempt, w.RepositoryID)
+		if err != nil || !repo.Available || repo.Archived {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return s.finishPreparation(ctx, id, "The repository is unavailable for sandbox preparation.")
+		}
 		template := w.Template
 		create, stop := context.WithTimeout(attempt, lifecycleAttemptTimeout)
 		box, err := s.deps.Client.Create(create, CreateRequest{RequestID: id + "/sandbox", Template: template})
@@ -91,7 +105,7 @@ func (s *Worker) PrepareSandbox(ctx context.Context, id string, createdAt time.T
 		w.ID = box.ID
 		w.ExpiresAt = &box.ExpiresAt
 		start, stop := context.WithTimeout(attempt, providerTimeout)
-		p, err := s.deps.Client.StartProcess(start, string(box.ID), StartRequest{Command: []string{"git", "clone", "--branch", w.BaseBranch, "--", w.URL, CheckoutPath}, CWD: WorkspacePath, Env: map[string]string{"GIT_TERMINAL_PROMPT": "0"}})
+		p, err := s.deps.Client.StartProcess(start, string(box.ID), StartRequest{Command: []string{"git", "clone", "--branch", w.BaseBranch, "--", repo.URL, CheckoutPath}, CWD: WorkspacePath, Env: map[string]string{"GIT_TERMINAL_PROMPT": "0"}})
 		stop()
 		if err != nil || p.ID == "" {
 			return s.finishPreparation(ctx, id, cloneUnconfirmed)

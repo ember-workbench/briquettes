@@ -29,7 +29,6 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
@@ -243,7 +242,7 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	defer remote.Close()
 	pool := poolWithRoster(t, testConfig())
 	cfg := testConfig()
-	cfg.Repositories["demo"] = config.RepositoryConfig{URL: "https://gateway.example/git/org/demo.git", Team: "delivery", Sandbox: "markdown"}
+	cfg.Repositories["demo"] = testRepository{URL: "https://gateway.example/git/org/demo.git", Team: "delivery", Sandbox: "markdown"}
 	service := startService(t, pool, cfg, remote)
 
 	handler, err := fixtureHTTP(service, mcpserver.New(service.tools(), fixtureActor))

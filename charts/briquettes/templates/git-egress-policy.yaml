@@ -7,17 +7,11 @@ metadata:
     {{- include "br.labels" . | nindent 4 }}
 spec:
   destinations:
-    {{- $origins := list }}
-    {{- range .Values.repositories }}
-      {{- $origins = append $origins (include "br.origin" .url) }}
-    {{- end }}
-    {{- range uniq $origins }}
-    - origin: {{ . | quote }}
-      {{- if and (eq . "https://github.com") $.Values.git.githubCredentials }}
+    - origin: "https://github.com"
+      {{- with .Values.git.githubCredentials }}
       rules:
       - header: Authorization
         secretKeyRef:
-          name: {{ $.Values.git.githubCredentials.existingSecret | quote }}
-          key: {{ $.Values.git.githubCredentials.key | quote }}
+          name: {{ .existingSecret | quote }}
+          key: {{ .key | quote }}
       {{- end }}
-    {{- end }}

@@ -32,10 +32,15 @@ import (
 	"github.com/ember-workbench/briquettes/internal/logging"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/postgres"
+	"github.com/ember-workbench/briquettes/internal/repositories"
+	repogithub "github.com/ember-workbench/briquettes/internal/repositories/github"
+	repodb "github.com/ember-workbench/briquettes/internal/repositories/postgres"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	sandboxadapter "github.com/ember-workbench/briquettes/internal/sandboxes/kagent"
 	sandboxdb "github.com/ember-workbench/briquettes/internal/sandboxes/postgres"
 	"github.com/ember-workbench/briquettes/internal/server"
+	"github.com/ember-workbench/briquettes/internal/teams"
+	teamdb "github.com/ember-workbench/briquettes/internal/teams/postgres"
 	"github.com/ember-workbench/briquettes/internal/webui"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	itemadapter "github.com/ember-workbench/briquettes/internal/workitems/kagent"
@@ -160,14 +165,21 @@ func run(ctx context.Context) error {
 	}
 	delegationStore := delegationdb.NewRepository(pool)
 	locks := jobdb.NewLocks(pool)
+	discovered := repodb.New(pool)
+	teamStore := teamdb.New(pool)
+	teamService := teams.New(teamStore, agentdb.NewQueries(pool), transactions, namespace)
+	repositoryService := repositories.NewService(discovered, teamStore, transactions)
+	selection := workitems.NewResolver(repositoryService, teamService, teamStore, cfg.SandboxTemplate)
+	githubRepos := repogithub.New(setting("BRIQUETTES_GITHUB_INSTALLATION_TOKEN_FILE", "/app/github/token"))
+	syncer := repositories.NewSynchronizer(githubRepos, discovered, transactions)
 	boxes := sandboxes.NewService(sandboxes.Dependencies{
 		Transactions: transactions, Queue: workers, Teams: workQueries,
 		Client: runtime, Tools: tools, Repository: sandboxStore,
 	})
 	workService := workitems.NewService(workitems.Dependencies{
-		Namespace: namespace, Catalogue: agentdb.NewQueries(pool),
-		Transactions: transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
-		Config: cfg, Client: sessions, Repository: items,
+		Configuration: selection,
+		Transactions:  transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
+		Client: sessions, Repository: items,
 	})
 	delegates := delegations.NewService(delegations.Dependencies{
 		DecodeResponseWebhook: delegateadapter.DecodeResponseWebhook,
@@ -178,10 +190,11 @@ func run(ctx context.Context) error {
 
 	sandboxWorker := sandboxes.NewWorker(sandboxes.WorkerDependencies{
 		Transactions: transactions, Queue: workers,
-		Client: runtime, Repository: sandboxStore, Locks: locks,
+		Client: runtime, Repository: sandboxStore, Locks: locks, Repositories: githubRepos,
 	})
 	delivery := conversations.NewDelivery(conversations.DeliveryDependencies{Client: notices, Assignments: workQueries, Experts: delegates, Sandboxes: boxes, Locks: locks})
 	err = workers.Configure(jobdb.Handlers{
+		SyncRepositories:           syncer.Sync,
 		ProcessExpertResponseEvent: delegates.ProcessExpertResponseEvent,
 		Dispatch:                   delegates.Dispatch,
 		NotifyForeman:              delivery.NotifyForeman,
@@ -208,7 +221,7 @@ func run(ctx context.Context) error {
 	handler, err := server.New(
 		nil,
 		server.Options{
-			Catalog: cfg, Commands: workService, Queries: workQueries,
+			Catalog: repositoryService, Teams: teamService, Commands: workService, Queries: workQueries,
 			AgentProfiles: agentdb.NewQueries(pool), Namespace: namespace,
 			Agent:         agent,
 			Conversations: chats,
@@ -220,7 +233,7 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	machine, err := server.New(mcpserver.New(mcpserver.Services{Catalog: cfg, Commands: workService, Queries: workQueries, Experts: delegates, Sandboxes: boxes},
+	machine, err := server.New(mcpserver.New(mcpserver.Services{Catalog: repositoryService, Commands: workService, Queries: workQueries, Experts: delegates, Sandboxes: boxes},
 		kagentauth.ActorAuthentication(actorVerifier, setting(envActorAudience, defaultActorAudience), directory)), server.Options{
 		Surface: server.MachineSurface, Responses: delegates,
 		Callback: kagentauth.NewCallbackAuthentication(callbackVerifier, webhooks.URL),

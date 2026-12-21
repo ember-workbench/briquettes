@@ -84,12 +84,25 @@ The runtime that executes an **Agent** and determines which capabilities
 it can use.
 
 **Foreman**:
-The **Expert** who coordinates a **Work item** and serves as the **User**’s point of
-contact through its **Conversation**.
+The **Agent** an **Agent team** designates to coordinate a **Work item**.
+This Agent serves as the **User**’s point of contact through its **Conversation**.
 
 **Agent team**:
-A group of **Experts** with one member designated as **Foreman**. Each configured repository
-assigns one team to its new **Work items**. A team can consist of the Foreman alone.
+A group of **Experts** with one member designated as **Foreman**. A team can
+consist of the Foreman alone.
+
+**Archived Agent team**:
+An **Agent team** retained after archival, unavailable for new **Repository assignments**.
+
+**Repository catalogue**:
+The **Workspace**'s inventory of repositories discovered through the GitHub App installation.
+
+**Repository ID**:
+The stable GitHub identity of a repository. A change to its name does not change this ID.
+
+**Repository assignment**:
+The link from a repository to the **Agent team** for its new **Work items**.
+A repository can have one assignment, and many repositories can share one team.
 
 **Expert**:
 An **Agent** on an **Agent team**. The **Foreman** delegates to

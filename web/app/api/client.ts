@@ -13,6 +13,11 @@ import {
   getAgent,
   createWorkItem,
   listRepositories,
+  listTeams,
+  getTeam,
+  createTeam,
+  updateTeam,
+  assignRepository,
   getWorkItemConversation,
   getWorkItemTaskView,
   findWorkItems,
@@ -54,6 +59,19 @@ export const api = {
   agents: (signal?: AbortSignal) => unwrap(listAgents({ query: { archived: true }, signal })),
   agent: (id: string, signal?: AbortSignal) => unwrap(getAgent({ path: { id }, signal })),
   repositories: () => unwrap(listRepositories()),
+  teams: () => unwrap(listTeams()),
+  team: (id: string) => unwrap(getTeam({ path: { id } })),
+  createTeam: (body: components['schemas']['TeamCreation']) => unwrap(createTeam({ body })),
+  updateTeam: (id: string, version: number, body: components['schemas']['TeamConfiguration']) =>
+    unwrap(updateTeam({ path: { id }, headers: { 'If-Match': '"' + version + '"' }, body })),
+  assignRepository: (id: string, version: number, team: string | null) =>
+    unwrap(
+      assignRepository({
+        path: { id },
+        headers: { 'If-Match': '"' + version + '"' },
+        body: { team_id: team },
+      }),
+    ),
   createWork: (body: {
     request_id: string;
     title: string;

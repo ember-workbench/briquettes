@@ -6,8 +6,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
+	"github.com/ember-workbench/briquettes/internal/agents"
 	"github.com/ember-workbench/briquettes/internal/apperr"
-	"github.com/ember-workbench/briquettes/internal/config"
+	"github.com/ember-workbench/briquettes/internal/teams"
 )
 
 func TestSessionMatchesRequiresCompleteIdentity(t *testing.T) {
@@ -30,22 +31,15 @@ func TestSessionMatchesRequiresCompleteIdentity(t *testing.T) {
 
 func TestFreezeTeamRetainsRosterAndGuidance(t *testing.T) {
 	t.Parallel()
-	team := config.Team{
-		Name: "Delivery", Foreman: "lead",
-		Experts: map[string]config.Expert{
-			"review": {Description: "Review changes."},
-			"spec":   {Description: "Clarify requirements."},
-		},
-	}
+	team := teams.Detail{Team: teams.Team{Name: "Delivery", Foreman: agents.ID{1}}, Members: []agents.Summary{{ID: agents.ID{1}, Name: "lead"}, {ID: agents.ID{2}, Name: "review", Description: "Review changes."}, {ID: agents.ID{3}, Name: "spec", Description: "Clarify requirements."}}}
 	frozen := freezeTeam(team)
-	team.Name, team.Foreman = "Replacement", "other"
-	team.Experts["spec"] = config.Expert{Description: "Changed"}
-	delete(team.Experts, "review")
+	team.Name = "Replacement"
+	team.Members[1].Description = "Changed"
 	require.Equal(t, "Delivery", frozen.Name)
 	require.Equal(t, "lead", frozen.Foreman.ID)
 	require.ElementsMatch(t, []ExpertAssignment{
-		{ID: "review", Description: "Review changes."},
-		{ID: "spec", Description: "Clarify requirements."},
+		{ID: "review", Description: "Review changes.", AgentID: agents.ID{2}},
+		{ID: "spec", Description: "Clarify requirements.", AgentID: agents.ID{3}},
 	}, frozen.Experts)
 }
 

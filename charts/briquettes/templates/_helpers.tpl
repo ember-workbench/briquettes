@@ -15,19 +15,7 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- printf "%s://%s" $url.scheme $url.host -}}
 {{- end -}}
 {{- define "br.config" -}}
-repositories:
-{{- range $key, $repo := .Values.repositories }}
-  {{ $key }}:
-  {{- $team := required (printf "repositories.%s.team is required" $key) $repo.team }}
-  {{- if not (hasKey $.Values.teams $team) }}
-    {{- fail (printf "repositories.%s.team names unknown team %s" $key $team) }}
-  {{- end }}
-    team: {{ $team | quote }}
-    url: {{ $repo.url | quote }}
-    sandbox: {{ default (printf "%s-sandbox" (include "br.name" $)) $repo.sandbox | quote }}
-{{- end }}
-teams:
-{{ toYaml .Values.teams | indent 2 }}
+sandboxTemplate: {{ printf "%s-sandbox" (include "br.name" .) | quote }}
 {{- end -}}
 {{- define "br.workerPoolRef" -}}
 {{- $key := get .root.Values.poolAssignments .group -}}

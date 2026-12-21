@@ -225,7 +225,7 @@ paths:
         - {$ref: '#/components/parameters/ExpectedUserID'}
       responses:
         '200':
-          description: Configured repositories available for work-item creation.
+          description: Retained GitHub repository catalogue.
           content:
             application/json:
               schema:
@@ -238,10 +238,128 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '409': {$ref: '#/components/responses/SessionChanged'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/repositories/{id}/assignment:
+    put:
+      operationId: assignRepository
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+        - {$ref: '#/components/parameters/IfMatch'}
+        - name: id
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [team_id]
+              properties:
+                team_id: {type: string, format: uuid, nullable: true}
+      responses:
+        '200':
+          description: Repository assignment after the change.
+          headers:
+            ETag: {required: true, schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RepositoryOption'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/teams:
+    get:
+      operationId: listTeams
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+      responses:
+        '200':
+          description: Retained Agent teams.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [teams]
+                properties:
+                  teams:
+                    type: array
+                    items: {$ref: '#/components/schemas/Team'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: createTeam
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TeamCreation'}
+      responses:
+        '201':
+          description: Created Agent team.
+          headers:
+            ETag: {required: true, schema: {type: string}}
+            Location: {required: true, schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Team'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/teams/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - {$ref: '#/components/parameters/ExpectedUserID'}
+    get:
+      operationId: getTeam
+      responses:
+        '200':
+          description: Agent team configuration.
+          headers:
+            ETag: {required: true, schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Team'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    put:
+      operationId: updateTeam
+      parameters:
+        - {$ref: '#/components/parameters/IfMatch'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TeamConfiguration'}
+      responses:
+        '200':
+          description: Updated Agent team.
+          headers:
+            ETag: {required: true, schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Team'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/work-items:
     post:
       operationId: createWorkItem
-      description: If configured team members are missing from the catalogue, the 503 message lists their deployed names.
+      description: Briquettes validates the repository and assigned Agent team before reservation.
       parameters:
         - {$ref: '#/components/parameters/ExpectedUserID'}
       requestBody:
@@ -254,7 +372,7 @@ paths:
               required: [request_id, repository, title, description]
               properties:
                 request_id: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
-                repository: {type: string, minLength: 1, maxLength: 128, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]*$'}
+                repository: {type: string, minLength: 1, maxLength: 128, description: Stable GitHub repository ID.}
                 title: {type: string, minLength: 1, maxLength: 16384}
                 description: {type: string, minLength: 1, maxLength: 1048576}
       responses:
@@ -335,6 +453,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: {type: string, pattern: '^"[1-9][0-9]*"$'}
     ExpectedUserID:
       name: X-Briquettes-User-ID
       in: header
@@ -634,14 +757,68 @@ components:
           items: {type: array, minItems: 1, items: {type: string, minLength: 1}}
     RepositoryOption:
       type: object
-      required: [name, url]
+      required: [id, name, url, default_branch, archived, available, assignment_version]
       properties:
+        id: {type: string}
         name: {type: string}
         url: {type: string}
+        default_branch: {type: string}
+        archived: {type: boolean}
+        available: {type: boolean}
+        team_id: {type: string, format: uuid}
+        team_name: {type: string}
+        assignment_version: {type: integer, format: int64}
+    TeamCreation:
+      type: object
+      additionalProperties: false
+      required: [name, foreman_id]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 256}
+        description: {type: string, maxLength: 16384}
+        foreman_id: {type: string, format: uuid}
+    TeamConfiguration:
+      type: object
+      additionalProperties: false
+      required: [name, description, foreman_id, expert_ids, archived]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 256}
+        description: {type: string, maxLength: 16384}
+        foreman_id: {type: string, format: uuid}
+        expert_ids:
+          type: array
+          uniqueItems: true
+          items: {type: string, format: uuid}
+        archived: {type: boolean}
+    Team:
+      type: object
+      required: [id, name, description, foreman_id, expert_ids, archived, version, members, feedback, repository_count]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        foreman_id: {type: string, format: uuid}
+        expert_ids:
+          type: array
+          items: {type: string, format: uuid}
+        archived: {type: boolean}
+        version: {type: integer, format: int64}
+        members:
+          type: array
+          items: {$ref: '#/components/schemas/AgentSummary'}
+        feedback:
+          type: array
+          items:
+            type: object
+            required: [error, message]
+            properties:
+              error: {type: boolean}
+              message: {type: string}
+        repository_count: {type: integer}
     Repository:
       type: object
-      required: [name, url, base_branch]
+      required: [id, name, url, base_branch]
       properties:
+        id: {type: string}
         name: {type: string}
         url: {type: string}
         base_branch: {type: string}
@@ -699,6 +876,11 @@ components:
         code: {type: string}
         message: {type: string}
   responses:
+    Conflict:
+      description: A resource version or configuration conflict.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     SessionChanged:
       description: The browser's displayed user no longer matches the active session.
       headers:

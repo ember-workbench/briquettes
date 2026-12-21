@@ -57,6 +57,13 @@ agent contracts. Keep kagent protocol types and behavior in integration adapters
 You can use an external identifier's value. Name it for its domain purpose.
 Avoid redundant ID aliases and translation layers.
 
+### Dependencies and integrations
+
+Before you write protocol or integration code, check for an existing client,
+SDK, or library. Prefer supported official packages or widely adopted packages
+with active maintenance and a good security record. Check their current APIs
+and compatibility with the project before you add a dependency.
+
 ### Go implementation
 
 Use `gofmt` to format Go code. Arrange imports in three groups with blank lines

@@ -28,7 +28,7 @@ export class NewWorkItem extends Component {
   @service declare delivery: DeliveryService;
   @service declare router: RouterService;
   @service declare reads: Reads;
-  @tracked repositories?: { name: string; url: string }[];
+  @tracked repositories?: components['schemas']['RepositoryOption'][];
   @tracked repository = '';
   @tracked submitting = false;
   @tracked error = '';
@@ -45,7 +45,7 @@ export class NewWorkItem extends Component {
     this.error = '';
     try {
       this.repositories = (await api.repositories()).repositories;
-      if (this.repositories.length === 1) this.repository = this.repositories[0]!.name;
+      if (this.repositories.length === 1) this.repository = this.repositories[0]!.id;
     } catch {
       this.error = 'Repositories could not be loaded.';
     }
@@ -107,15 +107,16 @@ export class NewWorkItem extends Component {
             <h1>New work item</h1>
             {{#if this.error}}<p role='alert'>{{this.error}}</p>{{/if}}
             {{#if this.repositories}}
+              {{#unless this.repositories.length}}<p>No repositories found.
+                  <LinkTo @route='repositories'>Open Repositories</LinkTo>.</p>{{/unless}}
               <label>Repository
                 <select name='repository' required {{on 'change' this.selectRepository}}>
                   <option value='' selected={{eq this.repository ''}}>Choose a repository</option>
                   {{#each this.repositories as |repository|}}
-                    <option
-                      value={{repository.name}}
-                      selected={{eq this.repository repository.name}}
-                    >
-                      {{repository.name}}
+                    <option value={{repository.id}} selected={{eq this.repository repository.id}}>
+                      {{repository.name}}{{#if repository.team_name}}
+                        —
+                        {{repository.team_name}}{{/if}}
                     </option>
                   {{/each}}
                 </select>

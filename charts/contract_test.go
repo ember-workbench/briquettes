@@ -91,9 +91,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 			resources := render(t, "briquettes", "briquettes", flags...)
 			cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "briquettes-config").Data["briquettes.yaml"]))
 			require.NoError(t, err)
-			require.Len(t, cfg.Teams["repository-delivery"].Experts, 4)
-			require.Equal(t, "foreman", cfg.Teams["repository-delivery"].Foreman)
-			require.Equal(t, "briquettes-sandbox", cfg.Repositories["demo"].Sandbox)
+			require.Equal(t, "briquettes-sandbox", cfg.SandboxTemplate)
 			agents := 0
 			for _, r := range resources {
 				if r.Kind == "Agent" {
@@ -123,7 +121,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 				substrate := harness.Spec["substrate"].(map[string]any)
 				require.Equal(t, map[string]any{"name": "briquettes-agents-pool"}, substrate["workerPoolRef"])
 				if role == "platform" {
-					require.Contains(t, cfg.Teams["repository-delivery"].Experts, role)
+
 					continue
 				}
 				tools := template.Spec["tools"].([]any)[0].(map[string]any)["mcp"].(map[string]any)
@@ -133,7 +131,7 @@ func TestChartTeamAndBindings(t *testing.T) {
 				} else {
 					require.Equal(t, []any{"br_get_sandbox", "br_sandbox_read_file", "br_sandbox_list_files", "br_sandbox_grep_file", "br_sandbox_write_file", "br_sandbox_edit_file", "br_sandbox_bash", "br_sandbox_read_command", "br_sandbox_cancel_command"}, tools["tools"])
 					require.Contains(t, harness.Spec, "codex")
-					require.Contains(t, cfg.Teams["repository-delivery"].Experts, role)
+
 				}
 			}
 			find(t, resources, "Deployment", "briquettes")
@@ -153,13 +151,12 @@ func TestChartTeamAndBindings(t *testing.T) {
 }
 
 func TestSandboxGitAuthentication(t *testing.T) {
-	resources := render(t, "trial", "other", "--set-string", "git.githubCredentials.key=git-auth", "--set-string", "repositories.other.url=https://git.example.com/team/repo.git", "--set-string", "repositories.other.team=repository-delivery")
+	resources := render(t, "trial", "other", "--set-string", "git.githubCredentials.key=git-auth")
 	destinations := find(t, resources, "EgressPolicy", "trial-git").Spec["destinations"].([]any)
 	require.ElementsMatch(t, []any{
 		map[string]any{"origin": "https://github.com", "rules": []any{map[string]any{
 			"header": "Authorization", "secretKeyRef": map[string]any{"name": "github-credentials", "key": "git-auth"},
 		}}},
-		map[string]any{"origin": "https://git.example.com"},
 	}, destinations)
 	sandbox := find(t, resources, "SandboxTemplate", "trial-sandbox")
 	env := sandbox.Spec["env"].([]any)
@@ -235,26 +232,11 @@ func TestPlatformAgentUsesOllamaAndReadOnlyPlatformTools(t *testing.T) {
 	require.Equal(t, map[string]any{"audiences": []any{"example-gateway"}}, grafana.Spec["actorJwt"])
 }
 
-func TestChartUsesTheRepositoryTeamsConfiguredExperts(t *testing.T) {
-	resources := render(t, "trial", "other",
-		"--set-string", "repositories.demo.team=incident-response",
-		"--set-string", "teams.incident-response.name=Incident response",
-		"--set-string", "teams.incident-response.foreman=incident-foreman",
-		"--set-string", "teams.incident-response.experts.security.description=Investigate security findings")
-	cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "trial-config").Data["briquettes.yaml"]))
-	require.NoError(t, err)
-	team, ok := cfg.RepositoryTeam("demo")
-	require.True(t, ok)
-	require.Equal(t, "incident-foreman", team.Foreman)
-	require.Equal(t, map[string]config.Expert{"security": {Description: "Investigate security findings"}}, team.Experts)
-}
-
 func TestChartOverrides(t *testing.T) {
 	resources := render(t, "trial", "other", "--set-string", "agentTemplates.spec.spec.systemPrompt=Custom instructions", "--set-string", "models.coding.spec.model=another-model")
 	cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "trial-config").Data["briquettes.yaml"]))
 	require.NoError(t, err)
-	require.Contains(t, cfg.Teams["repository-delivery"].Experts, "spec")
-	require.Equal(t, "foreman", cfg.Teams["repository-delivery"].Foreman)
+	require.Equal(t, "trial-sandbox", cfg.SandboxTemplate)
 	require.Equal(t, "Custom instructions", find(t, resources, "AgentTemplate", "trial-spec").Spec["systemPrompt"])
 	require.Equal(t, "another-model", find(t, resources, "ModelConfig", "trial-coding").Spec["model"])
 	for _, r := range resources {
@@ -819,8 +801,10 @@ func TestChartWorkloadConfiguration(t *testing.T) {
 	}
 	require.Contains(t, container["env"], map[string]any{"name": "EXAMPLE_SETTING", "value": "enabled"})
 	require.Len(t, container["envFrom"], 1)
-	require.Len(t, spec["volumes"], 2)
-	require.Len(t, container["volumeMounts"], 2)
+	require.Len(t, spec["volumes"], 3)
+	require.Len(t, container["volumeMounts"], 3)
+	require.Contains(t, container["volumeMounts"], map[string]any{"name": "github-installation", "mountPath": "/app/github", "readOnly": true})
+	require.Contains(t, spec["volumes"], map[string]any{"name": "github-installation", "secret": map[string]any{"secretName": "github-credentials", "items": []any{map[string]any{"key": "token", "path": "token"}}}})
 	require.Equal(t, "1Gi", container["resources"].(map[string]any)["limits"].(map[string]any)["memory"])
 	service := find(t, resources, "Service", "trial")
 	require.Equal(t, "NodePort", service.Spec["type"])

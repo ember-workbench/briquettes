@@ -7,7 +7,12 @@ const workItem = {
   foreman: { expert_id: 'lead', session_id: 'foreman-session' },
   title: 'Prepare release',
   description: 'Review the release before deployment.',
-  repository: { name: 'example', url: 'https://github.com/example/project', base_branch: 'main' },
+  repository: {
+    id: '1',
+    name: 'example',
+    url: 'https://github.com/example/project',
+    base_branch: 'main',
+  },
   status: 'open',
   experts: {},
 } satisfies WorkItem;

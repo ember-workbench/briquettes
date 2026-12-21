@@ -4,6 +4,8 @@ package apperr
 import "errors"
 
 var (
+	// ErrConflict indicates that a resource changed or a domain constraint prevents a change.
+	ErrConflict = errors.New("resource conflict")
 	// ErrInvalid indicates input or an agent result that violates the application contract.
 	ErrInvalid = errors.New("invalid request")
 	// ErrNotFound indicates that the requested resource could not be found.

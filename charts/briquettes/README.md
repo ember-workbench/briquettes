@@ -19,14 +19,12 @@ release.
 1. Select a published chart release.
 2. Set `kagent.url` to the kagent gateway.
 3. Configure [database access](#database) and [authentication](#authentication).
-4. Set the repository, team, model, and MCP settings.
+4. Set the model, MCP, and GitHub installation token settings.
 5. Select the worker pools and sandbox image. See [Deployment configuration](#deployment-configuration).
 
-Each entry under `repositories` must name a team with its `team` key. Each team
-has a `name`, a `foreman` Agent name, and optional `experts`. Expert map keys are
-Agent names. Do not include the Foreman in the expert map. A repository can also
-specify a `sandbox` template. Agents and sandbox templates use the release
-namespace.
+Briquettes discovers repositories from the GitHub App installation. Create teams
+and assign repositories in the Workspace. The chart supplies the default
+sandbox template in the release namespace.
 
 ## Database
 
@@ -229,8 +227,11 @@ Set `git.githubCredentials: null` to use anonymous Git.
 
 GitHub MCP uses its own `egressPolicies.github` Secret reference. That Secret
 key contains the raw token because the policy supplies the `Bearer ` prefix.
-An external credential issuer can refresh both Secret keys. Use the GitHub App
-permissions that the selected repository operations require.
+Set `briquettes.githubInstallationTokenSecret.name` and
+`briquettes.githubInstallationTokenSecret.key` to the Secret with the raw token.
+Briquettes mounts this Secret as a read-only volume and reads the token for each
+request. An external credential issuer can refresh the Secret keys.
+Use the GitHub App permissions that the selected repository operations require.
 
 Set `sandbox.image` to an image with Git, Bash, `ls`, `grep`, and the development
 tools that repositories need. Pin the image by digest. Set `sandbox.egressOrigins`

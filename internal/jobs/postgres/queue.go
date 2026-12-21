@@ -17,10 +17,14 @@ import (
 	"github.com/ember-workbench/briquettes/pkg/pgxtx"
 )
 
-const workerCount = 4
+const (
+	workerCount            = 4
+	repositorySyncInterval = time.Hour
+)
 
 // Handlers binds each durable operation to the service responsible for it.
 type Handlers struct {
+	SyncRepositories           func(context.Context) error
 	ProcessExpertResponseEvent func(context.Context, jobs.ProcessExpertResponseEvent) error
 	Dispatch                   func(context.Context, jobs.Dispatch) error
 	NotifyForeman              func(context.Context, jobs.NotifyForeman, time.Time) error
@@ -50,10 +54,17 @@ func (q *Queue) Configure(app Handlers, timeout time.Duration) error {
 	if q.pool.Config().MaxConns <= workerCount {
 		return fmt.Errorf("work-item workers require more than %d pool connections", workerCount)
 	}
+	var periodic []*river.PeriodicJob
+	if app.SyncRepositories != nil {
+		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(repositorySyncInterval),
+			func() (river.JobArgs, *river.InsertOpts) { return jobs.SyncRepositories{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true}))
+	}
 	queue, err := river.NewClient(riverpgxv5.New(q.pool), &river.Config{
-		Workers:    workers(app),
-		Queues:     map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: workerCount}},
-		JobTimeout: timeout,
+		Workers:      workers(app),
+		PeriodicJobs: periodic,
+		Queues:       map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: workerCount}},
+		JobTimeout:   timeout,
 	})
 	if err != nil {
 		return err
@@ -77,6 +88,11 @@ func (q *Queue) Start(ctx context.Context) error { return q.client.Start(ctx) }
 
 func workers(app Handlers) *river.Workers {
 	w := river.NewWorkers()
+	if app.SyncRepositories != nil {
+		river.AddWorker(w, river.WorkFunc(func(ctx context.Context, _ *river.Job[jobs.SyncRepositories]) error {
+			return workerResult(app.SyncRepositories(ctx))
+		}))
+	}
 	river.AddWorker(w, river.WorkFunc(func(ctx context.Context, j *river.Job[jobs.Dispatch]) error {
 		return workerResult(app.Dispatch(ctx, j.Args))
 	}))

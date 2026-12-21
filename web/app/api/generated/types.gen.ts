@@ -286,11 +286,49 @@ export type QuestionAnswer = {
 };
 
 export type RepositoryOption = {
+    id: string;
     name: string;
     url: string;
+    default_branch: string;
+    archived: boolean;
+    available: boolean;
+    team_id?: string;
+    team_name?: string;
+    assignment_version: number;
+};
+
+export type TeamCreation = {
+    name: string;
+    description?: string;
+    foreman_id: string;
+};
+
+export type TeamConfiguration = {
+    name: string;
+    description: string;
+    foreman_id: string;
+    expert_ids: Array<string>;
+    archived: boolean;
+};
+
+export type Team = {
+    id: string;
+    name: string;
+    description: string;
+    foreman_id: string;
+    expert_ids: Array<string>;
+    archived: boolean;
+    version: number;
+    members: Array<AgentSummary>;
+    feedback: Array<{
+        error: boolean;
+        message: string;
+    }>;
+    repository_count: number;
 };
 
 export type Repository = {
+    id: string;
     name: string;
     url: string;
     base_branch: string;
@@ -352,6 +390,8 @@ export type Error = {
     code: string;
     message: string;
 };
+
+export type IfMatch = string;
 
 /**
  * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
@@ -897,7 +937,7 @@ export type ListRepositoriesError = ListRepositoriesErrors[keyof ListRepositorie
 
 export type ListRepositoriesResponses = {
     /**
-     * Configured repositories available for work-item creation.
+     * Retained GitHub repository catalogue.
      */
     200: {
         repositories: Array<RepositoryOption>;
@@ -905,6 +945,237 @@ export type ListRepositoriesResponses = {
 };
 
 export type ListRepositoriesResponse = ListRepositoriesResponses[keyof ListRepositoriesResponses];
+
+export type AssignRepositoryData = {
+    body: {
+        team_id: string | null;
+    };
+    headers: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/repositories/{id}/assignment';
+};
+
+export type AssignRepositoryErrors = {
+    /**
+     * Invalid application request.
+     */
+    400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * Work item or request not found.
+     */
+    404: Error;
+    /**
+     * A resource version or configuration conflict.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type AssignRepositoryError = AssignRepositoryErrors[keyof AssignRepositoryErrors];
+
+export type AssignRepositoryResponses = {
+    /**
+     * Repository assignment after the change.
+     */
+    200: RepositoryOption;
+};
+
+export type AssignRepositoryResponse = AssignRepositoryResponses[keyof AssignRepositoryResponses];
+
+export type ListTeamsData = {
+    body?: never;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/teams';
+};
+
+export type ListTeamsErrors = {
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The browser's displayed user no longer matches the active session.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type ListTeamsError = ListTeamsErrors[keyof ListTeamsErrors];
+
+export type ListTeamsResponses = {
+    /**
+     * Retained Agent teams.
+     */
+    200: {
+        teams: Array<Team>;
+    };
+};
+
+export type ListTeamsResponse = ListTeamsResponses[keyof ListTeamsResponses];
+
+export type CreateTeamData = {
+    body: TeamCreation;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/teams';
+};
+
+export type CreateTeamErrors = {
+    /**
+     * Invalid application request.
+     */
+    400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * A resource version or configuration conflict.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type CreateTeamError = CreateTeamErrors[keyof CreateTeamErrors];
+
+export type CreateTeamResponses = {
+    /**
+     * Created Agent team.
+     */
+    201: Team;
+};
+
+export type CreateTeamResponse = CreateTeamResponses[keyof CreateTeamResponses];
+
+export type GetTeamData = {
+    body?: never;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/teams/{id}';
+};
+
+export type GetTeamErrors = {
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * Work item or request not found.
+     */
+    404: Error;
+    /**
+     * The browser's displayed user no longer matches the active session.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type GetTeamError = GetTeamErrors[keyof GetTeamErrors];
+
+export type GetTeamResponses = {
+    /**
+     * Agent team configuration.
+     */
+    200: Team;
+};
+
+export type GetTeamResponse = GetTeamResponses[keyof GetTeamResponses];
+
+export type UpdateTeamData = {
+    body: TeamConfiguration;
+    headers: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/teams/{id}';
+};
+
+export type UpdateTeamErrors = {
+    /**
+     * Invalid application request.
+     */
+    400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * Work item or request not found.
+     */
+    404: Error;
+    /**
+     * A resource version or configuration conflict.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type UpdateTeamError = UpdateTeamErrors[keyof UpdateTeamErrors];
+
+export type UpdateTeamResponses = {
+    /**
+     * Updated Agent team.
+     */
+    200: Team;
+};
+
+export type UpdateTeamResponse = UpdateTeamResponses[keyof UpdateTeamResponses];
 
 export type FindWorkItemsData = {
     body?: never;
@@ -948,6 +1219,9 @@ export type FindWorkItemsResponse = FindWorkItemsResponses[keyof FindWorkItemsRe
 export type CreateWorkItemData = {
     body: {
         request_id: string;
+        /**
+         * Stable GitHub repository ID.
+         */
         repository: string;
         title: string;
         description: string;

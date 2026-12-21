@@ -3,16 +3,15 @@ package github
 import (
 	"context"
 	"crypto/hmac"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/alexedwards/scs/v2"
+	sdk "github.com/google/go-github/v93/github"
 	"golang.org/x/oauth2"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
@@ -47,7 +46,7 @@ type Config struct {
 type Service struct {
 	recordLogin                         RecordLogin
 	sessions, loginSessions, challenges *scs.SessionManager
-	origin, teamPath, apiURL            string
+	origin, organization, team, apiURL  string
 	oauth                               oauth2.Config
 	client                              *http.Client
 }
@@ -71,7 +70,7 @@ func New(cfg Config, recordLogin RecordLogin, store, renewalStore scs.Store) (*S
 		sessions:      newSessionManager(renewalStore, cfg.Lifetime, cfg.IdleTimeout),
 		loginSessions: newSessionManager(store, cfg.Lifetime, cfg.IdleTimeout),
 		challenges:    newSessionManager(store, challengeLifetime, 0),
-		origin:        origin, teamPath: "/orgs/" + cfg.Organization + "/teams/" + cfg.Team + "/members", apiURL: githubAPI,
+		origin:        origin, organization: cfg.Organization, team: cfg.Team, apiURL: githubAPI,
 		oauth: oauth2.Config{ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, RedirectURL: origin + CallbackPath,
 			Endpoint: oauth2.Endpoint{AuthURL: githubAuthorization, TokenURL: githubExchange, AuthStyle: oauth2.AuthStyleInParams}},
 		client: &http.Client{Timeout: providerTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -122,14 +121,19 @@ func (s *Service) Finish(ctx context.Context, request *http.Request, code, state
 	if err != nil || !token.Valid() {
 		return "", nil, fmt.Errorf("GitHub authorization exchange failed")
 	}
-	var user Session
-	if err := s.get(ctx, token, "/user", &user); err != nil {
+	client, err := s.identityClient(token)
+	if err != nil {
 		return "", nil, err
 	}
+	profile, response, err := client.Users.Get(ctx, "")
+	if err != nil {
+		return "", nil, githubRequestError("GitHub identity request", response, err)
+	}
+	user := Session{UserID: profile.GetID(), Login: profile.GetLogin()}
 	if user.UserID <= 0 || user.Login == "" {
 		return "", nil, fmt.Errorf("GitHub returned an incomplete identity")
 	}
-	if err := s.requireDirectMember(ctx, token, user.UserID); err != nil {
+	if err := s.requireDirectMember(ctx, client, user.UserID); err != nil {
 		return "", nil, err
 	}
 	if err := s.recordLogin(ctx, user.Actor()); err != nil {
@@ -149,50 +153,62 @@ func (s *Service) Finish(ctx context.Context, request *http.Request, code, state
 	return ReturnTo(returnTo), cookie(SessionCookie, sessionToken, s.loginSessions.Deadline(login), 0), nil
 }
 
-func (s *Service) requireDirectMember(ctx context.Context, token *oauth2.Token, userID int64) error {
-	for page := 1; page <= maxTeamPages; page++ {
-		var members []struct {
-			ID        int64 `json:"id"`
-			Inherited *bool `json:"inherited"`
-		}
-		query := "?per_page=" + strconv.Itoa(teamPageSize) + "&page=" + strconv.Itoa(page)
-		if err := s.get(ctx, token, s.teamPath+query, &members); err != nil {
-			return err
+// identityTransport selects the GitHub API version that exposes direct membership.
+type identityTransport struct{ base http.RoundTripper }
+
+func (t identityTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	request := req.Clone(req.Context())
+	sdk.WithVersion(githubAPIVersion)(request)
+	response, err := t.base.RoundTrip(request)
+	if err == nil {
+		response.Body = http.MaxBytesReader(nil, response.Body, responseBudget)
+	}
+	return response, err
+}
+
+func (s *Service) identityClient(token *oauth2.Token) (*sdk.Client, error) {
+	base := s.client.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	apiURL := strings.TrimRight(s.apiURL, "/") + "/"
+	return sdk.NewClient(sdk.WithHTTPClient(s.client), sdk.WithTransport(identityTransport{base: base}),
+		sdk.WithAuthToken(token.AccessToken), sdk.WithURLs(&apiURL, nil))
+}
+
+func (s *Service) requireDirectMember(ctx context.Context, client *sdk.Client, userID int64) error {
+	options := &sdk.TeamListTeamMembersOptions{ListOptions: sdk.ListOptions{PerPage: teamPageSize, Page: 1}}
+	for range maxTeamPages {
+		members, response, err := client.Teams.ListTeamMembersBySlug(ctx, s.organization, s.team, options)
+		if err != nil {
+			if response != nil && response.StatusCode == http.StatusNotFound {
+				return ErrForbidden
+			}
+			return githubRequestError("GitHub team membership request", response, err)
 		}
 		for _, member := range members {
-			if member.ID == userID && member.Inherited != nil && !*member.Inherited {
+			if member.GetID() == userID && member.Inherited != nil && !member.GetInherited() {
 				return nil
 			}
 		}
-		if len(members) < teamPageSize {
+		if response.NextPage == 0 {
 			return ErrForbidden
 		}
+		options.Page = response.NextPage
 	}
 	return fmt.Errorf("GitHub team directory exceeded the login page limit")
 }
 
-func (s *Service) get(ctx context.Context, token *oauth2.Token, path string, out any) error {
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, s.apiURL+path, nil)
-	if err != nil {
-		return fmt.Errorf("prepare GitHub identity request: %w", err)
+// githubRequestError retains cancellation and status without logging provider response bodies.
+func githubRequestError(operation string, response *sdk.Response, err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return fmt.Errorf("%s: %w", operation, context.Canceled)
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Errorf("%s: %w", operation, context.DeadlineExceeded)
+	case response != nil:
+		return fmt.Errorf("%s returned HTTP %d", operation, response.StatusCode)
+	default:
+		return fmt.Errorf("%s failed", operation)
 	}
-	r.Header.Set("Accept", "application/vnd.github+json")
-	r.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
-	token.SetAuthHeader(r)
-	res, err := s.client.Do(r)
-	if err != nil {
-		return fmt.Errorf("read GitHub identity: %w", err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusNotFound && strings.HasPrefix(path, s.teamPath) {
-		return ErrForbidden
-	}
-	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("GitHub identity request returned HTTP %d", res.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, responseBudget+1))
-	if err != nil || len(body) > responseBudget || json.Unmarshal(body, out) != nil {
-		return fmt.Errorf("invalid GitHub identity response")
-	}
-	return nil
 }

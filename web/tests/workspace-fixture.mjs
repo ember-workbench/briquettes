@@ -5,6 +5,7 @@ export const work = {
   description:
     'Recover interrupted work without duplicating messages.\n\nKeep every handoff visible and preserve the user’s intent.',
   repository: {
+    id: 'briquettes',
     name: 'briquettes',
     url: 'https://github.com/example/briquettes.git',
     base_branch: 'main',
@@ -23,9 +24,7 @@ export const work = {
     },
     review: {
       session_id: '',
-      delegations: [
-        { delegation_id: 'review-request-1' },
-      ],
+      delegations: [{ delegation_id: 'review-request-1' }],
     },
   },
   sandbox: { status: 'prepared' },
@@ -218,10 +217,20 @@ export async function installFixture(
         });
       item.cancellation_requested = true;
       body = { status: 'cancellation_requested' };
-    } else if (url.pathname === '/api/repositories') body = { repositories: [item.repository] };
+    } else if (url.pathname === '/api/repositories')
+      body = {
+        repositories: [
+          {
+            ...item.repository,
+            default_branch: item.repository.base_branch,
+            available: true,
+            archived: false,
+            assignment_version: 1,
+          },
+        ],
+      };
     else if (url.pathname === '/api/work-items') body = { items: state === 'empty' ? [] : [item] };
-    else if (url.pathname === '/api/work-items/created-work-1')
-      body = createdItem;
+    else if (url.pathname === '/api/work-items/created-work-1') body = createdItem;
     else if (
       url.pathname.startsWith('/api/work-items/') &&
       !url.pathname.includes('/conversations/')

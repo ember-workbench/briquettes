@@ -14,9 +14,10 @@ import (
 	"github.com/ember-workbench/briquettes/internal/actors"
 	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/auth"
-	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/logging"
+	"github.com/ember-workbench/briquettes/internal/mcpserver/toolnames"
+	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
@@ -26,9 +27,9 @@ const (
 	implementationVersion = "1"
 )
 
-// Catalog lists configured repositories without consulting work-item storage.
+// Catalog reads all retained repository observations.
 type Catalog interface {
-	ListRepositories() []config.RepositoryOption
+	List(context.Context) ([]repositories.Repository, error)
 }
 
 // Queries resolves the calling session and reads work item projections.
@@ -95,7 +96,7 @@ func addTool[In, Out any](server *mcp.Server, tool *mcp.Tool, handler func(conte
 		var output Out
 		// The SDK treats explicit null like omitted arguments during schema validation.
 		// Discovery permits omission but requires any supplied value to be an object.
-		if (tool.Name == toolListRepositories || tool.Name == toolListExperts) && bytes.Equal(bytes.TrimSpace(r.Params.Arguments), []byte("null")) {
+		if (tool.Name == toolListRepositories || tool.Name == toolnames.ListExperts) && bytes.Equal(bytes.TrimSpace(r.Params.Arguments), []byte("null")) {
 			return nil, output, apperr.ErrInvalid
 		}
 		ctx, sessionID, err := attributedContext(ctx, tool.Name)

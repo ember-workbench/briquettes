@@ -10,7 +10,7 @@ import type { SessionState } from '@ember-joinery/auth/adapter';
 import { LinkTo } from '@ember/routing';
 import type RouterService from '@ember/routing/router-service';
 import { registerDestructor } from '@ember/destroyable';
-import { Menu, Layers, Plus, Bot } from 'lucide';
+import { Menu, Layers, Plus, Bot, Users, GitBranch } from 'lucide';
 import type Reads from '../services/reads';
 import { Brand, Modal, Icon, eq } from './ui';
 import WorkspaceAccount from './workspace-account';
@@ -72,6 +72,14 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
           @size={{18}}
         />
         Agents</LinkTo>
+      <LinkTo @route='teams' @current-when='teams team' {{on 'click' this.picked}}><Icon
+          @icon={{Users}}
+          @size={{18}}
+        />Teams</LinkTo>
+      <LinkTo @route='repositories' {{on 'click' this.picked}}><Icon
+          @icon={{GitBranch}}
+          @size={{18}}
+        />Repositories</LinkTo>
     </nav>
     <div class='recent-heading'>RECENT WORK ITEMS</div>
     <nav class='recent-nav' aria-label='Recent work items'>
@@ -143,13 +151,17 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
     this.menu = false;
     const route = this.router.currentRouteName;
     document.title =
-      (route === 'agents' || route === 'agent'
-        ? 'Agents'
-        : route === 'work-items' || route === 'work-item.index'
-          ? 'Work items'
-          : route === 'new-work-item'
-            ? 'New work item'
-            : 'Conversations') + ' · Briquettes';
+      (route === 'teams' || route === 'team'
+        ? 'Teams'
+        : route === 'repositories'
+          ? 'Repositories'
+          : route === 'agents' || route === 'agent'
+            ? 'Agents'
+            : route === 'work-items' || route === 'work-item.index'
+              ? 'Work items'
+              : route === 'new-work-item'
+                ? 'New work item'
+                : 'Conversations') + ' · Briquettes';
   };
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);

@@ -287,17 +287,12 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 	repo := cfg.Repositories["demo"]
 	repo.Sandbox = "demo"
 	cfg.Repositories["demo"] = repo
+	seedRoster(t, pool, cfg)
 	app, _ := newService(t, pool, cfg, testAdapters(remote))
 	actor := actors.Actor{ID: "creator", Name: "fixture"}
 	ctx := actors.WithActor(t.Context(), actor)
 	req := workitems.CreateRequest{RequestID: "first", Creation: workitems.Creation{Repository: "demo", Title: "Review", Description: "Check this change"}}
-	_, err = app.CreateWorkItem(ctx, req)
-	require.ErrorIs(t, err, apperr.ErrUnavailable)
-	require.ErrorContains(t, err, "foreman, implement, platform, review, spec")
-	_, err = app.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, req.RequestID)
-	require.ErrorIs(t, err, apperr.ErrNotFound)
 	catalogue := agents.NewService(config.DefaultNamespace, agentdb.NewRepository(pool), app.Transactions)
-	seedRoster(t, pool, cfg)
 	replace := func(name string) agents.ID {
 		t.Helper()
 		id := agents.ID(uuid.New())
@@ -308,6 +303,7 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 		return id
 	}
 	lead, spec := replace("foreman"), replace("spec")
+	app, _ = newService(t, pool, cfg, testAdapters(remote))
 	first, err := app.CreateWorkItem(ctx, req)
 	require.NoError(t, err)
 	check := func(id workitems.ID, foreman, expert agents.ID) {
@@ -331,9 +327,11 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 	require.Equal(t, first, recovered)
 	req.RequestID = "second"
 	_, err = app.CreateWorkItem(ctx, req)
-	require.ErrorIs(t, err, apperr.ErrUnavailable)
-	require.ErrorContains(t, err, "foreman, spec")
+	require.ErrorIs(t, err, apperr.ErrInvalid)
 	newLead, newSpec := replace("foreman"), replace("spec")
+	_, err = app.CreateWorkItem(ctx, req)
+	require.ErrorIs(t, err, apperr.ErrInvalid)
+	app, _ = newService(t, pool, cfg, testAdapters(remote))
 	second, err := app.CreateWorkItem(ctx, req)
 	require.NoError(t, err)
 	check(second, newLead, newSpec)

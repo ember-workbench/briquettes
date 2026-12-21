@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
@@ -28,10 +27,10 @@ func TestForemanAllExpertConversations(t *testing.T) {
 	clear(rosterConfig)
 	agent := &toolAgent{expertTenants: make(map[string]bool)}
 	for _, id := range []string{"demo-implement", "demo-platform", "demo-security", "demo-spec"} {
-		rosterConfig[id] = config.Expert{Description: "Consult " + id}
+		rosterConfig[id] = testExpert{Description: "Consult " + id}
 		agent.expertTenants["briquettes/"+id] = true
 	}
-	rosterConfig["demo-security"] = config.Expert{Description: "Assess security risks."}
+	rosterConfig["demo-security"] = testExpert{Description: "Assess security risks."}
 	remote, err := kagent.NewConnections(agentGateway(t, agent))
 	require.NoError(t, err)
 	defer remote.Close()

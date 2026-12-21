@@ -8,13 +8,14 @@ import (
 	"net/http"
 
 	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/google/uuid"
 	nethttpmiddleware "github.com/oapi-codegen/nethttp-middleware"
 
-	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/auth/github"
-	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/conversations"
 	"github.com/ember-workbench/briquettes/internal/delegations"
+	"github.com/ember-workbench/briquettes/internal/repositories"
+	"github.com/ember-workbench/briquettes/internal/teams"
 	"github.com/ember-workbench/briquettes/internal/webui"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
@@ -69,9 +70,19 @@ type Conversations interface {
 	GetTaskView(ctx context.Context, contextID conversations.ContextID, taskID string, itemID workitems.ID) (conversations.TaskView, error)
 }
 
-// Catalog lists repositories available for work item creation.
+// Catalog supplies commands and queries for repository assignments.
 type Catalog interface {
-	ListRepositories() []config.RepositoryOption
+	List(context.Context) ([]repositories.Repository, error)
+	Get(context.Context, string) (repositories.Repository, error)
+	Assign(context.Context, string, *uuid.UUID, int64) error
+}
+
+// Teams supplies commands and queries for reusable Agent teams.
+type Teams interface {
+	List(context.Context) ([]teams.Detail, error)
+	Get(context.Context, uuid.UUID) (teams.Detail, error)
+	Create(context.Context, teams.Team) (uuid.UUID, error)
+	Update(context.Context, teams.Team) error
 }
 
 // Options supplies the HTTP server's separately owned application services and UI.
@@ -82,6 +93,7 @@ type Options struct {
 	AgentProfiles AgentProfiles
 	Namespace     string
 	Catalog       Catalog
+	Teams         Teams
 	Responses     Responses
 	Agent         http.Handler
 	Conversations Conversations
@@ -184,22 +196,6 @@ func New(mcpHandler http.Handler, options Options) (http.Handler, error) {
 		mux.Handle(mcpPath, limitRequestBody(mcpHandler))
 	}
 	return requestLogging(mux), nil
-}
-
-// ListRepositories returns the repository choices for work-item creation.
-func (h *handlers) ListRepositories(ctx context.Context, _ briquettesapi.ListRepositoriesRequestObject) (briquettesapi.ListRepositoriesResponseObject, error) {
-	if h.options.Catalog == nil {
-		return nil, apperr.ErrUnavailable
-	}
-	items := h.options.Catalog.ListRepositories()
-	result := briquettesapi.ListRepositories200JSONResponse{
-		Repositories: make([]briquettesapi.RepositoryOption, len(items)),
-	}
-	for i, item := range items {
-		result.Repositories[i] = briquettesapi.RepositoryOption(item)
-	}
-
-	return result, nil
 }
 
 // optional preserves omission of unset values in generated responses.

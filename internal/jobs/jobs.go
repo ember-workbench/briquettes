@@ -60,3 +60,9 @@ func (NotifyForeman) Kind() string { return "notify_foreman" }
 type Scheduler interface {
 	Insert(context.Context, Args) error
 }
+
+// SyncRepositories refreshes the repository catalogue.
+type SyncRepositories struct{}
+
+// Kind returns the durable queue identifier.
+func (SyncRepositories) Kind() string { return "sync_repositories" }

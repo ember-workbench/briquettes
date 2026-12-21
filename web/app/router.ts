@@ -5,6 +5,9 @@ export default class Router extends EmberRouter {
 }
 Router.map(function () {
   this.route('agents');
+  this.route('repositories');
+  this.route('teams');
+  this.route('team', { path: '/teams/:id' });
   this.route('agent', { path: '/agents/:id' });
   this.route('new-work-item', { path: '/work-items/new' });
   this.route('work-items');

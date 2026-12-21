@@ -1,6 +1,6 @@
 # Storage and recovery
 
-PostgreSQL stores work items, team assignments, conversation links, delegation
+PostgreSQL stores repositories, Agent teams, work items, team assignments, conversation links, delegation
 references, response events, sandbox progress, browser sessions, and River jobs.
 kagent stores execution state, answers, and conversation history. Each system
 has its own retention policy.
@@ -78,6 +78,30 @@ keep an old `last_seen_at` value. Use the Lease to check controller activity.
 Declared references remain in the catalogue until the resources become available.
 The readiness check compares the observed generation with the current generation.
 An older Ready observation can show Pending for new desired configuration.
+
+## Repository catalogue
+
+Check the `sync_repositories` River job when discovery stops. Briquettes retains
+the last successful scan. Check the installation access and the mounted token
+file. See the [chart guide](../../charts/briquettes/README.md#git-authentication).
+
+## Team configuration cutover
+
+Before the first deployment with stored Agent teams, stop new work item creation.
+Use the old Briquettes version for these steps.
+
+1. Cancel or complete all open work items.
+2. Wait for work item jobs and sandbox cleanup to finish.
+3. Check for remaining owned sandboxes and delete them through kagent.
+4. Stop the Briquettes API replicas and their workers.
+5. Delete the work item conversations in the Briquettes namespace through kagent.
+6. Back up the database.
+7. Install the new version with the installation token Secret configured.
+
+The migration clears the work item records and dependent data. It retains
+authentication and Agent
+catalogue records. The repository catalogue and Agent teams start empty on the
+first installation of this feature. Briquettes discovers repositories after startup.
 
 ## Browser sessions
 

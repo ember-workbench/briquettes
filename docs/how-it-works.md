@@ -1,6 +1,6 @@
 # How Briquettes works
 
-Briquettes coordinates work on a configured repository. A work item holds
+Briquettes coordinates work on a discovered repository. A work item holds
 the goal, the assigned team, and their conversation links. The Foreman delegates
 work to experts. Briquettes manages delivery, notifications, and access to a shared
 sandbox. The agent platform manages execution and conversation history.
@@ -59,9 +59,8 @@ tokens with the issuer's signing keys. The verified identity enters the request
 context. Work item creation and closure record the responsible actor.
 
 The egress gateway supplies GitHub installation credentials to GitHub MCP and
-to Git in the sandbox through header replacement. Briquettes, agents, and sandboxes do not
-receive the installation token. An external issuer can refresh these credentials
-in a Secret. See the [chart guide](../charts/briquettes/README.md).
+to Git in the sandbox through header replacement. Briquettes reads the current installation token from a mounted Secret for repository
+discovery and lookup. An external issuer can refresh these credentials in a Secret. See the [chart guide](../charts/briquettes/README.md).
 
 The web application uses Ember, TypeScript, Joinery, and the Embroider/Vite build.
 Go serves the built assets and API from the same origin. The release container
@@ -98,7 +97,9 @@ leader updates the projection.
 | Package | Responsibility |
 | --- | --- |
 | `auth` | Authenticate users and agents. |
-| `config` | Load repository and team settings. |
+| `config` | Load deployment defaults. |
+| `repositories` | Discover repositories and manage repository assignments. |
+| `teams` | Manage Agent teams and validate their capabilities. |
 | `actors` | Record actor identities for attribution. |
 | `agents` | Maintain the Agent catalogue. |
 | `workitems` | Create and close work items, and retain team and conversation relationships. |
@@ -177,9 +178,9 @@ retries, and recovery procedures.
 
 ## Shared sandbox
 
-A work item can have a sandbox template from its repository configuration.
-Briquettes saves that binding at creation. It allocates a sandbox only on request.
-A background worker creates the sandbox, clones the repository, and saves
+Briquettes saves the default sandbox template with the repository binding at creation. It allocates a sandbox only on request.
+A background worker obtains the current clone URL by repository ID. It creates
+the sandbox, clones the retained branch, and saves
 provider references for recovery. All recorded participants share the same
 checkout subject to their tool permissions.
 

@@ -6,18 +6,18 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/ember-workbench/briquettes/internal/mcpserver/toolnames"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/sandboxes/sandboxexec"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
 const (
-	toolRequestSandbox = "br_request_sandbox"
-	toolGetSandbox     = "br_get_sandbox"
+	toolGetSandbox = "br_get_sandbox"
 )
 
 func registerSandboxTools(server *mcp.Server, service Queries, boxes Sandboxes) {
-	addWorkItemTool(server, service, &mcp.Tool{Name: toolRequestSandbox, Description: "Request a shared repository sandbox for your open work item. Requires a configured sandbox template. Returns status preparing, prepared, or error; preparation and repository cloning run in the background and send this conversation a prepared or error message. Wait for readiness before assigning sandbox operations. Repeated requests observe the same preparation, including failure; they do not create replacements.", InputSchema: toolSchema(toolRequestSandbox)}, func(ctx context.Context, _ empty, workItemID workitems.ID) (sandboxes.RequestResponse, error) {
+	addWorkItemTool(server, service, &mcp.Tool{Name: toolnames.RequestSandbox, Description: "Request a shared repository sandbox for your open work item. Requires a configured sandbox template. Returns status preparing, prepared, or error; preparation and repository cloning run in the background and send this conversation a prepared or error message. Wait for readiness before assigning sandbox operations. Repeated requests observe the same preparation, including failure; they do not create replacements.", InputSchema: toolSchema(toolnames.RequestSandbox)}, func(ctx context.Context, _ empty, workItemID workitems.ID) (sandboxes.RequestResponse, error) {
 		return boxes.RequestSandbox(ctx, workItemID)
 	})
 	addTool(server, &mcp.Tool{Name: toolGetSandbox, Description: "Inspect your work item's shared sandbox. Returns status preparing, prepared, or error, with expires_at and error when available. Your foreman or recorded expert conversation resolves it automatically; no sandbox ID is needed. Only a prepared, unexpired sandbox on an open work item accepts file/process operations. All assigned experts share its files and processes. This tool does not create or renew a sandbox.", InputSchema: toolSchema(toolGetSandbox)}, func(ctx context.Context, _ empty, sessionID string) (sandboxes.Snapshot, error) {

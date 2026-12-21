@@ -24,7 +24,7 @@ func NewQueries(pool *pgxpool.Pool) *Queries { return &Queries{pool: pool} }
 // Project only public work-item fields. Unused delegates stay in the roster.
 // Ordering in the aggregate preserves each expert's delegation submission order.
 const itemQuery = `
-	SELECT w.id, w.title, w.description, w.repository_name, w.repository_url, w.base_branch,
+	SELECT w.id, w.title, w.description, w.repository_id, w.repository_name, w.repository_url, w.base_branch,
 	       w.status, w.summary, w.team_key, f.expert_id, coalesce(f.session_id, ''),
 	       (SELECT jsonb_object_agg(e.expert_id, jsonb_build_object(
 	          'session_id', coalesce(e.session_id, ''), 'delegations', e.delegations))
@@ -49,7 +49,7 @@ func scanItem(row pgx.Row) (workitems.Detail, error) {
 	var status *string
 	var expiry *time.Time
 	var failure string
-	err := row.Scan(&w.ID, &w.Title, &w.Description, &w.Repository.Name, &w.Repository.URL, &w.Repository.BaseBranch,
+	err := row.Scan(&w.ID, &w.Title, &w.Description, &w.Repository.ID, &w.Repository.Name, &w.Repository.URL, &w.Repository.BaseBranch,
 		&w.Status, &w.Summary, &w.Team, &w.Foreman.ExpertID, &w.Foreman.SessionID, &w.Experts, &status, &expiry, &failure)
 	if err != nil {
 		return workitems.Detail{}, postgres.Classify(err)

@@ -112,27 +112,13 @@ briquettes:
     sessionIdleTimeout: 30m
     actorIssuer: https://idp.ate-system.svc
     callbackIssuer: ""
+  # Existing Secret with the raw GitHub App installation token.
+  githubInstallationTokenSecret: null
   # Existing PostgreSQL Secret shared by migrations and the Briquettes server.
   databaseUrlSecret:
     name: ""
     key: uri
 
-# Logical repository names and HTTPS URLs. The chart supplies sandbox bindings.
-repositories: {}
-# Each repository explicitly names a team from this map.
-teams:
-  repository-delivery:
-    name: Repository delivery
-    foreman: foreman
-    experts:
-      spec:
-        description: Spec clarifies requirements and develops specifications. Include the goal, open decisions, and relevant repository context.
-      implement:
-        description: Implement makes and verifies repository changes in a prepared sandbox. Include the requested behavior, constraints, and verification expectations.
-      review:
-        description: Review independently assesses changes or proposals and reports findings. Include the requirements, change or proposal reference, and verification evidence.
-      platform:
-        description: Platform investigates infrastructure and observability questions. Include the environment, symptoms, time range, and known evidence.
 # Native kagent resource specs. Agents use their map keys as names within the
 # release namespace. Other managed resources use <release>-<key> names.
 # References inside specs use keys in the corresponding map. existingRef entries
@@ -209,7 +195,7 @@ egressPolicies:
 agentTemplates:
   foreman:
     spec:
-      description: Briquettes foreman
+      description: Coordinates work items, requests sandboxes, and delegates work to Experts.
       modelConfig:
         name: ''
       tools:
@@ -245,7 +231,7 @@ agentTemplates:
     skillSet: foreman
   spec:
     spec:
-      description: Briquettes spec
+      description: Clarifies requirements and develops specifications. Include the goal, open decisions, and repository context.
       modelConfig:
         name: ''
       tools:
@@ -279,7 +265,7 @@ agentTemplates:
     skillSet: spec
   implement:
     spec:
-      description: Briquettes implement
+      description: Makes and verifies repository changes in a prepared sandbox. Include the required behavior, constraints, and verification expectations.
       modelConfig:
         name: ''
       tools:
@@ -313,7 +299,7 @@ agentTemplates:
     skillSet: implement
   review:
     spec:
-      description: Briquettes review
+      description: Assesses changes or proposals and reports findings. Include requirements, change references, and verification evidence.
       modelConfig:
         name: ''
       tools:
@@ -335,7 +321,7 @@ agentTemplates:
     skillSet: review
   platform:
     spec:
-      description: Briquettes platform
+      description: Investigates infrastructure and observability. Include the environment, symptoms, time range, and evidence.
       modelConfig:
         name: ''
       tools:
@@ -461,7 +447,7 @@ sandbox:
   # Additional HTTP(S) origins granted to the sandbox, including all paths.
   # Overrides replace the entire list; [] disables this policy, not other grants.
   egressOrigins: []
-# Additional namespace-local policies. Repository origins are granted automatically.
+# Additional namespace-local policies. GitHub origin access is granted automatically.
 egressPolicyRefs:
   agents: []
   sandbox: []

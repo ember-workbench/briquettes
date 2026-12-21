@@ -26,10 +26,6 @@ models:
         - example-gateway
       openAI:
         baseUrl: https://gateway.example.com/models/v1
-repositories:
-  demo:
-    team: repository-delivery
-    url: https://gateway.example.com/git/example/demo.git
 egressPolicyRefs:
   sandbox:
   - git-proxy
