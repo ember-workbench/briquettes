@@ -6,9 +6,9 @@ import { fn } from '@ember/helper';
 import type RouterService from '@ember/routing/router-service';
 import Page from '@ember-joinery/ember/components/page';
 import { GitBranch } from 'lucide';
-import { DirectorySearch, Loading, Failure, Icon, StatusPill, eq } from './ui';
+import { DirectorySearch, Loading, Failure, FormError, Icon, StatusPill, eq } from './ui';
 import { api } from '../api/client';
-import { RepositoryAvailability } from '../status';
+import { RepositoryAssignment, RepositoryAvailability } from '../status';
 import type Reads from '../services/reads';
 import type { components } from '../api/schema';
 
@@ -19,8 +19,14 @@ export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
   readonly query;
   readonly teams;
   @tracked search = '';
-  @tracked availability = '';
-  @tracked assignment = '';
+  @tracked availability?: RepositoryAvailability;
+  @tracked assignment?: RepositoryAssignment;
+  readonly availabilityOptions = [
+    RepositoryAvailability.Available,
+    RepositoryAvailability.Archived,
+    RepositoryAvailability.Unavailable,
+  ];
+  readonly assignmentOptions: RepositoryAssignment[] = RepositoryAssignment.values;
   @tracked saving = false;
   @tracked error = '';
   constructor(...args: ConstructorParameters<typeof Component<{ Args: { team: string } }>>) {
@@ -38,10 +44,10 @@ export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
     this.search = value;
   };
   selectAvailability = (event: Event) => {
-    this.availability = (event.target as HTMLSelectElement).value;
+    this.availability = RepositoryAvailability.valueFor((event.target as HTMLSelectElement).value);
   };
   selectAssignment = (event: Event) => {
-    this.assignment = (event.target as HTMLSelectElement).value;
+    this.assignment = RepositoryAssignment.valueFor((event.target as HTMLSelectElement).value);
   };
   selectTeam = (event: Event) => {
     void this.router.transitionTo('repositories', {
@@ -52,17 +58,14 @@ export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
     return (this.query.data?.repositories ?? [])
       .map((r) => ({
         ...r,
-        status: !r.available
-          ? RepositoryAvailability.Unavailable
-          : r.archived
-            ? RepositoryAvailability.Archived
-            : RepositoryAvailability.Available,
+        status: RepositoryAvailability.forRepository(r),
+        assignment: RepositoryAssignment.forRepository(r),
       }))
       .filter(
         (r) =>
           r.name.toLowerCase().includes(this.search.trim().toLowerCase()) &&
-          (!this.availability || this.availability === r.status.label) &&
-          (!this.assignment || this.assignment === (r.team_id ? 'assigned' : 'unassigned')) &&
+          (!this.availability || this.availability === r.status) &&
+          (!this.assignment || this.assignment === r.assignment) &&
           (!this.args.team || r.team_id === this.args.team),
       );
   }
@@ -101,13 +104,16 @@ export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
                 >{{team.name}}</option>{{/each}}
             </select>
             <select aria-label='Filter by assignment' {{on 'change' this.selectAssignment}}>
-              <option value=''>All assignments</option><option
-                value='assigned'
-              >Assigned</option><option value='unassigned'>Unassigned</option>
+              <option value=''>All assignments</option>
+              {{#each this.assignmentOptions as |assignment|}}
+                <option value={{assignment.value}}>{{assignment.label}}</option>
+              {{/each}}
             </select>
             <select aria-label='Filter by availability' {{on 'change' this.selectAvailability}}>
-              <option value=''>All availability</option><option>Available</option><option
-              >Archived</option><option>Unavailable</option>
+              <option value=''>All availability</option>
+              {{#each this.availabilityOptions as |availability|}}
+                <option value={{availability.value}}>{{availability.label}}</option>
+              {{/each}}
             </select>
           </div>
           <DirectorySearch
@@ -120,7 +126,7 @@ export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
         </page.HeaderFooter>
       </page.Header>
       <page.Body>
-        {{#if this.error}}<p role='alert'>{{this.error}}</p>{{/if}}
+        {{#if this.error}}<FormError @message={{this.error}} />{{/if}}
         {{#if this.query.isPending}}<Loading @label='Loading repositories' />
         {{else if this.query.isError}}<Failure @retry={{this.query.refetch}} />
         {{else}}
@@ -137,7 +143,10 @@ export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
                   disabled={{this.saving}}
                   {{on 'change' (fn this.assign repository)}}
                 >
-                  <option value='' selected={{eq repository.team_id undefined}}>Unassigned</option>
+                  <option
+                    value=''
+                    selected={{eq repository.team_id undefined}}
+                  >{{RepositoryAssignment.Unassigned.label}}</option>
                   {{#each this.activeTeams as |team|}}<option
                       value={{team.id}}
                       selected={{eq team.id repository.team_id}}

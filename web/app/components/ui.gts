@@ -112,6 +112,12 @@ export const Failure: TOC<{ Args: { message?: string; retry: () => unknown } }> 
     </div>
   </div>
 </template>;
+export const FormError: TOC<{ Args: { message: string } }> = <template>
+  <div class='form-error' role='alert'>
+    <Icon @icon={{AlertCircle}} @size={{18}} aria-hidden='true' />
+    <span>{{@message}}</span>
+  </div>
+</template>;
 export const DirectorySearch: TOC<{
   Args: {
     name: string;

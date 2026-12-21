@@ -59,6 +59,17 @@
   --sidebar-accent-foreground: #ededef;
   color-scheme: dark;
 }
+:root:not([data-fw-scheme='light']) {
+  color-scheme: dark;
+  --fw-bg: var(--panel);
+  --fw-fg: var(--foreground);
+  --fw-border: #3c3e47;
+  --fw-border-focus: var(--accent);
+  --fw-accent: var(--accent);
+  --fw-accent-fg: var(--primary-foreground);
+  --fw-muted: var(--muted);
+  --fw-error: #f3b1a9;
+}
 * {
   box-sizing: border-box;
 }
@@ -1814,6 +1825,34 @@ svg {
   line-height: 1.7;
   margin-top: 13px;
 }
+.form-error,
+.form-errors:has(li) {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #5e3d48;
+  border-radius: 8px;
+  background: #302329;
+  color: #f3b1a9;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.form-errors:has(li) .fw-error {
+  color: inherit;
+  font-size: inherit;
+}
+.form-errors:not(:has(li)) {
+  margin: 0 0 -1rem;
+}
+.form-error svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.dialog-content > .form-error {
+  margin-bottom: 16px;
+}
 .cancel-item {
   display: flex;
   gap: 12px;
@@ -2255,6 +2294,7 @@ svg {
 }
 
 .question-form {
+  display: block;
   margin: 12px 30px 20px;
   padding: 20px 24px;
   border: 1px solid #635035;
@@ -2398,7 +2438,7 @@ svg {
   display: flex;
   flex-direction: column;
   justify-content: safe center;
-  padding: 40px 0;
+  padding: 40px 20px;
 }
 .work-creation-form {
   display: grid;
@@ -2406,10 +2446,7 @@ svg {
   width: min(100%, 38rem);
   margin-inline: auto;
 }
-.work-creation-form label {
-  display: grid;
-  gap: 0.4rem;
-}
+.work-creation-form label { display: block; }
 .work-creation-form input,
 .work-creation-form textarea,
 .work-creation-form select {
@@ -3306,8 +3343,96 @@ svg {
 .team-warning { color: #e4c28f; }
 .team-saved { text-align: right; color: #a8d49a; }
 .team-form { display: grid; gap: 1rem; }
-.team-form label { display: grid; gap: .4rem; }
-.team-picker { display: grid; gap: .5rem; margin-top: 1rem; max-height: 45vh; overflow: auto; }
+.team-form label { display: block; }
+.team-picker {
+  display: grid;
+  gap: 12px;
+}
+.dialog-content:has(.team-picker) {
+  max-width: 580px;
+}
+.team-picker .directory-search {
+  width: 100%;
+  margin-left: 0;
+}
+.team-picker-results {
+  max-height: 60dvh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.team-agent-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.team-agent-option + .team-agent-option {
+  border-top: 1px solid var(--border);
+}
+.team-agent-option:hover:not(:disabled) {
+  background: var(--surface);
+}
+.team-agent-option:focus-visible {
+  outline-offset: -2px;
+}
+.team-agent-option .agent-avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 17px;
+}
+.team-agent-option-content {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.team-agent-option-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.team-agent-option-heading strong {
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.team-agent-option-description {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.team-agent-option-runtime {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.team-agent-option-label {
+  color: var(--faint);
+  margin-right: 3px;
+}
+.team-agent-option-arrow {
+  color: var(--faint);
+}
+.team-picker-empty {
+  padding: 16px;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
 .team-form input, .team-form textarea, .team-form select, .repository-filters select, .repository-row select {
   color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: .5rem; padding: .65rem; max-width: 100%;
 }

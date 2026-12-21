@@ -9,18 +9,20 @@ import Page from '@ember-joinery/ember/components/page';
 import Card from '@ember-joinery/ember/components/card';
 import Avatar from '@ember-joinery/ember/components/avatar';
 import ToggleGroup from '@ember-joinery/ember/components/toggle-group';
-import { ArrowLeft, Plus, ExternalLink } from 'lucide';
+import { ArrowLeft, ChevronRight, Plus } from 'lucide';
 import { api, ApiError } from '../api/client';
 import type { components } from '../api/schema';
 import type Reads from '../services/reads';
 import { profileAppearance } from './agent-profile';
 import { AgentReadiness, TeamStatus } from '../status';
 import { modifier } from 'ember-modifier';
+import { Form, pojoAdapter, type ErrorMap } from '@ember-formwright/ember';
 import {
   DirectorySearch,
   DirectoryCardAction,
   Loading,
   Failure,
+  FormError,
   Modal,
   Icon,
   StatusPill,
@@ -30,6 +32,10 @@ import {
 type Team = components['schemas']['Team'];
 type Agent = components['schemas']['AgentSummary'];
 type Configuration = components['schemas']['TeamConfiguration'];
+type TeamDetailsDraft = { name: string; description: string };
+type TeamDraft = TeamDetailsDraft & { foreman_id: string | null };
+const validateDetails = (draft: TeamDetailsDraft): ErrorMap<TeamDetailsDraft> =>
+  draft.name.trim() ? {} : { name: ['Enter a team name.'] };
 const appearance = (agent: Agent) => profileAppearance(agent.id, agent.name);
 const status = (agent: Agent) =>
   agent.archived
@@ -56,8 +62,12 @@ export class TeamDirectory extends Component {
   @tracked search = '';
   @tracked filter = 'active';
   @tracked open = false;
-  @tracked saving = false;
+  @tracked draft: TeamDraft = { name: '', description: '', foreman_id: null };
   @tracked error = '';
+  readonly adapter = {
+    ...pojoAdapter,
+    errorsFor: (_draft: TeamDraft, path: string) => (path === '' && this.error ? [this.error] : []),
+  };
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);
     this.query = this.reads.teams(this);
@@ -71,7 +81,9 @@ export class TeamDirectory extends Component {
     );
   }
   get candidates() {
-    return (this.agents.data?.agents ?? []).filter((a) => !a.archived);
+    return (this.agents.data?.agents ?? [])
+      .filter((a) => !a.archived)
+      .map((agent) => ({ id: agent.id, label: appearance(agent).label }));
   }
   searchFor = (value: string) => {
     this.search = value;
@@ -83,27 +95,27 @@ export class TeamDirectory extends Component {
     this.open = open;
     this.error = '';
   };
-  show = () => this.change(true);
-  create = async (event: SubmitEvent) => {
-    event.preventDefault();
-    if (this.saving) return;
-    const form = new FormData(event.currentTarget as HTMLFormElement);
-    this.saving = true;
+  show = () => {
+    this.draft = { name: '', description: '', foreman_id: null };
+    this.change(true);
+  };
+  validate = (draft: TeamDraft): ErrorMap<TeamDraft> => ({
+    ...validateDetails(draft),
+    ...(!draft.foreman_id ? { foreman_id: ['Select a Foreman.'] } : {}),
+  });
+  clearError = () => {
     this.error = '';
-    try {
-      const team = await api.createTeam({
-        name: String(form.get('name')),
-        description: String(form.get('description')),
-        foreman_id: String(form.get('foreman')),
-      });
-      this.change(false);
-      await this.reads.refreshConfiguration();
-      await this.router.transitionTo('team', team.id);
-    } catch (error) {
-      this.error = message(error);
-    } finally {
-      this.saving = false;
-    }
+  };
+  failed = (error: unknown) => {
+    this.error = message(error);
+  };
+  create = async (draft: TeamDraft) => {
+    if (!draft.foreman_id) return;
+    this.clearError();
+    const team = await api.createTeam({ ...draft, foreman_id: draft.foreman_id });
+    this.change(false);
+    await this.reads.refreshConfiguration();
+    await this.router.transitionTo('team', team.id);
   };
   <template>
     <Page class='page directory-page agent-page team-page' @name='teams' as |page|>
@@ -185,17 +197,32 @@ export class TeamDirectory extends Component {
       @title='New team'
       @description='Select a Foreman and name the team.'
     >
-      <form class='team-form' {{on 'submit' this.create}}>
-        {{#if this.error}}<p role='alert'>{{this.error}}</p>{{/if}}
-        <label>Name<input name='name' required maxlength='256' /></label>
-        <label>Description<textarea name='description' maxlength='16384'></textarea></label>
-        <label>Foreman<select name='foreman' required><option value=''>Select an Agent</option>
-            {{#each this.candidates as |agent|}}<option
-                value={{agent.id}}
-              >{{agent.name}}</option>{{/each}}
-          </select></label>
-        <button class='button primary' type='submit' disabled={{this.saving}}>Create team</button>
-      </form>
+      <Form
+        class='team-form'
+        @name='new-team'
+        @model={{this.draft}}
+        @adapter={{this.adapter}}
+        @validator={{this.validate}}
+        @onSubmit={{this.create}}
+        @failedSubmit={{this.failed}}
+        @onChange={{this.clearError}}
+        @resetOnDestroy={{false}}
+        as |f|
+      >
+        <f.Errors class='form-errors' role='alert' />
+        <f.Field @for='name' @label='Name' @required={{true}} @maxLength={{256}} />
+        <f.Field @for='description' @control='textarea' @label='Description' @maxLength={{16384}} />
+        <f.Field
+          @for='foreman_id'
+          @control='select'
+          @label='Foreman'
+          @placeholder='Select an Agent'
+          @options={{this.candidates}}
+          @storeKey={{true}}
+          @required={{true}}
+        />
+        <button class='button primary' type='submit' disabled={{f.state.isSubmitting}}>Create team</button>
+      </Form>
     </Modal>
   </template>
 }
@@ -209,6 +236,13 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
   @tracked search = '';
   @tracked saving = false;
   @tracked error = '';
+  @tracked detailsDraft: TeamDetailsDraft = { name: '', description: '' };
+  readonly validateDetails = validateDetails;
+  readonly detailsAdapter = {
+    ...pojoAdapter,
+    errorsFor: (_draft: TeamDetailsDraft, path: string) =>
+      path === '' && this.error ? [this.error] : [],
+  };
   @tracked saved = false;
   @tracked focusRequest = 0;
   focusAfterMembershipChange = modifier((element: HTMLButtonElement, [request]: [number]) => {
@@ -237,6 +271,18 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
           ? 'Replace Agent'
           : 'Add Agent';
   }
+  get dialogDescription() {
+    switch (this.dialog) {
+      case 'add':
+        return 'Select an Agent to add as an Expert.';
+      case 'replace':
+        return 'Select an Agent to replace this team member.';
+      case 'archive':
+        return 'Archive this team when it is no longer needed.';
+      default:
+        return 'Edit the team name and description.';
+    }
+  }
   get editing() {
     return this.dialog === 'edit';
   }
@@ -260,6 +306,9 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
     if (!open) this.dialog = '';
   };
   edit = () => {
+    const team = this.team;
+    if (!team) return;
+    this.detailsDraft = { name: team.name, description: team.description };
     this.dialog = 'edit';
     this.error = '';
   };
@@ -310,13 +359,15 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
       }
     }
   };
-  saveDetails = (event: SubmitEvent) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget as HTMLFormElement);
-    void this.save({
-      name: String(form.get('name')),
-      description: String(form.get('description')),
-    });
+  clearError = () => {
+    this.error = '';
+  };
+  failedDetails = (error: unknown) => {
+    this.error = message(error);
+  };
+  saveDetails = async (draft: TeamDetailsDraft) => {
+    await this.save(draft);
+    if (this.error) throw new Error(this.error);
   };
   selectAgent = (id: string) => {
     const team = this.team;
@@ -389,7 +440,9 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
               {{#each team.feedback as |feedback|}}<p
                   class={{if feedback.error 'team-error' 'team-warning'}}
                 >{{feedback.message}}</p>{{/each}}
-              {{#if this.error}}<p role='alert'>{{this.error}}</p>{{/if}}
+              {{#unless this.modalOpen}}{{#if this.error}}<FormError
+                    @message={{this.error}}
+                  />{{/if}}{{/unless}}
             </page.Header>
             <page.Body>
               <div class='team-heading member-heading'><h2>Team members</h2>
@@ -431,13 +484,9 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
                         <c.Description>{{agent.description}}</c.Description>
                         <dl class='team-agent-detail'><dt>Harness</dt><dd>{{agent.harness}}</dd><dt
                           >Model</dt><dd>{{agent.model}}</dd></dl>
-                        <LinkTo
-                          @route='agent'
-                          @model={{agent.id}}
-                          target='_blank'
-                          rel='noopener'
-                          class='team-profile-link'
-                        >View Agent profile <Icon @icon={{ExternalLink}} @size={{14}} /></LinkTo>
+                        <LinkTo @route='agent' @model={{agent.id}} class='team-profile-link'>View
+                          Agent profile
+                          <Icon @icon={{ChevronRight}} @size={{14}} /></LinkTo>
                       </c.Header>
                       {{#unless team.archived}}
                         <c.Footer class='team-member-actions'>
@@ -470,24 +519,37 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
               @open={{this.modalOpen}}
               @change={{this.change}}
               @title={{this.dialogTitle}}
-              @description='Change the team configuration.'
+              @description={{this.dialogDescription}}
             >
-              {{#if this.error}}<p role='alert'>{{this.error}}</p>{{/if}}
               {{#if this.editing}}
-                <form class='team-form' {{on 'submit' this.saveDetails}}>
-                  <label>Name<input
-                      name='name'
-                      required
-                      value={{team.name}}
-                      maxlength='256'
-                    /></label>
-                  <label>Description<textarea
-                      name='description'
-                      maxlength='16384'
-                    >{{team.description}}</textarea></label>
-                  <button class='button primary' type='submit' disabled={{this.saving}}>Save details</button>
-                </form>
+                <Form
+                  class='team-form'
+                  @name='edit-team'
+                  @model={{this.detailsDraft}}
+                  @adapter={{this.detailsAdapter}}
+                  @validator={{this.validateDetails}}
+                  @onSubmit={{this.saveDetails}}
+                  @failedSubmit={{this.failedDetails}}
+                  @onChange={{this.clearError}}
+                  @resetOnDestroy={{false}}
+                  as |f|
+                >
+                  <f.Errors class='form-errors' role='alert' />
+                  <f.Field @for='name' @label='Name' @required={{true}} @maxLength={{256}} />
+                  <f.Field
+                    @for='description'
+                    @control='textarea'
+                    @label='Description'
+                    @maxLength={{16384}}
+                  />
+                  <button
+                    class='button primary'
+                    type='submit'
+                    disabled={{f.state.isSubmitting}}
+                  >Save details</button>
+                </Form>
               {{else if this.archiving}}
+                {{#if this.error}}<FormError @message={{this.error}} />{{/if}}
                 <p>Remove all repository assignments before you archive this team.</p>
                 <button
                   class='button secondary'
@@ -496,21 +558,69 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
                   {{on 'click' this.confirmArchive}}
                 >Archive team</button>
               {{else if this.picker}}
-                <DirectorySearch
-                  @name='agent-picker'
-                  @label='Search Agents'
-                  @placeholder='Search Agents…'
-                  @value={{this.search}}
-                  @onValueChange={{this.searchFor}}
-                />
+                {{#if this.error}}<FormError @message={{this.error}} />{{/if}}
                 <div class='team-picker'>
-                  {{#each this.candidates as |agent|}}<button
-                      type='button'
-                      class='button secondary'
-                      disabled={{this.saving}}
-                      {{on 'click' (fn this.selectAgent agent.id)}}
-                    >{{agent.name}}</button>
-                  {{else}}<p>No Agents found.</p>{{/each}}
+                  <DirectorySearch
+                    @name='agent-picker'
+                    @label='Search Agents'
+                    @placeholder='Search Agents…'
+                    @value={{this.search}}
+                    @onValueChange={{this.searchFor}}
+                  />
+                  <div class='team-picker-results'>
+                    {{#if this.agents.isPending}}
+                      <Loading @label='Loading Agents' />
+                    {{else if this.agents.isError}}
+                      <Failure @retry={{this.agents.refetch}} />
+                    {{else}}
+                      {{#each this.candidates key='id' as |agent|}}
+                        {{#let (appearance agent) as |a|}}
+                          <button
+                            type='button'
+                            class='team-agent-option'
+                            disabled={{this.saving}}
+                            aria-labelledby='agent-option-{{agent.id}}'
+                            aria-describedby='agent-option-status-{{agent.id}} agent-option-details-{{agent.id}} agent-option-runtime-{{agent.id}}'
+                            {{on 'click' (fn this.selectAgent agent.id)}}
+                          >
+                            <Avatar
+                              @size='lg'
+                              class='agent-avatar avatar-{{a.color}}'
+                              aria-hidden='true'
+                              as |avatar|
+                            ><avatar.Fallback>{{a.initial}}</avatar.Fallback></Avatar>
+                            <span class='team-agent-option-content'>
+                              <span class='team-agent-option-heading'>
+                                <strong id='agent-option-{{agent.id}}'>{{a.label}}</strong>
+                                <span id='agent-option-status-{{agent.id}}'><StatusPill
+                                    @value={{agent.readiness}}
+                                    @label={{status agent}}
+                                  /></span>
+                              </span>
+                              <span
+                                class='team-agent-option-description'
+                                id='agent-option-details-{{agent.id}}'
+                              >{{agent.description}}</span>
+                              <span
+                                class='team-agent-option-runtime'
+                                id='agent-option-runtime-{{agent.id}}'
+                              >
+                                <span><span class='team-agent-option-label'>Harness</span>
+                                  {{agent.harness}}</span>
+                                <span><span class='team-agent-option-label'>Model</span>
+                                  {{agent.model}}</span>
+                              </span>
+                            </span>
+                            <Icon
+                              @icon={{ChevronRight}}
+                              @size={{16}}
+                              class='team-agent-option-arrow'
+                            />
+                          </button>
+                        {{/let}}
+                      {{else}}<p class='team-picker-empty' role='status'>No Agents found.</p>{{/each}}
+                    {{/if}}
+                  </div>
                 </div>
               {{/if}}
             </Modal>

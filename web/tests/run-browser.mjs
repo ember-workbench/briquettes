@@ -432,8 +432,8 @@ try {
     const fixture = await installFixture(page, { blockSend: true });
     await page.goto(origin + '/work-items/new');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
-    await page.getByLabel('Title', { exact: true }).fill('First work item');
-    await page.getByLabel('Description', { exact: true }).fill('First request');
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('First work item');
+    await page.getByRole('textbox', { name: 'Description', exact: true }).fill('First request');
     await page.getByRole('button', { name: 'Create work item', exact: true }).click();
     await page
       .getByRole('article', { name: 'You message' })
@@ -862,8 +862,8 @@ try {
   await test('work item creation retries with the same request ID', async (page) => {
     const fixture = await installFixture(page, { blockCreate: true, createStatus: 503 });
     await page.goto(origin + '/work-items/new');
-    await page.getByLabel('Title', { exact: true }).fill('Recover a work item');
-    await page.getByLabel('Description', { exact: true }).fill('First request');
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Recover a work item');
+    await page.getByRole('textbox', { name: 'Description', exact: true }).fill('First request');
     await page.getByRole('button', { name: 'Create work item', exact: true }).click();
     fixture.releaseCreate();
     await page.getByRole('alert').getByText('Creation unavailable').waitFor();

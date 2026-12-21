@@ -28,6 +28,9 @@ and `chore`. Keep each commit focused on one change. Describe its result or purp
 
 ### Constants
 
+Represent fixed sets of states and categories with enumerations or typed
+constants. Reuse the existing type for the same concept.
+
 Use named constants for domain rules, protocol values, filesystem conventions,
 timeouts, sizes, retry policies, and operational limits. Ordinary arithmetic,
 indexing, and language or API conventions can use literals. Define each constant
@@ -235,9 +238,11 @@ Put Ember rendering tests beside their components in `*.rendering-test.gts`
 files. Use the existing Harnessed, Joinery, and Formwright test harnesses for
 workspace controls. Wait until focus returns to the control that opened the dialog.
 
-Use Real Enums for workspace statuses and transcript kinds. Keep API values,
-query data, and stored delivery records as strings. Convert to an enum member
-where the presentation or interaction code needs it.
+Use Real Enums for fixed sets of workspace states, categories, modes, and
+transcript kinds. Reuse the existing enum for a concept. Use enum members in
+conditions, enum values in form options and filters, and enum labels for display
+text. Keep API values, query data, and stored delivery records as strings.
+Convert to an enum member where the presentation or interaction code needs it.
 
 To select a workspace browser test by name, use this command.
 

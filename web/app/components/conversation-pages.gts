@@ -7,6 +7,7 @@ import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { isDestroying } from '@ember/destroyable';
 import { ChevronRight, Users } from 'lucide';
+import { Form, pojoAdapter, type ErrorMap, type SaveContext } from '@ember-formwright/ember';
 import type ConversationSession from '../conversation-session';
 import type Reads from '../services/reads';
 import DeliveryService, { type Delivery } from '../services/delivery';
@@ -18,23 +19,47 @@ import Transcript from './transcript';
 import QuestionForm from './question-form';
 import Team from './team';
 import { agentAppearance } from '../agent-appearance';
-import { ConnectionState, TaskStatus } from '../status';
+import {
+  ConnectionState,
+  RepositoryAssignment,
+  RepositoryAvailability,
+  TaskStatus,
+} from '../status';
 import { findUserEntry } from '../transcript-entry';
 
 const WORK_TITLE_LIMIT = 16 * 1024;
 const WORK_DESCRIPTION_LIMIT = 1024 * 1024;
+type WorkDraft = { repository: string | null; title: string; description: string };
+type RepositoryOption = components['schemas']['RepositoryOption'];
+const repositoryLabel = (repository: RepositoryOption) => {
+  const team = repository.team_name ? ` — ${repository.team_name}` : '';
+  const availability = RepositoryAvailability.forRepository(repository);
+  const state =
+    availability === RepositoryAvailability.Available
+      ? RepositoryAssignment.forRepository(repository)
+      : availability;
+  return repository.name + team + (state === RepositoryAssignment.Assigned ? '' : ` (${state.label})`);
+};
 
 export class NewWorkItem extends Component {
   @service declare delivery: DeliveryService;
   @service declare router: RouterService;
   @service declare reads: Reads;
   @tracked repositories?: components['schemas']['RepositoryOption'][];
-  @tracked repository = '';
-  @tracked submitting = false;
+  @tracked draft: WorkDraft = { repository: null, title: '', description: '' };
   @tracked error = '';
   readonly titleLimit = WORK_TITLE_LIMIT;
   readonly descriptionLimit = WORK_DESCRIPTION_LIMIT;
-  private attempt?: { fields: string; id: string };
+  readonly adapter = {
+    ...pojoAdapter,
+    errorsFor: (_draft: WorkDraft, path: string) => (path === '' && this.error ? [this.error] : []),
+  };
+  get repositoryOptions() {
+    return (this.repositories ?? []).map((repository) => ({
+      id: repository.id,
+      label: repositoryLabel(repository),
+    }));
+  }
 
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);
@@ -45,55 +70,47 @@ export class NewWorkItem extends Component {
     this.error = '';
     try {
       this.repositories = (await api.repositories()).repositories;
-      if (this.repositories.length === 1) this.repository = this.repositories[0]!.id;
+      if (this.repositories.length === 1)
+        this.draft = { ...this.draft, repository: this.repositories[0]!.id };
     } catch {
       this.error = 'Repositories could not be loaded.';
     }
   };
 
-  selectRepository = (event: Event) => {
-    this.repository = (event.target as HTMLSelectElement).value;
-  };
-
-  create = async (event: SubmitEvent) => {
-    event.preventDefault();
-    if (this.submitting) return;
-    const values = new FormData(event.currentTarget as HTMLFormElement);
-    const title = String(values.get('title') ?? '');
-    const description = String(values.get('description') ?? '');
-    const repository = this.repository;
-    if (!title.trim() || !description.trim() || !repository) return;
+  validate = (draft: WorkDraft): ErrorMap<WorkDraft> => {
+    const errors: ErrorMap<WorkDraft> = {};
     const encoder = new TextEncoder();
-    if (
-      encoder.encode(title).length > WORK_TITLE_LIMIT ||
-      encoder.encode(description).length > WORK_DESCRIPTION_LIMIT
-    ) {
-      this.error = 'The title or description is too long.';
-      return;
-    }
-    const fields = JSON.stringify([title, description, repository]);
-    if (this.attempt?.fields !== fields) this.attempt = { fields, id: crypto.randomUUID() };
-    this.submitting = true;
+    if (!draft.repository) errors.repository = ['Select a repository.'];
+    if (!draft.title.trim()) errors.title = ['Enter a title.'];
+    else if (encoder.encode(draft.title).length > WORK_TITLE_LIMIT)
+      errors.title = ['The title is too long.'];
+    if (!draft.description.trim()) errors.description = ['Enter a description.'];
+    else if (encoder.encode(draft.description).length > WORK_DESCRIPTION_LIMIT)
+      errors.description = ['The description is too long.'];
+    return errors;
+  };
+  clearError = () => {
     this.error = '';
-    try {
-      const item = await api.createWork({
-        request_id: this.attempt.id,
-        repository,
-        title,
-        description,
-      });
-      void this.reads.refreshWorkItem(item.id);
-      const context = item.foreman.session_id;
-      const send = this.delivery.send(context, description, { workItemID: item.id });
-      if (!this.isDestroying)
-        await this.router.replaceWith('work-item.conversation', item.id, context);
-      await send;
-    } catch (error) {
-      this.error =
-        error instanceof Error ? error.message : 'Work item creation could not be confirmed.';
-    } finally {
-      this.submitting = false;
-    }
+  };
+  failed = (error: unknown) => {
+    this.error =
+      error instanceof Error ? error.message : 'Work item creation could not be confirmed.';
+  };
+  create = async ({ repository, title, description }: WorkDraft, save: SaveContext) => {
+    if (!repository) return;
+    this.clearError();
+    const item = await api.createWork({
+      request_id: save.idempotencyKey,
+      repository,
+      title,
+      description,
+    });
+    void this.reads.refreshWorkItem(item.id);
+    const context = item.foreman.session_id;
+    const send = this.delivery.send(context, description, { workItemID: item.id });
+    if (!this.isDestroying)
+      await this.router.replaceWith('work-item.conversation', item.id, context);
+    await send;
   };
 
   <template>
@@ -103,32 +120,47 @@ export class NewWorkItem extends Component {
           <Breadcrumb @section='Work items' @route='work-items' @title='New work item' />
         </header>
         <div class='new-work-item-body'>
-          <form class='work-creation-form' {{on 'submit' this.create}}>
+          <Form
+            class='work-creation-form'
+            @name='new-work-item'
+            @model={{this.draft}}
+            @adapter={{this.adapter}}
+            @validator={{this.validate}}
+            @onSubmit={{this.create}}
+            @failedSubmit={{this.failed}}
+            @onChange={{this.clearError}}
+            @resetOnDestroy={{false}}
+            as |f|
+          >
             <h1>New work item</h1>
-            {{#if this.error}}<p role='alert'>{{this.error}}</p>{{/if}}
+            <f.Errors class='form-errors' role='alert' />
             {{#if this.repositories}}
               {{#unless this.repositories.length}}<p>No repositories found.
                   <LinkTo @route='repositories'>Open Repositories</LinkTo>.</p>{{/unless}}
-              <label>Repository
-                <select name='repository' required {{on 'change' this.selectRepository}}>
-                  <option value='' selected={{eq this.repository ''}}>Choose a repository</option>
-                  {{#each this.repositories as |repository|}}
-                    <option value={{repository.id}} selected={{eq this.repository repository.id}}>
-                      {{repository.name}}{{#if repository.team_name}}
-                        —
-                        {{repository.team_name}}{{/if}}
-                    </option>
-                  {{/each}}
-                </select>
-              </label>
-              <label>Title<input name='title' required maxlength={{this.titleLimit}} /></label>
-              <label>Description<textarea
-                  name='description'
-                  required
-                  maxlength={{this.descriptionLimit}}
-                ></textarea></label>
-              <button class='button primary' type='submit' disabled={{this.submitting}}>
-                {{if this.submitting 'Creating work item…' 'Create work item'}}
+              <f.Field
+                @for='repository'
+                @control='select'
+                @label='Repository'
+                @options={{this.repositoryOptions}}
+                @storeKey={{true}}
+                @placeholder='Choose a repository'
+                @required={{true}}
+              />
+              <f.Field
+                @for='title'
+                @label='Title'
+                @required={{true}}
+                @maxLength={{this.titleLimit}}
+              />
+              <f.Field
+                @for='description'
+                @control='textarea'
+                @label='Description'
+                @required={{true}}
+                @maxLength={{this.descriptionLimit}}
+              />
+              <button class='button primary' type='submit' disabled={{f.state.isSubmitting}}>
+                {{if f.state.isSubmitting 'Creating work item…' 'Create work item'}}
               </button>
             {{else if this.error}}
               <button
@@ -139,7 +171,7 @@ export class NewWorkItem extends Component {
             {{else}}
               <Loading @label='Loading repositories' />
             {{/if}}
-          </form>
+          </Form>
         </div>
       </section>
     </div>

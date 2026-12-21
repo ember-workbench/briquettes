@@ -119,4 +119,18 @@ export class RepositoryAvailability extends BadgeStatus {
   static readonly Available = RepositoryAvailability.of('ready', Check, 'Available');
   static readonly Unavailable = RepositoryAvailability.of('failed', AlertCircle, 'Unavailable');
   static readonly Archived = RepositoryAvailability.of('archived', Circle, 'Archived');
+
+  static forRepository(repository: { available: boolean; archived: boolean }) {
+    if (!repository.available) return RepositoryAvailability.Unavailable;
+    return repository.archived ? RepositoryAvailability.Archived : RepositoryAvailability.Available;
+  }
+}
+
+export class RepositoryAssignment extends Enum {
+  static readonly Assigned = RepositoryAssignment.of('assigned');
+  static readonly Unassigned = RepositoryAssignment.of('unassigned');
+
+  static forRepository(repository: { team_id?: string }) {
+    return repository.team_id ? RepositoryAssignment.Assigned : RepositoryAssignment.Unassigned;
+  }
 }
