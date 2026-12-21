@@ -100,3 +100,10 @@ export function workStatus(value: string, cancellationRequested?: boolean) {
     ? WorkStatus.CancellationRequested
     : (status ?? value);
 }
+
+export class AgentReadiness extends BadgeStatus {
+  static readonly Ready = AgentReadiness.of('ready', Check);
+  static readonly Pending = AgentReadiness.of('pending', LoaderCircle, 'Preparing');
+  static readonly Failed = AgentReadiness.of('failed', AlertCircle, 'Preparation failed');
+  static readonly Unknown = AgentReadiness.of('unknown', Circle, 'Status unknown');
+}

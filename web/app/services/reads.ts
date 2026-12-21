@@ -10,12 +10,7 @@ import {
   type InfiniteData,
   type QueryObserverOptions,
 } from '@tanstack/query-core';
-import {
-  api,
-  ApiError,
-  type ConversationDetail,
-  type TaskView,
-} from '../api/client';
+import { api, ApiError, type ConversationDetail, type TaskView } from '../api/client';
 import { TaskStatus } from '../status';
 
 const REFRESH_INTERVAL = 8000;
@@ -86,6 +81,7 @@ function observeQuery<Result>(
 }
 
 class Read<T> {
+  @tracked error: unknown;
   @tracked data?: T;
   @tracked isPending = true;
   @tracked isError = false;
@@ -99,6 +95,7 @@ class Read<T> {
     this.observer = new QueryObserver(client, { retry: retryRead, ...options });
     let data: T | undefined;
     const update = (result: ReturnType<typeof this.observer.getCurrentResult>) => {
+      this.error = result.error;
       this.isPending = result.isPending;
       this.isError = result.isError;
       if (data !== result.data) {
@@ -180,6 +177,18 @@ export default class Reads extends Service {
       REFRESH_INTERVAL,
       dataChanged,
     );
+  }
+  agents(owner: object) {
+    return new Read(owner, this.client, {
+      queryKey: ['agents'],
+      queryFn: ({ signal }) => api.agents(signal),
+    });
+  }
+  agent(owner: object, id: string) {
+    return new Read(owner, this.client, {
+      queryKey: ['agent', id],
+      queryFn: ({ signal }) => api.agent(id, signal),
+    });
   }
   work(owner: object) {
     return new Read(owner, this.client, {

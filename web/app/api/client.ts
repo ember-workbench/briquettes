@@ -9,6 +9,8 @@ export type TaskView = components['schemas']['TaskView'];
 export type WorkItem = components['schemas']['WorkItem'];
 export { ApiError } from './errors';
 import {
+  listAgents,
+  getAgent,
   createWorkItem,
   listRepositories,
   getWorkItemConversation,
@@ -49,6 +51,8 @@ function hasAcceptedMessage(task: TaskView): boolean {
 }
 
 export const api = {
+  agents: (signal?: AbortSignal) => unwrap(listAgents({ query: { archived: true }, signal })),
+  agent: (id: string, signal?: AbortSignal) => unwrap(getAgent({ path: { id }, signal })),
   repositories: () => unwrap(listRepositories()),
   createWork: (body: {
     request_id: string;
@@ -107,7 +111,6 @@ export const api = {
     return task;
   },
   work: (signal?: AbortSignal) => unwrap(findWorkItems({ signal })),
-  item: (id: string, signal?: AbortSignal) =>
-    unwrap(getWorkItem({ path: { id }, signal })),
+  item: (id: string, signal?: AbortSignal) => unwrap(getWorkItem({ path: { id }, signal })),
   cancel: (id: string) => unwrap(cancelWorkItem({ path: { id } })),
 };

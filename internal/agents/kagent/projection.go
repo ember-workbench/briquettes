@@ -25,6 +25,7 @@ func agent(id uuid.UUID, obj *api.Agent) *agents.Agent {
 		HarnessName:              obj.Spec.HarnessRef.Name,
 		DesiredRevision:          obj.Status.DesiredRevision,
 		LatestSuccessfulRevision: obj.Status.LatestSuccessfulRevision,
+		Generation:               obj.Generation,
 		ObservedGeneration:       obj.Status.ObservedGeneration,
 		WorkloadImage:            ptr.Deref(obj.Status.WorkloadImage, ""),
 		Warnings:                 obj.Status.Warnings,

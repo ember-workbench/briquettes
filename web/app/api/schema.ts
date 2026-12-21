@@ -4,6 +4,39 @@
  */
 
 export interface paths {
+    "/api/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read the configured namespace catalogue without contacting providers. */
+        get: operations["listAgents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAgent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/github/login": {
         parameters: {
             query?: never;
@@ -219,6 +252,89 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        AgentReadiness: "ready" | "pending" | "failed" | "unknown";
+        AgentSummary: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: string;
+            archived: boolean;
+            readiness: components["schemas"]["AgentReadiness"];
+            harness: string;
+            provider: string;
+            /** @description Resolved model name or the declared model name when unresolved. */
+            model: string;
+        };
+        /**
+         * @description Independent catalogue health feedback expressed in Agent terms.
+         * @enum {string}
+         */
+        AgentNotice: "configuration_rejected" | "dependencies_unresolved" | "configuration_incompatible" | "network_access_unconfirmed" | "model_configuration_rejected" | "model_dependencies_unresolved" | "agent_health_unconfirmed" | "model_health_unconfirmed" | "configuration_warning";
+        /** @description Current configured source text. Empty library and key denote a direct prompt; available distinguishes missing text from an empty entry. */
+        AgentPrompt: {
+            body: string;
+            library: string;
+            key: string;
+            available: boolean;
+        };
+        AgentPromptSource: {
+            name: string;
+            alias: string;
+            available: boolean;
+            entries: components["schemas"]["AgentPromptEntry"][];
+        };
+        AgentPromptEntry: {
+            key: string;
+            body: string;
+        };
+        AgentTool: {
+            name: string;
+            description: string;
+            /** @description A current advertisement is available. */
+            available: boolean;
+        };
+        AgentToolServer: {
+            name: string;
+            available: boolean;
+            /** @description Selects all current and future tools independently of discovery. */
+            all_tools: boolean;
+            require_approval: boolean;
+            tools: components["schemas"]["AgentTool"][];
+        };
+        AgentSubagent: {
+            alias: string;
+            target: string;
+            mode: string;
+            available: boolean;
+        };
+        AgentDestination: {
+            origin: string;
+            /** @description Rule header names only */
+            headers: string[];
+        };
+        AgentNetworkPolicy: {
+            name: string;
+            available: boolean;
+            destinations: components["schemas"]["AgentDestination"][];
+        };
+        AgentProfile: {
+            summary: components["schemas"]["AgentSummary"];
+            /** @description The configured Agent instructions and capabilities can be read. */
+            configuration_available: boolean;
+            harness_available: boolean;
+            model_available: boolean;
+            /** @description A revision other than the desired revision was previously prepared. */
+            previous_revision_prepared: boolean;
+            notices: components["schemas"]["AgentNotice"][];
+            instructions: components["schemas"]["AgentPrompt"];
+            prompt_sources: components["schemas"]["AgentPromptSource"][];
+            /** @description Configured names only. Configuration availability distinguishes missing details from an empty selection. */
+            skills: string[];
+            tool_servers: components["schemas"]["AgentToolServer"][];
+            subagents: components["schemas"]["AgentSubagent"][];
+            network_policies: components["schemas"]["AgentNetworkPolicy"][];
+        };
         AgentRequest: {
             /** @enum {string} */
             jsonrpc: "2.0";
@@ -498,6 +614,68 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listAgents: {
+        parameters: {
+            query?: {
+                /** @description Include archived identities alongside active Agents. */
+                archived?: boolean;
+            };
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Agent summaries without prompt bodies or related collections. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        agents: components["schemas"]["AgentSummary"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getAgent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current configured details; related resources are not historical snapshots. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfile"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     beginGitHubLogin: {
         parameters: {
             query?: {

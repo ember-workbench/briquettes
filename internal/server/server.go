@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path"
-	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3filter"
 	nethttpmiddleware "github.com/oapi-codegen/nethttp-middleware"
@@ -17,6 +15,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/conversations"
 	"github.com/ember-workbench/briquettes/internal/delegations"
+	"github.com/ember-workbench/briquettes/internal/webui"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
 )
@@ -42,9 +41,7 @@ const (
 )
 
 func workspaceDocument(r *http.Request) bool {
-	clean := path.Clean(r.URL.Path)
-	const items = "/work-items"
-	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && (clean == "/" || clean == items || strings.HasPrefix(clean, items+"/"))
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && webui.IsWorkspacePath(r.URL.Path)
 }
 
 // Responses records authenticated provider notifications.
@@ -82,6 +79,8 @@ type Catalog interface {
 type Options struct {
 	Commands      Commands
 	Queries       Queries
+	AgentProfiles AgentProfiles
+	Namespace     string
 	Catalog       Catalog
 	Responses     Responses
 	Agent         http.Handler

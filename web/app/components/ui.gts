@@ -10,8 +10,19 @@ import DOMPurify from 'dompurify';
 import Icon from '@ember-joinery/ember/components/icon';
 import Button from '@ember-joinery/ember/components/button';
 import Badge from '@ember-joinery/ember/components/badge';
+import InputGroup from '@ember-joinery/ember/components/input-group';
 import { Dialog } from '@ember-joinery/primitives/dialog';
-import { AlertCircle, Check, Circle, LoaderCircle, X, Moon, Copy } from 'lucide';
+import {
+  AlertCircle,
+  Check,
+  Circle,
+  LoaderCircle,
+  X,
+  Moon,
+  Copy,
+  Search,
+  ChevronRight,
+} from 'lucide';
 import type { BadgeStatus } from '../status';
 import { readTimestamp } from '../api/timestamp';
 
@@ -67,6 +78,24 @@ export class Status extends Component<{ Args: { value: BadgeStatus | string } }>
     </Badge>
   </template>
 }
+export class StatusPill extends Component<{
+  Args: { value: BadgeStatus | string; label?: string };
+}> {
+  get state() {
+    return typeof this.args.value === 'string' ? this.args.value : this.args.value.value;
+  }
+  get label() {
+    return (
+      this.args.label ??
+      (typeof this.args.value === 'string' ? this.args.value : this.args.value.label)
+    );
+  }
+  <template>
+    <Badge @variant='outline' class='status-pill status-pill-{{this.state}}'>
+      <span class='status-pill-dot' aria-hidden='true'></span>{{this.label}}
+    </Badge>
+  </template>
+}
 export const Loading: TOC<{ Args: { label?: string } }> = <template>
   <div class='loading' role='status'>
     <Icon @icon={{LoaderCircle}} @size={{22}} class='spin' />
@@ -82,6 +111,32 @@ export const Failure: TOC<{ Args: { message?: string; retry: () => unknown } }> 
       <Button class='button secondary' {{on 'click' @retry}}>Try again</Button>
     </div>
   </div>
+</template>;
+export const DirectorySearch: TOC<{
+  Args: {
+    name: string;
+    label: string;
+    placeholder: string;
+    value: string;
+    onValueChange: (value: string) => void;
+  };
+}> = <template>
+  <InputGroup class='directory-search' as |g|>
+    <g.Input
+      @name={{@name}}
+      @value={{@value}}
+      @onValueChange={{@onValueChange}}
+      aria-label={{@label}}
+      placeholder={{@placeholder}}
+    />
+    <g.Addon><Icon @icon={{Search}} @size={{18}} /></g.Addon>
+  </InputGroup>
+</template>;
+export const DirectoryCardAction: TOC<{ Args: { label: string } }> = <template>
+  <span class='directory-card-action' aria-hidden='true'>{{@label}}<Icon
+      @icon={{ChevronRight}}
+      @size={{15}}
+    /></span>
 </template>;
 export const Breadcrumb: TOC<{ Args: { route: string; section: string; title: string } }> =
   <template>

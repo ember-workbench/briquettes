@@ -223,7 +223,9 @@ The dedicated test page imports tests explicitly, creates an application with
 The briquettes assembles complete stdout lines and strips terminal styling before
 reading Vite's listening address, so CI color codes and split pipe writes do not
 hide readiness. Startup/build output remains visible; failures report a bounded
-stdout tail, exit status or the unchanged 120-second startup deadline. The proxy
+stdout tail, exit status or the unchanged 120-second startup deadline. Initial
+test-page navigation uses the same budget because dependency optimization may
+continue after Vite reports its listening address. The proxy
 POST SSE smoke uses the same readiness helper and an ephemeral port; both Vite
 children have bounded TERM/KILL cleanup. Dialog journeys wait for actual opener
 focus after dismissal: Joinery restores focus in a later task, so dialog removal
@@ -275,3 +277,25 @@ return, context dismissal on navigation, cancellation intent after revisiting a
 view, and idle HTTP/2 heartbeats. A standard A2A client fixture verifies subscription payloads and release after
 HTTP disconnect. No browser rendering or live-service
 acceptance is implied by those checks.
+
+Agent directory and profile verification uses the same production release host
+and REST fixture boundary. After building, `node web/tests/agent-profiles.mjs`
+checks desktop/mobile Workspace navigation, search and archival filters, stable
+UUID links, profile disclosures, independent readiness/grant feedback and page
+states. It writes labelled directory, profile, archived/failed-update, expanded
+instructions, capabilities and network captures at 1440, 768 and 390 px under
+`web/test-results/agent-profiles/`, with a manifest. This journey also runs in
+`test:browser`. Colocated Ember tests exercise Joinery input, toggle-group and
+disclosure harnesses and sanitized Markdown. Work items and Agents use Joinery
+Page, ToggleGroup, InputGroup, Card and Badge with a common Workspace page frame,
+responsive card grid and theme. The browser journey verifies heading and card
+alignment, status badge styling and typography at 1920,
+1440, 768 and 390 px. After building, `node web/tests/agent-visuals.mjs`
+captures the unchanged selected Profile B reference and running app with matching
+prototype content at 1440, 768 and 390 px. It writes full-page comparisons and
+computed layout measurements under `.scratch/agent-profiles/evidence/visual-follow-up/`.
+Inspect the rendered comparisons; passing behavior tests and saved screenshots
+alone do not establish visual fidelity. Catalogue query integration tests
+live in `internal/agents/postgres/profiles_integration_test.go` and require the
+normal PostgreSQL test service; fixture browser tests do not establish database
+or provider integration.

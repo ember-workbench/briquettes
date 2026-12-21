@@ -473,3 +473,27 @@ validate membership against the named work item.
 Latest history windows use metadata scans/refresh cursors because the pinned
 provider’s pages are ascending; bounded content excerpts and independent active
 task discovery keep long conversations usable.
+
+## Agent directory and profiles
+
+Workspace Users browse the configured namespace's Agent catalogue from Agents
+on desktop or mobile. The directory defaults to active identities, with search
+and an option to include archived Agents. Cards and direct profile links use
+resource UIDs; a same-name replacement has its own profile and derived appearance.
+
+Profiles use the existing PostgreSQL projection without provider reads or refresh
+operations. Summary reads omit prompt bodies and related collections. Detail
+reads assemble one consistent SQL snapshot using retained foreign keys, including
+incomplete references and archived Agents. Related configuration is current
+catalogue information, not a historical execution snapshot.
+
+The profile exposes reported preparation, independent Agent health notices and
+whether a previous revision was prepared. Briquettes retains provider status details
+and deployment identifiers internally. Harness, provider, model and section
+shortcuts remain visible in a desktop sidebar and precede the document on narrow
+screens. Instructions use the Workspace's sanitized Markdown renderer; supporting
+libraries, configured tool access and additional network grants use Joinery
+disclosures. Configured skill names do not establish installation, discovered
+tools do not determine effective access, and model configuration does not prove
+connectivity. Team integration, editing, historical prompts and operational
+refresh remain deferred.

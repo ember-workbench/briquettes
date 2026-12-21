@@ -487,3 +487,29 @@ shared and local additions still apply. Preserve the tools required by the
 selected prompt and workflow. Chart configuration does not expand Briquettes's caller
 authorization rules. See the
 [chart guide](../charts/briquettes/README.md#mcp-registrations-and-tools).
+
+## Agent catalogue reads
+
+Every authenticated Workspace User can read the catalogue in Briquettes's configured
+namespace. Browser credentials and identity checks match the other Workspace
+reads. There is no client-supplied namespace and no machine catalogue endpoint.
+
+- `GET /api/agents` returns `agents` summaries, active by default.
+  `archived=true` additionally includes archived identities. A summary contains
+  the Agent ID, deployed name, description, archival and readiness state, harness,
+  provider and model. The declared model name is retained if unresolved.
+- `GET /api/agents/{id}` reads one resource UID (UUID), including archived
+  Agents; an unknown or out-of-namespace identity returns 404 and a malformed
+  UUID returns 400. The profile includes current instructions, supporting prompt
+  sources, configured skills, tool selections/discovery, subagents and explicit
+  additional egress policies.
+
+Declared capability and prompt source names remain present when `available` is
+false. `configuration_available` distinguishes unavailable Agent configuration
+from an empty configured selection. An all-tools binding includes future
+advertisements even when its current tool list is empty. Policy headers are names
+only. The profile reports independent health notices using stable Agent-domain
+codes and whether a previous revision was prepared. Namespaces, resource kinds,
+internal template and runtime identifiers, raw provider diagnostics, generations
+and revision identifiers stay inside Briquettes. Reads never contact providers or
+mutate catalogue state. See the OpenAPI contract for the complete field definitions.

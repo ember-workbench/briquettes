@@ -22,7 +22,71 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
+
+// Defines values for AgentNotice.
+const (
+	AgentHealthUnconfirmed      AgentNotice = "agent_health_unconfirmed"
+	ConfigurationIncompatible   AgentNotice = "configuration_incompatible"
+	ConfigurationRejected       AgentNotice = "configuration_rejected"
+	ConfigurationWarning        AgentNotice = "configuration_warning"
+	DependenciesUnresolved      AgentNotice = "dependencies_unresolved"
+	ModelConfigurationRejected  AgentNotice = "model_configuration_rejected"
+	ModelDependenciesUnresolved AgentNotice = "model_dependencies_unresolved"
+	ModelHealthUnconfirmed      AgentNotice = "model_health_unconfirmed"
+	NetworkAccessUnconfirmed    AgentNotice = "network_access_unconfirmed"
+)
+
+// Valid indicates whether the value is a known member of the AgentNotice enum.
+func (e AgentNotice) Valid() bool {
+	switch e {
+	case AgentHealthUnconfirmed:
+		return true
+	case ConfigurationIncompatible:
+		return true
+	case ConfigurationRejected:
+		return true
+	case ConfigurationWarning:
+		return true
+	case DependenciesUnresolved:
+		return true
+	case ModelConfigurationRejected:
+		return true
+	case ModelDependenciesUnresolved:
+		return true
+	case ModelHealthUnconfirmed:
+		return true
+	case NetworkAccessUnconfirmed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentReadiness.
+const (
+	AgentReadinessFailed  AgentReadiness = "failed"
+	AgentReadinessPending AgentReadiness = "pending"
+	AgentReadinessReady   AgentReadiness = "ready"
+	AgentReadinessUnknown AgentReadiness = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the AgentReadiness enum.
+func (e AgentReadiness) Valid() bool {
+	switch e {
+	case AgentReadinessFailed:
+		return true
+	case AgentReadinessPending:
+		return true
+	case AgentReadinessReady:
+		return true
+	case AgentReadinessUnknown:
+		return true
+	default:
+		return false
+	}
+}
 
 // Defines values for AgentRequestJsonrpc.
 const (
@@ -216,6 +280,71 @@ func (e CancelWorkItem202JSONResponseBodyStatus) Valid() bool {
 	}
 }
 
+// AgentDestination defines model for AgentDestination.
+type AgentDestination struct {
+	// Headers Rule header names only
+	Headers []string `json:"headers"`
+	Origin  string   `json:"origin"`
+}
+
+// AgentNetworkPolicy defines model for AgentNetworkPolicy.
+type AgentNetworkPolicy struct {
+	Available    bool               `json:"available"`
+	Destinations []AgentDestination `json:"destinations"`
+	Name         string             `json:"name"`
+}
+
+// AgentNotice Independent catalogue health feedback expressed in Agent terms.
+type AgentNotice string
+
+// AgentProfile defines model for AgentProfile.
+type AgentProfile struct {
+	// ConfigurationAvailable The configured Agent instructions and capabilities can be read.
+	ConfigurationAvailable bool `json:"configuration_available"`
+	HarnessAvailable       bool `json:"harness_available"`
+
+	// Instructions Current configured source text. Empty library and key denote a direct prompt; available distinguishes missing text from an empty entry.
+	Instructions    AgentPrompt          `json:"instructions"`
+	ModelAvailable  bool                 `json:"model_available"`
+	NetworkPolicies []AgentNetworkPolicy `json:"network_policies"`
+	Notices         []AgentNotice        `json:"notices"`
+
+	// PreviousRevisionPrepared A revision other than the desired revision was previously prepared.
+	PreviousRevisionPrepared bool                `json:"previous_revision_prepared"`
+	PromptSources            []AgentPromptSource `json:"prompt_sources"`
+
+	// Skills Configured names only. Configuration availability distinguishes missing details from an empty selection.
+	Skills      []string          `json:"skills"`
+	Subagents   []AgentSubagent   `json:"subagents"`
+	Summary     AgentSummary      `json:"summary"`
+	ToolServers []AgentToolServer `json:"tool_servers"`
+}
+
+// AgentPrompt Current configured source text. Empty library and key denote a direct prompt; available distinguishes missing text from an empty entry.
+type AgentPrompt struct {
+	Available bool   `json:"available"`
+	Body      string `json:"body"`
+	Key       string `json:"key"`
+	Library   string `json:"library"`
+}
+
+// AgentPromptEntry defines model for AgentPromptEntry.
+type AgentPromptEntry struct {
+	Body string `json:"body"`
+	Key  string `json:"key"`
+}
+
+// AgentPromptSource defines model for AgentPromptSource.
+type AgentPromptSource struct {
+	Alias     string             `json:"alias"`
+	Available bool               `json:"available"`
+	Entries   []AgentPromptEntry `json:"entries"`
+	Name      string             `json:"name"`
+}
+
+// AgentReadiness defines model for AgentReadiness.
+type AgentReadiness string
+
 // AgentRequest defines model for AgentRequest.
 type AgentRequest struct {
 	ID      json.RawMessage     `json:"id"`
@@ -241,6 +370,46 @@ type AgentResponse struct {
 
 // AgentResponseJsonrpc defines model for AgentResponse.Jsonrpc.
 type AgentResponseJsonrpc string
+
+// AgentSubagent defines model for AgentSubagent.
+type AgentSubagent struct {
+	Alias     string `json:"alias"`
+	Available bool   `json:"available"`
+	Mode      string `json:"mode"`
+	Target    string `json:"target"`
+}
+
+// AgentSummary defines model for AgentSummary.
+type AgentSummary struct {
+	Archived    bool               `json:"archived"`
+	Description string             `json:"description"`
+	Harness     string             `json:"harness"`
+	ID          openapi_types.UUID `json:"id"`
+
+	// Model Resolved model name or the declared model name when unresolved.
+	Model     string         `json:"model"`
+	Name      string         `json:"name"`
+	Provider  string         `json:"provider"`
+	Readiness AgentReadiness `json:"readiness"`
+}
+
+// AgentTool defines model for AgentTool.
+type AgentTool struct {
+	// Available A current advertisement is available.
+	Available   bool   `json:"available"`
+	Description string `json:"description"`
+	Name        string `json:"name"`
+}
+
+// AgentToolServer defines model for AgentToolServer.
+type AgentToolServer struct {
+	// AllTools Selects all current and future tools independently of discovery.
+	AllTools        bool        `json:"all_tools"`
+	Available       bool        `json:"available"`
+	Name            string      `json:"name"`
+	RequireApproval bool        `json:"require_approval"`
+	Tools           []AgentTool `json:"tools"`
+}
 
 // Artifact defines model for Artifact.
 type Artifact struct {
@@ -524,6 +693,21 @@ type CallAgentParams struct {
 	XBriquettesContextID *string `json:"X-Briquettes-Context-ID,omitempty"`
 }
 
+// ListAgentsParams defines parameters for ListAgents.
+type ListAgentsParams struct {
+	// Archived Include archived identities alongside active Agents.
+	Archived *bool `form:"archived,omitempty" json:"archived,omitempty"`
+
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
+// GetAgentParams defines parameters for GetAgent.
+type GetAgentParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
 // FinishGitHubLoginParams defines parameters for FinishGitHubLogin.
 type FinishGitHubLoginParams struct {
 	Code  *string `form:"code,omitempty" json:"code,omitempty"`
@@ -709,6 +893,14 @@ type ClientInterface interface {
 	// A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
 	CallAgent(ctx context.Context, params *CallAgentParams, body CallAgentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListAgents performs a GET /api/agents (the `ListAgents` operationId) request.
+	//
+	// Read the configured namespace catalogue without contacting providers.
+	ListAgents(ctx context.Context, params *ListAgentsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgent performs a GET /api/agents/{id} (the `GetAgent` operationId) request.
+	GetAgent(ctx context.Context, id openapi_types.UUID, params *GetAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// FinishGitHubLogin performs a GET /api/auth/github/callback (the `FinishGitHubLogin` operationId) request.
 	FinishGitHubLogin(ctx context.Context, params *FinishGitHubLoginParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -800,6 +992,34 @@ func (c *Client) CallAgentWithBody(ctx context.Context, params *CallAgentParams,
 // A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
 func (c *Client) CallAgent(ctx context.Context, params *CallAgentParams, body CallAgentJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCallAgentRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListAgents performs a GET /api/agents (the `ListAgents` operationId) request.
+//
+// Read the configured namespace catalogue without contacting providers.
+func (c *Client) ListAgents(ctx context.Context, params *ListAgentsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAgentsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetAgent performs a GET /api/agents/{id} (the `GetAgent` operationId) request.
+func (c *Client) GetAgent(ctx context.Context, id openapi_types.UUID, params *GetAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1123,6 +1343,124 @@ func NewCallAgentRequestWithBody(server string, params *CallAgentParams, content
 			}
 
 			req.Header.Set("X-Briquettes-Context-ID", headerParam3)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewListAgentsRequest constructs an http.Request for the ListAgents method
+func NewListAgentsRequest(server string, params *ListAgentsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/agents")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Archived != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "archived", *params.Archived, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "boolean", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetAgentRequest constructs an http.Request for the GetAgent method
+func NewGetAgentRequest(server string, id openapi_types.UUID, params *GetAgentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/agents/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
 		}
 
 	}
@@ -1883,6 +2221,18 @@ type ClientWithResponsesInterface interface {
 	// A2A 1.0 JSON-RPC binding. SendMessage, SendStreamingMessage, GetTask, ListTasks, SubscribeToTask and CancelTask use standard protocol envelopes. Execution is independent of the observation connection.
 	CallAgentWithResponse(ctx context.Context, params *CallAgentParams, body CallAgentJSONRequestBody, reqEditors ...RequestEditorFn) (*CallAgentResponse, error)
 
+	// ListAgentsWithResponse performs a GET /api/agents (the `ListAgents` operationId) request.
+	//
+	// Read the configured namespace catalogue without contacting providers.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListAgentsWithResponse(ctx context.Context, params *ListAgentsParams, reqEditors ...RequestEditorFn) (*ListAgentsResponse, error)
+
+	// GetAgentWithResponse performs a GET /api/agents/{id} (the `GetAgent` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	GetAgentWithResponse(ctx context.Context, id openapi_types.UUID, params *GetAgentParams, reqEditors ...RequestEditorFn) (*GetAgentResponse, error)
+
 	// FinishGitHubLoginWithResponse performs a GET /api/auth/github/callback (the `FinishGitHubLogin` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -2076,6 +2426,169 @@ func (r CallAgentResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CallAgentResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListAgentsResponse409Headers the declared response headers of an HTTP 409 response for ListAgents
+type ListAgentsResponse409Headers struct {
+	XBriquettesSessionChanged string
+}
+
+type ListAgentsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Agents []AgentSummary `json:"agents"`
+	}
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *ListAgentsResponse409Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListAgentsResponse) GetJSON200() *struct {
+	Agents []AgentSummary `json:"agents"`
+} {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r ListAgentsResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListAgentsResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListAgentsResponse) GetJSON409() *SessionChanged {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListAgentsResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListAgentsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAgentsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAgentsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListAgentsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// GetAgentResponse409Headers the declared response headers of an HTTP 409 response for GetAgent
+type GetAgentResponse409Headers struct {
+	XBriquettesSessionChanged string
+}
+
+type GetAgentResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *AgentProfile
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *GetAgentResponse409Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetAgentResponse) GetJSON200() *AgentProfile {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r GetAgentResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r GetAgentResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r GetAgentResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r GetAgentResponse) GetJSON409() *SessionChanged {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r GetAgentResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r GetAgentResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetAgentResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -3090,6 +3603,30 @@ func (c *ClientWithResponses) CallAgentWithResponse(ctx context.Context, params 
 	return ParseCallAgentResponse(rsp)
 }
 
+// ListAgentsWithResponse performs a GET /api/agents (the `ListAgents` operationId) request.
+//
+// Read the configured namespace catalogue without contacting providers.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListAgentsWithResponse(ctx context.Context, params *ListAgentsParams, reqEditors ...RequestEditorFn) (*ListAgentsResponse, error) {
+	rsp, err := c.ListAgents(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAgentsResponse(rsp)
+}
+
+// GetAgentWithResponse performs a GET /api/agents/{id} (the `GetAgent` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) GetAgentWithResponse(ctx context.Context, id openapi_types.UUID, params *GetAgentParams, reqEditors ...RequestEditorFn) (*GetAgentResponse, error) {
+	rsp, err := c.GetAgent(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentResponse(rsp)
+}
+
 // FinishGitHubLoginWithResponse performs a GET /api/auth/github/callback (the `FinishGitHubLogin` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -3347,6 +3884,149 @@ func ParseCallAgentResponse(rsp *http.Response) (*CallAgentResponse, error) {
 	switch {
 	case rsp.StatusCode == 409:
 		var headers CallAgentResponse409Headers
+		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XBriquettesSessionChanged = value
+		}
+		response.Headers409 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListAgentsResponse parses an HTTP response from a ListAgentsWithResponse call
+func ParseListAgentsResponse(rsp *http.Response) (*ListAgentsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAgentsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Agents []AgentSummary `json:"agents"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SessionChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 409:
+		var headers ListAgentsResponse409Headers
+		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XBriquettesSessionChanged = value
+		}
+		response.Headers409 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentResponse parses an HTTP response from a GetAgentWithResponse call
+func ParseGetAgentResponse(rsp *http.Response) (*GetAgentResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentProfile
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SessionChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 409:
+		var headers GetAgentResponse409Headers
 		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
 			var value string
 			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
@@ -4220,6 +4900,12 @@ type ServerInterface interface {
 	// (POST /api/a2a)
 	CallAgent(w http.ResponseWriter, r *http.Request, params CallAgentParams)
 
+	// (GET /api/agents)
+	ListAgents(w http.ResponseWriter, r *http.Request, params ListAgentsParams)
+
+	// (GET /api/agents/{id})
+	GetAgent(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetAgentParams)
+
 	// (GET /api/auth/github/callback)
 	FinishGitHubLogin(w http.ResponseWriter, r *http.Request, params FinishGitHubLoginParams)
 
@@ -4372,6 +5058,110 @@ func (siw *ServerInterfaceWrapper) CallAgent(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CallAgent(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAgents operation middleware
+func (siw *ServerInterfaceWrapper) ListAgents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAgentsParams
+
+	// ------------- Optional query parameter "archived" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "archived", r.URL.Query(), &params.Archived, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "archived"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "archived", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAgents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAgent operation middleware
+func (siw *ServerInterfaceWrapper) GetAgent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetAgentParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAgent(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5110,6 +5900,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/agents", wrapper.ListAgents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/agents/{id}", wrapper.GetAgent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/github/login", wrapper.BeginGitHubLogin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/github/callback", wrapper.FinishGitHubLogin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/session", wrapper.GetBrowserSession)
@@ -5289,6 +6081,181 @@ func (response CallAgent413Response) VisitCallAgentResponse(w http.ResponseWrite
 type CallAgent503JSONResponse struct{ UnavailableJSONResponse }
 
 func (response CallAgent503JSONResponse) VisitCallAgentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAgentsRequestObject struct {
+	Params ListAgentsParams
+}
+
+type ListAgentsResponseObject interface {
+	VisitListAgentsResponse(w http.ResponseWriter) error
+}
+
+type ListAgents200JSONResponse struct {
+	Agents []AgentSummary `json:"agents"`
+}
+
+func (response ListAgents200JSONResponse) VisitListAgentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAgents400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListAgents400JSONResponse) VisitListAgentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAgents401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListAgents401JSONResponse) VisitListAgentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAgents409JSONResponse struct{ SessionChangedJSONResponse }
+
+func (response ListAgents409JSONResponse) VisitListAgentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAgents503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response ListAgents503JSONResponse) VisitListAgentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAgentRequestObject struct {
+	ID     openapi_types.UUID `json:"id"`
+	Params GetAgentParams
+}
+
+type GetAgentResponseObject interface {
+	VisitGetAgentResponse(w http.ResponseWriter) error
+}
+
+type GetAgent200JSONResponse AgentProfile
+
+func (response GetAgent200JSONResponse) VisitGetAgentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAgent400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetAgent400JSONResponse) VisitGetAgentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAgent401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetAgent401JSONResponse) VisitGetAgentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAgent404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetAgent404JSONResponse) VisitGetAgentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAgent409JSONResponse struct{ SessionChangedJSONResponse }
+
+func (response GetAgent409JSONResponse) VisitGetAgentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAgent503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response GetAgent503JSONResponse) VisitGetAgentResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -6331,6 +7298,12 @@ type StrictServerInterface interface {
 	// (POST /api/a2a)
 	CallAgent(ctx context.Context, request CallAgentRequestObject) (CallAgentResponseObject, error)
 
+	// (GET /api/agents)
+	ListAgents(ctx context.Context, request ListAgentsRequestObject) (ListAgentsResponseObject, error)
+
+	// (GET /api/agents/{id})
+	GetAgent(ctx context.Context, request GetAgentRequestObject) (GetAgentResponseObject, error)
+
 	// (GET /api/auth/github/callback)
 	FinishGitHubLogin(ctx context.Context, request FinishGitHubLoginRequestObject) (FinishGitHubLoginResponseObject, error)
 
@@ -6460,6 +7433,59 @@ func (sh *strictHandler) CallAgent(w http.ResponseWriter, r *http.Request, param
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CallAgentResponseObject); ok {
 		if err := validResponse.VisitCallAgentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAgents operation middleware
+func (sh *strictHandler) ListAgents(w http.ResponseWriter, r *http.Request, params ListAgentsParams) {
+	var request ListAgentsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAgents(ctx, request.(ListAgentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAgents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAgentsResponseObject); ok {
+		if err := validResponse.VisitListAgentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAgent operation middleware
+func (sh *strictHandler) GetAgent(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetAgentParams) {
+	var request GetAgentRequestObject
+
+	request.ID = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAgent(ctx, request.(GetAgentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAgent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAgentResponseObject); ok {
+		if err := validResponse.VisitGetAgentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6833,74 +7859,92 @@ func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
+	"EV9aDRKfbh5uHlqjmq0ZZtT/DgA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

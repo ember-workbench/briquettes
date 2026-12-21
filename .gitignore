@@ -8,3 +8,8 @@ web/node_modules/
 web/dist/
 web/test-results/
 web/tmp/
+.scratch/**/evidence/**/*.png
+.scratch/**/evidence/**/*.jpg
+.scratch/**/evidence/**/*.jpeg
+.scratch/**/evidence/**/*.webp
+.scratch/**/evidence/**/*.gif

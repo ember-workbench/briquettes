@@ -4,6 +4,114 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type AgentReadiness = 'ready' | 'pending' | 'failed' | 'unknown';
+
+export type AgentSummary = {
+    id: string;
+    name: string;
+    description: string;
+    archived: boolean;
+    readiness: AgentReadiness;
+    harness: string;
+    provider: string;
+    /**
+     * Resolved model name or the declared model name when unresolved.
+     */
+    model: string;
+};
+
+/**
+ * Independent catalogue health feedback expressed in Agent terms.
+ */
+export type AgentNotice = 'configuration_rejected' | 'dependencies_unresolved' | 'configuration_incompatible' | 'network_access_unconfirmed' | 'model_configuration_rejected' | 'model_dependencies_unresolved' | 'agent_health_unconfirmed' | 'model_health_unconfirmed' | 'configuration_warning';
+
+/**
+ * Current configured source text. Empty library and key denote a direct prompt; available distinguishes missing text from an empty entry.
+ */
+export type AgentPrompt = {
+    body: string;
+    library: string;
+    key: string;
+    available: boolean;
+};
+
+export type AgentPromptSource = {
+    name: string;
+    alias: string;
+    available: boolean;
+    entries: Array<AgentPromptEntry>;
+};
+
+export type AgentPromptEntry = {
+    key: string;
+    body: string;
+};
+
+export type AgentTool = {
+    name: string;
+    description: string;
+    /**
+     * A current advertisement is available.
+     */
+    available: boolean;
+};
+
+export type AgentToolServer = {
+    name: string;
+    available: boolean;
+    /**
+     * Selects all current and future tools independently of discovery.
+     */
+    all_tools: boolean;
+    require_approval: boolean;
+    tools: Array<AgentTool>;
+};
+
+export type AgentSubagent = {
+    alias: string;
+    target: string;
+    mode: string;
+    available: boolean;
+};
+
+export type AgentDestination = {
+    origin: string;
+    /**
+     * Rule header names only
+     */
+    headers: Array<string>;
+};
+
+export type AgentNetworkPolicy = {
+    name: string;
+    available: boolean;
+    destinations: Array<AgentDestination>;
+};
+
+export type AgentProfile = {
+    summary: AgentSummary;
+    /**
+     * The configured Agent instructions and capabilities can be read.
+     */
+    configuration_available: boolean;
+    harness_available: boolean;
+    model_available: boolean;
+    /**
+     * A revision other than the desired revision was previously prepared.
+     */
+    previous_revision_prepared: boolean;
+    notices: Array<AgentNotice>;
+    instructions: AgentPrompt;
+    prompt_sources: Array<AgentPromptSource>;
+    /**
+     * Configured names only. Configuration availability distinguishes missing details from an empty selection.
+     */
+    skills: Array<string>;
+    tool_servers: Array<AgentToolServer>;
+    subagents: Array<AgentSubagent>;
+    network_policies: Array<AgentNetworkPolicy>;
+};
+
 export type AgentRequest = {
     jsonrpc: '2.0';
     id: unknown;
@@ -256,6 +364,105 @@ export type ConversationId = string;
  * At most 4096 UTF-8 bytes.
  */
 export type PageToken = string;
+
+export type ListAgentsData = {
+    body?: never;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path?: never;
+    query?: {
+        /**
+         * Include archived identities alongside active Agents.
+         */
+        archived?: boolean;
+    };
+    url: '/api/agents';
+};
+
+export type ListAgentsErrors = {
+    /**
+     * Invalid application request.
+     */
+    400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The browser's displayed user no longer matches the active session.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type ListAgentsError = ListAgentsErrors[keyof ListAgentsErrors];
+
+export type ListAgentsResponses = {
+    /**
+     * Agent summaries without prompt bodies or related collections.
+     */
+    200: {
+        agents: Array<AgentSummary>;
+    };
+};
+
+export type ListAgentsResponse = ListAgentsResponses[keyof ListAgentsResponses];
+
+export type GetAgentData = {
+    body?: never;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/agents/{id}';
+};
+
+export type GetAgentErrors = {
+    /**
+     * Invalid application request.
+     */
+    400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * Work item or request not found.
+     */
+    404: Error;
+    /**
+     * The browser's displayed user no longer matches the active session.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type GetAgentError = GetAgentErrors[keyof GetAgentErrors];
+
+export type GetAgentResponses = {
+    /**
+     * Current configured details; related resources are not historical snapshots.
+     */
+    200: AgentProfile;
+};
+
+export type GetAgentResponse = GetAgentResponses[keyof GetAgentResponses];
 
 export type BeginGitHubLoginData = {
     body?: never;

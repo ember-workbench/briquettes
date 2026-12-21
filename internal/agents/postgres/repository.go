@@ -40,6 +40,7 @@ INSERT INTO agents (
     agent_template_name,
     agent_template_id,
     harness_id,
+    generation,
     observed_generation,
     desired_revision,
     latest_successful_revision,
@@ -67,6 +68,7 @@ INSERT INTO agents (
           AND archived_at IS NULL
     ),
     @generation,
+    @observed_generation,
     @desired,
     @successful,
     @image,
@@ -79,6 +81,7 @@ SET
     agent_template_name = excluded.agent_template_name,
     agent_template_id = excluded.agent_template_id,
     harness_id = excluded.harness_id,
+    generation = excluded.generation,
     observed_generation = excluded.observed_generation,
     desired_revision = excluded.desired_revision,
     latest_successful_revision = excluded.latest_successful_revision,
@@ -95,6 +98,7 @@ WHERE agents.namespace = excluded.namespace
       OR agents.agent_template_name IS DISTINCT FROM excluded.agent_template_name
       OR agents.agent_template_id IS DISTINCT FROM excluded.agent_template_id
       OR agents.harness_id IS DISTINCT FROM excluded.harness_id
+      OR agents.generation IS DISTINCT FROM excluded.generation
       OR agents.observed_generation IS DISTINCT FROM excluded.observed_generation
       OR agents.desired_revision IS DISTINCT FROM excluded.desired_revision
       OR agents.latest_successful_revision IS DISTINCT FROM excluded.latest_successful_revision
@@ -123,17 +127,18 @@ func (db *Repository) SaveAgent(ctx context.Context, namespace, name string, a *
 		return postgres.Classify(err)
 	}
 	_, err = tx.Exec(ctx, upsertAgent, pgx.StrictNamedArgs{
-		"id":         id,
-		"namespace":  namespace,
-		"name":       name,
-		"harness":    a.HarnessName,
-		"template":   a.TemplateName,
-		"generation": a.ObservedGeneration,
-		"desired":    a.DesiredRevision,
-		"successful": a.LatestSuccessfulRevision,
-		"image":      a.WorkloadImage,
-		"warnings":   a.Warnings,
-		"conditions": conditions(a.Conditions),
+		"id":                  id,
+		"namespace":           namespace,
+		"name":                name,
+		"harness":             a.HarnessName,
+		"template":            a.TemplateName,
+		"generation":          a.Generation,
+		"observed_generation": a.ObservedGeneration,
+		"desired":             a.DesiredRevision,
+		"successful":          a.LatestSuccessfulRevision,
+		"image":               a.WorkloadImage,
+		"warnings":            a.Warnings,
+		"conditions":          conditions(a.Conditions),
 	})
 	if err != nil {
 		return postgres.Classify(err)

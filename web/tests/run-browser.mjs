@@ -281,9 +281,9 @@ try {
     await installFixture(page);
     await page.goto(origin + '/work-items');
     await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Completed 0' }).click();
+    await page.getByRole('radio', { name: 'Completed 0' }).click();
     await page.getByText('No work items here', { exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Open 1' }).click();
+    await page.getByRole('radio', { name: 'Open 1' }).click();
     await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
     await page.locator('.mini-team [title="Review (Pending)"]').waitFor();
     await page.locator('.mini-team').getByText('1 pending', { exact: true }).waitFor();
@@ -1086,7 +1086,7 @@ try {
     await page.goto(origin + '/work-items');
     const agents = page.locator('.mini-team');
     await agents.locator('[title="Foreman"]').waitFor();
-    assert.equal(await agents.locator('span').count(), 1);
+    assert.equal(await agents.locator('[data-slot="avatar"]').count(), 1);
 
     const expertName = 'release-engineer';
     const sessionID = 'release-session';

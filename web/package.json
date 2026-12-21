@@ -11,7 +11,7 @@
     "typecheck": "ember-tsc --noEmit",
     "build": "npm run typecheck && vite build",
     "test": "npm run test:unit && npm run test:ember && npm run test:browser",
-    "test:browser": "node tests/run-browser.mjs",
+    "test:browser": "node tests/run-browser.mjs && node tests/agent-profiles.mjs",
     "test:unit": "vitest run --config vitest.config.mts",
     "preview": "vite preview --host 127.0.0.1",
     "test:ember": "node --test tests/vite-test-server.test.mjs && node tests/run-ember.mjs"

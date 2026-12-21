@@ -34,7 +34,7 @@ try {
     page.on('console', (message) => {
       if (message.type() === 'error') console.error(message.text());
     });
-    await page.goto(origin + 'tests/index.html');
+    await page.goto(origin + 'tests/index.html', { timeout: TEST_TIMEOUT_MS });
     await page.waitForFunction(() => window.emberTestResults, null, { timeout: TEST_TIMEOUT_MS });
     const result = await page.evaluate(() => window.emberTestResults);
     console.log(

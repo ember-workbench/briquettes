@@ -209,6 +209,7 @@ func run(ctx context.Context) error {
 		nil,
 		server.Options{
 			Catalog: cfg, Commands: workService, Queries: workQueries,
+			AgentProfiles: agentdb.NewQueries(pool), Namespace: namespace,
 			Agent:         agent,
 			Conversations: chats,
 			UI:            webui.New(os.DirFS(webui.DefaultDirectory)),

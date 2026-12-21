@@ -104,6 +104,14 @@ func TestCatalogueControllerAssignments(t *testing.T) {
 	require.NoError(t, service.ApplyAgent(ctx, "gone", &agents.Agent{ID: agents.ID(uuid.New()), HarnessName: "runtime"}))
 	commands := &retryCatalogue{Commands: service}
 	runCatalogue(t, mgr, queries, commands)
+	for _, configuration := range []struct{ name, description string }{
+		{"reviewer", "Reviews changes"},
+		{"updated-reviewer", "Reviews updated changes"},
+	} {
+		template := &api.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: configuration.name, Namespace: namespace}}
+		template.Spec.Description = configuration.description
+		require.NoError(t, writer.Create(ctx, template))
+	}
 	a := &api.Agent{ObjectMeta: metav1.ObjectMeta{Name: "review", Namespace: namespace}}
 	a.Spec.HarnessRef.Name = "runtime"
 	a.Spec.Template.Ref = &corev1.LocalObjectReference{Name: "reviewer"}
@@ -118,6 +126,35 @@ func TestCatalogueControllerAssignments(t *testing.T) {
 		return err == nil && len(ids) == 1 && uuid.UUID(ids["review"]).String() == string(a.UID)
 	}, catalogueWait, cataloguePoll)
 	require.True(t, commands.failed.Load())
+
+	// Exercise provider metadata through projection, persistence and both profile reads.
+	checkReadiness := func(want agents.Readiness, description string) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			profile, err := queries.GetAgent(ctx, namespace, agents.ID(uuid.MustParse(string(a.UID))))
+			if err != nil || profile.Summary.Readiness != want || profile.Summary.Description != description || !profile.ConfigurationAvailable {
+				return false
+			}
+			list, err := queries.ListAgents(ctx, namespace, false)
+			return err == nil && len(list) == 1 && list[0].Readiness == want && list[0].Description == description
+		}, catalogueWait, cataloguePoll)
+	}
+	require.Equal(t, int64(1), a.Generation)
+	a.Status.ObservedGeneration = 1
+	a.Status.Conditions = []metav1.Condition{{
+		Type: "Ready", Status: "True", Reason: "Prepared",
+		ObservedGeneration: 1, LastTransitionTime: metav1.Now(),
+	}}
+	require.NoError(t, writer.Status().Update(ctx, a))
+	checkReadiness(agents.Ready, "Reviews changes")
+	a.Spec.Template.Ref.Name = "updated-reviewer"
+	require.NoError(t, writer.Update(ctx, a))
+	require.Equal(t, int64(2), a.Generation)
+	checkReadiness(agents.Pending, "Reviews updated changes")
+	a.Status.ObservedGeneration = 2
+	a.Status.Conditions[0].ObservedGeneration = 2
+	require.NoError(t, writer.Status().Update(ctx, a))
+	checkReadiness(agents.Ready, "Reviews updated changes")
 }
 
 // watchObservations records what the controller delivers at its command boundary.

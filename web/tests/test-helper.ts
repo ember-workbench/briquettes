@@ -7,6 +7,7 @@ import '../app/components/question-form.rendering-test.gts';
 import '../app/components/transcript.rendering-test.gts';
 import '../app/components/modal.rendering-test.gts';
 import '../app/components/list-search.rendering-test.gts';
+import '../app/components/agent-pages.rendering-test.gts';
 
 QUnit.config.autostart = false;
 QUnit.on('testEnd', (result) => {

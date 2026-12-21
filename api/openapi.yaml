@@ -6,6 +6,45 @@ info:
 security:
   - BrowserSession: []
 paths:
+  /api/agents:
+    get:
+      operationId: listAgents
+      description: Read the configured namespace catalogue without contacting providers.
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+        - {name: archived, in: query, schema: {type: boolean, default: false}, description: Include archived identities alongside active Agents.}
+      responses:
+        '200':
+          description: Agent summaries without prompt bodies or related collections.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [agents]
+                properties:
+                  agents: {type: array, items: {$ref: '#/components/schemas/AgentSummary'}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/agents/{id}:
+    get:
+      operationId: getAgent
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Current configured details; related resources are not historical snapshots.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AgentProfile'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/SessionChanged'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/auth/github/login:
     get:
       operationId: beginGitHubLogin
@@ -311,6 +350,111 @@ components:
       in: query
       schema: {type: string, maxLength: 4096, description: At most 4096 UTF-8 bytes.}
   schemas:
+    AgentReadiness:
+      type: string
+      enum: [ready, pending, failed, unknown]
+    AgentSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, description, archived, readiness, harness, provider, model]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        description: {type: string}
+        archived: {type: boolean}
+        readiness: {$ref: '#/components/schemas/AgentReadiness'}
+        harness: {type: string}
+        provider: {type: string}
+        model: {type: string, description: Resolved model name or the declared model name when unresolved.}
+    AgentNotice:
+      type: string
+      description: Independent catalogue health feedback expressed in Agent terms.
+      enum: [configuration_rejected, dependencies_unresolved, configuration_incompatible, network_access_unconfirmed, model_configuration_rejected, model_dependencies_unresolved, agent_health_unconfirmed, model_health_unconfirmed, configuration_warning]
+    AgentPrompt:
+      type: object
+      additionalProperties: false
+      required: [body, library, key, available]
+      description: Current configured source text. Empty library and key denote a direct prompt; available distinguishes missing text from an empty entry.
+      properties:
+        body: {type: string}
+        library: {type: string}
+        key: {type: string}
+        available: {type: boolean}
+    AgentPromptSource:
+      type: object
+      additionalProperties: false
+      required: [name, alias, available, entries]
+      properties:
+        name: {type: string}
+        alias: {type: string}
+        available: {type: boolean}
+        entries: {type: array, items: {$ref: '#/components/schemas/AgentPromptEntry'}}
+    AgentPromptEntry:
+      type: object
+      additionalProperties: false
+      required: [key, body]
+      properties:
+        key: {type: string}
+        body: {type: string}
+    AgentTool:
+      type: object
+      additionalProperties: false
+      required: [name, description, available]
+      properties:
+        name: {type: string}
+        description: {type: string}
+        available: {type: boolean, description: A current advertisement is available.}
+    AgentToolServer:
+      type: object
+      additionalProperties: false
+      required: [name, available, all_tools, require_approval, tools]
+      properties:
+        name: {type: string}
+        available: {type: boolean}
+        all_tools: {type: boolean, description: Selects all current and future tools independently of discovery.}
+        require_approval: {type: boolean}
+        tools: {type: array, items: {$ref: '#/components/schemas/AgentTool'}}
+    AgentSubagent:
+      type: object
+      additionalProperties: false
+      required: [alias, target, mode, available]
+      properties:
+        alias: {type: string}
+        target: {type: string}
+        mode: {type: string}
+        available: {type: boolean}
+    AgentDestination:
+      type: object
+      additionalProperties: false
+      required: [origin, headers]
+      properties:
+        origin: {type: string}
+        headers: {type: array, items: {type: string}, description: Rule header names only, never secret values.}
+    AgentNetworkPolicy:
+      type: object
+      additionalProperties: false
+      required: [name, available, destinations]
+      properties:
+        name: {type: string}
+        available: {type: boolean}
+        destinations: {type: array, items: {$ref: '#/components/schemas/AgentDestination'}}
+    AgentProfile:
+      type: object
+      additionalProperties: false
+      required: [summary, configuration_available, harness_available, model_available, previous_revision_prepared, notices, instructions, prompt_sources, skills, tool_servers, subagents, network_policies]
+      properties:
+        summary: {$ref: '#/components/schemas/AgentSummary'}
+        configuration_available: {type: boolean, description: The configured Agent instructions and capabilities can be read.}
+        harness_available: {type: boolean}
+        model_available: {type: boolean}
+        previous_revision_prepared: {type: boolean, description: A revision other than the desired revision was previously prepared.}
+        notices: {type: array, items: {$ref: '#/components/schemas/AgentNotice'}}
+        instructions: {$ref: '#/components/schemas/AgentPrompt'}
+        prompt_sources: {type: array, items: {$ref: '#/components/schemas/AgentPromptSource'}}
+        skills: {type: array, items: {type: string}, description: Configured names only. Configuration availability distinguishes missing details from an empty selection.}
+        tool_servers: {type: array, items: {$ref: '#/components/schemas/AgentToolServer'}}
+        subagents: {type: array, items: {$ref: '#/components/schemas/AgentSubagent'}}
+        network_policies: {type: array, items: {$ref: '#/components/schemas/AgentNetworkPolicy'}}
     AgentRequest:
       type: object
       required: [jsonrpc, id, method]

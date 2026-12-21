@@ -120,10 +120,12 @@ func reviewAgent() *api.Agent {
 
 func TestCatalogueProjection(t *testing.T) {
 	agent := reviewAgent()
+	agent.Generation = 2
 	agent.Spec.HarnessRef.Name = "shared"
 	agent.Spec.Template.Ref = &corev1.LocalObjectReference{Name: "reviewer"}
 	agent.Status = api.AgentStatus{
-		DesiredRevision: "next", LatestSuccessfulRevision: "prior", Warnings: []string{"warning"}, WorkloadImage: ptr.To("agent-image"),
+		ObservedGeneration: 1,
+		DesiredRevision:    "next", LatestSuccessfulRevision: "prior", Warnings: []string{"warning"}, WorkloadImage: ptr.To("agent-image"),
 		Conditions: []metav1.Condition{{Type: "Ready", Status: "False", Reason: "Failed", Message: "update failed", ObservedGeneration: 1, LastTransitionTime: metav1.NewTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))}},
 	}
 	h := &api.Harness{ObjectMeta: metav1.ObjectMeta{Name: "shared", Namespace: "team", UID: "4476eeb0-f9c0-4747-b1be-b57798e1cbdd"}}
@@ -167,6 +169,8 @@ func TestCatalogueProjection(t *testing.T) {
 	require.Equal(t, agents.ModelReference{Namespace: "remote", Name: "embed"}, rec.harness.Models["memory"])
 	require.Equal(t, agents.ModelReference{Namespace: "team", Name: "fast"}, rec.harness.Models["summarizer"])
 	a := rec.agent
+	require.Equal(t, int64(2), a.Generation)
+	require.Equal(t, int64(1), a.ObservedGeneration)
 	require.Equal(t, "reviewer", a.TemplateName)
 	require.Equal(t, "next", a.DesiredRevision)
 	require.Equal(t, "prior", a.LatestSuccessfulRevision)

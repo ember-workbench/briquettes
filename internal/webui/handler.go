@@ -25,6 +25,7 @@ const (
 	shellCachePolicy    = "no-cache"
 	identityCachePolicy = "no-cache"
 	workItemsPath       = "/work-items"
+	agentsPath          = "/agents"
 	shellHeadTag        = "</head>"
 )
 
@@ -67,7 +68,7 @@ func New(files fs.FS) http.Handler {
 			assets.ServeHTTP(w, r)
 			return
 		}
-		if cleaned != "/" && cleaned != workItemsPath && !strings.HasPrefix(cleaned, workItemsPath+"/") {
+		if !IsWorkspacePath(cleaned) {
 			http.NotFound(w, r)
 			return
 		}
@@ -90,4 +91,12 @@ func New(files fs.FS) http.Handler {
 			_, _ = w.Write(body)
 		}
 	})
+}
+
+// IsWorkspacePath identifies application documents for both hosting and browser authentication.
+// Assets and API paths are excluded; callers may supply an uncleaned URL path.
+func IsWorkspacePath(value string) bool {
+	clean := path.Clean(value)
+	return clean == "/" || clean == workItemsPath || strings.HasPrefix(clean, workItemsPath+"/") ||
+		clean == agentsPath || strings.HasPrefix(clean, agentsPath+"/")
 }

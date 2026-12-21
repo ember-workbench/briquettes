@@ -10,7 +10,7 @@ import type { SessionState } from '@ember-joinery/auth/adapter';
 import { LinkTo } from '@ember/routing';
 import type RouterService from '@ember/routing/router-service';
 import { registerDestructor } from '@ember/destroyable';
-import { Menu, Layers, Plus } from 'lucide';
+import { Menu, Layers, Plus, Bot } from 'lucide';
 import type Reads from '../services/reads';
 import { Brand, Modal, Icon, eq } from './ui';
 import WorkspaceAccount from './workspace-account';
@@ -67,6 +67,11 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
           <span class='nav-count'>{{this.openCount}}</span>
         {{/if}}
       </LinkTo>
+      <LinkTo @route='agents' @current-when='agents agent' {{on 'click' this.picked}}><Icon
+          @icon={{Bot}}
+          @size={{18}}
+        />
+        Agents</LinkTo>
     </nav>
     <div class='recent-heading'>RECENT WORK ITEMS</div>
     <nav class='recent-nav' aria-label='Recent work items'>
@@ -138,11 +143,13 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
     this.menu = false;
     const route = this.router.currentRouteName;
     document.title =
-      (route === 'work-items' || route === 'work-item.index'
-        ? 'Work items'
-        : route === 'new-work-item'
-          ? 'New work item'
-          : 'Conversations') + ' · Briquettes';
+      (route === 'agents' || route === 'agent'
+        ? 'Agents'
+        : route === 'work-items' || route === 'work-item.index'
+          ? 'Work items'
+          : route === 'new-work-item'
+            ? 'New work item'
+            : 'Conversations') + ' · Briquettes';
   };
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);

@@ -1,31 +1,39 @@
 import Component from '@glimmer/component';
 import type Owner from '@ember/owner';
-import { asInput } from '@ember-joinery/ember/components/input';
+import Page from '@ember-joinery/ember/components/page';
+import Card from '@ember-joinery/ember/components/card';
+import Avatar from '@ember-joinery/ember/components/avatar';
+import ToggleGroup from '@ember-joinery/ember/components/toggle-group';
+import { asButton } from '@ember-joinery/ember/components/button';
 import { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
-import { array, fn } from '@ember/helper';
+import { array } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
-import {
-  GitBranch,
-  Plus,
-  Search,
-  ChevronRight,
-  MessageSquare,
-  Square,
-  Check,
-  AlertTriangle,
-  Layers,
-} from 'lucide';
+import { GitBranch, MessageSquare, Square, Check, AlertTriangle, Layers } from 'lucide';
 import type Reads from '../services/reads';
 import { api } from '../api/client';
-import { Breadcrumb, Loading, Failure, Status, Markdown, Modal, Button, Icon, eq } from './ui';
+import {
+  Breadcrumb,
+  Loading,
+  Failure,
+  Status,
+  StatusPill,
+  Markdown,
+  Modal,
+  Button,
+  Icon,
+  eq,
+  DirectorySearch,
+  DirectoryCardAction,
+} from './ui';
 import { SandboxState } from './team';
 import SwimLanes from './swim-lanes';
 import { WorkStatus, workStatus } from '../status';
 import { workItemTeamMembers } from './work-item-team';
 
 const WORK_FILTERS = [WorkStatus.Open, WorkStatus.Completed, WorkStatus.Canceled, undefined];
+const ALL_WORK_FILTER = 'all';
 
 export class WorkPage extends Component {
   @service declare reads: Reads;
@@ -42,11 +50,13 @@ export class WorkPage extends Component {
   }
   get filters() {
     return WORK_FILTERS.map((status) => ({
-      status,
+      value: status?.value ?? ALL_WORK_FILTER,
       label: status?.label ?? 'All work',
       count: status ? this.all.filter((i) => i.status === status.value).length : this.all.length,
-      selected: this.filter === status,
     }));
+  }
+  get filterValue() {
+    return this.filter?.value ?? ALL_WORK_FILTER;
   }
   get items() {
     return this.all
@@ -65,11 +75,11 @@ export class WorkPage extends Component {
         };
       });
   }
-  filterBy = (status: WorkStatus | undefined) => {
-    this.filter = status;
+  filterBy = (value: string) => {
+    if (value) this.filter = WORK_FILTERS.find((status) => status?.value === value);
   };
-  searchFor = (event: Event) => {
-    this.search = (event.target as HTMLInputElement).value;
+  searchFor = (value: string) => {
+    this.search = value;
   };
   get emptyTitle() {
     return this.search
@@ -86,98 +96,100 @@ export class WorkPage extends Component {
         : 'Work matching this status will appear here.';
   }
   <template>
-    <div class='page work-page'>
-      <div class='page-topline'>
-        <span class='eyebrow'>THE FACTORY FLOOR</span>
-        <span class='quiet-label'>Work coordinated by your agents</span>
-      </div>
-      <div class='page-heading'>
-        <div>
-          <h1>Work in motion<span class='heading-period'>.</span></h1>
-          <p>Every work item. Every handoff. One place to follow it.</p>
-        </div>
-        <LinkTo class='button primary' @route='new-work-item'>
-          <Icon @icon={{Plus}} @size={{17}} />
-          New work item
-        </LinkTo>
-      </div>
-      <div class='work-toolbar'>
-        <div class='status-filters' role='group' aria-label='Filter work by status'>
-          {{#each this.filters as |filter|}}
-            <button
-              aria-pressed={{filter.selected}}
-              {{on 'click' (fn this.filterBy filter.status)}}
-            >
-              {{filter.label}}
-              <span>{{filter.count}}</span>
-            </button>
-          {{/each}}
-        </div>
-        <label class='search-field'>
-          <Icon @icon={{Search}} @size={{16}} />
-          <input
-            {{asInput name='work-search'}}
-            aria-label='Search work items'
-            placeholder='Search work…'
-            value={{this.search}}
-            {{on 'input' this.searchFor}}
+    <Page class='page directory-page work-page' @name='work-items' as |page|>
+      <page.Header>
+        <page.Title>Work in motion<span class='heading-period'>.</span></page.Title>
+        <page.Description>Every work item. Every handoff. One place to follow it.</page.Description>
+        <page.HeaderFooter class='directory-toolbar'>
+          <ToggleGroup
+            @type='single'
+            @name='work-filter'
+            @value={{this.filterValue}}
+            @onValueChange={{this.filterBy}}
+            class='directory-filters'
+            aria-label='Filter work by status'
+            as |g|
+          >
+            {{#each this.filters as |filter|}}
+              <g.Item @value={{filter.value}}>
+                {{filter.label}}
+                <span>{{filter.count}}</span>
+              </g.Item>
+            {{/each}}
+          </ToggleGroup>
+          <DirectorySearch
+            @name='work-search'
+            @label='Search work items'
+            @placeholder='Search work…'
+            @value={{this.search}}
+            @onValueChange={{this.searchFor}}
           />
-        </label>
-      </div>
-      {{#if this.query.isPending}}
-        <Loading @label='Loading work items' />
-      {{else if this.query.isError}}
-        <Failure @retry={{this.query.refetch}} />
-      {{else if this.items.length}}
-        <div class='work-list'>
-          {{#each this.items key='id' as |item|}}
-            <LinkTo class='work-card' @route='work-item' @model={{item.id}}>
-              <div class='work-card-top'>
-                <span class='repository-label'>
-                  <Icon @icon={{GitBranch}} @size={{14}} />
-                  {{item.repository.name}}
-                </span>
-                <Status @value={{item.state}} />
-              </div>
-              <h2>{{item.title}}</h2>
-              <p>{{item.description}}</p>
-              <div class='work-card-bottom'>
-                <div
-                  class='mini-team'
-                  role='group'
-                  aria-label='{{item.team.length}} {{if (eq item.team.length 1) "agent" "agents"}}'
-                >
-                  {{#each item.team key='identity' as |member|}}
-                    <span
-                      class='avatar-{{member.style}}'
-                      title='{{member.label}}{{unless member.id " (Pending)"}}'
-                    >{{member.initial}}</span>
-                  {{/each}}
-                  {{#if item.pendingCount}}
-                    <small class='mini-team-pending'>{{item.pendingCount}} pending</small>
-                  {{/if}}
-                </div>
-                <span>
-                  Follow the work
-                  <Icon @icon={{ChevronRight}} @size={{15}} />
-                </span>
-              </div>
-            </LinkTo>
-          {{/each}}
-        </div>
-      {{else}}
-        <div class='empty'>
-          <div class='empty-icon' aria-hidden='true'>
-            <Icon @icon={{Layers}} @size={{32}} />
+        </page.HeaderFooter>
+      </page.Header>
+      <page.Body>
+        {{#if this.query.isPending}}
+          <Loading @label='Loading work items' />
+        {{else if this.query.isError}}
+          <Failure @retry={{this.query.refetch}} />
+        {{else if this.items.length}}
+          <div class='directory-grid'>
+            {{#each this.items key='id' as |item|}}
+              <Card class='directory-card work-card' @name={{item.id}} as |c|>
+                <c.Header>
+                  <div class='directory-card-top'>
+                    <span class='repository-label'>
+                      <Icon @icon={{GitBranch}} @size={{14}} />
+                      {{item.repository.name}}
+                    </span>
+                    <StatusPill @value={{item.state}} />
+                  </div>
+                  <h2 {{c.title}}><LinkTo
+                      @route='work-item'
+                      @model={{item.id}}
+                    >{{item.title}}</LinkTo></h2>
+                  <c.Description>{{item.description}}</c.Description>
+                </c.Header>
+                <c.Footer>
+                  <div
+                    class='mini-team'
+                    role='group'
+                    aria-label='{{item.team.length}} {{if
+                      (eq item.team.length 1)
+                      "agent"
+                      "agents"
+                    }}'
+                  >
+                    {{#each item.team key='identity' as |member|}}
+                      <Avatar
+                        @size='sm'
+                        class='avatar-{{member.style}}'
+                        title='{{member.label}}{{unless member.id " (Pending)"}}'
+                        as |a|
+                      ><a.Fallback>{{member.initial}}</a.Fallback></Avatar>
+                    {{/each}}
+                    {{#if item.pendingCount}}
+                      <small class='mini-team-pending'>{{item.pendingCount}} pending</small>
+                    {{/if}}
+                  </div>
+                  <DirectoryCardAction @label='Follow the work' />
+                </c.Footer>
+              </Card>
+            {{/each}}
           </div>
-          <h2>{{this.emptyTitle}}</h2>
-          <p>{{this.emptyText}}</p>
-          {{#unless this.all.length}}
-            <LinkTo class='button primary' @route='new-work-item'>New work item</LinkTo>
-          {{/unless}}
-        </div>
-      {{/if}}
-    </div>
+        {{else}}
+          <div class='empty'>
+            <div class='empty-icon' aria-hidden='true'>
+              <Icon @icon={{Layers}} @size={{32}} />
+            </div>
+            <h2>{{this.emptyTitle}}</h2>
+            <p>{{this.emptyText}}</p>
+            {{#unless this.all.length}}
+              <LinkTo class='button primary' @route='new-work-item' {{asButton}}>New work item</LinkTo>
+            {{/unless}}
+          </div>
+        {{/if}}
+      </page.Body>
+    </Page>
   </template>
 }
 export class WorkDetail extends Component<{ Args: { id: string } }> {

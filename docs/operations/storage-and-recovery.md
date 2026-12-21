@@ -69,6 +69,13 @@ destination origins and header names. It excludes credential values and
 references. An Agent can report `Ready` while `EgressPoliciesApplied` is
 false. Check kagent for effective access.
 
+The catalogue retains current resource `generation` separately from status
+`observed_generation`. Profile readiness compares the Ready condition against the
+current generation, so an older successful observation reports Pending beside
+new desired configuration. Migration 12 adds the nullable current generation;
+existing rows report Unknown until the controller observes them again. The
+migration preserves conditions, observed generations and prepared revisions.
+
 The controller can list and watch **all ConfigMaps in the namespace**.
 It sends the selector `kagent.dev/prompt-library=true` with both requests.
 The Role grants no ConfigMap writes or Secret access.

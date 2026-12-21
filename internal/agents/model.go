@@ -23,7 +23,7 @@ type Agent struct {
 	ID                                                       ID
 	HarnessName, TemplateName                                string
 	DesiredRevision, LatestSuccessfulRevision, WorkloadImage string
-	ObservedGeneration                                       int64
+	Generation, ObservedGeneration                           int64
 	Conditions                                               []Condition
 	Warnings                                                 []string
 }
