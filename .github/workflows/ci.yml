@@ -37,8 +37,8 @@ jobs:
           ignored_paths=(
             ':(exclude).scratch/**'
             ':(exclude)docs/**'
-            ':(exclude)README.md'
-            ':(exclude)AGENTS.md'
+            ':(exclude,glob)*.md'
+            ':(exclude)charts/briquettes/README.md'
             ':(exclude).gitignore'
           )
           if [[ -z "$BASE_REVISION" || "$BASE_REVISION" == "$zero_revision" ]]; then
