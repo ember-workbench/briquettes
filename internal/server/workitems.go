@@ -125,6 +125,7 @@ func workItemResponse(item workitems.Detail) briquettesapi.WorkItem {
 		}
 		result.Experts[name] = briquettesapi.ExpertSession{SessionID: session.SessionID, Delegations: refs}
 	}
+	result.SandboxTemplate = briquettesapi.SandboxTemplateAssignment{ID: item.SandboxTemplate.ID, Name: item.SandboxTemplate.Name}
 	if box := item.Sandbox; box != nil {
 		result.Sandbox = &briquettesapi.Sandbox{Status: briquettesapi.SandboxStatus(box.Status), ExpiresAt: box.ExpiresAt, Error: optional(box.Error)}
 	}

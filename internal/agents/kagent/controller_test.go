@@ -42,6 +42,11 @@ func (r *recorder) ApplyAgent(_ context.Context, _ string, a *agents.Agent) erro
 	return nil
 }
 
+func (r *recorder) ApplySandboxTemplate(context.Context, string, *agents.SandboxTemplate) error {
+	r.writes++
+	return nil
+}
+
 func (r *recorder) ApplyHarness(_ context.Context, _ string, h *agents.Harness) error {
 	r.harness = h
 	r.writes++

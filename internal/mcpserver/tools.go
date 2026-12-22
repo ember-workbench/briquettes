@@ -20,13 +20,15 @@ type workItemCollection struct {
 	Items []workitems.Detail `json:"items"`
 }
 type repositoryOption struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	URL           string `json:"url"`
-	DefaultBranch string `json:"default_branch"`
-	Available     bool   `json:"available"`
-	Archived      bool   `json:"archived"`
-	TeamName      string `json:"team_name,omitempty"`
+	ID                      string `json:"id"`
+	Name                    string `json:"name"`
+	URL                     string `json:"url"`
+	DefaultBranch           string `json:"default_branch"`
+	Available               bool   `json:"available"`
+	Archived                bool   `json:"archived"`
+	TeamName                string `json:"team_name,omitempty"`
+	SandboxTemplateName     string `json:"sandbox_template_name,omitempty"`
+	SandboxTemplateArchived bool   `json:"sandbox_template_archived,omitempty"`
 }
 type repositoryCollection struct {
 	Repositories []repositoryOption `json:"repositories"`
@@ -38,7 +40,7 @@ type expertCollection struct {
 func registerCatalog(server *mcp.Server, catalog Catalog) {
 	addTool(server, &mcp.Tool{
 		Name:        toolListRepositories,
-		Description: "Discover retained GitHub repositories. The repository ID identifies each repository. Briquettes validates repository and team configuration when a User creates a work item. No sandbox is required.",
+		Description: "Discover retained GitHub repositories. The repository ID identifies each repository. Briquettes requires an available repository, eligible Agent team and active sandbox template for new work items. Sandbox allocation occurs on request.",
 		InputSchema: toolSchema(toolListRepositories),
 	}, func(ctx context.Context, _ empty, _ string) (repositoryCollection, error) {
 		items, err := catalog.List(ctx)
@@ -47,7 +49,7 @@ func registerCatalog(server *mcp.Server, catalog Catalog) {
 		}
 		result := repositoryCollection{Repositories: make([]repositoryOption, len(items))}
 		for i, r := range items {
-			result.Repositories[i] = repositoryOption{ID: r.ID, Name: r.Name, URL: r.URL, DefaultBranch: r.DefaultBranch, Available: r.Available, Archived: r.Archived, TeamName: r.TeamName}
+			result.Repositories[i] = repositoryOption{ID: r.ID, Name: r.Name, URL: r.URL, DefaultBranch: r.DefaultBranch, Available: r.Available, Archived: r.Archived, TeamName: r.TeamName, SandboxTemplateName: r.SandboxTemplateName, SandboxTemplateArchived: r.SandboxTemplateArchived}
 		}
 		return result, nil
 	})
@@ -70,7 +72,7 @@ func registerTools(server *mcp.Server, service Queries, commands Commands) {
 		}
 		return workItemCollection{Items: items}, err
 	})
-	addWorkItemTool(server, service, &mcp.Tool{Name: toolnames.GetWorkItem, Description: "Read your current conversation's work item, retained expert references and current sandbox lifecycle (preparing, prepared, deleting, deleted or error). Your item is resolved automatically; no work-item ID is accepted.", InputSchema: toolSchema(toolnames.GetWorkItem)}, func(ctx context.Context, _ empty, workItemID workitems.ID) (workitems.Detail, error) {
+	addWorkItemTool(server, service, &mcp.Tool{Name: toolnames.GetWorkItem, Description: "Read your current conversation's work item, retained expert references, sandbox template, and current sandbox lifecycle (preparing, prepared, deleting, deleted or error). Your item is resolved automatically; no work-item ID is accepted.", InputSchema: toolSchema(toolnames.GetWorkItem)}, func(ctx context.Context, _ empty, workItemID workitems.ID) (workitems.Detail, error) {
 		return service.GetWorkItem(ctx, workItemID)
 	})
 	addWorkItemTool(server, service, &mcp.Tool{Name: toolnames.CompleteWorkItem, Description: "Explicitly complete your current conversation's work item when its goal is satisfied. Returns the full completed item while the sandbox may still be deleting. Closure drains preparation and deletes the owned sandbox, including its files and running processes, with a two-minute deletion retry budget. Failure retains completion and records sandbox status error with an explanation; missing identity is left to expiry without another creation request. Repeating the same summary returns recorded state; a different summary fails. Completion prevents further expert messages and sandbox file/process operations for this item. Completing an expert request does not complete the item. Further tracked work requires a new work item.", InputSchema: toolSchema(toolnames.CompleteWorkItem)}, func(ctx context.Context, r completeRequest, workItemID workitems.ID) (workitems.Detail, error) {

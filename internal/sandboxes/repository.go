@@ -20,7 +20,7 @@ type Lifecycle interface {
 
 // Store resolves sandbox access and persists lifecycle transitions.
 type Store interface {
-	Create(context.Context, workitems.ID, string) error
+	Create(context.Context, workitems.ID, workitems.SandboxTemplateBinding) error
 	Lifecycle
 	GetBySession(context.Context, string) (Binding, error)
 }
@@ -39,6 +39,7 @@ type Checkpoints interface {
 type Preparation struct {
 	Summary
 	Template            string
+	TemplateArchived    bool
 	ID                  ProviderID
 	Process, BaseBranch string
 	RepositoryID        string

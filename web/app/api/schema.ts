@@ -199,6 +199,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/sandbox-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listSandboxTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/repositories/{id}/assignment": {
         parameters: {
             query?: never;
@@ -261,7 +277,7 @@ export interface paths {
         };
         get: operations["findWorkItems"];
         put?: never;
-        /** @description Briquettes validates the repository and assigned Agent team before reservation. */
+        /** @description Briquettes validates the repository, assigned Agent team, and sandbox template before reservation. */
         post: operations["createWorkItem"];
         delete?: never;
         options?: never;
@@ -543,6 +559,13 @@ export interface components {
             question_id: string;
             answers: string[][];
         };
+        SandboxTemplate: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            archived: boolean;
+            readiness: components["schemas"]["AgentReadiness"];
+        };
         RepositoryOption: {
             id: string;
             name: string;
@@ -553,6 +576,7 @@ export interface components {
             /** Format: uuid */
             team_id?: string;
             team_name?: string;
+            sandbox_template?: components["schemas"]["SandboxTemplate"];
             /** Format: int64 */
             assignment_version: number;
         };
@@ -613,6 +637,11 @@ export interface components {
             expires_at?: string;
             error?: string;
         };
+        SandboxTemplateAssignment: {
+            /** @description Retained sandbox template UUID. */
+            id: string;
+            name: string;
+        };
         WorkItem: {
             id: string;
             /** @description Configured team ID captured when the item was created. */
@@ -629,6 +658,7 @@ export interface components {
             experts: {
                 [key: string]: components["schemas"]["ExpertSession"];
             };
+            sandbox_template: components["schemas"]["SandboxTemplateAssignment"];
             sandbox?: components["schemas"]["Sandbox"];
             summary?: string;
         };
@@ -1107,6 +1137,34 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    listSandboxTemplates: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description User ID from the workspace shell. Required for state-changing requests and checked whenever present. */
+                "X-Briquettes-User-ID"?: components["parameters"]["ExpectedUserID"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retained sandbox template catalogue. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sandbox_templates: components["schemas"]["SandboxTemplate"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["SessionChanged"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     assignRepository: {
         parameters: {
             query?: never;
@@ -1125,6 +1183,8 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     team_id: string | null;
+                    /** Format: uuid */
+                    sandbox_template_id: string | null;
                 };
             };
         };

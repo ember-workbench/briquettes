@@ -11,12 +11,18 @@ import (
 	"github.com/ember-workbench/briquettes/internal/teams"
 )
 
-// Selection freezes the repository and team configuration for new work.
+// SandboxTemplateBinding retains the selected template identity and deployed name.
+type SandboxTemplateBinding struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// Selection freezes the repository, team and sandbox template for new work.
 type Selection struct {
 	Repository      RepositoryBinding
 	TeamID          string
 	Team            TeamAssignment
-	SandboxTemplate string
+	SandboxTemplate SandboxTemplateBinding
 }
 
 // Configuration reads a complete selection in the reservation transaction.
@@ -44,12 +50,11 @@ type Resolver struct {
 	repositories RepositoryCatalogue
 	teams        TeamCatalogue
 	lock         ConfigurationLock
-	template     string
 }
 
-// NewResolver uses the caller-owned catalogues and default sandbox template.
-func NewResolver(repositories RepositoryCatalogue, teams TeamCatalogue, lock ConfigurationLock, template string) *Resolver {
-	return &Resolver{repositories: repositories, teams: teams, lock: lock, template: template}
+// NewResolver uses the caller-owned catalogues.
+func NewResolver(repositories RepositoryCatalogue, teams TeamCatalogue, lock ConfigurationLock) *Resolver {
+	return &Resolver{repositories: repositories, teams: teams, lock: lock}
 }
 
 // SelectionError explains why the chosen repository cannot receive new work.
@@ -83,7 +88,13 @@ func (r *Resolver) Resolve(ctx context.Context, id string) (Selection, error) {
 	if !team.Eligible() {
 		return Selection{}, &SelectionError{"The assigned Agent team is archived or has configuration errors."}
 	}
-	return Selection{Repository: RepositoryBinding{ID: repo.ID, Name: repo.Name, URL: repo.URL, BaseBranch: repo.DefaultBranch}, TeamID: team.ID.String(), Team: freezeTeam(team), SandboxTemplate: r.template}, nil
+	if repo.SandboxTemplateID == nil {
+		return Selection{}, &SelectionError{"Assign a sandbox template to the repository before creating work items."}
+	}
+	if repo.SandboxTemplateArchived {
+		return Selection{}, &SelectionError{"The assigned sandbox template is archived. Select a new template."}
+	}
+	return Selection{Repository: RepositoryBinding{ID: repo.ID, Name: repo.Name, URL: repo.URL, BaseBranch: repo.DefaultBranch}, TeamID: team.ID.String(), Team: freezeTeam(team), SandboxTemplate: SandboxTemplateBinding{ID: *repo.SandboxTemplateID, Name: repo.SandboxTemplateName}}, nil
 }
 
 func freezeTeam(team teams.Detail) TeamAssignment {

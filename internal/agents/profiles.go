@@ -1,6 +1,10 @@
 package agents
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/google/uuid"
+)
 
 // Readiness describes the reported preparation of the desired revision.
 type Readiness string
@@ -9,13 +13,14 @@ const (
 	// ReadyCondition identifies the preparation signal independently of grant admission.
 	ReadyCondition = "Ready"
 	// EgressCondition identifies additional network grant admission.
-	EgressCondition       = "EgressPoliciesApplied"
-	conditionTrue         = "True"
-	conditionFalse        = "False"
-	actorTemplatePending  = "ActorTemplatePending"
-	acceptedCondition     = "Accepted"
-	resolvedRefsCondition = "ResolvedRefs"
-	compatibleCondition   = "Compatible"
+	EgressCondition          = "EgressPoliciesApplied"
+	conditionTrue            = "True"
+	conditionFalse           = "False"
+	actorTemplatePending     = "ActorTemplatePending"
+	sandboxTemplatePreparing = "Preparing"
+	acceptedCondition        = "Accepted"
+	resolvedRefsCondition    = "ResolvedRefs"
+	compatibleCondition      = "Compatible"
 
 	// Ready means the desired revision was prepared successfully.
 	Ready Readiness = "ready"
@@ -26,6 +31,14 @@ const (
 	// Unknown means no conclusive Ready observation is available.
 	Unknown Readiness = "unknown"
 )
+
+// SandboxTemplateSummary describes a retained template identity and reported readiness.
+type SandboxTemplateSummary struct {
+	ID        uuid.UUID
+	Name      string
+	Readiness Readiness
+	Archived  bool
+}
 
 // Summary describes Agent identity, reported readiness and selected runtime configuration.
 type Summary struct {
@@ -127,6 +140,15 @@ func ReportedNotices(conditions, modelConditions []Condition, hasWarnings bool) 
 // ReportedReadiness interprets only Ready, independently of other conditions.
 // Older observations cannot establish readiness for the desired generation.
 func ReportedReadiness(generation int64, conditions []Condition) Readiness {
+	return reportedReadiness(generation, conditions, actorTemplatePending)
+}
+
+// ReportedSandboxTemplateReadiness interprets the sandbox provider's Ready condition.
+func ReportedSandboxTemplateReadiness(generation int64, conditions []Condition) Readiness {
+	return reportedReadiness(generation, conditions, sandboxTemplatePreparing)
+}
+
+func reportedReadiness(generation int64, conditions []Condition, pendingReason string) Readiness {
 	for _, c := range conditions {
 		if c.Type != ReadyCondition {
 			continue
@@ -138,7 +160,7 @@ func ReportedReadiness(generation int64, conditions []Condition) Readiness {
 		case conditionTrue:
 			return Ready
 		case conditionFalse:
-			if c.Reason == actorTemplatePending {
+			if c.Reason == pendingReason {
 				return Pending
 			}
 			return Failed

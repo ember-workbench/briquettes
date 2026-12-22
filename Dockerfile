@@ -22,7 +22,6 @@ RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trim
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/briquettes /usr/local/bin/briquettes
-COPY config/briquettes.yaml ./config/briquettes.yaml
 COPY --from=frontend /src/web/dist ./web/dist
 EXPOSE 8000
 ENTRYPOINT ["/usr/local/bin/briquettes"]

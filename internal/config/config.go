@@ -1,76 +1,30 @@
-// Package config resolves named repositories and private remote-agent references.
+// Package config validates deployment settings and remote Agent references.
 package config
 
 import (
-	"bytes"
 	"errors"
-	"fmt"
-	"io"
 	"net"
 	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 const (
 	// DefaultNamespace is the deployment namespace used outside Kubernetes.
 	DefaultNamespace = "briquettes"
 
-	configLimit             = 1024 * 1024
 	namespaceNameLimit      = 63
-	agentNameLimit          = 253
 	dnsLabelExpression      = `[a-z0-9]([-a-z0-9]*[a-z0-9])?`
 	namespaceNameExpression = `^` + dnsLabelExpression + `$`
-	agentNameExpression     = `^` + dnsLabelExpression + `(\.` + dnsLabelExpression + `)*$`
 )
 
-var (
-	namespaceNamePattern = regexp.MustCompile(namespaceNameExpression)
-	agentNamePattern     = regexp.MustCompile(agentNameExpression)
-)
-
-// Config contains deployment defaults.
-type Config struct {
-	SandboxTemplate string `yaml:"sandboxTemplate"`
-}
-
-// Load reads and validates one bounded YAML configuration document from r.
-// Unknown fields, extra documents, invalid resource names, and unsupported
-// repository URLs are rejected. The caller retains ownership of r.
-func Load(r io.Reader) (*Config, error) {
-	body, err := io.ReadAll(io.LimitReader(r, configLimit+1))
-	if err != nil {
-		return nil, fmt.Errorf("read configuration: %w", err)
-	}
-	if len(body) > configLimit {
-		return nil, fmt.Errorf("configuration exceeds size limit")
-	}
-	var cfg Config
-	d := yaml.NewDecoder(bytes.NewReader(body))
-	d.KnownFields(true)
-	if err := d.Decode(&cfg); err != nil {
-		return nil, fmt.Errorf("decode configuration: %w", err)
-	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		return nil, fmt.Errorf("configuration must contain one document")
-	}
-	if !validResourceName(cfg.SandboxTemplate) {
-		return nil, fmt.Errorf("a valid default sandbox template is required")
-	}
-	return &cfg, nil
-}
+var namespaceNamePattern = regexp.MustCompile(namespaceNameExpression)
 
 // ValidNamespace reports whether the deployment namespace is a Kubernetes DNS label.
 func ValidNamespace(namespace string) bool {
 	return len(namespace) <= namespaceNameLimit && namespaceNamePattern.MatchString(namespace)
-}
-
-func validResourceName(name string) bool {
-	return len(name) <= agentNameLimit && agentNamePattern.MatchString(name)
 }
 
 const (

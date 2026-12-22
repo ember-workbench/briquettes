@@ -18,10 +18,15 @@ import (
 )
 
 // Repository stores sandbox reservations, lifecycle state and worker checkpoints.
-type Repository struct{ pool *pgxpool.Pool }
+type Repository struct {
+	pool      *pgxpool.Pool
+	namespace string
+}
 
-// NewRepository uses the shared pool. The caller owns its lifetime.
-func NewRepository(pool *pgxpool.Pool) *Repository { return &Repository{pool: pool} }
+// NewRepository uses the shared pool and deployment namespace. The caller owns the pool lifetime.
+func NewRepository(pool *pgxpool.Pool, namespace string) *Repository {
+	return &Repository{pool: pool, namespace: namespace}
+}
 
 // GetPreparation reads the clone checkpoint and the frozen source repository.
 func (db *Repository) GetPreparation(ctx context.Context, id workitems.ID) (sandboxes.Preparation, error) {
@@ -31,14 +36,15 @@ func (db *Repository) GetPreparation(ctx context.Context, id workitems.ID) (sand
 	}
 	var p sandboxes.Preparation
 	err = conn.QueryRow(ctx, `
-		SELECT s.status, s.template_name, coalesce(s.provider_id, ''),
+		SELECT s.status, s.template_name, t.archived_at IS NOT NULL OR t.namespace <> @namespace, coalesce(s.provider_id, ''),
 		       s.clone_started, coalesce(s.clone_process_id, ''), s.expires_at,
 		       w.base_branch, w.repository_id
 		FROM work_item_sandboxes s
 		JOIN work_items w ON w.id = s.work_item_id
-		WHERE s.work_item_id = @item`, pgx.StrictNamedArgs{"item": id},
+		JOIN sandbox_templates t ON t.id=s.template_id
+		WHERE s.work_item_id = @item`, pgx.StrictNamedArgs{"item": id, "namespace": db.namespace},
 	).Scan(
-		&p.Status, &p.Template, &p.ID,
+		&p.Status, &p.Template, &p.TemplateArchived, &p.ID,
 		&p.CloneStarted, &p.Process, &p.ExpiresAt, &p.BaseBranch, &p.RepositoryID,
 	)
 	return p, postgres.Classify(err)
@@ -114,15 +120,15 @@ func (db *Repository) UpdateDeletionStatus(ctx context.Context, id workitems.ID,
 }
 
 // Create freezes the configured template for a future sandbox request.
-func (db *Repository) Create(ctx context.Context, itemID workitems.ID, template string) error {
+func (db *Repository) Create(ctx context.Context, itemID workitems.ID, template workitems.SandboxTemplateBinding) error {
 	tx, err := pgxtx.RequireTx(ctx, db.pool)
 	if err != nil {
 		return postgres.Classify(err)
 	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO work_item_sandboxes (work_item_id, template_name)
-		VALUES (@item, @template)`, pgx.StrictNamedArgs{
-		"item": itemID, "template": template,
+		INSERT INTO work_item_sandboxes (work_item_id, template_name, template_id)
+		VALUES (@item, @template, @template_id)`, pgx.StrictNamedArgs{
+		"item": itemID, "template": template.Name, "template_id": template.ID,
 	})
 	return postgres.Classify(err)
 }

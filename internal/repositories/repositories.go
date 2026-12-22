@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ember-workbench/briquettes/internal/agents"
 	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/teams"
 )
@@ -17,6 +18,10 @@ type Repository struct {
 	TeamID                       *uuid.UUID
 	TeamName                     string
 	AssignmentVersion            int64
+	SandboxTemplateID            *uuid.UUID
+	SandboxTemplateName          string
+	SandboxTemplateReadiness     agents.Readiness
+	SandboxTemplateArchived      bool
 }
 
 // Source reads installation metadata.
@@ -69,11 +74,17 @@ func (s *Synchronizer) Sync(ctx context.Context) error {
 	return s.tx.Commit(ctx)
 }
 
+// Assignment selects the team and sandbox template for future work items.
+type Assignment struct {
+	TeamID            *uuid.UUID
+	SandboxTemplateID *uuid.UUID
+}
+
 // Assignments stores repository assignment changes and observations.
 type Assignments interface {
 	List(context.Context) ([]Repository, error)
 	Get(context.Context, string) (Repository, error)
-	Assign(context.Context, string, *uuid.UUID, int64) error
+	Assign(context.Context, string, Assignment, int64) error
 }
 
 // Teams checks assignment targets under the configuration lock.
@@ -103,7 +114,7 @@ func (s *Service) Get(ctx context.Context, id string) (Repository, error) {
 }
 
 // Assign changes the assignment if the expected version still matches.
-func (s *Service) Assign(ctx context.Context, id string, team *uuid.UUID, version int64) error {
+func (s *Service) Assign(ctx context.Context, id string, assignment Assignment, version int64) error {
 	ctx, err := s.tx.Begin(ctx)
 	if err != nil {
 		return err
@@ -112,8 +123,8 @@ func (s *Service) Assign(ctx context.Context, id string, team *uuid.UUID, versio
 	if err := s.teams.Lock(ctx); err != nil {
 		return err
 	}
-	if team != nil {
-		t, err := s.teams.Get(ctx, *team)
+	if assignment.TeamID != nil {
+		t, err := s.teams.Get(ctx, *assignment.TeamID)
 		if err != nil {
 			return err
 		}
@@ -121,7 +132,7 @@ func (s *Service) Assign(ctx context.Context, id string, team *uuid.UUID, versio
 			return apperr.ErrConflict
 		}
 	}
-	if err := s.store.Assign(ctx, id, team, version); err != nil {
+	if err := s.store.Assign(ctx, id, assignment, version); err != nil {
 		return err
 	}
 	return s.tx.Commit(ctx)

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 
+	"github.com/ember-workbench/briquettes/internal/agents"
 	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
@@ -33,7 +34,7 @@ func (h *handlers) AssignRepository(ctx context.Context, req briquettesapi.Assig
 	if err != nil || req.Body == nil {
 		return nil, apperr.ErrInvalid
 	}
-	if err := h.options.Catalog.Assign(ctx, req.ID, req.Body.TeamID, version); err != nil {
+	if err := h.options.Catalog.Assign(ctx, req.ID, repositories.Assignment{TeamID: req.Body.TeamID, SandboxTemplateID: req.Body.SandboxTemplateID}, version); err != nil {
 		return nil, err
 	}
 	r, err := h.options.Catalog.Get(ctx, req.ID)
@@ -44,5 +45,30 @@ func (h *handlers) AssignRepository(ctx context.Context, req briquettesapi.Assig
 }
 
 func repositoryResponse(r repositories.Repository) briquettesapi.RepositoryOption {
-	return briquettesapi.RepositoryOption{ID: r.ID, Name: r.Name, URL: r.URL, DefaultBranch: r.DefaultBranch, Archived: r.Archived, Available: r.Available, AssignmentVersion: r.AssignmentVersion, TeamID: r.TeamID, TeamName: optional(r.TeamName)}
+	result := briquettesapi.RepositoryOption{ID: r.ID, Name: r.Name, URL: r.URL, DefaultBranch: r.DefaultBranch, Archived: r.Archived, Available: r.Available, AssignmentVersion: r.AssignmentVersion, TeamID: r.TeamID, TeamName: optional(r.TeamName)}
+	if r.SandboxTemplateID != nil {
+		result.SandboxTemplate = &briquettesapi.SandboxTemplate{ID: *r.SandboxTemplateID, Name: r.SandboxTemplateName, Readiness: briquettesapi.AgentReadiness(r.SandboxTemplateReadiness), Archived: r.SandboxTemplateArchived}
+	}
+	return result
+}
+
+// SandboxTemplateCatalogue supplies namespace-scoped template observations.
+type SandboxTemplateCatalogue interface {
+	ListSandboxTemplates(context.Context, string) ([]agents.SandboxTemplateSummary, error)
+}
+
+// ListSandboxTemplates returns the retained template catalogue.
+func (h *handlers) ListSandboxTemplates(ctx context.Context, _ briquettesapi.ListSandboxTemplatesRequestObject) (briquettesapi.ListSandboxTemplatesResponseObject, error) {
+	if h.options.SandboxTemplates == nil {
+		return nil, apperr.ErrUnavailable
+	}
+	items, err := h.options.SandboxTemplates.ListSandboxTemplates(ctx, h.options.Namespace)
+	if err != nil {
+		return nil, err
+	}
+	result := briquettesapi.ListSandboxTemplates200JSONResponse{SandboxTemplates: make([]briquettesapi.SandboxTemplate, len(items))}
+	for i, t := range items {
+		result.SandboxTemplates[i] = briquettesapi.SandboxTemplate{ID: t.ID, Name: t.Name, Archived: t.Archived, Readiness: briquettesapi.AgentReadiness(t.Readiness)}
+	}
+	return result, nil
 }

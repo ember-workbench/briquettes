@@ -65,14 +65,19 @@ SELECT
 FROM harnesses
 WHERE namespace = @namespace
   AND archived_at IS NULL
+UNION ALL
+SELECT @sandbox_template::text, name
+FROM sandbox_templates
+WHERE namespace = @namespace AND archived_at IS NULL
 `, pgx.StrictNamedArgs{
-		"agent":     agents.AgentKind,
-		"policy":    agents.PolicyKind,
-		"template":  agents.TemplateKind,
-		"library":   agents.LibraryKind,
-		"model":     agents.ModelKind,
-		"harness":   agents.HarnessKind,
-		"namespace": namespace,
+		"agent":            agents.AgentKind,
+		"policy":           agents.PolicyKind,
+		"template":         agents.TemplateKind,
+		"library":          agents.LibraryKind,
+		"model":            agents.ModelKind,
+		"harness":          agents.HarnessKind,
+		"sandbox_template": agents.SandboxTemplateKind,
+		"namespace":        namespace,
 	})
 	if err != nil {
 		return nil, postgres.Classify(err)

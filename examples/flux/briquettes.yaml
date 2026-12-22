@@ -40,4 +40,3 @@ spec:
       databaseUrlSecret:
         name: briquettes-cnpg-app
         key: uri
-    sandboxTemplate: sandbox

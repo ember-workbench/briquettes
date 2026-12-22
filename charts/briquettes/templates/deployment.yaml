@@ -1,3 +1,4 @@
+{{- include "br.validate" . -}}
 {{- if eq (int .Values.service.port) (int .Values.service.machinePort) -}}
 {{- fail "service.port and service.machinePort must differ" -}}
 {{- end -}}
@@ -28,8 +29,10 @@ spec:
     metadata:
       labels:
         {{- merge (include "br.labels" . | fromYaml) .Values.briquettes.podLabels | toYaml | nindent 8 }}
+      {{- with .Values.briquettes.podAnnotations }}
       annotations:
-        {{- merge (dict "checksum/config" (include "br.config" . | sha256sum)) .Values.briquettes.podAnnotations | toYaml | nindent 8 }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
       {{- if or .Values.briquettes.serviceAccount.create .Values.briquettes.serviceAccount.name }}
       serviceAccountName: {{ default (include "br.name" .) .Values.briquettes.serviceAccount.name | quote }}
@@ -120,9 +123,6 @@ spec:
               mountPath: /app/github
               readOnly: true
             {{- end }}
-            - name: config
-              mountPath: /app/config
-              readOnly: true
             {{- with .Values.briquettes.volumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -135,9 +135,6 @@ spec:
               - key: {{ .key | quote }}
                 path: token
         {{- end }}
-        - name: config
-          configMap:
-            name: {{ include "br.name" . }}-config
         {{- with .Values.briquettes.volumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

@@ -3437,7 +3437,7 @@ svg {
   color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: .5rem; padding: .65rem; max-width: 100%;
 }
 .repository-list { gap: 0; border: 1px solid var(--border); border-radius: .75rem; overflow: hidden; }
-.repository-row { grid-template-columns: minmax(0,1.7fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,1.5fr); border: 0; border-radius: 0; background: var(--surface); }
+.repository-row { grid-template-columns: minmax(0,1.65fr) minmax(0,.65fr) minmax(0,.85fr) minmax(0,1.3fr) minmax(0,1.55fr); border: 0; border-radius: 0; background: var(--surface); }
 .repository-row + .repository-row { border-top: 1px solid var(--border); }
 .repository-row strong { display:flex; align-items:center; gap:.65rem; }
 .repository-table-heading { font-size:.8rem; color:var(--muted); font-weight:600; }
@@ -3472,4 +3472,23 @@ svg {
   .team-editor [data-jn-page-title] { font-size: 28px; }
   .team-editor .team-controls { gap: .5rem; }
   .team-editor [data-jn-page-body] { padding-top: 32px; }
+}
+
+article.repository-row { align-items:start; }
+article.repository-row > strong, article.repository-row > span { padding-top:11px; }
+.repository-row select { width:100%; min-width:0; font-size:13px; }
+.repository-field-label { display:none; }
+.repository-template-cell { display:grid; gap:5px; min-width:0; }
+.repository-template-status { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:12px; }
+.repository-template-status::before { content:''; width:6px; height:6px; flex-shrink:0; border-radius:50%; background:currentColor; }
+.repository-template-status-ready { color:var(--green); }
+.repository-template-status-pending, .repository-template-status-unassigned { color:var(--amber); }
+.repository-template-status-failed, .repository-template-status-archived { color:var(--destructive); }
+@container directory-page (max-width: 820px) {
+  .repository-table-heading { display:none; }
+  article.repository-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:11px 12px; align-items:start; }
+  article.repository-row strong, .repository-team-cell, .repository-template-cell { grid-column:1/-1; }
+  article.repository-row > strong, article.repository-row > span { padding-top:0; }
+  .repository-field-label { display:block; color:var(--muted); font-size:11px; margin-bottom:5px; font-weight:500; }
+  .repository-template-cell .repository-field-label { margin-bottom:0; }
 }

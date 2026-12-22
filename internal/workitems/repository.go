@@ -13,7 +13,7 @@ type Actors interface {
 
 // Sandboxes participates in the caller's reservation and closure transactions.
 type Sandboxes interface {
-	Reserve(context.Context, ID, string) error
+	Reserve(context.Context, ID, SandboxTemplateBinding) error
 	RequestCleanup(context.Context, ID) error
 }
 

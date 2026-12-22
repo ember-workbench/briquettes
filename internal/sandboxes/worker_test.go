@@ -23,6 +23,8 @@ type workerProbe struct {
 	Runtime
 	process   string
 	starts    int
+	creates   int
+	pending   bool
 	deletion  Deletion
 	deleted   []string
 	deleteErr error
@@ -44,6 +46,8 @@ func (p *workerProbe) Resolve(_ context.Context, id string) (repositories.Reposi
 	return p.repository, p.resolveErr
 }
 func (p *workerProbe) Create(context.Context, CreateRequest) (RuntimeSandbox, error) {
+	p.creates++
+	p.pending = false
 	return RuntimeSandbox{ID: "box", State: "ready", ExpiresAt: *p.state.ExpiresAt}, nil
 }
 func (p *workerProbe) StartProcess(_ context.Context, _ string, request StartRequest) (Process, error) {
@@ -58,7 +62,10 @@ func (p *workerProbe) UpdateCloneProcess(context.Context, workitems.ID, string) 
 	return true, nil
 }
 func (p *workerProbe) Get(context.Context, string) (RuntimeSandbox, error) {
-	return RuntimeSandbox{State: "ready", ExpiresAt: *p.state.ExpiresAt}, nil
+	if p.pending {
+		return RuntimeSandbox{ID: "box", State: StatusPreparing, Operation: OperationPending, ExpiresAt: *p.state.ExpiresAt}, nil
+	}
+	return RuntimeSandbox{ID: "box", State: "ready", ExpiresAt: *p.state.ExpiresAt}, nil
 }
 func (p *workerProbe) ObserveProcess(context.Context, string, string) (Process, error) {
 	if p.closed {
@@ -152,4 +159,38 @@ func TestPrepareSandboxResolvesCurrentRemoteAndRetainsBranch(t *testing.T) {
 			require.Equal(t, "prepared", p.state.Status)
 		}
 	}
+}
+
+func TestPrepareSandboxRejectsArchivedTemplateBeforeAllocation(t *testing.T) {
+	expiry := time.Now().Add(time.Hour)
+	p := &workerProbe{repository: repositories.Repository{ID: "41", URL: "https://github.com/example/repo.git", Available: true}}
+	p.state = Summary{Status: "preparing", ExpiresAt: &expiry}
+	p.preparation = &Preparation{Summary: p.state, RepositoryID: "41", BaseBranch: "main", Template: "development", TemplateArchived: true}
+	require.NoError(t, p.worker().PrepareSandbox(t.Context(), "item", time.Now()))
+	require.Equal(t, "error", p.state.Status)
+	require.Contains(t, p.state.Error, "template")
+	require.Zero(t, p.creates)
+	require.Zero(t, p.starts)
+}
+
+func TestPrepareSandboxRecoversAllocatedSandboxAfterTemplateArchival(t *testing.T) {
+	expiry := time.Now().Add(time.Hour)
+	p := &workerProbe{repository: repositories.Repository{ID: "41", URL: "https://github.com/example/repo.git", Available: true}}
+	p.state = Summary{Status: "preparing", ExpiresAt: &expiry}
+	p.preparation = &Preparation{Summary: p.state, RepositoryID: "41", BaseBranch: "main", ID: "box", Template: "development", TemplateArchived: true}
+	require.NoError(t, p.worker().PrepareSandbox(t.Context(), "item", time.Now()))
+	require.Equal(t, "prepared", p.state.Status)
+	require.Zero(t, p.creates)
+	require.Equal(t, 1, p.starts)
+}
+
+func TestPrepareSandboxAdvancesPendingAllocatedSandboxAfterTemplateArchival(t *testing.T) {
+	expiry := time.Now().Add(time.Hour)
+	p := &workerProbe{pending: true, repository: repositories.Repository{ID: "41", URL: "https://github.com/example/repo.git", Available: true}}
+	p.state = Summary{Status: "preparing", ExpiresAt: &expiry}
+	p.preparation = &Preparation{Summary: p.state, RepositoryID: "41", BaseBranch: "main", ID: "box", Template: "development", TemplateArchived: true}
+	require.NoError(t, p.worker().PrepareSandbox(t.Context(), "item", time.Now()))
+	require.Equal(t, "prepared", p.state.Status)
+	require.Equal(t, 1, p.creates)
+	require.Equal(t, 1, p.starts)
 }

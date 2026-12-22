@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
@@ -96,13 +97,15 @@ type sandboxStore struct {
 	items *itemStore
 }
 
+func (s sandboxStore) Reserve(context.Context, ID, SandboxTemplateBinding) error { return nil }
+
 func (s sandboxStore) RequestCleanup(_ context.Context, id ID) error {
 	s.items.cleanups = append(s.items.cleanups, id)
 	return nil
 }
 func newItemService(t *testing.T) (*Service, *itemStore, selections) {
 	t.Helper()
-	cfg := selections{"demo": {Repository: RepositoryBinding{ID: "demo", Name: "example/demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, TeamID: "delivery", Team: TeamAssignment{Name: "Delivery", Foreman: ExpertAssignment{ID: "foreman", AgentID: agents.ID{1}}, Experts: []ExpertAssignment{{ID: "spec", AgentID: agents.ID{2}}}}}}
+	cfg := selections{"demo": {SandboxTemplate: SandboxTemplateBinding{ID: uuid.UUID{1}, Name: "test-template"}, Repository: RepositoryBinding{ID: "demo", Name: "example/demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, TeamID: "delivery", Team: TeamAssignment{Name: "Delivery", Foreman: ExpertAssignment{ID: "foreman", AgentID: agents.ID{1}}, Experts: []ExpertAssignment{{ID: "spec", AgentID: agents.ID{2}}}}}}
 	r := &itemStore{}
 	return NewService(Dependencies{Configuration: cfg, Transactions: r, Actors: r, Repository: r, Client: r, Queue: r, Sandboxes: sandboxStore{items: r}}), r, cfg
 }
@@ -263,9 +266,9 @@ func (p *transactionProbe) Insert(ctx context.Context, args jobs.Args) error {
 	return p.step(ctx, "queue")
 }
 
-func (p *transactionProbe) Reserve(ctx context.Context, id ID, template string) error {
+func (p *transactionProbe) Reserve(ctx context.Context, id ID, template SandboxTemplateBinding) error {
 	require.Equal(p.t, p.item.ID, id)
-	require.Equal(p.t, "test-template", template)
+	require.Equal(p.t, SandboxTemplateBinding{ID: uuid.UUID{1}, Name: "test-template"}, template)
 	return p.step(ctx, "reserve sandbox")
 }
 
@@ -290,7 +293,7 @@ func TestCreateWorkItemStopsBeforeAllocationOnReservationFailure(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			_, store, cfg := newItemService(t)
 			repo := cfg["demo"]
-			repo.SandboxTemplate = "test-template"
+			repo.SandboxTemplate = SandboxTemplateBinding{ID: uuid.UUID{1}, Name: "test-template"}
 			cfg["demo"] = repo
 			p := &transactionProbe{itemStore: store, t: t, failAt: stage, cause: errors.New("reservation failed"), selections: cfg}
 			s := NewService(Dependencies{Configuration: p, Transactions: p, Actors: p, Repository: p, Sandboxes: p, Client: store})

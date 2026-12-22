@@ -550,6 +550,7 @@ type RepositoryOption struct {
 	DefaultBranch     string              `json:"default_branch"`
 	ID                string              `json:"id"`
 	Name              string              `json:"name"`
+	SandboxTemplate   *SandboxTemplate    `json:"sandbox_template,omitempty"`
 	TeamID            *openapi_types.UUID `json:"team_id,omitempty"`
 	TeamName          *string             `json:"team_name,omitempty"`
 	URL               string              `json:"url"`
@@ -564,6 +565,21 @@ type Sandbox struct {
 
 // SandboxStatus defines model for Sandbox.Status.
 type SandboxStatus string
+
+// SandboxTemplate defines model for SandboxTemplate.
+type SandboxTemplate struct {
+	Archived  bool               `json:"archived"`
+	ID        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+	Readiness AgentReadiness     `json:"readiness"`
+}
+
+// SandboxTemplateAssignment defines model for SandboxTemplateAssignment.
+type SandboxTemplateAssignment struct {
+	// ID Retained sandbox template UUID.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
 
 // Task defines model for Task.
 type Task struct {
@@ -675,13 +691,14 @@ type WorkItem struct {
 	Description           string `json:"description"`
 
 	// Experts Delegated sessions keyed by expert ID.
-	Experts    map[string]ExpertSession `json:"experts"`
-	Foreman    Foreman                  `json:"foreman"`
-	ID         string                   `json:"id"`
-	Repository Repository               `json:"repository"`
-	Sandbox    *Sandbox                 `json:"sandbox,omitempty"`
-	Status     WorkItemStatus           `json:"status"`
-	Summary    *string                  `json:"summary,omitempty"`
+	Experts         map[string]ExpertSession  `json:"experts"`
+	Foreman         Foreman                   `json:"foreman"`
+	ID              string                    `json:"id"`
+	Repository      Repository                `json:"repository"`
+	Sandbox         *Sandbox                  `json:"sandbox,omitempty"`
+	SandboxTemplate SandboxTemplateAssignment `json:"sandbox_template"`
+	Status          WorkItemStatus            `json:"status"`
+	Summary         *string                   `json:"summary,omitempty"`
 
 	// Team Configured team ID captured when the item was created.
 	Team  *string `json:"team,omitempty"`
@@ -786,7 +803,8 @@ type ListRepositoriesParams struct {
 
 // AssignRepositoryJSONBody defines parameters for AssignRepository.
 type AssignRepositoryJSONBody struct {
-	TeamID *openapi_types.UUID `json:"team_id"`
+	SandboxTemplateID *openapi_types.UUID `json:"sandbox_template_id"`
+	TeamID            *openapi_types.UUID `json:"team_id"`
 }
 
 // AssignRepositoryParams defines parameters for AssignRepository.
@@ -794,6 +812,12 @@ type AssignRepositoryParams struct {
 	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
 	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
 	IfMatch           IfMatch         `json:"If-Match"`
+}
+
+// ListSandboxTemplatesParams defines parameters for ListSandboxTemplates.
+type ListSandboxTemplatesParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
 }
 
 // ListTeamsParams defines parameters for ListTeams.
@@ -1020,6 +1044,9 @@ type ClientInterface interface {
 	// Takes a body of the `application/json` content type.
 	AssignRepository(ctx context.Context, id string, params *AssignRepositoryParams, body AssignRepositoryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListSandboxTemplates performs a GET /api/sandbox-templates (the `ListSandboxTemplates` operationId) request.
+	ListSandboxTemplates(ctx context.Context, params *ListSandboxTemplatesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListTeams performs a GET /api/teams (the `ListTeams` operationId) request.
 	ListTeams(ctx context.Context, params *ListTeamsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -1048,13 +1075,13 @@ type ClientInterface interface {
 	// CreateWorkItemWithBody performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Briquettes validates the repository and assigned Agent team before reservation.
+	// Briquettes validates the repository, assigned Agent team, and sandbox template before reservation.
 	CreateWorkItemWithBody(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CreateWorkItem performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
 	// Takes a body of the `application/json` content type.
 	//
-	// Briquettes validates the repository and assigned Agent team before reservation.
+	// Briquettes validates the repository, assigned Agent team, and sandbox template before reservation.
 	CreateWorkItem(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetWorkItem performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
@@ -1249,6 +1276,19 @@ func (c *Client) AssignRepository(ctx context.Context, id string, params *Assign
 	return c.Client.Do(req)
 }
 
+// ListSandboxTemplates performs a GET /api/sandbox-templates (the `ListSandboxTemplates` operationId) request.
+func (c *Client) ListSandboxTemplates(ctx context.Context, params *ListSandboxTemplatesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListSandboxTemplatesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListTeams performs a GET /api/teams (the `ListTeams` operationId) request.
 func (c *Client) ListTeams(ctx context.Context, params *ListTeamsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListTeamsRequest(c.Server, params)
@@ -1347,7 +1387,7 @@ func (c *Client) FindWorkItems(ctx context.Context, params *FindWorkItemsParams,
 // CreateWorkItemWithBody performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
 // with any type of body and a specified content type.
 //
-// Briquettes validates the repository and assigned Agent team before reservation.
+// Briquettes validates the repository, assigned Agent team, and sandbox template before reservation.
 func (c *Client) CreateWorkItemWithBody(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateWorkItemRequestWithBody(c.Server, params, contentType, body)
 	if err != nil {
@@ -1363,7 +1403,7 @@ func (c *Client) CreateWorkItemWithBody(ctx context.Context, params *CreateWorkI
 // CreateWorkItem performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
 // Takes a body of the `application/json` content type.
 //
-// Briquettes validates the repository and assigned Agent team before reservation.
+// Briquettes validates the repository, assigned Agent team, and sandbox template before reservation.
 func (c *Client) CreateWorkItem(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateWorkItemRequest(c.Server, params, body)
 	if err != nil {
@@ -2015,6 +2055,48 @@ func NewAssignRepositoryRequestWithBody(server string, id string, params *Assign
 		}
 
 		req.Header.Set("If-Match", headerParam1)
+
+	}
+
+	return req, nil
+}
+
+// NewListSandboxTemplatesRequest constructs an http.Request for the ListSandboxTemplates method
+func NewListSandboxTemplatesRequest(server string, params *ListSandboxTemplatesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/sandbox-templates")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
 
 	}
 
@@ -2792,6 +2874,11 @@ type ClientWithResponsesInterface interface {
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	AssignRepositoryWithResponse(ctx context.Context, id string, params *AssignRepositoryParams, body AssignRepositoryJSONRequestBody, reqEditors ...RequestEditorFn) (*AssignRepositoryResponse, error)
 
+	// ListSandboxTemplatesWithResponse performs a GET /api/sandbox-templates (the `ListSandboxTemplates` operationId) request.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	ListSandboxTemplatesWithResponse(ctx context.Context, params *ListSandboxTemplatesParams, reqEditors ...RequestEditorFn) (*ListSandboxTemplatesResponse, error)
+
 	// ListTeamsWithResponse performs a GET /api/teams (the `ListTeams` operationId) request.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -2830,7 +2917,7 @@ type ClientWithResponsesInterface interface {
 	// CreateWorkItemWithBodyWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
 	// with any type of body and a specified content type.
 	//
-	// Briquettes validates the repository and assigned Agent team before reservation.
+	// Briquettes validates the repository, assigned Agent team, and sandbox template before reservation.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	CreateWorkItemWithBodyWithResponse(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error)
@@ -2838,7 +2925,7 @@ type ClientWithResponsesInterface interface {
 	// CreateWorkItemWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
-	// Briquettes validates the repository and assigned Agent team before reservation.
+	// Briquettes validates the repository, assigned Agent team, and sandbox template before reservation.
 	CreateWorkItemWithResponse(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error)
 
 	// GetWorkItemWithResponse performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
@@ -3560,6 +3647,79 @@ func (r AssignRepositoryResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r AssignRepositoryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListSandboxTemplatesResponse409Headers the declared response headers of an HTTP 409 response for ListSandboxTemplates
+type ListSandboxTemplatesResponse409Headers struct {
+	XBriquettesSessionChanged string
+}
+
+type ListSandboxTemplatesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		SandboxTemplates []SandboxTemplate `json:"sandbox_templates"`
+	}
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *SessionChanged
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *ListSandboxTemplatesResponse409Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListSandboxTemplatesResponse) GetJSON200() *struct {
+	SandboxTemplates []SandboxTemplate `json:"sandbox_templates"`
+} {
+	return r.JSON200
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r ListSandboxTemplatesResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r ListSandboxTemplatesResponse) GetJSON409() *SessionChanged {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r ListSandboxTemplatesResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r ListSandboxTemplatesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListSandboxTemplatesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListSandboxTemplatesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListSandboxTemplatesResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -4667,6 +4827,17 @@ func (c *ClientWithResponses) AssignRepositoryWithResponse(ctx context.Context, 
 	return ParseAssignRepositoryResponse(rsp)
 }
 
+// ListSandboxTemplatesWithResponse performs a GET /api/sandbox-templates (the `ListSandboxTemplates` operationId) request.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) ListSandboxTemplatesWithResponse(ctx context.Context, params *ListSandboxTemplatesParams, reqEditors ...RequestEditorFn) (*ListSandboxTemplatesResponse, error) {
+	rsp, err := c.ListSandboxTemplates(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListSandboxTemplatesResponse(rsp)
+}
+
 // ListTeamsWithResponse performs a GET /api/teams (the `ListTeams` operationId) request.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -4747,7 +4918,7 @@ func (c *ClientWithResponses) FindWorkItemsWithResponse(ctx context.Context, par
 // CreateWorkItemWithBodyWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request,
 // with any type of body and a specified content type.
 //
-// Briquettes validates the repository and assigned Agent team before reservation.
+// Briquettes validates the repository, assigned Agent team, and sandbox template before reservation.
 //
 // Returns a wrapper object for the known response body format(s).
 func (c *ClientWithResponses) CreateWorkItemWithBodyWithResponse(ctx context.Context, params *CreateWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error) {
@@ -4761,7 +4932,7 @@ func (c *ClientWithResponses) CreateWorkItemWithBodyWithResponse(ctx context.Con
 // CreateWorkItemWithResponse performs a POST /api/work-items (the `CreateWorkItem` operationId) request.
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
-// Briquettes validates the repository and assigned Agent team before reservation.
+// Briquettes validates the repository, assigned Agent team, and sandbox template before reservation.
 func (c *ClientWithResponses) CreateWorkItemWithResponse(ctx context.Context, params *CreateWorkItemParams, body CreateWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateWorkItemResponse, error) {
 	rsp, err := c.CreateWorkItem(ctx, params, body, reqEditors...)
 	if err != nil {
@@ -5441,6 +5612,68 @@ func ParseAssignRepositoryResponse(rsp *http.Response) (*AssignRepositoryRespons
 			headers.ETag = value
 		}
 		response.Headers200 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListSandboxTemplatesResponse parses an HTTP response from a ListSandboxTemplatesWithResponse call
+func ParseListSandboxTemplatesResponse(rsp *http.Response) (*ListSandboxTemplatesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListSandboxTemplatesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			SandboxTemplates []SandboxTemplate `json:"sandbox_templates"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest SessionChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 409:
+		var headers ListSandboxTemplatesResponse409Headers
+		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XBriquettesSessionChanged = value
+		}
+		response.Headers409 = &headers
 	}
 
 	return response, nil
@@ -6336,6 +6569,9 @@ type ServerInterface interface {
 	// (PUT /api/repositories/{id}/assignment)
 	AssignRepository(w http.ResponseWriter, r *http.Request, id string, params AssignRepositoryParams)
 
+	// (GET /api/sandbox-templates)
+	ListSandboxTemplates(w http.ResponseWriter, r *http.Request, params ListSandboxTemplatesParams)
+
 	// (GET /api/teams)
 	ListTeams(w http.ResponseWriter, r *http.Request, params ListTeamsParams)
 
@@ -6864,6 +7100,47 @@ func (siw *ServerInterfaceWrapper) AssignRepository(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AssignRepository(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSandboxTemplates operation middleware
+func (siw *ServerInterfaceWrapper) ListSandboxTemplates(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSandboxTemplatesParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSandboxTemplates(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7618,6 +7895,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view", wrapper.GetWorkItemTaskView)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/cancel", wrapper.CancelWorkItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/repositories", wrapper.ListRepositories)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/sandbox-templates", wrapper.ListSandboxTemplates)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/repositories/{id}/assignment", wrapper.AssignRepository)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/teams", wrapper.ListTeams)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/teams", wrapper.CreateTeam)
@@ -8349,6 +8627,73 @@ func (response AssignRepository409JSONResponse) VisitAssignRepositoryResponse(w 
 type AssignRepository503JSONResponse struct{ UnavailableJSONResponse }
 
 func (response AssignRepository503JSONResponse) VisitAssignRepositoryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSandboxTemplatesRequestObject struct {
+	Params ListSandboxTemplatesParams
+}
+
+type ListSandboxTemplatesResponseObject interface {
+	VisitListSandboxTemplatesResponse(w http.ResponseWriter) error
+}
+
+type ListSandboxTemplates200JSONResponse struct {
+	SandboxTemplates []SandboxTemplate `json:"sandbox_templates"`
+}
+
+func (response ListSandboxTemplates200JSONResponse) VisitListSandboxTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSandboxTemplates401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListSandboxTemplates401JSONResponse) VisitListSandboxTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSandboxTemplates409JSONResponse struct{ SessionChangedJSONResponse }
+
+func (response ListSandboxTemplates409JSONResponse) VisitListSandboxTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSandboxTemplates503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response ListSandboxTemplates503JSONResponse) VisitListSandboxTemplatesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -9482,6 +9827,9 @@ type StrictServerInterface interface {
 	// (PUT /api/repositories/{id}/assignment)
 	AssignRepository(ctx context.Context, request AssignRepositoryRequestObject) (AssignRepositoryResponseObject, error)
 
+	// (GET /api/sandbox-templates)
+	ListSandboxTemplates(ctx context.Context, request ListSandboxTemplatesRequestObject) (ListSandboxTemplatesResponseObject, error)
+
 	// (GET /api/teams)
 	ListTeams(ctx context.Context, request ListTeamsRequestObject) (ListTeamsResponseObject, error)
 
@@ -9825,6 +10173,32 @@ func (sh *strictHandler) AssignRepository(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AssignRepositoryResponseObject); ok {
 		if err := validResponse.VisitAssignRepositoryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSandboxTemplates operation middleware
+func (sh *strictHandler) ListSandboxTemplates(w http.ResponseWriter, r *http.Request, params ListSandboxTemplatesParams) {
+	var request ListSandboxTemplatesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListSandboxTemplates(ctx, request.(ListSandboxTemplatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSandboxTemplates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSandboxTemplatesResponseObject); ok {
+		if err := validResponse.VisitListSandboxTemplatesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -10229,59 +10603,61 @@ var swaggerSpec = []string{
 	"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",
-	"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",
-	"/27e1FNTyz83isw/3jzePDZG1cvb9aj/GwA=",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

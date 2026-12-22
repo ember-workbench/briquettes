@@ -4,7 +4,6 @@ package postgres
 import (
 	"context"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -18,12 +17,13 @@ const syncLock = "repository-catalogue"
 
 // Repository stores installation observations in PostgreSQL.
 type Repository struct {
-	pool *pgxpool.Pool
+	pool      *pgxpool.Pool
+	namespace string
 }
 
-// New uses the caller's pool.
-func New(pool *pgxpool.Pool) *Repository {
-	return &Repository{pool: pool}
+// New uses the caller's pool and deployment namespace.
+func New(pool *pgxpool.Pool, namespace string) *Repository {
+	return &Repository{pool: pool, namespace: namespace}
 }
 
 // LockSync locks the complete scan and publication in the same transaction.
@@ -65,16 +65,16 @@ func (db *Repository) List(ctx context.Context) ([]repositories.Repository, erro
 	if err != nil {
 		return nil, postgres.Classify(err)
 	}
-	rows, err := conn.Query(ctx, repositoryQuery+" ORDER BY r.name, r.id")
+	rows, err := conn.Query(ctx, repositoryQuery+" ORDER BY r.name, r.id", pgx.StrictNamedArgs{"namespace": db.namespace})
 	if err != nil {
 		return nil, postgres.Classify(err)
 	}
 	items := []repositories.Repository{}
 	defer rows.Close()
 	for rows.Next() {
-		var r repositories.Repository
-		if err := rows.Scan(&r.ID, &r.Name, &r.URL, &r.DefaultBranch, &r.Archived, &r.Available, &r.TeamID, &r.TeamName, &r.AssignmentVersion); err != nil {
-			return nil, postgres.Classify(err)
+		r, err := scanRepository(rows)
+		if err != nil {
+			return nil, err
 		}
 		items = append(items, r)
 	}
@@ -82,8 +82,10 @@ func (db *Repository) List(ctx context.Context) ([]repositories.Repository, erro
 }
 
 const repositoryQuery = `SELECT r.id, r.name, r.clone_url, r.default_branch, r.archived, r.available,
-r.team_id, coalesce(t.name, ''), r.assignment_version FROM repositories r
-LEFT JOIN agent_teams t ON r.team_id=t.id`
+r.team_id, coalesce(t.name, ''), r.assignment_version, r.sandbox_template_id, coalesce(st.name,''),
+coalesce(st.readiness,'unknown'), st.archived_at IS NOT NULL OR coalesce(st.namespace <> @namespace, false) FROM repositories r
+LEFT JOIN agent_teams t ON r.team_id=t.id
+LEFT JOIN sandbox_templates st ON st.id=r.sandbox_template_id`
 
 // Get reads one retained repository.
 func (db *Repository) Get(ctx context.Context, id string) (repositories.Repository, error) {
@@ -91,19 +93,26 @@ func (db *Repository) Get(ctx context.Context, id string) (repositories.Reposito
 	if err != nil {
 		return repositories.Repository{}, err
 	}
+	return scanRepository(conn.QueryRow(ctx, repositoryQuery+" WHERE r.id=@id", pgx.StrictNamedArgs{"id": id, "namespace": db.namespace}))
+}
+
+func scanRepository(row pgx.Row) (repositories.Repository, error) {
 	var r repositories.Repository
-	err = conn.QueryRow(ctx, repositoryQuery+" WHERE r.id=@id", pgx.StrictNamedArgs{"id": id}).
-		Scan(&r.ID, &r.Name, &r.URL, &r.DefaultBranch, &r.Archived, &r.Available, &r.TeamID, &r.TeamName, &r.AssignmentVersion)
+	err := row.Scan(&r.ID, &r.Name, &r.URL, &r.DefaultBranch, &r.Archived, &r.Available, &r.TeamID, &r.TeamName, &r.AssignmentVersion, &r.SandboxTemplateID, &r.SandboxTemplateName, &r.SandboxTemplateReadiness, &r.SandboxTemplateArchived)
 	return r, postgres.Classify(err)
 }
 
-// Assign writes the new team and increments only the assignment version.
-func (db *Repository) Assign(ctx context.Context, id string, team *uuid.UUID, version int64) error {
+// Assign writes both selections if the version matches and the new template is active.
+func (db *Repository) Assign(ctx context.Context, id string, assignment repositories.Assignment, version int64) error {
 	tx, err := pgxtx.RequireTx(ctx, db.pool)
 	if err != nil {
 		return err
 	}
-	result, err := tx.Exec(ctx, "UPDATE repositories SET team_id=@team, assignment_version=assignment_version+1 WHERE id=@id AND assignment_version=@version", pgx.StrictNamedArgs{"team": team, "id": id, "version": version})
+	result, err := tx.Exec(ctx, `UPDATE repositories SET team_id=@team, sandbox_template_id=@template, assignment_version=assignment_version+1
+WHERE id=@id AND assignment_version=@version
+AND (@template::uuid IS NULL OR @template IS NOT DISTINCT FROM sandbox_template_id OR EXISTS (
+    SELECT 1 FROM sandbox_templates WHERE id=@template AND namespace=@namespace AND archived_at IS NULL FOR SHARE
+))`, pgx.StrictNamedArgs{"team": assignment.TeamID, "template": assignment.SandboxTemplateID, "id": id, "version": version, "namespace": db.namespace})
 	if err != nil {
 		return postgres.Classify(err)
 	}

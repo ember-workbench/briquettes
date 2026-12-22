@@ -127,10 +127,27 @@ export class RepositoryAvailability extends BadgeStatus {
 }
 
 export class RepositoryAssignment extends Enum {
-  static readonly Assigned = RepositoryAssignment.of('assigned');
-  static readonly Unassigned = RepositoryAssignment.of('unassigned');
+  static readonly Complete = RepositoryAssignment.of('complete');
+  static readonly Incomplete = RepositoryAssignment.of('incomplete');
 
-  static forRepository(repository: { team_id?: string }) {
-    return repository.team_id ? RepositoryAssignment.Assigned : RepositoryAssignment.Unassigned;
+  static forRepository(repository: { team_id?: string; sandbox_template?: { archived: boolean } }) {
+    return repository.team_id &&
+      repository.sandbox_template &&
+      !repository.sandbox_template.archived
+      ? RepositoryAssignment.Complete
+      : RepositoryAssignment.Incomplete;
   }
+}
+
+export class RepositoryTemplateFeedback extends BadgeStatus {
+  static readonly Archived = RepositoryTemplateFeedback.of(
+    'archived',
+    AlertCircle,
+    'Select a new template',
+  );
+  static readonly Unassigned = RepositoryTemplateFeedback.of(
+    'unassigned',
+    Circle,
+    'Assignment required',
+  );
 }

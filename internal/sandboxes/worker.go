@@ -84,12 +84,27 @@ func (s *Worker) PrepareSandbox(ctx context.Context, id string, createdAt time.T
 			}
 			return s.finishPreparation(ctx, id, "The repository is unavailable for sandbox preparation.")
 		}
-		template := w.Template
+		if w.ID == "" && w.TemplateArchived {
+			return s.finishPreparation(ctx, id, "The assigned sandbox template is archived or has been replaced.")
+		}
 		create, stop := context.WithTimeout(attempt, lifecycleAttemptTimeout)
-		box, err := s.deps.Client.Create(create, CreateRequest{RequestID: id + "/sandbox", Template: template})
+		var box RuntimeSandbox
+		request := CreateRequest{RequestID: id + "/sandbox", Template: w.Template}
+		if w.ID == "" {
+			box, err = s.deps.Client.Create(create, request)
+		} else {
+			box, err = s.deps.Client.Get(create, string(w.ID))
+			// Get observes pending creation. The idempotent request advances it.
+			if err == nil && box.ID == w.ID && (box.State == StatusPreparing || box.Operation != "") {
+				box, err = s.deps.Client.Create(create, request)
+			}
+		}
 		stop()
 		if err != nil {
 			return s.preparationError(ctx, id, createdAt, err, creationFailure)
+		}
+		if w.ID != "" && box.ID != w.ID {
+			return s.finishPreparation(ctx, id, creationFailure)
 		}
 		ready := box.ID != "" && box.State == RuntimeReady && box.Operation == "" && box.ExpiresAt.After(time.Now()) && attempt.Err() == nil
 		preparing, err := s.deps.Repository.UpdateProvider(ctx, workitems.ID(id), box, ready)

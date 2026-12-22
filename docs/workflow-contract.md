@@ -21,7 +21,7 @@ necessary tool binding.
 
 ## Creation and ownership
 
-Users can manage teams and repository assignments through the Workspace.
+Users can manage teams and repository assignments through the Workspace. Each repository can select one Agent team and one sandbox template. Several repositories can share these resources.
 Briquettes retains repository identity through GitHub renames and access changes.
 The repository catalogue updates at startup and every hour. Failed scans keep
 the last successful data. A complete scan publishes all pages in one transaction.
@@ -29,14 +29,14 @@ the last successful data. A complete scan publishes all pages in one transaction
 A team has one Foreman and zero or more additional Experts. Briquettes retains
 archived teams and their members. Remove all repository assignments before
 archiving a team. Team and assignment changes require their current resource
-version. Stale changes return a conflict.
+version. Both repository selections use the same assignment version. Stale changes return a conflict.
 
 An authenticated User creates a work item with the repository ID. Briquettes checks
-that the repository is available, has an active team, and has no team validation
-errors. Capability warnings and Agent readiness do not prevent creation.
+that the repository is available, has an active team without validation errors, and has an active sandbox template.
+Capability warnings and Agent or sandbox template readiness do not prevent creation.
 Briquettes reserves the repository, default branch, sandbox template, and team in
-one transaction. The assignment retains Agent IDs, names, and descriptions
-from the Agent profiles. Changes to the catalogue apply to new work items.
+one transaction. The assignment retains Agent IDs, names, and descriptions from the Agent profiles.
+It also retains the sandbox template ID and name. Assignment changes apply to new work items.
 
 Briquettes creates the Foreman conversation. The provider must return the assigned
 Agent UUID and a prepared revision before Briquettes records the binding.
@@ -138,11 +138,13 @@ change remains committed.
 
 Briquettes uses the saved sandbox template and default branch. It resolves the
 current clone URL by repository ID before preparation.
-`br_request_sandbox` fails if the work item has no template. It returns before
-preparation completes. Repeated requests return the same result, including a
+Before allocation, Briquettes checks the retained template identity against the catalogue. A confirmed deletion or replacement prevents allocation.
+kagent selects the latest successful template revision and determines preparation eligibility.
+The provider accepts a template name, so a replacement can occur between the catalogue check and allocation.
+`br_request_sandbox` returns before preparation completes. Repeated requests return the same result, including a
 failure. They do not create another sandbox.
 
-The work item includes a `sandbox` summary after the first sandbox request.
+The work item includes the retained `sandbox_template` selection. It includes a `sandbox` summary after the first sandbox request.
 It reports the following lifecycle statuses.
 
 | Status | Meaning |
@@ -292,6 +294,8 @@ Agents by default. Set `archived=true` to include archived Agents.
 `GET /api/agents/{id}` reads one Agent by its resource UUID, including archived
 Agents. An unknown or out-of-namespace UUID returns HTTP 404. A malformed UUID
 returns HTTP 400.
+
+Authenticated Users can read the sandbox template catalogue in the same namespace. `GET /api/sandbox-templates` lists retained template identities and readiness.
 
 See [OpenAPI](../api/openapi.yaml) for the summary and profile fields.
 Profiles describe current catalogue information. The provider configuration

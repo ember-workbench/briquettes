@@ -91,11 +91,11 @@ leader updates the projection.
 | Package | Responsibility |
 | --- | --- |
 | `auth` | Authenticate users and agents. |
-| `config` | Load deployment defaults. |
+| `config` | Validate deployment settings and remote Agent references. |
 | `repositories` | Discover repositories and manage repository assignments. |
 | `teams` | Manage Agent teams and validate their capabilities. |
 | `actors` | Record actor identities for attribution. |
-| `agents` | Maintain the Agent catalogue. |
+| `agents` | Maintain the Agent and sandbox template catalogue. |
 | `workitems` | Create and close work items, and retain team and conversation relationships. |
 | `delegations` | Send expert messages, process response events, and schedule notifications. |
 | `sandboxes` | Prepare and delete sandboxes, and control access to the shared checkout. |
@@ -169,7 +169,7 @@ retries, and recovery procedures.
 
 ## Shared sandbox
 
-Briquettes saves the default sandbox template with the repository binding at creation. It allocates a sandbox only on request.
+Briquettes saves the assigned sandbox template with the repository binding at creation. It allocates a sandbox only on request.
 A background worker obtains the current clone URL by repository ID. It creates
 the sandbox, clones the retained branch, and saves
 provider references for recovery. All recorded participants share the same
@@ -191,12 +191,12 @@ See [file and command behavior](workflow-contract.md#file-and-command-behavior).
 
 ## Agent directory and profiles
 
-The workspace reads the Agent catalogue from PostgreSQL. The catalogue
+The Workspace reads the Agent and sandbox template catalogue from PostgreSQL. The catalogue
 controller watches Agents, Harnesses, AgentTemplates, ModelConfigs, EgressPolicies,
-and labelled prompt ConfigMaps. It also reads advertised tools from kagent
+SandboxTemplates, and labelled prompt ConfigMaps. It also reads advertised tools from kagent
 once per minute. A discovery failure leaves the previous inventory available.
 
-The catalogue uses the resource UID as the stable Agent ID. Profile reads
+The catalogue uses resource UIDs as stable Agent and sandbox template IDs. Profile reads
 assemble related records from one database snapshot without contacting providers.
 See the [catalogue contract](workflow-contract.md#agent-catalogue-reads)
 and [catalogue recovery](operations/storage-and-recovery.md#agent-catalogue).

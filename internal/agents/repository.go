@@ -12,6 +12,7 @@ type Repository interface {
 	SaveModel(context.Context, string, string, *ModelConfig) error
 	SaveTemplate(context.Context, string, string, *AgentTemplate) error
 	SaveHarness(context.Context, string, string, *Harness) error
+	SaveSandboxTemplate(context.Context, string, string, *SandboxTemplate) error
 }
 
 // Transactions scopes a change and its affected links.

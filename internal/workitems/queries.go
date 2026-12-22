@@ -9,6 +9,12 @@ type SandboxView struct {
 	Error     string     `json:"error,omitempty"`
 }
 
+// SandboxTemplateView exposes the template identity retained on the work item.
+type SandboxTemplateView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 // ConversationBinding relates a retained session to its assigned role.
 type ConversationBinding struct {
 	WorkItemID ID
@@ -46,14 +52,15 @@ type ForemanView struct {
 // A work item has one active Foreman conversation and one continuing session per expert.
 type Detail struct {
 	// CancellationRequested records durable user intent before cleanup settles.
-	CancellationRequested bool           `json:"cancellation_requested,omitempty"`
-	Sandbox               *SandboxView   `json:"sandbox,omitempty"`
-	ID                    string         `json:"id"`
-	Team                  string         `json:"team,omitempty"`
-	Title                 string         `json:"title"`
-	Description           string         `json:"description"`
-	Repository            RepositoryView `json:"repository"`
-	Status                string         `json:"status"`
+	CancellationRequested bool                `json:"cancellation_requested,omitempty"`
+	SandboxTemplate       SandboxTemplateView `json:"sandbox_template"`
+	Sandbox               *SandboxView        `json:"sandbox,omitempty"`
+	ID                    string              `json:"id"`
+	Team                  string              `json:"team,omitempty"`
+	Title                 string              `json:"title"`
+	Description           string              `json:"description"`
+	Repository            RepositoryView      `json:"repository"`
+	Status                string              `json:"status"`
 
 	Foreman ForemanView              `json:"foreman"`
 	Experts map[string]ExpertSession `json:"experts"`

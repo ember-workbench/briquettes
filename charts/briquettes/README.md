@@ -17,12 +17,11 @@ Use the [Flux example](../../examples/flux/briquettes.yaml) to configure a relea
 2. Set `kagent.url` to the kagent gateway.
 3. Configure [database access](#database) and [authentication](#authentication).
 4. Set the [GitHub installation token](#github-installation-token).
-5. Set `sandboxTemplate` if the existing template uses a name other than `sandbox`.
-6. Deploy the chart.
-7. Configure [Agents](#agent-resources), WorkerPools, and a [SandboxTemplate](#sandbox-template) before you start work.
+5. Deploy the chart.
+6. Configure [Agents](#agent-resources), WorkerPools, and [sandbox templates](#sandbox-template) before you start work.
 
-Briquettes discovers repositories from the GitHub App installation. Create teams
-and assign repositories in the Workspace when the catalogue contains Agents.
+Briquettes discovers repositories from the GitHub App installation. Create Agent teams in the Workspace.
+Open Repositories to assign a team and a discovered sandbox template to each repository that needs new work.
 
 ## Database
 
@@ -96,8 +95,7 @@ tool names with `mcp.tools` to limit its capabilities. See the
 
 ## Sandbox template
 
-Set `sandboxTemplate` to the name of a SandboxTemplate in the release namespace.
-The default name is `sandbox`. Configure the template's WorkerPool, snapshot
+Create native SandboxTemplate resources in the release namespace. Configure their WorkerPools, snapshot
 storage, and network grants in kagent.
 
 Use a digest-pinned sandbox image with Git, Bash, `ls`, `grep`, and the tools
@@ -121,7 +119,7 @@ GitHub App permissions that the selected repository operations require.
 Set Briquettes's workload and container settings under `briquettes`. A null startup,
 readiness, or liveness probe omits that probe. To set `strategy.type: Recreate`,
 also set `strategy.rollingUpdate: null`. Briquettes's connection environment variables,
-selectors, and config mount belong to the chart. Do not mount over `/app/config`.
+and selectors belong to the chart.
 
 Use `ingress` for the browser HTTPS origin and `machineIngress` for the internal
 HTTPS origin. The release image serves the Ember workspace and API from its

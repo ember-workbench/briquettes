@@ -61,8 +61,6 @@ const (
 	headerTimeout         = 5 * time.Second
 	defaultListenAddress  = ":8000"
 	defaultMachineAddress = ":8001"
-	defaultConfigPath     = "config/briquettes.yaml"
-	envConfig             = "BRIQUETTES_CONFIG"
 	envNamespace          = "BRIQUETTES_NAMESPACE"
 	envListen             = "BRIQUETTES_LISTEN_ADDRESS"
 	envMachineListen      = "BRIQUETTES_MACHINE_LISTEN_ADDRESS"
@@ -97,15 +95,6 @@ func run(ctx context.Context) error {
 	namespace := setting(envNamespace, config.DefaultNamespace)
 	if !config.ValidNamespace(namespace) {
 		return fmt.Errorf("invalid deployment namespace in %s", envNamespace)
-	}
-	file, err := os.Open(setting(envConfig, defaultConfigPath))
-	if err != nil {
-		return err
-	}
-	cfg, loadErr := config.Load(file)
-	closeErr := file.Close()
-	if err := errors.Join(loadErr, closeErr); err != nil {
-		return err
 	}
 	pool, err := postgres.Connect(ctx, url)
 	if err != nil {
@@ -158,18 +147,18 @@ func run(ctx context.Context) error {
 	transactions := postgres.NewTransactions(pool)
 	workers := jobdb.NewQueue(pool)
 	workQueries := itemdb.NewQueries(pool)
-	sandboxStore := sandboxdb.NewRepository(pool)
+	sandboxStore := sandboxdb.NewRepository(pool, namespace)
 	items := itemdb.NewRepository(pool)
 	if err := items.CheckSchema(ctx); err != nil {
 		return fmt.Errorf("check schema (run briquettes migrate): %w", err)
 	}
 	delegationStore := delegationdb.NewRepository(pool)
 	locks := jobdb.NewLocks(pool)
-	discovered := repodb.New(pool)
+	discovered := repodb.New(pool, namespace)
 	teamStore := teamdb.New(pool)
 	teamService := teams.New(teamStore, agentdb.NewQueries(pool), transactions, namespace)
 	repositoryService := repositories.NewService(discovered, teamStore, transactions)
-	selection := workitems.NewResolver(repositoryService, teamService, teamStore, cfg.SandboxTemplate)
+	selection := workitems.NewResolver(repositoryService, teamService, teamStore)
 	githubRepos := repogithub.New(setting("BRIQUETTES_GITHUB_INSTALLATION_TOKEN_FILE", "/app/github/token"))
 	syncer := repositories.NewSynchronizer(githubRepos, discovered, transactions)
 	boxes := sandboxes.NewService(sandboxes.Dependencies{
@@ -222,7 +211,7 @@ func run(ctx context.Context) error {
 		nil,
 		server.Options{
 			Catalog: repositoryService, Teams: teamService, Commands: workService, Queries: workQueries,
-			AgentProfiles: agentdb.NewQueries(pool), Namespace: namespace,
+			AgentProfiles: agentdb.NewQueries(pool), SandboxTemplates: agentdb.NewQueries(pool), Namespace: namespace,
 			Agent:         agent,
 			Conversations: chats,
 			UI:            webui.New(os.DirFS(webui.DefaultDirectory)),

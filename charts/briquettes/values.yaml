@@ -31,8 +31,6 @@ machineIngress:
 
 kagent:
   url: ""
-# Existing SandboxTemplate in the release namespace.
-sandboxTemplate: sandbox
 briquettes:
   image:
     repository: ghcr.io/ember-workbench/briquettes

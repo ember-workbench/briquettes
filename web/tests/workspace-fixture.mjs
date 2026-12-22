@@ -1,4 +1,11 @@
 // Shared REST fixtures for rendered React/Ember comparisons and browser workflows.
+const teamID = '11111111-1111-4111-8111-111111111111';
+const template = {
+  id: '22222222-2222-4222-8222-222222222222',
+  name: 'development',
+  readiness: 'ready',
+  archived: false,
+};
 export const work = {
   id: 'work-1',
   title: 'Fix worker recovery',
@@ -27,6 +34,7 @@ export const work = {
       delegations: [{ delegation_id: 'review-request-1' }],
     },
   },
+  sandbox_template: { id: template.id, name: template.name },
   sandbox: { status: 'prepared' },
 };
 export function detail(id) {
@@ -217,7 +225,10 @@ export async function installFixture(
         });
       item.cancellation_requested = true;
       body = { status: 'cancellation_requested' };
-    } else if (url.pathname === '/api/repositories')
+    } else if (url.pathname === '/api/teams')
+      body = { teams: [{ id: teamID, name: 'Delivery', archived: false, feedback: [] }] };
+    else if (url.pathname === '/api/sandbox-templates') body = { sandbox_templates: [template] };
+    else if (url.pathname === '/api/repositories')
       body = {
         repositories: [
           {
@@ -226,6 +237,8 @@ export async function installFixture(
             available: true,
             archived: false,
             assignment_version: 1,
+            team_id: teamID,
+            sandbox_template: template,
           },
         ],
       };

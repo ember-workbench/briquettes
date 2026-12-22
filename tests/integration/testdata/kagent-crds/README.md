@@ -1,6 +1,6 @@
 # kagent controller test fixtures
 
-These five unmodified CRDs come from the [kagent CRD chart](https://github.com/kagent-dev/kagent/tree/v1.1.0/helm/kagent-crds/templates)
+These six unmodified CRDs come from the [kagent CRD chart](https://github.com/kagent-dev/kagent/tree/v1.1.0/helm/kagent-crds/templates)
 version 1.1.0, OCI digest
 `sha256:d181713f787ef50a0f76a6edcb0f205c3c6ea50ee7e1ae6162f74bb572f0547a`.
 See [LICENSE](LICENSE). Only controller integration tests install these files,
@@ -14,7 +14,7 @@ Keep only the kinds the controller watches.
 ```sh
 dir=$(mktemp -d)
 helm pull oci://ghcr.io/kagent-dev/kagent/helm/kagent-crds --version 1.1.0 --untar --untardir "$dir"
-for kind in agents harnesses agenttemplates modelconfigs egresspolicies; do
+for kind in agents harnesses agenttemplates modelconfigs egresspolicies sandboxtemplates; do
   cp "$dir/kagent-crds/templates/api.kagent.dev_${kind}.yaml" tests/integration/testdata/kagent-crds/
 done
 go test -race -count=1 -tags=integration ./tests/integration

@@ -285,6 +285,13 @@ export type QuestionAnswer = {
     answers: Array<Array<string>>;
 };
 
+export type SandboxTemplate = {
+    id: string;
+    name: string;
+    archived: boolean;
+    readiness: AgentReadiness;
+};
+
 export type RepositoryOption = {
     id: string;
     name: string;
@@ -294,6 +301,7 @@ export type RepositoryOption = {
     available: boolean;
     team_id?: string;
     team_name?: string;
+    sandbox_template?: SandboxTemplate;
     assignment_version: number;
 };
 
@@ -357,6 +365,14 @@ export type Sandbox = {
     error?: string;
 };
 
+export type SandboxTemplateAssignment = {
+    /**
+     * Retained sandbox template UUID.
+     */
+    id: string;
+    name: string;
+};
+
 export type WorkItem = {
     id: string;
     /**
@@ -378,6 +394,7 @@ export type WorkItem = {
     experts: {
         [key: string]: ExpertSession;
     };
+    sandbox_template: SandboxTemplateAssignment;
     sandbox?: Sandbox;
     summary?: string;
 };
@@ -946,9 +963,51 @@ export type ListRepositoriesResponses = {
 
 export type ListRepositoriesResponse = ListRepositoriesResponses[keyof ListRepositoriesResponses];
 
+export type ListSandboxTemplatesData = {
+    body?: never;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/sandbox-templates';
+};
+
+export type ListSandboxTemplatesErrors = {
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The browser's displayed user no longer matches the active session.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type ListSandboxTemplatesError = ListSandboxTemplatesErrors[keyof ListSandboxTemplatesErrors];
+
+export type ListSandboxTemplatesResponses = {
+    /**
+     * Retained sandbox template catalogue.
+     */
+    200: {
+        sandbox_templates: Array<SandboxTemplate>;
+    };
+};
+
+export type ListSandboxTemplatesResponse = ListSandboxTemplatesResponses[keyof ListSandboxTemplatesResponses];
+
 export type AssignRepositoryData = {
     body: {
         team_id: string | null;
+        sandbox_template_id: string | null;
     };
     headers: {
         /**

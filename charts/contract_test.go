@@ -16,8 +16,6 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
-
-	"github.com/ember-workbench/briquettes/internal/config"
 )
 
 type resource struct {
@@ -83,9 +81,6 @@ func find(t *testing.T, resources []resource, kind, name string) resource {
 
 func TestChartBriquettesResources(t *testing.T) {
 	resources := render(t, "trial", "team")
-	cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "trial-config").Data["briquettes.yaml"]))
-	require.NoError(t, err)
-	require.Equal(t, "sandbox", cfg.SandboxTemplate)
 	server := find(t, resources, "RemoteMCPServer", "briquettes")
 	require.Equal(t, "team", server.Metadata.Namespace)
 	require.Equal(t, "api.kagent.dev/v1alpha3", server.APIVersion)
@@ -101,9 +96,7 @@ func TestChartBriquettesResources(t *testing.T) {
 		}
 		require.NotEqual(t, "WorkerPool", r.Kind)
 		require.NotEqual(t, "CustomResourceDefinition", r.Kind)
-		if r.Kind == "ConfigMap" {
-			require.Equal(t, "trial-config", r.Metadata.Name)
-		}
+		require.NotEqual(t, "ConfigMap", r.Kind)
 	}
 	require.Equal(t, 1, kagentResources)
 	find(t, resources, "Deployment", "trial")
@@ -119,15 +112,11 @@ func TestChartBriquettesMCPEndpoint(t *testing.T) {
 	require.Contains(t, pod["containers"].([]any)[0].(map[string]any)["env"], map[string]any{"name": "BRIQUETTES_ACTOR_AUDIENCE", "value": "alternate"})
 }
 
-func TestChartSandboxTemplateReference(t *testing.T) {
-	defaults := render(t, "trial", "team")
-	custom := render(t, "trial", "team", "--set-string", "sandboxTemplate=development-sandbox")
-	cfg, err := config.Load(strings.NewReader(find(t, custom, "ConfigMap", "trial-config").Data["briquettes.yaml"]))
-	require.NoError(t, err)
-	require.Equal(t, "development-sandbox", cfg.SandboxTemplate)
-	defaultPod := find(t, defaults, "Deployment", "trial").Spec["template"].(map[string]any)
-	customPod := find(t, custom, "Deployment", "trial").Spec["template"].(map[string]any)
-	require.NotEqual(t, defaultPod["metadata"].(map[string]any)["annotations"].(map[string]any)["checksum/config"], customPod["metadata"].(map[string]any)["annotations"].(map[string]any)["checksum/config"])
+func TestChartStartsWithoutSandboxTemplateConfiguration(t *testing.T) {
+	resources := render(t, "trial", "team")
+	pod := find(t, resources, "Deployment", "trial").Spec["template"].(map[string]any)["spec"].(map[string]any)
+	require.Len(t, pod["volumes"], 1)
+	require.Len(t, pod["containers"].([]any)[0].(map[string]any)["volumeMounts"], 1)
 }
 
 func TestChartRejectsInvalidConfiguration(t *testing.T) {
@@ -149,15 +138,11 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 		{"briquettes.authentication.callbackIssuer=", "/briquettes/authentication/callbackIssuer"},
 		{"briquettes.authentication.browserOrigin=https://BRIQUETTES.EXAMPLE.COM:443", "must be distinct HTTPS origins"},
 		{"briquettes.env[0].name=BRIQUETTES_DATABASE_URL,briquettes.env[0].value=other", "chart-owned variable"},
-		{"briquettes.volumes[0].name=config", "reserves config"},
-		{"briquettes.volumeMounts[0].name=other,briquettes.volumeMounts[0].mountPath=/app", "configuration mount"},
 		{"briquettes.securityContext.unknown=true", "unknown"},
 		{"briquettes.strategy.type=Recreate", "rollingUpdate"},
 		{"service.nodePort=30080", "nodePort"},
 		{"replicaCount=2", "replicaCount"},
-		{"sandboxTemplate=", "/sandboxTemplate"},
-		{"sandboxTemplate=wrong/namespace", "/sandboxTemplate"},
-		{"sandboxTemplate=UPPERCASE", "/sandboxTemplate"},
+		{"sandboxTemplate=development", "sandboxTemplate"},
 		{"agents.foreman.harnessRef.name=foreman", "agents"},
 		{"workerPools.agents.replicas=1", "workerPools"},
 		{"skills.image=ghcr.io/example/skills:latest", "skills"},
@@ -283,7 +268,7 @@ func TestChartWorkloadConfiguration(t *testing.T) {
 	require.Equal(t, "trial", labels["app.kubernetes.io/instance"])
 	annotations := pod["metadata"].(map[string]any)["annotations"].(map[string]any)
 	require.Equal(t, "true", annotations["example.com/scrape"])
-	require.NotEqual(t, "cannot-replace", annotations["checksum/config"])
+	require.NotContains(t, annotations, "checksum/config")
 	spec := pod["spec"].(map[string]any)
 	require.Equal(t, "trial", spec["serviceAccountName"])
 	require.Equal(t, true, spec["automountServiceAccountToken"])
@@ -315,8 +300,8 @@ func TestChartWorkloadConfiguration(t *testing.T) {
 	}
 	require.Contains(t, container["env"], map[string]any{"name": "EXAMPLE_SETTING", "value": "enabled"})
 	require.Len(t, container["envFrom"], 1)
-	require.Len(t, spec["volumes"], 3)
-	require.Len(t, container["volumeMounts"], 3)
+	require.Len(t, spec["volumes"], 2)
+	require.Len(t, container["volumeMounts"], 2)
 	require.Contains(t, container["volumeMounts"], map[string]any{"name": "github-installation", "mountPath": "/app/github", "readOnly": true})
 	require.Contains(t, spec["volumes"], map[string]any{"name": "github-installation", "secret": map[string]any{"secretName": "github-credentials", "items": []any{map[string]any{"key": "token", "path": "token"}}}})
 	require.Equal(t, "1Gi", container["resources"].(map[string]any)["limits"].(map[string]any)["memory"])
@@ -384,7 +369,7 @@ func TestCatalogueController(t *testing.T) {
 	require.Contains(t, containers[0].(map[string]any)["env"], map[string]any{"name": "KAGENT_URL", "value": "http://kagent-controller.kagent.svc:8083"})
 	find(t, resources, "RoleBinding", "trial-controller")
 	role := find(t, resources, "Role", "trial-controller")
-	require.Equal(t, []string{"agents", "harnesses", "agenttemplates", "modelconfigs", "egresspolicies"}, role.Rules[0].Resources)
+	require.Equal(t, []string{"agents", "harnesses", "agenttemplates", "modelconfigs", "egresspolicies", "sandboxtemplates"}, role.Rules[0].Resources)
 	require.Equal(t, []string{"list", "watch"}, role.Rules[0].Verbs)
 	require.Equal(t, []string{"configmaps"}, role.Rules[1].Resources)
 	require.Equal(t, []string{"list", "watch"}, role.Rules[1].Verbs)
@@ -410,7 +395,7 @@ func TestChartFluxExample(t *testing.T) {
 	resources := decodeResources(t, helm(t, "template", "example", "briquettes", "--namespace", "example", "-f", values))
 	server := find(t, resources, "RemoteMCPServer", "briquettes")
 	require.Equal(t, "example", server.Metadata.Namespace)
-	cfg, err := config.Load(strings.NewReader(find(t, resources, "ConfigMap", "example-config").Data["briquettes.yaml"]))
-	require.NoError(t, err)
-	require.Equal(t, "sandbox", cfg.SandboxTemplate)
+	for _, r := range resources {
+		require.NotEqual(t, "ConfigMap", r.Kind)
+	}
 }

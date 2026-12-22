@@ -74,7 +74,7 @@ type Conversations interface {
 type Catalog interface {
 	List(context.Context) ([]repositories.Repository, error)
 	Get(context.Context, string) (repositories.Repository, error)
-	Assign(context.Context, string, *uuid.UUID, int64) error
+	Assign(context.Context, string, repositories.Assignment, int64) error
 }
 
 // Teams supplies commands and queries for reusable Agent teams.
@@ -88,19 +88,20 @@ type Teams interface {
 // Options supplies the HTTP server's separately owned application services and UI.
 // Callers retain ownership of these dependencies and their lifetimes.
 type Options struct {
-	Commands      Commands
-	Queries       Queries
-	AgentProfiles AgentProfiles
-	Namespace     string
-	Catalog       Catalog
-	Teams         Teams
-	Responses     Responses
-	Agent         http.Handler
-	Conversations Conversations
-	UI            http.Handler
-	Browser       BrowserAuthentication
-	Callback      CallbackVerifier
-	Surface       Surface
+	Commands         Commands
+	Queries          Queries
+	AgentProfiles    AgentProfiles
+	SandboxTemplates SandboxTemplateCatalogue
+	Namespace        string
+	Catalog          Catalog
+	Teams            Teams
+	Responses        Responses
+	Agent            http.Handler
+	Conversations    Conversations
+	UI               http.Handler
+	Browser          BrowserAuthentication
+	Callback         CallbackVerifier
+	Surface          Surface
 }
 
 // Surface identifies the network listener that owns an HTTP route.

@@ -45,6 +45,10 @@ func agent(id uuid.UUID, obj *api.Agent) *agents.Agent {
 	return a
 }
 
+func sandboxTemplate(id uuid.UUID, obj *api.SandboxTemplate) *agents.SandboxTemplate {
+	return &agents.SandboxTemplate{ID: id, Readiness: agents.ReportedSandboxTemplateReadiness(obj.Generation, conditions(obj.Status.Conditions))}
+}
+
 func harness(id uuid.UUID, obj *api.Harness) *agents.Harness {
 	return &agents.Harness{
 		ID: id, Runtime: harnessRuntime(obj.Spec),

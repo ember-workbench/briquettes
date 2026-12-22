@@ -48,7 +48,6 @@ services:
       BRIQUETTES_ACTOR_AUDIENCE: ${BRIQUETTES_ACTOR_AUDIENCE:-briquettes}
       BRIQUETTES_CALLBACK_ISSUER: ${BRIQUETTES_CALLBACK_ISSUER:?Set the kagent callback JWT issuer}
     volumes:
-      - ./config/briquettes.yaml:/app/config/briquettes.yaml:ro
       - ${BRIQUETTES_GITHUB_INSTALLATION_TOKEN_DIR:?Set the installation token directory}:/app/github:ro
 
 volumes:

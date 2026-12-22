@@ -49,6 +49,12 @@ type Harness struct {
 	Runtime, WorkloadImage string
 }
 
+// SandboxTemplate identifies a configured sandbox environment and its reported readiness.
+type SandboxTemplate struct {
+	ID        uuid.UUID
+	Readiness Readiness
+}
+
 // Kind distinguishes resources that may share a deployed name.
 type Kind string
 
@@ -67,6 +73,8 @@ const (
 	TemplateKind Kind = "AgentTemplate"
 	// HarnessKind identifies agent runtimes.
 	HarnessKind Kind = "Harness"
+	// SandboxTemplateKind identifies standalone sandbox environment definitions.
+	SandboxTemplateKind Kind = "SandboxTemplate"
 )
 
 // Key addresses the current occupant of a name within one namespace.

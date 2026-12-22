@@ -31,6 +31,14 @@ func (s *Service) ApplyAgent(ctx context.Context, name string, a *Agent) error {
 	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SaveAgent(tx, s.namespace, name, a) })
 }
 
+// ApplySandboxTemplate records readiness or archives a confirmed missing template.
+func (s *Service) ApplySandboxTemplate(ctx context.Context, name string, t *SandboxTemplate) error {
+	if t != nil && (t.ID == uuid.Nil || (t.Readiness != Ready && t.Readiness != Pending && t.Readiness != Failed && t.Readiness != Unknown)) {
+		return fmt.Errorf("invalid SandboxTemplate %q: %w", name, apperr.ErrInvalid)
+	}
+	return s.apply(ctx, name, func(tx context.Context) error { return s.repository.SaveSandboxTemplate(tx, s.namespace, name, t) })
+}
+
 // ApplyHarness updates the runtime and matching live Agent links together.
 // A nil observation archives the current Harness.
 func (s *Service) ApplyHarness(ctx context.Context, name string, h *Harness) error {

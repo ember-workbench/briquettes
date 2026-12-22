@@ -153,6 +153,10 @@ export default class Team extends Component<{
             </dd>
           </div>
           <div>
+            <dt>Sandbox template</dt>
+            <dd>{{@item.sandbox_template.name}}</dd>
+          </div>
+          <div>
             <dt>Sandbox</dt>
             <dd>
               <SandboxState @item={{@item}} />

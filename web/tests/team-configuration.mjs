@@ -5,6 +5,12 @@ import { launchBrowser } from './browser-runtime.mjs';
 import { installFixture } from './workspace-fixture.mjs';
 import { agentProfile } from './agent-fixture.mjs';
 
+const sandboxTemplate = {
+  id: '77777777-7777-4777-8777-777777777777',
+  name: 'go-development',
+  readiness: 'ready',
+  archived: false,
+};
 const teamID = '11111111-1111-4111-8111-111111111111';
 const agents = [
   ['22222222-2222-4222-8222-222222222222', 'coordinator', 'Coordinates delivery.'],
@@ -91,15 +97,19 @@ try {
         json: path === '/api/teams' ? { teams: team ? [detail()] : [] } : detail(),
       });
     });
+    await page.route('**/api/sandbox-templates**', (route) =>
+      route.fulfill({ json: { sandbox_templates: [sandboxTemplate] } }),
+    );
     await page.route('**/api/repositories**', (route) => {
       const request = route.request();
       if (request.method() === 'PUT') {
         assert.equal(request.headers()['if-match'], '"' + repository.assignment_version + '"');
-        const team = request.postDataJSON().team_id;
+        const { team_id: team, sandbox_template_id: template } = request.postDataJSON();
         repository = {
           ...repository,
           team_id: team,
           team_name: team ? 'Repository delivery' : undefined,
+          sandbox_template: template ? sandboxTemplate : undefined,
           assignment_version: repository.assignment_version + 1,
         };
         return route.fulfill({ json: repository });
@@ -186,13 +196,30 @@ try {
       (response) =>
         response.url().includes('/api/repositories') && response.request().method() === 'GET',
     );
+    await page
+      .getByRole('combobox', { name: 'Sandbox template for example/project' })
+      .selectOption(sandboxTemplate.id);
+    await page.waitForResponse(
+      (r) => r.url().includes('/api/repositories') && r.request().method() === 'GET',
+    );
+    assert.equal(repository.team_id, teamID);
+    assert.equal(repository.sandbox_template.id, sandboxTemplate.id);
+    if (width === 1440) {
+      const teamBox = await page
+        .getByRole('combobox', { name: 'Agent team for example/project' })
+        .boundingBox();
+      const sandboxBox = await page
+        .getByRole('combobox', { name: 'Sandbox template for example/project' })
+        .boundingBox();
+      assert.equal(teamBox.y, sandboxBox.y, 'assignment selectors align');
+    }
     const availabilityFilter = page.getByRole('combobox', { name: 'Filter by availability' });
     const assignmentFilter = page.getByRole('combobox', { name: 'Filter by assignment' });
     await availabilityFilter.selectOption({ label: 'Archived' });
     assert.equal(await page.locator('article.repository-row').count(), 1);
     await page.getByRole('combobox', { name: 'Agent team for example/archived-project' }).waitFor();
     await availabilityFilter.selectOption('');
-    await assignmentFilter.selectOption({ label: 'Assigned' });
+    await assignmentFilter.selectOption({ label: 'Complete' });
     assert.equal(await page.locator('article.repository-row').count(), 1);
     await page.getByRole('combobox', { name: 'Agent team for example/project' }).waitFor();
     await assignmentFilter.selectOption('');
@@ -213,7 +240,13 @@ try {
     await repositoryPicker
       .getByRole('option', { name: 'example/archived-project (Archived)' })
       .waitFor({ state: 'attached' });
-    await repositoryPicker.selectOption(archivedRepository.id);
+    assert.equal(
+      await repositoryPicker
+        .getByRole('option', { name: 'example/archived-project (Archived)' })
+        .isDisabled(),
+      true,
+    );
+    await repositoryPicker.selectOption(repository.id);
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Check repository access');
     await page
       .getByRole('textbox', { name: 'Description', exact: true })

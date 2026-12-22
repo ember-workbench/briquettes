@@ -14,21 +14,10 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- $url := urlParse . -}}
 {{- printf "%s://%s" $url.scheme $url.host -}}
 {{- end -}}
-{{- define "br.config" -}}
-sandboxTemplate: {{ .Values.sandboxTemplate | quote }}
-{{- end -}}
 {{- define "br.validate" -}}
 {{- range .Values.briquettes.env -}}
   {{- if has .name (list "KAGENT_URL" "BRIQUETTES_NAMESPACE" "BRIQUETTES_WEBHOOK_BASE_URL" "BRIQUETTES_LISTEN_ADDRESS" "BRIQUETTES_MACHINE_LISTEN_ADDRESS" "BRIQUETTES_BROWSER_ORIGIN" "BRIQUETTES_GITHUB_ORGANIZATION" "BRIQUETTES_GITHUB_TEAM" "BRIQUETTES_GITHUB_CLIENT_ID" "BRIQUETTES_GITHUB_CLIENT_SECRET" "BRIQUETTES_SESSION_LIFETIME" "BRIQUETTES_SESSION_IDLE_TIMEOUT" "BRIQUETTES_ACTOR_ISSUER" "BRIQUETTES_ACTOR_AUDIENCE" "BRIQUETTES_CALLBACK_ISSUER" "BRIQUETTES_DATABASE_URL") -}}
     {{- fail (printf "briquettes.env cannot override chart-owned variable %s" .name) -}}
-  {{- end -}}
-{{- end -}}
-{{- range .Values.briquettes.volumes -}}
-  {{- if eq .name "config" -}}{{- fail "briquettes.volumes reserves config for Briquettes configuration" -}}{{- end -}}
-{{- end -}}
-{{- range .Values.briquettes.volumeMounts -}}
-  {{- if or (eq .name "config") (eq .mountPath "/app/config") (hasPrefix "/app/config/" .mountPath) (hasPrefix (printf "%s/" (trimSuffix "/" .mountPath)) "/app/config/") -}}
-    {{- fail "briquettes.volumeMounts cannot replace the Briquettes configuration mount" -}}
   {{- end -}}
 {{- end -}}
 {{- end -}}

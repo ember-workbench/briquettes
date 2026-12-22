@@ -5017,20 +5017,13 @@
     },
     "global": {
       "type": "object"
-    },
-    "sandboxTemplate": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 253,
-      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
     }
   },
   "required": [
     "service",
     "ingress",
     "kagent",
-    "briquettes",
-    "sandboxTemplate"
+    "briquettes"
   ],
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Briquettes installation values",

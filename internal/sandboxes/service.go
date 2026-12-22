@@ -192,7 +192,7 @@ func sandboxNotice(id, repository, status string) (string, error) {
 }
 
 // Reserve freezes the template in the caller's creation transaction.
-func (s *Service) Reserve(ctx context.Context, id workitems.ID, template string) error {
+func (s *Service) Reserve(ctx context.Context, id workitems.ID, template workitems.SandboxTemplateBinding) error {
 	return s.deps.Repository.Create(ctx, id, template)
 }
 

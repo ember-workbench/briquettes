@@ -14,7 +14,7 @@ metadata:
   {{- toYaml $metadata | nindent 2 }}
 rules:
   - apiGroups: ["api.kagent.dev"]
-    resources: ["agents", "harnesses", "agenttemplates", "modelconfigs", "egresspolicies"]
+    resources: ["agents", "harnesses", "agenttemplates", "modelconfigs", "egresspolicies", "sandboxtemplates"]
     verbs: ["list", "watch"]
   - apiGroups: [""]
     resources: ["configmaps"]

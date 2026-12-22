@@ -16,7 +16,7 @@ briquettes:
       labelSelector: {matchLabels: {app.kubernetes.io/name: briquettes}}
   priorityClassName: services
   podLabels: {team: platform, app.kubernetes.io/instance: cannot-replace}
-  podAnnotations: {example.com/scrape: "true", checksum/config: cannot-replace}
+  podAnnotations: {example.com/scrape: "true"}
   deploymentAnnotations: {example.com/owner: operations}
   serviceAccount:
     create: true

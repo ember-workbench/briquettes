@@ -29,8 +29,12 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/ember-workbench/briquettes/internal/agents"
+	agentdb "github.com/ember-workbench/briquettes/internal/agents/postgres"
+	"github.com/ember-workbench/briquettes/internal/config"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
+	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	sandboxadapter "github.com/ember-workbench/briquettes/internal/sandboxes/kagent"
 	"github.com/ember-workbench/briquettes/internal/sandboxes/sandboxexec"
@@ -250,6 +254,13 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	app := httptest.NewServer(handler)
 	defer app.Close()
 	created := createTestWorkItem(t, ctx, service, "Document", "Write a proposal")
+	// Reassign the repository before preparation. The work item uses its retained template.
+	repo, err := service.Config.Get(ctx, "demo")
+	require.NoError(t, err)
+	alternate := uuid.New()
+	require.NoError(t, agents.NewService(config.DefaultNamespace, agentdb.NewRepository(pool), service.Transactions).ApplySandboxTemplate(ctx, "alternate", &agents.SandboxTemplate{ID: alternate, Readiness: agents.Ready}))
+	require.NoError(t, service.Config.Assign(ctx, "demo", repositories.Assignment{TeamID: repo.TeamID, SandboxTemplateID: &alternate}, repo.AssignmentVersion))
+
 	foreman, err := connectMCP(ctx, app.URL+"/mcp", created.Foreman.SessionID)
 	require.NoError(t, err)
 	defer foreman.Close()
@@ -350,6 +361,7 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 
 	guest.mu.Lock()
 	require.Len(t, guest.creates, 1)
+	require.Equal(t, "markdown", guest.creates[0].SandboxTemplate.Name)
 	require.NotNil(t, guest.creates[0].Ttl)
 	require.Equal(t, int64(86400), guest.creates[0].Ttl.Seconds)
 	require.Zero(t, guest.creates[0].Ttl.Nanos)

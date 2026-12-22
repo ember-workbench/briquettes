@@ -14,6 +14,7 @@ const workItem = {
     base_branch: 'main',
   },
   status: 'open',
+  sandbox_template: { id: '12345678-1234-4234-8234-123456789abc', name: 'development' },
   experts: {},
 } satisfies WorkItem;
 

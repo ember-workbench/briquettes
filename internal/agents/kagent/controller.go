@@ -56,6 +56,7 @@ type Commands interface {
 	ApplyModel(context.Context, string, *agents.ModelConfig) error
 	ApplyPolicy(context.Context, string, *agents.EgressPolicy) error
 	ApplyHarness(context.Context, string, *agents.Harness) error
+	ApplySandboxTemplate(context.Context, string, *agents.SandboxTemplate) error
 }
 
 // Inventory supplies keys that may have disappeared while offline.
@@ -133,6 +134,7 @@ func Register(mgr manager.Manager, namespace string, inventory Inventory, comman
 		WithOptions(controller.TypedOptions[agents.Key]{MaxConcurrentReconciles: catalogueWorkers}).
 		Watches(&api.Agent{}, enqueue(agents.AgentKind)).
 		Watches(&api.Harness{}, enqueue(agents.HarnessKind)).
+		Watches(&api.SandboxTemplate{}, enqueue(agents.SandboxTemplateKind)).
 		Watches(&api.AgentTemplate{}, enqueue(agents.TemplateKind)).
 		Watches(&api.ModelConfig{}, enqueue(agents.ModelKind)).
 		Watches(&api.EgressPolicy{}, enqueue(agents.PolicyKind)).
@@ -242,6 +244,8 @@ func (r *reconciler) apply(ctx context.Context, key agents.Key) error {
 			return fmt.Errorf("expected exactly one inline or named AgentTemplate: %w", apperr.ErrInvalid)
 		}
 		return r.commands.ApplyAgent(ctx, key.Name, agent(id, &obj))
+	case agents.SandboxTemplateKind:
+		return applyResource(ctx, r, address, &api.SandboxTemplate{}, sandboxTemplate, r.commands.ApplySandboxTemplate)
 	case agents.HarnessKind:
 		return applyResource(ctx, r, address, &api.Harness{}, harness, r.commands.ApplyHarness)
 	case agents.TemplateKind:

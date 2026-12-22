@@ -36,10 +36,10 @@ const itemQuery = `
 	         WHERE t.work_item_id = w.id
 	         GROUP BY t.expert_id, m.session_id
 	        ) e),
-	       s.status, s.expires_at, coalesce(s.error_message, '')
+	       s.status, s.expires_at, coalesce(s.error_message, ''), s.template_id::text, s.template_name
 	FROM work_items w
 	JOIN work_item_experts f ON f.work_item_id = w.id AND f.is_foreman
-	LEFT JOIN work_item_sandboxes s ON s.work_item_id = w.id
+	JOIN work_item_sandboxes s ON s.work_item_id = w.id
 `
 
 const visibleItems = itemQuery + "WHERE f.session_id IS NOT NULL "
@@ -50,7 +50,7 @@ func scanItem(row pgx.Row) (workitems.Detail, error) {
 	var expiry *time.Time
 	var failure string
 	err := row.Scan(&w.ID, &w.Title, &w.Description, &w.Repository.ID, &w.Repository.Name, &w.Repository.URL, &w.Repository.BaseBranch,
-		&w.Status, &w.Summary, &w.Team, &w.Foreman.ExpertID, &w.Foreman.SessionID, &w.Experts, &status, &expiry, &failure)
+		&w.Status, &w.Summary, &w.Team, &w.Foreman.ExpertID, &w.Foreman.SessionID, &w.Experts, &status, &expiry, &failure, &w.SandboxTemplate.ID, &w.SandboxTemplate.Name)
 	if err != nil {
 		return workitems.Detail{}, postgres.Classify(err)
 	}

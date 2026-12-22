@@ -20,6 +20,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/jobs"
 	"github.com/ember-workbench/briquettes/internal/kagent"
+	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/pgxtx"
 	"github.com/ember-workbench/briquettes/tests/fixtures/postgrestest"
@@ -425,4 +426,40 @@ func queueSpecDispatch(t *testing.T, app *testApp, id workitems.ID, foremanSessi
 		MessageID:    string(delegationID),
 		Message:      message,
 	}
+}
+
+func TestReservationFreezesSandboxTemplate(t *testing.T) {
+	pool := postgrestest.Pool(t)
+	provider := &toolAgent{sessionUIDs: map[string]uuid.UUID{}}
+	remote, err := kagent.NewConnections(agentGateway(t, provider))
+	require.NoError(t, err)
+	defer remote.Close()
+	cfg := testConfig()
+	seedRoster(t, pool, cfg)
+	app, _ := newService(t, pool, cfg, testAdapters(remote))
+	ctx := actors.WithActor(t.Context(), actors.Actor{ID: "creator", Name: "fixture"})
+	repo, err := app.Config.Get(ctx, "demo")
+	require.NoError(t, err)
+	firstTemplate := *repo.SandboxTemplateID
+	require.NoError(t, app.Config.Assign(ctx, "demo", repositories.Assignment{TeamID: repo.TeamID}, repo.AssignmentVersion))
+	req := workitems.CreateRequest{RequestID: "first", Creation: workitems.Creation{Repository: "demo", Title: "Review", Description: "Check this change"}}
+	_, err = app.CreateWorkItem(ctx, req)
+	require.ErrorContains(t, err, "Assign a sandbox template")
+	require.NoError(t, app.Config.Assign(ctx, "demo", repositories.Assignment{TeamID: repo.TeamID, SandboxTemplateID: &firstTemplate}, repo.AssignmentVersion+1))
+	first, err := app.CreateWorkItem(ctx, req)
+	require.NoError(t, err)
+	catalogue := agents.NewService(config.DefaultNamespace, agentdb.NewRepository(pool), app.Transactions)
+	replacement := uuid.New()
+	require.NoError(t, catalogue.ApplySandboxTemplate(ctx, "alternate", &agents.SandboxTemplate{ID: replacement, Readiness: agents.Pending}))
+	require.NoError(t, app.Config.Assign(ctx, "demo", repositories.Assignment{TeamID: repo.TeamID, SandboxTemplateID: &replacement}, repo.AssignmentVersion+2))
+	req.RequestID = "second"
+	second, err := app.CreateWorkItem(ctx, req)
+	require.NoError(t, err)
+	original, err := app.GetWorkItem(ctx, first)
+	require.NoError(t, err)
+	require.Equal(t, firstTemplate.String(), original.SandboxTemplate.ID)
+	changed, err := app.GetWorkItem(ctx, second)
+	require.NoError(t, err)
+	require.Equal(t, replacement.String(), changed.SandboxTemplate.ID)
+	require.Equal(t, "alternate", changed.SandboxTemplate.Name)
 }

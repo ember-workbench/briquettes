@@ -91,11 +91,11 @@ Before you replace a chart-managed Agent deployment with native resources, pin
 the existing chart release. Prepare native manifests for the Agents and their
 dependencies. Complete or cancel open work items and wait for sandbox cleanup.
 
-1. Upgrade Briquettes with the new chart values, including its SandboxTemplate name.
+1. Upgrade Briquettes with the new chart values.
 2. Check that Helm removes the old chart-owned Agent resources.
 3. Apply the native Agent and sandbox resources.
-4. Check that the Agent catalogue contains the new Agents.
-5. Update Agent team membership and repository assignments as necessary.
+4. Check that the catalogue contains the new Agents and sandbox templates.
+5. Update Agent team membership and assign sandbox templates to repositories as necessary.
 6. Start a work item and check its delegation, sandbox, and completion behavior.
 
 New Agents have new Agent IDs. Briquettes retains the archived Agents and previous

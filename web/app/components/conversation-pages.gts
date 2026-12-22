@@ -19,33 +19,32 @@ import Transcript from './transcript';
 import QuestionForm from './question-form';
 import Team from './team';
 import { agentAppearance } from '../agent-appearance';
-import {
-  ConnectionState,
-  RepositoryAssignment,
-  RepositoryAvailability,
-  TaskStatus,
-} from '../status';
+import { ConnectionState, RepositoryAvailability, TaskStatus } from '../status';
 import { findUserEntry } from '../transcript-entry';
 
 const WORK_TITLE_LIMIT = 16 * 1024;
 const WORK_DESCRIPTION_LIMIT = 1024 * 1024;
 type WorkDraft = { repository: string | null; title: string; description: string };
 type RepositoryOption = components['schemas']['RepositoryOption'];
-const repositoryLabel = (repository: RepositoryOption) => {
-  const team = repository.team_name ? ` — ${repository.team_name}` : '';
+type TeamOption = components['schemas']['Team'];
+const repositoryProblem = (repository: RepositoryOption, teams: TeamOption[]) => {
   const availability = RepositoryAvailability.forRepository(repository);
-  const state =
-    availability === RepositoryAvailability.Available
-      ? RepositoryAssignment.forRepository(repository)
-      : availability;
-  return repository.name + team + (state === RepositoryAssignment.Assigned ? '' : ` (${state.label})`);
+  if (availability !== RepositoryAvailability.Available) return availability.label;
+  if (!repository.team_id) return 'Assign an Agent team';
+  const team = teams.find((t) => t.id === repository.team_id);
+  if (!team || team.archived || team.feedback.some((f) => f.error))
+    return 'Agent team needs attention';
+  if (!repository.sandbox_template) return 'Assign a sandbox template';
+  if (repository.sandbox_template.archived) return 'Select a new sandbox template';
+  return '';
 };
 
 export class NewWorkItem extends Component {
   @service declare delivery: DeliveryService;
   @service declare router: RouterService;
   @service declare reads: Reads;
-  @tracked repositories?: components['schemas']['RepositoryOption'][];
+  @tracked repositories?: RepositoryOption[];
+  @tracked teams: TeamOption[] = [];
   @tracked draft: WorkDraft = { repository: null, title: '', description: '' };
   @tracked error = '';
   readonly titleLimit = WORK_TITLE_LIMIT;
@@ -55,10 +54,15 @@ export class NewWorkItem extends Component {
     errorsFor: (_draft: WorkDraft, path: string) => (path === '' && this.error ? [this.error] : []),
   };
   get repositoryOptions() {
-    return (this.repositories ?? []).map((repository) => ({
-      id: repository.id,
-      label: repositoryLabel(repository),
-    }));
+    return (this.repositories ?? []).map((repository) => {
+      const problem = repositoryProblem(repository, this.teams);
+      const team = repository.team_name ? ` — ${repository.team_name}` : '';
+      return {
+        id: repository.id,
+        label: repository.name + team + (problem ? ` (${problem})` : ''),
+        disabled: !!problem,
+      };
+    });
   }
 
   constructor(...args: ConstructorParameters<typeof Component>) {
@@ -69,9 +73,11 @@ export class NewWorkItem extends Component {
   loadRepositories = async () => {
     this.error = '';
     try {
-      this.repositories = (await api.repositories()).repositories;
-      if (this.repositories.length === 1)
-        this.draft = { ...this.draft, repository: this.repositories[0]!.id };
+      const [repositories, teams] = await Promise.all([api.repositories(), api.teams()]);
+      this.teams = teams.teams;
+      this.repositories = repositories.repositories;
+      const eligible = this.repositoryOptions.filter((r) => !r.disabled);
+      if (eligible.length === 1) this.draft = { ...this.draft, repository: eligible[0]!.id };
     } catch {
       this.error = 'Repositories could not be loaded.';
     }
@@ -81,6 +87,8 @@ export class NewWorkItem extends Component {
     const errors: ErrorMap<WorkDraft> = {};
     const encoder = new TextEncoder();
     if (!draft.repository) errors.repository = ['Select a repository.'];
+    else if (!this.repositoryOptions.some((r) => r.id === draft.repository && !r.disabled))
+      errors.repository = ['Select an eligible repository.'];
     if (!draft.title.trim()) errors.title = ['Enter a title.'];
     else if (encoder.encode(draft.title).length > WORK_TITLE_LIMIT)
       errors.title = ['The title is too long.'];

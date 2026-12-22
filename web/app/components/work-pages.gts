@@ -309,6 +309,10 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
               </dd>
             </div>
             <div>
+              <dt>Sandbox template</dt>
+              <dd>{{this.item.sandbox_template.name}}</dd>
+            </div>
+            <div>
               <dt>Sandbox</dt>
               <dd>
                 <SandboxState @item={{this.item}} />

@@ -55,13 +55,24 @@ distinct from the execution itself.
 
 **Work item**:
 The shared goal for a repository that coordinates **Delegations** and delivery.
-It owns its **Team assignment** and all **Expert assignments** within it, and
-records which **Actor** created, completed or canceled it and when.
+It owns its **Team assignment** and **Expert assignments**, retains its **Sandbox template**,
+and records the **Actor** and time of each lifecycle action.
 
 **Sandbox**:
 A shared execution environment dedicated to one **Work item** where its
 **Experts** can work with repository files and processes. A **Sandbox** has
 its own lifecycle, and cleanup can continue after the **Work item** closes.
+
+**Sandbox template**:
+The configuration of the execution environment for a **Sandbox**.
+
+**Sandbox template ID**:
+The stable identity of one **Sandbox template** throughout its lifetime.
+A replacement with the same name has a different **Sandbox template ID**.
+
+**Archived sandbox template**:
+A **Sandbox template** that has disappeared from the deployment.
+Its identity remains available for existing assignments.
 
 **Agent**:
 A deployed participant with a set of capabilities. An **Agent** can belong to
@@ -101,8 +112,8 @@ The **Workspace**'s inventory of repositories discovered through the GitHub App 
 The stable GitHub identity of a repository. A change to its name does not change this ID.
 
 **Repository assignment**:
-The link from a repository to the **Agent team** for its new **Work items**.
-A repository can have one assignment, and many repositories can share one team.
+The selection of an **Agent team** and a **Sandbox template** for a repository's new **Work items**.
+A repository can select one of each, and several repositories can share them.
 
 **Expert**:
 An **Agent** on an **Agent team**. The **Foreman** delegates to

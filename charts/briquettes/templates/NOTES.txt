@@ -1,6 +1,5 @@
 Browser origin: {{ .Values.briquettes.authentication.browserOrigin }}
 Internal machine origin: {{ .Values.briquettes.origin }}
-Sandbox template: {{ .Release.Namespace }}/{{ .Values.sandboxTemplate }}
 Briquettes MCP registration: {{ .Release.Namespace }}/briquettes
 
 Deploy native Agents and their dependencies in the release namespace.

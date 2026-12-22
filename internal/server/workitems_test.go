@@ -17,7 +17,7 @@ import (
 )
 
 func TestWorkItemCollectionAndDetail(t *testing.T) {
-	s := &fakeService{items: []workitems.Detail{{ID: "work-1", Title: "Task", Description: "Details", Status: "open", Repository: workitems.RepositoryView{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.ForemanView{ExpertID: "lead", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"spec": {SessionID: "session-1", Delegations: []workitems.DelegationRef{{DelegationID: "response-1"}}}}}}}
+	s := &fakeService{items: []workitems.Detail{{ID: "work-1", Title: "Task", SandboxTemplate: workitems.SandboxTemplateView{ID: "12345678-1234-4234-8234-123456789abc", Name: "development"}, Description: "Details", Status: "open", Repository: workitems.RepositoryView{Name: "demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, Foreman: workitems.ForemanView{ExpertID: "lead", SessionID: "foreman-session"}, Experts: map[string]workitems.ExpertSession{"spec": {SessionID: "session-1", Delegations: []workitems.DelegationRef{{DelegationID: "response-1"}}}}}}}
 	h, err := newFixture(s, http.NotFoundHandler())
 	require.NoError(t, err)
 	for _, path := range []string{"/api/work-items", "/api/work-items/work-1"} {
@@ -25,6 +25,7 @@ func TestWorkItemCollectionAndDetail(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		require.Equal(t, http.StatusOK, w.Code)
 		require.Contains(t, w.Body.String(), `"foreman":{"expert_id":"lead","session_id":"foreman-session"}`)
+		require.Contains(t, w.Body.String(), `"sandbox_template":{"id":"12345678-1234-4234-8234-123456789abc","name":"development"}`)
 		require.Contains(t, w.Body.String(), `"session_id":"session-1"`)
 		require.NotContains(t, w.Body.String(), `"caller":`)
 		require.Contains(t, w.Body.String(), `"delegation_id":"response-1"`)

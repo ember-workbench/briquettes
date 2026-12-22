@@ -189,12 +189,21 @@ export default class Reads extends Service {
       this.client.invalidateQueries({ queryKey: ['teams'] }),
       this.client.invalidateQueries({ queryKey: ['team'] }),
       this.client.invalidateQueries({ queryKey: ['repositories'] }),
+      this.client.invalidateQueries({ queryKey: ['sandbox-templates'] }),
     ]);
   }
   repositories(owner: object) {
     return new Read(owner, this.client, {
       queryKey: ['repositories'],
       queryFn: () => api.repositories(),
+      refetchInterval: REFRESH_INTERVAL,
+    });
+  }
+  sandboxTemplates(owner: object) {
+    return new Read(owner, this.client, {
+      queryKey: ['sandbox-templates'],
+      queryFn: () => api.sandboxTemplates(),
+      refetchInterval: REFRESH_INTERVAL,
     });
   }
   agents(owner: object) {

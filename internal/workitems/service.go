@@ -70,7 +70,7 @@ func (s *Service) CreateWorkItem(ctx context.Context, r CreateRequest) (ID, erro
 	return s.bindForeman(ctx, reserved.ID, session)
 }
 
-// reserve saves the work item, team and optional sandbox template together.
+// reserve saves the work item, team and sandbox template together.
 // Concurrent retries recover the first successful reservation.
 func (s *Service) reserve(ctx context.Context, request CreateRequest, actor actors.Actor) (WorkItem, error) {
 	txCtx, err := s.deps.Transactions.Begin(ctx)
@@ -111,10 +111,8 @@ func (s *Service) reserve(ctx context.Context, request CreateRequest, actor acto
 	if err := s.deps.Repository.Assign(txCtx, w.ID, team); err != nil {
 		return WorkItem{}, err
 	}
-	if selection.SandboxTemplate != "" {
-		if err := s.deps.Sandboxes.Reserve(txCtx, w.ID, selection.SandboxTemplate); err != nil {
-			return WorkItem{}, err
-		}
+	if err := s.deps.Sandboxes.Reserve(txCtx, w.ID, selection.SandboxTemplate); err != nil {
+		return WorkItem{}, err
 	}
 	if err := s.deps.Transactions.Commit(txCtx); err != nil {
 		return WorkItem{}, err

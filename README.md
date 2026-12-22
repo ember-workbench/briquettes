@@ -26,19 +26,18 @@ Before you start Briquettes, complete these steps.
 
 1. Set up the GitHub App and kagent authentication. See the
    [chart guide](charts/briquettes/README.md#authentication).
-2. Configure the default sandbox template in [config/briquettes.yaml](config/briquettes.yaml).
-3. Supply the [GitHub installation token](charts/briquettes/README.md#github-installation-token) file.
-4. Copy the example environment file if `.env` does not exist.
+2. Supply the [GitHub installation token](charts/briquettes/README.md#github-installation-token) file.
+3. Copy the example environment file if `.env` does not exist.
 
    ```sh
    cp .env.example .env
    ```
 
-5. Edit `.env` with the connection and authentication settings. Use a separate
+4. Edit `.env` with the connection and authentication settings. Use a separate
    HTTPS origin for callbacks and MCP. The browser also needs an HTTPS origin.
    See [.env.example](.env.example) for the available settings.
 
-The API needs an Agent catalogue to create work items. The separate controller
+The API needs Agent and sandbox template catalogue data to create work items. The separate controller
 runs in Kubernetes and populates the catalogue in PostgreSQL. Use a database
 that the controller populates for the same namespace. The controller requires
 a separate Kubernetes deployment. See [catalogue configuration](docs/operations/storage-and-recovery.md#agent-catalogue).
@@ -55,7 +54,7 @@ Compose runs the database migrations before it starts Briquettes. It uses the de
 namespace `briquettes`. Provide HTTPS routes to both Briquettes listeners.
 A fresh Compose database has an empty catalogue. To create work items, the
 controller must populate that database. Open Teams to create an Agent team.
-Open Repositories to assign the team to a repository discovered by Briquettes.
+Open Repositories to assign the team and a sandbox template to a discovered repository.
 
 ### From source
 

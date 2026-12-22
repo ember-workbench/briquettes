@@ -155,6 +155,36 @@ func TestCatalogueControllerAssignments(t *testing.T) {
 	a.Status.Conditions[0].ObservedGeneration = 2
 	require.NoError(t, writer.Status().Update(ctx, a))
 	checkReadiness(agents.Ready, "Reviews updated changes")
+	sandbox := &api.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Name: "development", Namespace: namespace}}
+	sandbox.Spec.Workload.Image = "example.com/development@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	sandbox.Spec.Substrate.WorkerPoolRef.Name = "pool"
+	sandbox.Spec.Substrate.SnapshotPolicy.Location = "s3://test"
+	require.NoError(t, writer.Create(ctx, sandbox))
+	templateID := uuid.MustParse(string(sandbox.UID))
+	require.Eventually(t, func() bool {
+		template, err := queries.GetSandboxTemplate(ctx, namespace, templateID)
+		return err == nil && !template.Archived && template.Readiness == agents.Unknown
+	}, catalogueWait, cataloguePoll)
+	sandbox.Status.ObservedGeneration = sandbox.Generation
+	sandbox.Status.Conditions = []metav1.Condition{{Type: "Ready", Status: "False", Reason: "Preparing", ObservedGeneration: sandbox.Generation, LastTransitionTime: metav1.Now()}}
+	require.NoError(t, writer.Status().Update(ctx, sandbox))
+	require.Eventually(t, func() bool {
+		template, err := queries.GetSandboxTemplate(ctx, namespace, templateID)
+		return err == nil && template.Readiness == agents.Pending
+	}, catalogueWait, cataloguePoll)
+	sandbox.Status.Conditions[0].Status = "True"
+	sandbox.Status.Conditions[0].Reason = "Prepared"
+	require.NoError(t, writer.Status().Update(ctx, sandbox))
+	require.Eventually(t, func() bool {
+		template, err := queries.GetSandboxTemplate(ctx, namespace, templateID)
+		return err == nil && template.Readiness == agents.Ready
+	}, catalogueWait, cataloguePoll)
+	require.NoError(t, writer.Delete(ctx, sandbox))
+	require.Eventually(t, func() bool {
+		template, err := queries.GetSandboxTemplate(ctx, namespace, templateID)
+		return err == nil && template.Archived
+	}, catalogueWait, cataloguePoll)
+
 }
 
 // watchObservations records what the controller delivers at its command boundary.
@@ -163,6 +193,11 @@ type watchObservations struct{ observations sync.Map }
 func (*watchObservations) Active(context.Context, string) ([]agents.Key, error) { return nil, nil }
 func (w *watchObservations) ApplyAgent(_ context.Context, name string, value *agents.Agent) error {
 	w.observations.Store(agents.Key{Kind: agents.AgentKind, Name: name}, value)
+	return nil
+}
+
+func (w *watchObservations) ApplySandboxTemplate(_ context.Context, name string, value *agents.SandboxTemplate) error {
+	w.observations.Store(agents.Key{Kind: agents.SandboxTemplateKind, Name: name}, value)
 	return nil
 }
 
