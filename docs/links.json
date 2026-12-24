@@ -48,6 +48,100 @@
       "state": null,
       "team": "Briquettes",
       "title": "Split the Conversation template"
+    },
+    "prd/2026-12-24-work-item-status-selector#WI-1": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 2,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "FR-2",
+        "NFR-2"
+      ],
+      "state": null,
+      "team": "Briquettes",
+      "title": "Build the work item status control"
+    },
+    "prd/2026-12-24-work-item-status-selector#WI-2": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 1,
+      "min": null,
+      "reqs": [
+        "FR-3",
+        "FR-4",
+        "NFR-1"
+      ],
+      "state": null,
+      "team": "Briquettes",
+      "title": "Define the browser closure contracts"
+    },
+    "prd/2026-12-24-work-item-status-selector#WI-3": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-2"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 2,
+      "min": null,
+      "reqs": [
+        "FR-3",
+        "FR-4",
+        "NFR-1"
+      ],
+      "state": null,
+      "team": "Briquettes",
+      "title": "Record browser work item closure"
+    },
+    "prd/2026-12-24-work-item-status-selector#WI-4": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-1",
+        "WI-3"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 2,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "FR-2",
+        "FR-3",
+        "FR-4",
+        "FR-5",
+        "NFR-1",
+        "NFR-2"
+      ],
+      "state": null,
+      "team": "Briquettes",
+      "title": "Connect the work item detail flow"
+    },
+    "prd/2026-12-24-work-item-status-selector#WI-5": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 1,
+      "min": null,
+      "reqs": [
+        "FR-6"
+      ],
+      "state": null,
+      "team": "Briquettes",
+      "title": "Make the Foreman completion tool optional"
     }
   },
   "pages": {
@@ -119,6 +213,13 @@
       "onePager": null,
       "path": "docs/prd/2026-12-24-improve-code-health/index.html",
       "title": "Improve Briquettes code health",
+      "tracker": null
+    },
+    "prd/2026-12-24-work-item-status-selector": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2026-12-24-work-item-status-selector/index.html",
+      "title": "Work item completion",
       "tracker": null
     }
   },

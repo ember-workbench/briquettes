@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Work item status menu pattern</title>
+  <style>
+    body { margin: 0; padding: 16px; background: #f5f5f5; color: #1e2329; font: 14px system-ui, sans-serif; }
+    .example { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 12px; max-width: 360px; margin: auto; }
+    h1 { margin: 4px 0; font-size: 17px; }
+    .menu { min-width: 114px; background: white; border: 1px solid #bac1c8; border-radius: 6px; overflow: hidden; }
+    strong, ul { margin: 0; padding: 7px 10px; }
+    strong { display: block; background: #e9edf0; border-bottom: 1px solid #bac1c8; }
+    ul { list-style: none; }
+    li + li { margin-top: 5px; }
+  </style>
+</head>
+<body>
+  <div class="example">
+    <h1>Review checklist</h1>
+    <div class="menu" aria-label="Example status choices">
+      <strong>Status <span aria-hidden="true">⌄</span></strong>
+      <ul><li>Open</li><li>In progress</li><li>Done</li></ul>
+    </div>
+  </div>
+</body>
+</html>
