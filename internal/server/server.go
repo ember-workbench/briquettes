@@ -127,30 +127,12 @@ func New(mcpHandler http.Handler, options Options) (http.Handler, error) {
 		return nil, err
 	}
 	spec.Servers = nil
+	if err := validateListenerOptions(options, mcpHandler); err != nil {
+		return nil, err
+	}
 	h := &handlers{options: options}
-	if h.options.Surface != BrowserSurface && h.options.Surface != MachineSurface {
-		return nil, fmt.Errorf("select a browser or machine listener")
-	}
-	if options.Surface == BrowserSurface && (options.Commands == nil || options.Queries == nil) {
-		return nil, fmt.Errorf("work item commands and queries are required for the browser listener")
-	}
-	if (h.options.Surface == BrowserSurface && h.options.Browser == nil) ||
-		(h.options.Surface == MachineSurface && (h.options.Callback == nil || h.options.Responses == nil || mcpHandler == nil)) {
-		return nil, fmt.Errorf("authentication dependencies are required for the listener")
-	}
 	strict := briquettesapi.NewStrictHandlerWithOptions(h, nil, briquettesapi.StrictHTTPServerOptions{
-		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			if r.URL.Path == agentPath {
-				var tooLarge *http.MaxBytesError
-				if errors.As(err, &tooLarge) {
-					w.WriteHeader(http.StatusRequestEntityTooLarge)
-					return
-				}
-				writeAgentError(w, agentParseErrorCode, "Invalid JSON-RPC request.")
-				return
-			}
-			writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, invalidRequestMessage)
-		},
+		RequestErrorHandlerFunc:  writeRequestError,
 		ResponseErrorHandlerFunc: writeResponseError,
 	})
 	generated := briquettesapi.Handler(strict)
@@ -173,30 +155,67 @@ func New(mcpHandler http.Handler, options Options) (http.Handler, error) {
 	mux.HandleFunc(http.MethodGet+" "+healthPath, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	switch options.Surface {
 	case BrowserSurface:
-		mux.Handle(apiPrefix, h.browserSession(api))
-		mux.Handle(loginPath, publicPage(api))
-		mux.Handle(github.CallbackPath, publicPage(api))
-		mux.Handle(agentCardPath, publicPage(api))
-		mux.Handle(signInPath, publicPage(http.HandlerFunc(serveSignIn)))
-		// Keep machine routes out of both the browser API and the SPA fallback.
-		mux.Handle(responsesPath, http.NotFoundHandler())
-		mux.Handle(mcpPath, http.NotFoundHandler())
-		if options.UI != nil {
-			workspace := h.browserSession(options.UI)
-			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-				if workspaceDocument(r) {
-					workspace.ServeHTTP(w, r)
-					return
-				}
-				options.UI.ServeHTTP(w, r)
-			})
-		}
+		h.registerBrowserRoutes(mux, api)
 	case MachineSurface:
-		mux.Handle(http.MethodPost+" "+responsesPath, h.authenticateCallback(api))
-		// mcpserver.New already wraps its transport with auth.ProtectAgent.
-		mux.Handle(mcpPath, limitRequestBody(mcpHandler))
+		h.registerMachineRoutes(mux, api, mcpHandler)
 	}
 	return requestLogging(mux), nil
+}
+
+func validateListenerOptions(options Options, mcpHandler http.Handler) error {
+	if options.Surface != BrowserSurface && options.Surface != MachineSurface {
+		return fmt.Errorf("select a browser or machine listener")
+	}
+	if options.Surface == BrowserSurface && (options.Commands == nil || options.Queries == nil) {
+		return fmt.Errorf("work item commands and queries are required for the browser listener")
+	}
+	if (options.Surface == BrowserSurface && options.Browser == nil) ||
+		(options.Surface == MachineSurface && (options.Callback == nil || options.Responses == nil || mcpHandler == nil)) {
+		return fmt.Errorf("authentication dependencies are required for the listener")
+	}
+	return nil
+}
+
+func writeRequestError(w http.ResponseWriter, r *http.Request, err error) {
+	if r.URL.Path != agentPath {
+		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, invalidRequestMessage)
+		return
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return
+	}
+	writeAgentError(w, agentParseErrorCode, "Invalid JSON-RPC request.")
+}
+
+func (h *handlers) registerBrowserRoutes(mux *http.ServeMux, api http.Handler) {
+	mux.Handle(apiPrefix, h.browserSession(api))
+	mux.Handle(loginPath, publicPage(api))
+	mux.Handle(github.CallbackPath, publicPage(api))
+	mux.Handle(agentCardPath, publicPage(api))
+	mux.Handle(signInPath, publicPage(http.HandlerFunc(serveSignIn)))
+	// Keep machine routes out of both the browser API and the SPA fallback.
+	mux.Handle(responsesPath, http.NotFoundHandler())
+	mux.Handle(mcpPath, http.NotFoundHandler())
+	ui := h.options.UI
+	if ui == nil {
+		return
+	}
+	workspace := h.browserSession(ui)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if workspaceDocument(r) {
+			workspace.ServeHTTP(w, r)
+			return
+		}
+		ui.ServeHTTP(w, r)
+	})
+}
+
+func (h *handlers) registerMachineRoutes(mux *http.ServeMux, api, mcpHandler http.Handler) {
+	mux.Handle(http.MethodPost+" "+responsesPath, h.authenticateCallback(api))
+	// mcpserver.New already wraps its transport with auth.ProtectAgent.
+	mux.Handle(mcpPath, limitRequestBody(mcpHandler))
 }
 
 // optional preserves omission of unset values in generated responses.
