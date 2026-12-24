@@ -67,3 +67,24 @@ func TestShutdownCancelsAndJoinsRequestHandlers(t *testing.T) {
 	}
 	<-requestDone
 }
+
+func TestMachineBindFailureReleasesBrowserAddress(t *testing.T) {
+	machine, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, machine.Close()) })
+
+	browser, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	browserAddress := browser.Addr().String()
+	require.NoError(t, browser.Close())
+
+	err = serveHTTP(t.Context(), &http.Server{Addr: browserAddress}, &http.Server{Addr: machine.Addr().String()})
+	var bindError *net.OpError
+	require.ErrorAs(t, err, &bindError)
+	require.Equal(t, "listen", bindError.Op)
+	require.Equal(t, machine.Addr().String(), bindError.Addr.String())
+
+	rebound, err := net.Listen("tcp", browserAddress)
+	require.NoError(t, err, "browser address must be available again")
+	require.NoError(t, rebound.Close())
+}

@@ -14,9 +14,11 @@ import (
 	"time"
 
 	"github.com/alexedwards/scs/pgxstore"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	actordb "github.com/ember-workbench/briquettes/internal/actors/postgres"
 	agentdb "github.com/ember-workbench/briquettes/internal/agents/postgres"
+	"github.com/ember-workbench/briquettes/internal/auth/github"
 	authdb "github.com/ember-workbench/briquettes/internal/auth/github/postgres"
 	kagentauth "github.com/ember-workbench/briquettes/internal/auth/kagent"
 	"github.com/ember-workbench/briquettes/internal/auth/signedtoken"
@@ -92,6 +94,10 @@ func run(ctx context.Context) error {
 		}
 		return errors.New("usage: briquettes [migrate|controller]")
 	}
+	return runAPI(ctx, url)
+}
+
+func runAPI(ctx context.Context, url string) error {
 	namespace := setting(envNamespace, config.DefaultNamespace)
 	if !config.ValidNamespace(namespace) {
 		return fmt.Errorf("invalid deployment namespace in %s", envNamespace)
@@ -112,45 +118,96 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("configure browser authentication: %w", err)
 	}
-	webhooks, err := machineWebhooks(os.Getenv(envWebhookBase), browser.Origin())
+	machine, err := configureMachineAccess(namespace, browser.Origin())
 	if err != nil {
 		return err
 	}
-	actorVerifier, err := machineVerifier(envActorIssuer, envActorCA, actorJWKSPath, signedtoken.ES256, signedtoken.RS256)
-	if err != nil {
-		return err
-	}
-	callbackVerifier, err := machineVerifier(envCallbackIssuer, envCallbackCA, callbackJWKSPath, signedtoken.EdDSA)
-	if err != nil {
-		return err
-	}
-	controllerRoots, err := trustedRoots(envCallbackCA)
-	if err != nil {
-		return err
-	}
-	directory, err := kagentauth.NewAgentDirectory(os.Getenv(envCallbackIssuer), namespace, controllerRoots)
-	if err != nil {
-		return fmt.Errorf("configure kagent identity lookup: %w", err)
-	}
-	defer directory.Close()
+	defer machine.directory.Close()
 	connections, err := kagent.NewConnections(os.Getenv(envKagent))
 	if err != nil {
 		return fmt.Errorf("%s: %w", envKagent, err)
 	}
 	defer connections.Close()
+	deps := apiDependencies{pool: pool, namespace: namespace, actors: actors, connections: connections, webhooks: machine.webhooks}
+	services, err := configureAPIServices(ctx, deps)
+	if err != nil {
+		return err
+	}
+	if err := services.workers.Start(context.WithoutCancel(ctx)); err != nil {
+		return err
+	}
+	defer stopWorkers(ctx, services.workers)
+	browserServer, machineServer, err := apiServers(deps, services, browser, machine)
+	if err != nil {
+		return err
+	}
+	return serveHTTP(ctx, browserServer, machineServer)
+}
+
+type machineAccess struct {
+	webhooks         *delegateadapter.ResponseWebhooks
+	actorVerifier    *signedtoken.Verifier
+	callbackVerifier *signedtoken.Verifier
+	directory        *kagentauth.AgentDirectory
+}
+
+func configureMachineAccess(namespace, browserOrigin string) (machineAccess, error) {
+	webhooks, err := machineWebhooks(os.Getenv(envWebhookBase), browserOrigin)
+	if err != nil {
+		return machineAccess{}, err
+	}
+	actorVerifier, err := machineVerifier(envActorIssuer, envActorCA, actorJWKSPath, signedtoken.ES256, signedtoken.RS256)
+	if err != nil {
+		return machineAccess{}, err
+	}
+	callbackVerifier, err := machineVerifier(envCallbackIssuer, envCallbackCA, callbackJWKSPath, signedtoken.EdDSA)
+	if err != nil {
+		return machineAccess{}, err
+	}
+	controllerRoots, err := trustedRoots(envCallbackCA)
+	if err != nil {
+		return machineAccess{}, err
+	}
+	directory, err := kagentauth.NewAgentDirectory(os.Getenv(envCallbackIssuer), namespace, controllerRoots)
+	if err != nil {
+		return machineAccess{}, fmt.Errorf("configure kagent identity lookup: %w", err)
+	}
+	return machineAccess{webhooks: webhooks, actorVerifier: actorVerifier, callbackVerifier: callbackVerifier, directory: directory}, nil
+}
+
+type apiDependencies struct {
+	pool        *pgxpool.Pool
+	namespace   string
+	actors      *actordb.ActorRepository
+	connections *kagent.Connections
+	webhooks    *delegateadapter.ResponseWebhooks
+}
+
+type apiServices struct {
+	workers   *jobdb.Queue
+	queries   *itemdb.Queries
+	catalog   *repositories.Service
+	teams     *teams.Service
+	workItems *workitems.Service
+	delegates *delegations.Service
+	sandboxes *sandboxes.Service
+	reader    *chatadapter.Reader
+}
+
+func configureAPIServices(ctx context.Context, deps apiDependencies) (apiServices, error) {
+	pool, namespace, connections := deps.pool, deps.namespace, deps.connections
 	sessions := itemadapter.NewSessions(namespace, connections.Sessions())
 	messaging := delegateadapter.NewMessaging(namespace, connections.A2A())
 	reader := chatadapter.NewReader(connections.Sessions(), connections.A2A())
 	notices := chatadapter.NewDelivery(connections.A2A())
 	runtime := sandboxadapter.NewRuntime(namespace, connections.Sandboxes())
-	tools := sandboxadapter.NewTools(connections.Sandboxes())
 	transactions := postgres.NewTransactions(pool)
 	workers := jobdb.NewQueue(pool)
 	workQueries := itemdb.NewQueries(pool)
 	sandboxStore := sandboxdb.NewRepository(pool, namespace)
 	items := itemdb.NewRepository(pool)
 	if err := items.CheckSchema(ctx); err != nil {
-		return fmt.Errorf("check schema (run briquettes migrate): %w", err)
+		return apiServices{}, fmt.Errorf("check schema (run briquettes migrate): %w", err)
 	}
 	delegationStore := delegationdb.NewRepository(pool)
 	locks := jobdb.NewLocks(pool)
@@ -163,18 +220,18 @@ func run(ctx context.Context) error {
 	syncer := repositories.NewSynchronizer(githubRepos, discovered, transactions)
 	boxes := sandboxes.NewService(sandboxes.Dependencies{
 		Transactions: transactions, Queue: workers, Teams: workQueries,
-		Client: runtime, Tools: tools, Repository: sandboxStore,
+		Client: runtime, Tools: sandboxadapter.NewTools(connections.Sandboxes()), Repository: sandboxStore,
 	})
 	workService := workitems.NewService(workitems.Dependencies{
 		Configuration: selection,
-		Transactions:  transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
+		Transactions:  transactions, Queue: workers, Actors: deps.actors, Sandboxes: boxes,
 		Client: sessions, Repository: items,
 	})
 	delegates := delegations.NewService(delegations.Dependencies{
 		DecodeResponseWebhook: delegateadapter.DecodeResponseWebhook,
 		Binder:                workService,
 		Transactions:          transactions, Queue: workers, Teams: workQueries,
-		Client: messaging, Sessions: sessions, Repository: delegationStore, Locks: locks, WebhookURL: webhooks.URL,
+		Client: messaging, Sessions: sessions, Repository: delegationStore, Locks: locks, WebhookURL: deps.webhooks.URL,
 	})
 
 	sandboxWorker := sandboxes.NewWorker(sandboxes.WorkerDependencies{
@@ -182,7 +239,7 @@ func run(ctx context.Context) error {
 		Client: runtime, Repository: sandboxStore, Locks: locks, Repositories: githubRepos,
 	})
 	delivery := conversations.NewDelivery(conversations.DeliveryDependencies{Client: notices, Assignments: workQueries, Experts: delegates, Sandboxes: boxes, Locks: locks})
-	err = workers.Configure(jobdb.Handlers{
+	if err := workers.Configure(jobdb.Handlers{
 		SyncRepositories:           syncer.Sync,
 		ProcessExpertResponseEvent: delegates.ProcessExpertResponseEvent,
 		Dispatch:                   delegates.Dispatch,
@@ -190,28 +247,31 @@ func run(ctx context.Context) error {
 		PrepareSandbox:             sandboxWorker.PrepareSandbox,
 		DeleteSandbox:              sandboxWorker.DeleteSandbox,
 		CancelConversations:        delivery.CancelConversations,
-	}, sandboxes.WorkerTimeout)
-	if err != nil {
-		return err
+	}, sandboxes.WorkerTimeout); err != nil {
+		return apiServices{}, err
 	}
+	return apiServices{
+		workers: workers, queries: workQueries, catalog: repositoryService, teams: teamService,
+		workItems: workService, delegates: delegates, sandboxes: boxes, reader: reader,
+	}, nil
+}
 
-	if err = workers.Start(context.WithoutCancel(ctx)); err != nil {
-		return err
+func stopWorkers(ctx context.Context, workers *jobdb.Queue) {
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	if err := workers.Stop(shutdown); err != nil {
+		slog.ErrorContext(ctx, "stop workers", logging.Error, err)
 	}
-	defer func() {
-		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
-		defer cancel()
-		if err := workers.Stop(shutdown); err != nil {
-			slog.ErrorContext(ctx, "stop workers", logging.Error, err)
-		}
-	}()
-	chats := conversations.NewService(reader, workQueries)
-	agent := server.NewAgentHandler(chatadapter.NewTaskGateway(connections.A2A(), chats))
-	handler, err := server.New(
+}
+
+func apiServers(deps apiDependencies, services apiServices, browser *github.Service, access machineAccess) (*http.Server, *http.Server, error) {
+	chats := conversations.NewService(services.reader, services.queries)
+	agent := server.NewAgentHandler(chatadapter.NewTaskGateway(deps.connections.A2A(), chats))
+	browserHandler, err := server.New(
 		nil,
 		server.Options{
-			Catalog: repositoryService, Teams: teamService, Commands: workService, Queries: workQueries,
-			AgentProfiles: agentdb.NewQueries(pool), SandboxTemplates: agentdb.NewQueries(pool), Namespace: namespace,
+			Catalog: services.catalog, Teams: services.teams, Commands: services.workItems, Queries: services.queries,
+			AgentProfiles: agentdb.NewQueries(deps.pool), SandboxTemplates: agentdb.NewQueries(deps.pool), Namespace: deps.namespace,
 			Agent:         agent,
 			Conversations: chats,
 			UI:            webui.New(os.DirFS(webui.DefaultDirectory)),
@@ -220,19 +280,25 @@ func run(ctx context.Context) error {
 		},
 	)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	machine, err := server.New(mcpserver.New(mcpserver.Services{Catalog: repositoryService, Commands: workService, Queries: workQueries, Experts: delegates, Sandboxes: boxes},
-		kagentauth.ActorAuthentication(actorVerifier, setting(envActorAudience, defaultActorAudience), directory)), server.Options{
-		Surface: server.MachineSurface, Responses: delegates,
-		Callback: kagentauth.NewCallbackAuthentication(callbackVerifier, webhooks.URL),
+	machineHandler, err := server.New(mcpserver.New(mcpserver.Services{
+		Catalog: services.catalog, Commands: services.workItems, Queries: services.queries,
+		Experts: services.delegates, Sandboxes: services.sandboxes,
+	}, kagentauth.ActorAuthentication(access.actorVerifier, setting(envActorAudience, defaultActorAudience), access.directory)), server.Options{
+		Surface: server.MachineSurface, Responses: services.delegates,
+		Callback: kagentauth.NewCallbackAuthentication(access.callbackVerifier, access.webhooks.URL),
 	})
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	httpServer := &http.Server{Addr: setting(envListen, defaultListenAddress), Handler: handler, ReadHeaderTimeout: headerTimeout}
-	machineServer := &http.Server{Addr: setting(envMachineListen, defaultMachineAddress), Handler: machine, ReadHeaderTimeout: headerTimeout}
-	listener, err := net.Listen(listenNetwork, httpServer.Addr)
+	browserServer := &http.Server{Addr: setting(envListen, defaultListenAddress), Handler: browserHandler, ReadHeaderTimeout: headerTimeout}
+	machineServer := &http.Server{Addr: setting(envMachineListen, defaultMachineAddress), Handler: machineHandler, ReadHeaderTimeout: headerTimeout}
+	return browserServer, machineServer, nil
+}
+
+func serveHTTP(ctx context.Context, browserServer, machineServer *http.Server) error {
+	listener, err := net.Listen(listenNetwork, browserServer.Addr)
 	if err != nil {
 		return err
 	}
@@ -245,7 +311,7 @@ func run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	finished := make(chan error, 2)
-	go func() { finished <- serve(ctx, httpServer, listener) }()
+	go func() { finished <- serve(ctx, browserServer, listener) }()
 	go func() { finished <- serve(ctx, machineServer, machineListener) }()
 	err = <-finished
 	cancel()
