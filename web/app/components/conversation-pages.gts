@@ -6,18 +6,20 @@ import RouterService from '@ember/routing/router-service';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { isDestroying } from '@ember/destroyable';
-import { ChevronRight, Users } from 'lucide';
 import { Form, pojoAdapter, type ErrorMap, type SaveContext } from '@ember-formwright/ember';
 import type ConversationSession from '../conversation-session';
 import type Reads from '../services/reads';
 import DeliveryService, { type Delivery } from '../services/delivery';
 import { api, ApiError, type ConversationDetail } from '../api/client';
 import type { components } from '../api/schema';
-import { Breadcrumb, Icon, Loading, Failure, Modal, time as formatTime, eq } from './ui';
-import Composer from './composer';
+import { Breadcrumb, Loading, Failure, time as formatTime, eq } from './ui';
+import {
+  ConversationContext,
+  ConversationHeader,
+  ConversationHistoryControls,
+  ConversationResponse,
+} from './conversation-controls';
 import Transcript from './transcript';
-import QuestionForm from './question-form';
-import Team from './team';
 import { agentAppearance } from '../agent-appearance';
 import { ConnectionState, RepositoryAvailability, TaskStatus } from '../status';
 import { findUserEntry } from '../transcript-entry';
@@ -223,6 +225,13 @@ export class ConversationPage extends Component<{
   get isForeman() {
     return this.detail?.is_foreman ?? false;
   }
+  get showLoading() {
+    return this.query.isPending && !this.session.local.length;
+  }
+  get foremanRoute(): [string, string] | undefined {
+    const item = this.item;
+    return item ? [item.id, item.foreman.session_id] : undefined;
+  }
   get agentLabel() {
     return agentAppearance(this.expertID, this.isForeman).label;
   }
@@ -314,55 +323,27 @@ export class ConversationPage extends Component<{
     void this.reads.refreshConversation(session.id);
   };
   <template>
-    {{#if this.query.isPending}}
-      {{#unless this.session.local.length}}
-        <Loading @label='Loading conversation' />
-      {{/unless}}
+    {{#if this.showLoading}}
+      <Loading @label='Loading conversation' />
     {{/if}}
     {{#if this.detail}}
       <div class='conversation-workspace'>
         <section class='conversation-main' aria-label='Conversation workspace'>
-          <header class='workspace-header'>
-            <Breadcrumb @section='Work items' @route='work-items' @title={{this.agentLabel}} />
-            <div class='workspace-title-row'>
-              <h1>{{this.title}}</h1>
-              <button
-                class='icon-button context-toggle'
-                aria-label='Show team'
-                {{on 'click' this.openContext}}
-              >
-                <Icon @icon={{Users}} @size={{20}} />
-              </button>
-            </div>
-            <div class='workspace-subtitle'>
-              <span
-                class='live-indicator
-                  {{if (eq this.session.connection ConnectionState.Live) "live"}}'
-              ></span>
-              <span>{{this.subtitle}}</span>
-              {{#if this.detail.work_item_id}}
-                <LinkTo @route='work-item' @model={{this.detail.work_item_id}}>
-                  View work
-                  <Icon @icon={{ChevronRight}} @size={{13}} />
-                </LinkTo>
-              {{/if}}
-            </div>
-          </header>
-          {{#if this.detail.active_incomplete}}
-            <p class='inline-warning'>There are more active requests than this view can load. New
-              messages are paused until the active work is resolved.</p>
-          {{/if}}
-          {{#if this.query.isError}}
-            <p role='status' class='inline-warning'>Updates are unavailable. Showing the last loaded
-              conversation.</p>
-          {{/if}}
-          {{#if this.query.hasNextPage}}
-            <button
-              class='button text-button history-button'
-              disabled={{this.query.isFetchingNextPage}}
-              {{on 'click' this.query.fetchNextPage}}
-            >Load more turns</button>
-          {{/if}}
+          <ConversationHeader
+            @agentLabel={{this.agentLabel}}
+            @title={{this.title}}
+            @subtitle={{this.subtitle}}
+            @live={{eq this.session.connection ConnectionState.Live}}
+            @workItemID={{this.detail.work_item_id}}
+            @openContext={{this.openContext}}
+          />
+          <ConversationHistoryControls
+            @activeIncomplete={{this.detail.active_incomplete}}
+            @updatesUnavailable={{this.query.isError}}
+            @hasMore={{this.query.hasNextPage}}
+            @loadingMore={{this.query.isFetchingNextPage}}
+            @loadMore={{this.query.fetchNextPage}}
+          />
           {{#each (array this.session) as |session|}}
             {{#if session.tasks.length}}
               <Transcript
@@ -391,72 +372,28 @@ export class ConversationPage extends Component<{
                 <h2>No messages yet</h2>
               </div>
             {{/if}}
-            {{#if this.isForeman}}
-              <div class='sr-only' role='status'>{{if
-                  this.waiting
-                  'The foreman is waiting for your input.'
-                  (if this.busy 'The foreman is working.')
-                }}</div>
-              {{#if this.waiting}}
-                <div class='waiting-banner'>{{if
-                    (eq this.waiting.status TaskStatus.AuthRequired.value)
-                    'The foreman needs authentication. Review its message before continuing.'
-                    'The foreman is waiting for your input.'
-                  }}</div>
-              {{/if}}
-              {{#if this.waiting.question}}
-                {{#each (array this.waiting.question) key='id' as |request|}}
-                  <QuestionForm
-                    @request={{request}}
-                    @answer={{this.answer}}
-                    @disabled={{this.busy}}
-                  />
-                {{/each}}
-              {{else if this.waiting.input_unsupported}}
-                <div class='inline-warning'>This message needs an input action that this workspace
-                  cannot perform. Review its message in your agent’s input/approval surface.</div>
-              {{else}}
-                <Composer
-                  @contextId={{session.id}}
-                  @focus={{if session.selectedTask false true}}
-                  @send={{this.send}}
-                  @disabled={{this.busy}}
-                  @recovery={{this.recoverable}}
-                  @recovered={{this.recovered}}
-                />
-              {{/if}}
-            {{else}}
-              <div class='readonly-footer'>
-                <span>Read-only expert conversation</span>
-                {{#if this.item}}
-                  <LinkTo
-                    class='button secondary'
-                    @route='work-item.conversation'
-                    @models={{array this.item.id this.item.foreman.session_id}}
-                  >
-                    Return to foreman
-                    <Icon @icon={{ChevronRight}} @size={{15}} />
-                  </LinkTo>
-                {{/if}}
-              </div>
-            {{/if}}
+            <ConversationResponse
+              @isForeman={{this.isForeman}}
+              @busy={{this.busy}}
+              @waiting={{this.waiting}}
+              @conversationID={{session.id}}
+              @focusComposer={{if session.selectedTask false true}}
+              @send={{this.send}}
+              @answer={{this.answer}}
+              @recovery={{this.recoverable}}
+              @recovered={{this.recovered}}
+              @foremanRoute={{this.foremanRoute}}
+            />
           {{/each}}
         </section>
-        <aside class='context-panel' aria-label='Team and work'>
-          {{#if this.session.item.isError}}
-            <Failure @message='Work context unavailable' @retry={{this.session.item.refetch}} />
-          {{else}}
-            <Team @item={{this.item}} @selected={{this.session.id}} />
-          {{/if}}
-        </aside>
-        <Modal
+        <ConversationContext
+          @item={{this.item}}
+          @conversationID={{this.session.id}}
+          @unavailable={{this.session.item.isError}}
+          @retry={{this.session.item.refetch}}
           @open={{this.session.contextOpen}}
           @change={{this.changeContext}}
-          @title='Team'
-          @description='Inspect related conversations and the work they belong to.'
-        >
-          <Team @item={{this.item}} @selected={{this.session.id}} />
-        </Modal>
+        />
       </div>
     {{else if this.query.isError}}
       <Failure @message='This conversation could not be loaded' @retry={{this.query.refetch}} />

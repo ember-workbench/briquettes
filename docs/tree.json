@@ -233,7 +233,87 @@
     },
     "note/2026-11-15-agent-workflow-research": {
       "group": "research"
+    },
+    "quality/2026-12-24-stack-refactor-code-health-2026-12-24-conversation": {
+      "parent": "prd/2026-12-24-improve-code-health"
     }
   },
-  "published": {}
+  "published": {},
+  "artifacts": {
+    "polish/refactor-code-health-2026-12-24-api-startup": {
+      "title": "Split API startup",
+      "branch": "refactor/code-health-2026-12-24-api-startup",
+      "pr": 159,
+      "prUrl": "previous pull request",
+      "parent": "prd/2026-12-24-improve-code-health#WI-1",
+      "parentFrom": "flag",
+      "state": "open",
+      "rungs": [
+        {
+          "round": 1,
+          "rounds": 5,
+          "date": "2026-12-24",
+          "author": "unknown (agent)",
+          "url": "quality/2026-12-24-refactor-code-health-2026-12-24-api-startup",
+          "head": "3b4c811",
+          "health": [
+            78,
+            78
+          ],
+          "open": {},
+          "findings": []
+        }
+      ]
+    },
+    "polish/refactor-code-health-2026-12-24-conversation": {
+      "title": "Split Conversation controls",
+      "branch": "refactor/code-health-2026-12-24-conversation",
+      "pr": 161,
+      "prUrl": "previous pull request",
+      "parent": "prd/2026-12-24-improve-code-health#WI-3",
+      "parentFrom": "flag",
+      "state": "open",
+      "rungs": [
+        {
+          "round": 1,
+          "rounds": 5,
+          "date": "2026-12-24",
+          "author": "unknown (agent)",
+          "url": "quality/2026-12-24-refactor-code-health-2026-12-24-conversation",
+          "head": "46b387c",
+          "health": [
+            88,
+            88
+          ],
+          "open": {},
+          "findings": []
+        }
+      ]
+    },
+    "polish/refactor-code-health-2026-12-24-http-routes": {
+      "title": "Split HTTP route registration",
+      "branch": "refactor/code-health-2026-12-24-http-routes",
+      "pr": 160,
+      "prUrl": "previous pull request",
+      "parent": "prd/2026-12-24-improve-code-health#WI-2",
+      "parentFrom": "flag",
+      "state": "open",
+      "rungs": [
+        {
+          "round": 1,
+          "rounds": 5,
+          "date": "2026-12-24",
+          "author": "unknown (agent)",
+          "url": "quality/2026-12-24-refactor-code-health-2026-12-24-http-routes",
+          "head": "4ffc1bc",
+          "health": [
+            94,
+            94
+          ],
+          "open": {},
+          "findings": []
+        }
+      ]
+    }
+  }
 }
