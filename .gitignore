@@ -12,3 +12,7 @@ web/tmp/
 .scratch/**/evidence/**/*.jpeg
 .scratch/**/evidence/**/*.webp
 .scratch/**/evidence/**/*.gif
+
+.claude
+.agents
+node_modules

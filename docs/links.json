@@ -1,0 +1,127 @@
+{
+  "issues": {},
+  "items": {
+    "prd/2026-12-24-improve-code-health#WI-1": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "NFR-1"
+      ],
+      "state": null,
+      "team": "Briquettes",
+      "title": "Split API startup"
+    },
+    "prd/2026-12-24-improve-code-health#WI-2": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-2",
+        "NFR-2"
+      ],
+      "state": null,
+      "team": "Briquettes",
+      "title": "Split HTTP route registration"
+    },
+    "prd/2026-12-24-improve-code-health#WI-3": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-3",
+        "NFR-3"
+      ],
+      "state": null,
+      "team": "Briquettes",
+      "title": "Split the Conversation template"
+    }
+  },
+  "pages": {
+    "adr/0001-port-the-web-workspace-to-ember": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0001-port-the-web-workspace-to-ember/index.html",
+      "title": "Port the web workspace to Ember and Joinery",
+      "tracker": null
+    },
+    "adr/0002-share-workspace-under-installation-authority": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0002-share-workspace-under-installation-authority/index.html",
+      "title": "Share the workspace under installation authority",
+      "tracker": null
+    },
+    "adr/0003-freeze-team-assignments-on-work-items": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0003-freeze-team-assignments-on-work-items/index.html",
+      "title": "Freeze team assignments on work items",
+      "tracker": null
+    },
+    "adr/0004-organize-domain-packages-by-aggregate": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0004-organize-domain-packages-by-aggregate/index.html",
+      "title": "Organize domain packages by aggregate ownership",
+      "tracker": null
+    },
+    "adr/0005-persist-renewable-browser-sessions": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0005-persist-renewable-browser-sessions/index.html",
+      "title": "Persist renewable browser sessions",
+      "tracker": null
+    },
+    "adr/0006-identify-agents-by-resource-uid": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0006-identify-agents-by-resource-uid/index.html",
+      "title": "Identify Agents by their kagent resource UID",
+      "tracker": null
+    },
+    "adr/0007-manage-team-and-repository-assignments-in-the-workspace": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0007-manage-team-and-repository-assignments-in-the-workspace/index.html",
+      "title": "Manage team and repository assignments in the Workspace",
+      "tracker": null
+    },
+    "adr/0008-manage-agent-runtime-resources-outside-the-briquettes-chart": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0008-manage-agent-runtime-resources-outside-the-briquettes-chart/index.html",
+      "title": "Manage agent runtime resources outside the Briquettes chart",
+      "tracker": null
+    },
+    "adr/0009-retain-sandbox-template-identity": {
+      "kind": "adr",
+      "onePager": null,
+      "path": "docs/adr/0009-retain-sandbox-template-identity/index.html",
+      "title": "Retain sandbox template identity",
+      "tracker": null
+    },
+    "prd/2026-12-24-improve-code-health": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2026-12-24-improve-code-health/index.html",
+      "title": "Improve Briquettes code health",
+      "tracker": null
+    }
+  },
+  "tracker": null,
+  "version": 3
+}

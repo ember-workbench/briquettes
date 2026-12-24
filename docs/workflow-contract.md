@@ -119,7 +119,7 @@ conversations. These messages leave the items closed.
 Completion and cancellation schedule sandbox deletion. Completion does not
 cancel conversation tasks. Cleanup failures do not change the work item outcome.
 An unavailable provider can leave active tasks. See
-[storage and recovery](operations/storage-and-recovery.md#work-item-cancellation)
+[storage and recovery](operations.md#work-item-cancellation)
 for cleanup and retry behavior.
 
 ## Identity and reads
@@ -160,7 +160,7 @@ IDs stay private. Closing the item moves its sandbox to `deleting`. A late
 preparation result cannot change that status back to `prepared`. Only confirmation
 of deletion or absence changes it to `deleted`. A cleanup error preserves the
 closed work item and its summary. See
-[sandbox recovery](operations/storage-and-recovery.md#sandbox-preparation) for
+[sandbox recovery](operations.md#sandbox-preparation) for
 retry limits and expiry.
 
 `br_get_sandbox` checks live availability for the associated conversation.
@@ -190,7 +190,7 @@ Guest expiry or restart can interrupt commands or remove their results. Closing
 the work item prevents new access and schedules deletion of the sandbox.
 Deletion can interrupt operations that are still in progress.
 
-See [sandbox recovery](operations/storage-and-recovery.md#local-style-sandbox-tools).
+See [sandbox recovery](operations.md#local-style-sandbox-tools).
 
 ## Browser task API
 

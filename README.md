@@ -40,7 +40,7 @@ Before you start Briquettes, complete these steps.
 The API needs Agent and sandbox template catalogue data to create work items. The separate controller
 runs in Kubernetes and populates the catalogue in PostgreSQL. Use a database
 that the controller populates for the same namespace. The controller requires
-a separate Kubernetes deployment. See [catalogue configuration](docs/operations/storage-and-recovery.md#agent-catalogue).
+a separate Kubernetes deployment. See [catalogue configuration](docs/operations.md#agent-catalogue).
 
 ### With Docker Compose
 
@@ -108,6 +108,7 @@ work item.
 - [How Briquettes works](docs/how-it-works.md) — architecture and responsibilities.
 - [Work item and tool contracts](docs/workflow-contract.md) — application behavior and client APIs.
 - [Response notifications and sandbox outcomes](docs/events.md) — notices and event streams.
-- [Storage and recovery](docs/operations/storage-and-recovery.md) — persistence and operations.
+- [Storage and recovery](docs/operations.md) — persistence and operations.
+- [Project context archive](docs/notes/2026-12-24-project-context/index.html) — earlier decisions and feature records.
 - [OpenAPI](api/openapi.yaml) — REST interface definitions.
 - [Helm chart](charts/briquettes/README.md) — deployment and configuration.

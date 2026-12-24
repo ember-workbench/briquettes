@@ -1,0 +1,195 @@
+{
+  "livery": {
+    "name": "Briquettes",
+    "logo": "web/public/favicon.svg",
+    "accent": "#7864c7",
+    "accentDark": "#bcb0ff"
+  },
+  "ladder": {
+    "limits": {
+      "lines": 200,
+      "files": 10,
+      "ignore": [
+        "**/tests/**",
+        "**/*_test.go",
+        "**/*.test.*",
+        "**/*.rendering-test.gts",
+        "**/__snapshots__/**",
+        "pkg/briquettesapi/api.gen.go",
+        "web/app/api/schema.ts",
+        "web/app/api/generated/**",
+        "go.sum",
+        "package-lock.json",
+        "web/package-lock.json"
+      ]
+    },
+    "rungs": {
+      "patch": {
+        "test": "existing",
+        "polish": "none"
+      },
+      "fix": {
+        "test": "repro",
+        "polish": "once",
+        "level": "medium"
+      },
+      "win": {
+        "test": "first",
+        "polish": "once",
+        "level": "medium",
+        "changeset": true
+      },
+      "feature": {
+        "chain": [
+          "idea",
+          "prd",
+          "implement",
+          "pr",
+          "one-pager"
+        ]
+      }
+    },
+    "raise": [
+      {
+        "id": "database",
+        "to": "win",
+        "why": "A database migration",
+        "paths": [
+          "internal/postgres/migrate.go",
+          "internal/postgres/migrations/**"
+        ],
+        "security": "high"
+      },
+      {
+        "id": "auth",
+        "to": "win",
+        "why": "Sign-in and tokens",
+        "paths": [
+          "cmd/api/auth.go",
+          "internal/auth/**",
+          "internal/server/auth.go",
+          "web/app/api/session.ts",
+          "web/app/components/workspace-account.gts"
+        ],
+        "security": "high"
+      },
+      {
+        "id": "dependency",
+        "to": "feature",
+        "why": "A dependency lockfile change",
+        "paths": [
+          "go.sum",
+          "package-lock.json",
+          "web/package-lock.json"
+        ]
+      },
+      {
+        "id": "decision",
+        "to": "feature",
+        "why": "A recorded decision",
+        "paths": [
+          "docs/adr/**",
+          "docs/prd/**"
+        ],
+        "ask": "Does the change go against a decision in a PRD or an ADR?"
+      },
+      {
+        "id": "business-process",
+        "to": "feature",
+        "why": "A business process",
+        "ask": "Does the change alter a procedure that users follow?"
+      },
+      {
+        "id": "size",
+        "to": "feature",
+        "why": "Over the size limit",
+        "size": true
+      }
+    ],
+    "branch": "{rung}/{slug}",
+    "label": "rung:{rung}"
+  },
+  "deploy": {
+    "targets": {
+      "briquettes": {
+        "title": "Briquettes Helm release",
+        "paths": [
+          ".github/workflows/ci.yml",
+          ".dockerignore",
+          "Dockerfile",
+          "api/**",
+          "cmd/**",
+          "go.mod",
+          "go.sum",
+          "internal/**",
+          "pkg/**",
+          "web/**",
+          "charts/briquettes/**",
+          "examples/flux/briquettes.yaml"
+        ],
+        "since": "printenv SKILLSAW_BRIQUETTES_DEPLOYED_SHA",
+        "checklist": {
+          "deploy": [
+            {
+              "id": "ci-release",
+              "title": "CI published the Briquettes image and Helm chart",
+              "ask": "Did CI publish the Briquettes image and Helm chart for {short}?"
+            },
+            {
+              "id": "migration-tests",
+              "title": "Database migration checks passed",
+              "ask": "Did the fresh installation, upgrade, and down/up migration checks pass?",
+              "when": {
+                "paths": [
+                  "internal/postgres/migrate.go",
+                  "internal/postgres/migrations/**"
+                ]
+              }
+            },
+            {
+              "id": "database-backup",
+              "title": "A current database backup is available",
+              "ask": "Can you restore the database from the current backup?",
+              "when": {
+                "paths": [
+                  "internal/postgres/migrate.go",
+                  "internal/postgres/migrations/**"
+                ]
+              }
+            }
+          ],
+          "release": [
+            {
+              "id": "briquettes-ready",
+              "title": "Briquettes and the catalogue controller are ready",
+              "ask": "Does Kubernetes show that Briquettes and the catalogue controller are ready?"
+            },
+            {
+              "id": "workspace",
+              "title": "The web workspace opens",
+              "ask": "Can you sign in and open the web workspace?"
+            }
+          ]
+        },
+        "steps": [
+          {
+            "id": "helm-release",
+            "title": "Deploy the published Helm chart",
+            "ask": "Deploy the chart for {short} through your Helm release procedure. Did it finish?"
+          }
+        ]
+      }
+    }
+  },
+  "design": {
+    "system": "Briquettes web workspace",
+    "components": "web/app/components",
+    "chrome": ".skillsaw/workspace-chrome.html",
+    "tokens": [
+      "web/app/styles/app.css"
+    ],
+    "rules": [
+      "CONTRIBUTING.md"
+    ]
+  }
+}

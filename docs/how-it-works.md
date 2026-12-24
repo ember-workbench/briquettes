@@ -46,7 +46,7 @@ Users sign in through the configured GitHub App. Briquettes checks direct
 membership in the configured team. SCS manages browser sessions and OAuth login
 challenges in PostgreSQL. See the
 [browser task contract](workflow-contract.md#browser-task-api) and
-[session storage](operations/storage-and-recovery.md#browser-sessions).
+[session storage](operations.md#browser-sessions).
 
 Machine requests use signed JWTs. The JWX library verifies agent and webhook
 tokens with the issuer's signing keys. The verified identity enters the request
@@ -77,7 +77,7 @@ The browser separates these responsibilities:
 - Joinery controls manage presentation and interaction. Briquettes groups transcript
   entries and links tasks to work items.
 
-See [workspace recovery](operations/storage-and-recovery.md#workspace-recovery)
+See [workspace recovery](operations.md#workspace-recovery)
 for message delivery and draft recovery. See [browser task subscriptions](events.md#browser-task-subscriptions)
 for live updates.
 
@@ -164,7 +164,7 @@ browser presentation state separate from those records.
 
 A worker can resume saved work after a restart. Briquettes does not automatically
 repeat an operation when the provider might already have accepted it. See
-[storage and recovery](operations/storage-and-recovery.md) for persistence,
+[storage and recovery](operations.md) for persistence,
 retries, and recovery procedures.
 
 ## Shared sandbox
@@ -199,4 +199,4 @@ once per minute. A discovery failure leaves the previous inventory available.
 The catalogue uses resource UIDs as stable Agent and sandbox template IDs. Profile reads
 assemble related records from one database snapshot without contacting providers.
 See the [catalogue contract](workflow-contract.md#agent-catalogue-reads)
-and [catalogue recovery](operations/storage-and-recovery.md#agent-catalogue).
+and [catalogue recovery](operations.md#agent-catalogue).

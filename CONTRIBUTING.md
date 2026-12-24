@@ -5,6 +5,30 @@ tests. Put Helm on `PATH` or set `HELM_BIN` to its location.
 
 Follow the [documentation rules](AGENTS.md#documentation) when you write or edit docs.
 
+## Skillsaw setup
+
+Use Node.js and npm. Git ignores the local Skillsaw skills and rules.
+Run these steps from the repository root in a fresh checkout.
+The [project configuration](.skillsaw/config.json) comes from Git.
+
+1. Install the development dependencies from [package-lock.json](package-lock.json).
+
+   ```sh
+   npm ci --include=dev
+   ```
+
+2. Copy the Skillsaw skills and rules into the checkout.
+
+   ```sh
+   npx --no @skillsaw/cli install
+   ```
+
+3. Check that Skillsaw can read the project configuration.
+
+   ```sh
+   npx --no @skillsaw/cli livery show
+   ```
+
 ## Engineering rules
 
 ### Project stage and compatibility
@@ -194,8 +218,8 @@ scripts/ci-helm.sh
 ```
 
 CI cancels older runs for the same open pull request. Each push to `main` runs
-independently. CI skips build, test, and publication jobs for changes only to
-`.scratch/`, `docs/`, root-level Markdown files, the chart README, or `.gitignore`.
+independently. The path filter in the CI workflow determines which changes
+require build, test, and publication jobs.
 A pull request check compares all changes since the merge base. A push check
 compares changes since the previous revision. Initial pushes run all checks.
 

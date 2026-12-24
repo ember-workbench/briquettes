@@ -29,7 +29,6 @@ Use the following document responsibilities.
 | `docs/workflow-contract.md` | Work item behavior and agent and client contracts. |
 | `docs/events.md` | Notification delivery and event streams. |
 | `CONTRIBUTING.md` | Engineering rules, build, test, and contribution procedures. |
-| `docs/operations/storage-and-recovery.md` | Storage, deployment maintenance, and recovery procedures. |
 | `GLOSSARY.md` | Domain terms and their meanings. |
 | Chart and skills guides | Configuration and packaging instructions for their respective components. |
 | OpenAPI, tool schemas, and tool descriptions | Exact interface definitions and tool arguments. |
@@ -47,7 +46,7 @@ Use the following document responsibilities.
 - Describe current behavior. Keep implementation plans, progress reports, old
   decisions, test evidence, and release history in their designated records.
   Do not copy them into the current guides or site. Do not update historical
-  records or `.scratch/` as part of routine documentation maintenance.
+  records as part of routine documentation maintenance.
 - Keep migration details for a specific change with its change record. Include
   only procedures that operators need for current installation, upgrades, or
   recovery in the operations guide. Remove obsolete rollout instructions from
@@ -72,18 +71,19 @@ Use the following document responsibilities.
 
 ## Agent skills
 
-### Issue tracker
+Follow the [Skillsaw setup](CONTRIBUTING.md#skillsaw-setup) in a fresh checkout.
 
-Track work in local Markdown under `.scratch/<feature>/`.
-Read `docs/agents/issue-tracker.md` when creating, fetching,
-updating, or completing tickets, including work inherited from Superpowers.
+<!-- skillsaw:start -->
+## skillsaw skills
 
-### Triage labels
+This repo uses the skillsaw skills. Each skill is a folder with a `SKILL.md` file.
 
-Use the default five triage roles. Read `docs/agents/triage-labels.md`
-when assigning or changing triage status.
+- Skills: `.agents/skills/<name>/SKILL.md`. Read the file of a skill before you do its task.
+- Rules: `.agents/rules/*.md`. Obey each rule in all work.
+- Each skill starts with an interview. Ask only the questions that the repo does not answer.
+- After an install, do the `.agents/skills/configure/SKILL.md` skill one time: it sets the
+  livery, the folders and the issue tracker of the repo.
+<!-- skillsaw:end -->
 
-### Domain docs
-
-Use a single-context layout. Before exploring domain behavior or
-recording decisions, read `docs/agents/domain.md`.
+Keep Skillsaw pages in the repository for local preview. Use PRD work items to
+track work.

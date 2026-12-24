@@ -29,7 +29,7 @@ Set `briquettes.databaseUrlSecret.name` to a Secret in the release namespace.
 Set `briquettes.databaseUrlSecret.key` if the connection URI uses a key other than
 `uri`. The API, controller, and migration containers use this Secret.
 
-See [Installation and backup](../../docs/operations/storage-and-recovery.md#installation-and-backup)
+See [Installation and backup](../../docs/operations.md#installation-and-backup)
 for database permissions, connection requirements, and migration behavior.
 
 ## Authentication
@@ -131,12 +131,12 @@ to select the chart's appVersion. `briquettes.imagePullSecrets` applies to Briqu
 Configure worker image access through Substrate.
 
 For changes to worker pools and Agent resources, see
-[storage and recovery](../../docs/operations/storage-and-recovery.md#worker-pool-reconfiguration).
+[storage and recovery](../../docs/operations.md#worker-pool-reconfiguration).
 
 ## Catalogue controller
 
 The chart creates a separate `briquettes controller` Deployment with its own
 ServiceAccount. Set `briquettes.catalogueReplicas` to control its scale independently
 of the API. Set it to zero to pause catalogue updates. See
-[Agent catalogue recovery](../../docs/operations/storage-and-recovery.md#agent-catalogue)
+[Agent catalogue recovery](../../docs/operations.md#agent-catalogue)
 for permissions, leader election, and troubleshooting.

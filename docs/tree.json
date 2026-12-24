@@ -1,0 +1,239 @@
+{
+  "title": "Briquettes knowledge base",
+  "owner": "Briquettes",
+  "groups": [
+    {
+      "id": "archive",
+      "title": "Project context"
+    },
+    {
+      "id": "decisions",
+      "title": "Architecture decisions"
+    },
+    {
+      "id": "features",
+      "title": "Feature records"
+    },
+    {
+      "id": "research",
+      "title": "Research"
+    }
+  ],
+  "place": {
+    "adr/0001-port-the-web-workspace-to-ember": {
+      "group": "decisions",
+      "order": 1
+    },
+    "adr/0002-share-workspace-under-installation-authority": {
+      "group": "decisions",
+      "order": 2
+    },
+    "adr/0003-freeze-team-assignments-on-work-items": {
+      "group": "decisions",
+      "order": 3
+    },
+    "adr/0004-organize-domain-packages-by-aggregate": {
+      "group": "decisions",
+      "order": 4
+    },
+    "adr/0005-persist-renewable-browser-sessions": {
+      "group": "decisions",
+      "order": 5
+    },
+    "adr/0006-identify-agents-by-resource-uid": {
+      "group": "decisions",
+      "order": 6
+    },
+    "adr/0007-manage-team-and-repository-assignments-in-the-workspace": {
+      "group": "decisions",
+      "order": 7
+    },
+    "adr/0008-manage-agent-runtime-resources-outside-the-briquettes-chart": {
+      "group": "decisions",
+      "order": 8
+    },
+    "adr/0009-retain-sandbox-template-identity": {
+      "group": "decisions",
+      "order": 9
+    },
+    "note/2026-12-24-project-context": {
+      "group": "archive",
+      "order": 1
+    },
+    "note/2026-12-22-repository-sandbox-assignment": {
+      "group": "features",
+      "order": 2
+    },
+    "note/2026-12-21-team-configuration": {
+      "group": "features",
+      "order": 3
+    },
+    "note/2026-12-21-native-agent-resources": {
+      "group": "features",
+      "order": 4
+    },
+    "note/2026-12-21-agent-profiles": {
+      "group": "features",
+      "order": 5
+    },
+    "note/2026-12-20-agent-catalogue": {
+      "group": "features",
+      "order": 6
+    },
+    "note/2026-12-18-workflow-backed-work-items": {
+      "group": "features",
+      "order": 7
+    },
+    "note/2026-12-18-work-item-coverage": {
+      "group": "features",
+      "order": 8
+    },
+    "note/2026-12-18-briquettes-authentication": {
+      "group": "features",
+      "order": 9
+    },
+    "note/2026-12-18-foreman-conversation-title": {
+      "group": "features",
+      "order": 10
+    },
+    "note/2026-12-17-unified-expert-delegation": {
+      "group": "features",
+      "order": 11
+    },
+    "note/2026-12-16-work-item-expert-display": {
+      "group": "features",
+      "order": 12
+    },
+    "note/2026-12-15-ember-workbench-ui": {
+      "group": "features",
+      "order": 13
+    },
+    "note/2026-12-12-task-api": {
+      "group": "features",
+      "order": 14
+    },
+    "note/2026-12-12-helm-resource-composition": {
+      "group": "features",
+      "order": 15
+    },
+    "note/2026-12-09-platform-expert": {
+      "group": "features",
+      "order": 16
+    },
+    "note/2026-12-07-backend-state-machines": {
+      "group": "features",
+      "order": 17
+    },
+    "note/2026-12-06-optimistic-chat-send": {
+      "group": "features",
+      "order": 18
+    },
+    "note/2026-12-06-github-app": {
+      "group": "features",
+      "order": 19
+    },
+    "note/2026-12-06-chat-message-status": {
+      "group": "features",
+      "order": 20
+    },
+    "note/2026-12-06-chart-configurability": {
+      "group": "features",
+      "order": 21
+    },
+    "note/2026-12-06-available-repositories": {
+      "group": "features",
+      "order": 22
+    },
+    "note/2026-12-05-transcript-tool-names": {
+      "group": "features",
+      "order": 23
+    },
+    "note/2026-12-05-substrate-sdk": {
+      "group": "features",
+      "order": 24
+    },
+    "note/2026-12-05-sandbox-unknown-status": {
+      "group": "features",
+      "order": 25
+    },
+    "note/2026-12-05-sandbox-ui": {
+      "group": "features",
+      "order": 26
+    },
+    "note/2026-12-05-sandbox-command-handles": {
+      "group": "features",
+      "order": 27
+    },
+    "note/2026-12-05-sandbox-cleanup": {
+      "group": "features",
+      "order": 28
+    },
+    "note/2026-12-05-restore-web-identity": {
+      "group": "features",
+      "order": 29
+    },
+    "note/2026-12-05-readable-tool-output": {
+      "group": "features",
+      "order": 30
+    },
+    "note/2026-12-05-mobile-web-app-metadata": {
+      "group": "features",
+      "order": 31
+    },
+    "note/2026-12-05-file-read-output": {
+      "group": "features",
+      "order": 32
+    },
+    "note/2026-12-05-direct-github-git": {
+      "group": "features",
+      "order": 33
+    },
+    "note/2026-12-04-shared-expert-skills": {
+      "group": "features",
+      "order": 34
+    },
+    "note/2026-12-04-sandbox-lifetime": {
+      "group": "features",
+      "order": 35
+    },
+    "note/2026-12-04-sandbox-egress": {
+      "group": "features",
+      "order": 36
+    },
+    "note/2026-12-04-latest-agent-output": {
+      "group": "features",
+      "order": 37
+    },
+    "note/2026-12-04-go-reliability-cleanup": {
+      "group": "features",
+      "order": 38
+    },
+    "note/2026-12-04-foreman-skill-metadata": {
+      "group": "features",
+      "order": 39
+    },
+    "note/2026-11-21-kagent-standalone-sandboxes": {
+      "group": "research",
+      "order": 40
+    },
+    "note/2026-11-14-kagent-task-observation": {
+      "group": "research",
+      "order": 41
+    },
+    "note/2026-11-14-kagent-structured-results": {
+      "group": "research",
+      "order": 42
+    },
+    "note/2026-10-21-agent-event-parser": {
+      "group": "research",
+      "order": 43
+    },
+    "note/2026-12-17-team-builder-study": {
+      "group": "research"
+    },
+    "note/2026-11-15-agent-workflow-research": {
+      "group": "research"
+    }
+  },
+  "published": {}
+}
