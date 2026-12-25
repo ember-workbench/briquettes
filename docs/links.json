@@ -102,7 +102,7 @@
       "reqs": [
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Enforce the three score minimums in CI"
     },
@@ -437,7 +437,7 @@
         "FR-2",
         "NFR-2"
       ],
-      "state": null,
+      "state": "done",
       "team": "Briquettes",
       "title": "Build the work item status control"
     },
@@ -454,7 +454,7 @@
         "FR-4",
         "NFR-1"
       ],
-      "state": null,
+      "state": "done",
       "team": "Briquettes",
       "title": "Define the browser closure contracts"
     },
@@ -473,7 +473,7 @@
         "FR-4",
         "NFR-1"
       ],
-      "state": null,
+      "state": "done",
       "team": "Briquettes",
       "title": "Record browser work item closure"
     },
@@ -497,7 +497,7 @@
         "NFR-1",
         "NFR-2"
       ],
-      "state": null,
+      "state": "done",
       "team": "Briquettes",
       "title": "Connect the work item detail flow"
     },
@@ -514,7 +514,7 @@
       "reqs": [
         "FR-6"
       ],
-      "state": null,
+      "state": "done",
       "team": "Briquettes",
       "title": "Make the Foreman completion tool optional"
     }

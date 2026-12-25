@@ -20,6 +20,12 @@
     }
   ],
   "place": {
+    "idea/2026-12-24-improve-code-health": {
+      "group": "features"
+    },
+    "idea/2026-12-24-work-item-status-selector": {
+      "group": "features"
+    },
     "adr/0001-port-the-web-workspace-to-ember": {
       "group": "decisions",
       "order": 1
@@ -244,7 +250,8 @@
       "title": "feat/work-item-closure-contract",
       "branch": "feat/work-item-closure-contract",
       "pr": 165,
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-25",
       "parent": "prd/2026-12-24-work-item-status-selector#WI-2",
       "parentFrom": "flag",
       "rungs": []
@@ -253,7 +260,8 @@
       "title": "feat/work-item-closure-service",
       "branch": "feat/work-item-closure-service",
       "pr": 166,
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-25",
       "parent": "prd/2026-12-24-work-item-status-selector#WI-3",
       "parentFrom": "flag",
       "rungs": []
@@ -262,7 +270,8 @@
       "title": "feat/work-item-status-control",
       "branch": "feat/work-item-status-control",
       "pr": 164,
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-25",
       "parent": "prd/2026-12-24-work-item-status-selector#WI-1",
       "parentFrom": "flag",
       "rungs": []
@@ -271,7 +280,8 @@
       "title": "feat/work-item-status-detail",
       "branch": "feat/work-item-status-detail",
       "pr": 167,
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-25",
       "parent": "prd/2026-12-24-work-item-status-selector#WI-4",
       "parentFrom": "flag",
       "rungs": []
@@ -280,7 +290,8 @@
       "title": "feat/work-item-status-selector",
       "branch": "feat/work-item-status-selector",
       "pr": 168,
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-25",
       "parent": "prd/2026-12-24-work-item-status-selector#WI-5",
       "parentFrom": "flag",
       "rungs": []
@@ -290,9 +301,10 @@
       "branch": "refactor/code-health-2026-12-24-api-startup",
       "pr": 159,
       "prUrl": "previous pull request",
+      "state": "merged",
+      "closed": "2026-12-24",
       "parent": "prd/2026-12-24-improve-code-health#WI-1",
       "parentFrom": "flag",
-      "state": "open",
       "rungs": [
         {
           "round": 1,
@@ -315,9 +327,10 @@
       "branch": "refactor/code-health-2026-12-24-conversation",
       "pr": 161,
       "prUrl": "previous pull request",
+      "state": "merged",
+      "closed": "2026-12-24",
       "parent": "prd/2026-12-24-improve-code-health#WI-3",
       "parentFrom": "flag",
-      "state": "open",
       "rungs": [
         {
           "round": 1,
@@ -340,9 +353,10 @@
       "branch": "refactor/code-health-2026-12-24-http-routes",
       "pr": 160,
       "prUrl": "previous pull request",
+      "state": "merged",
+      "closed": "2026-12-24",
       "parent": "prd/2026-12-24-improve-code-health#WI-2",
       "parentFrom": "flag",
-      "state": "open",
       "rungs": [
         {
           "round": 1,
