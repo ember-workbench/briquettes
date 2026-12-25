@@ -952,8 +952,11 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
       <b>When</b> one or more scores are below 85<br>
       <b>Then</b> the score check succeeds.<br></li>
     <li><b>Given</b> <code>main</code> has a complete report with all three scores at or above 85<br>
-      <b>When</b> the maintainers make the check required<br>
-      <b>Then</b> the check requires an official score of at least 85 for Go, the web, and the combined source.<br></li>
+      <b>When</b> CI uses enforcement mode<br>
+      <b>Then</b> the job passes only if the official scores for Go, the web, and the combined source are all at or above 85.<br></li>
+    <li><b>Given</b> the GitHub plan supports required status checks<br>
+      <b>When</b> a pull request fails the code health job<br>
+      <b>Then</b> GitHub blocks the merge.<br></li>
   </ul></div></details></article>
 </section>
 
@@ -979,11 +982,12 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
     <li>Compare the full source score with the score before each refactor.</li>
     <li>After each batch, rank the remaining deductions again.</li>
     <li>Review and merge the reporting, Go, and web changes in order.</li>
-    <li>Make the score check required after <code>main</code> reports all three scores at or above 85.</li>
+    <li>Enable enforcement after <code>main</code> reports all three scores at or above 85.</li>
+    <li>Make the job required when the GitHub plan supports required checks.</li>
   </ol><p>See the <a href="../../../CONTRIBUTING.md#build-and-release-configuration">release procedure</a>.</p></div></details>
   <details class="more"><summary>Show the measurements and review order</summary><div class="more-body">
     <p>At <code>b73e507</code>, the local stack scores 81 across 162 files. The Go score is 79. The web score is 84.</p>
-    <p>At <code>c8528cc</code>, Skillsaw reports 86 combined across 163 files, 85 for Go across 103 files, and 88 for the web across 60 files.</p>
+    <p>At <code>011d837</code> on <code>main</code>, Skillsaw reports 86 combined across 163 files, 85 for Go across 103 files, and 88 for the web across 60 files.</p>
     <ol>
       <li>Review <code>ci/code-health-report</code> against <code>main</code>. It adds the report-only job and the reporter tests. The combined score is 71.</li>
       <li>Review <code>refactor/code-health-go</code> against <code>ci/code-health-report</code>. The Go score rises from 72 to 85. The combined score rises to 79.</li>
@@ -994,7 +998,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
 
 <section id="work-items">
   <h2>Work Items</h2>
-  <p>WI-1 through WI-3 merged. WI-4 through WI-13 and WI-15 through WI-24 have local implementation commits. WI-14 waits for all three scores to reach 85 on <code>main</code>.</p>
+  <p>WI-1 through WI-13 and WI-15 through WI-24 merged. WI-14 has two steps. This change adds the score check to CI. The repository needs a GitHub plan that supports required checks to block merges when the score check fails.</p>
   <article class="work" id="WI-1" data-depends="" data-state="done" data-reqs="FR-1 NFR-1" data-team="Briquettes" data-issue="">
     <h3><span class="work-id">WI-1</span>Split API startup<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate service setup, worker startup, and listener setup in the API command. Keep cleanup in its current order.</p><p>Run <code>go test ./cmd/api</code>. Reuse the shutdown test. Add a focused test for a failed machine bind and release of the browser address.</p><p><code class="path">cmd/api/main_test.go:37</code></p></div></details>
@@ -1007,93 +1011,96 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
     <h3><span class="work-id">WI-3</span>Split the Conversation template<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Extract the history and response controls. Keep <code>busy</code>, <code>waiting</code>, and <code>blocked</code> derived from the current Task status and request state.</p><p>Run <code>npm --prefix web run build</code>. Run <code>npm --prefix web run test:browser</code> to verify the existing Conversation scenarios. <code class="path">web/tests/run-browser.mjs:568</code> <code class="path">web/tests/run-browser.mjs:687</code></p></div></details>
   </article>
-  <article class="work" id="WI-4" data-depends="" data-state="started" data-reqs="FR-4 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-4</span>Report the full source score in CI<span data-status="started"><span class="tag">Started</span></span></h3>
+  <article class="work" id="WI-4" data-depends="" data-state="done" data-reqs="FR-4 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-4</span>Report the full source score in CI<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body">
       <p>Add a report-only job to the <a href="../../../.github/workflows/ci.yml">CI workflow</a>. Measure each pull request and each push to <code>main</code>, including changes to documentation only.</p>
       <p>Verify that the measurement reports 69 for <code>0c5ebbc</code> and 71 for <code>a21b4b7</code>. Check for missing Lizard results and verify the reported source commit.</p>
       <p>With Lizard 1.26.2 on <code>PATH</code>, run <code>node scripts/report-code-health.mjs</code> from the repository root. The reporter measures <code>HEAD</code> by default.</p>
     </div></details>
   </article>
-  <article class="work" id="WI-5" data-depends="WI-4" data-state="started" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-5</span>Split Agent profile sections<span data-status="started"><span class="tag">Started</span></span></h3>
+  <article class="work" id="WI-5" data-depends="WI-4" data-state="done" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-5</span>Split Agent profile sections<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Move complete profile sections into components. Verify the Agent profile in the browser suite. <code class="path">web/app/components/agent-pages.gts:167</code> <code class="path">web/app/components/agent-profile-sections.gts</code></p></div></details>
   </article>
-  <article class="work" id="WI-6" data-depends="WI-4" data-state="started" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-6</span>Split Team editor sections<span data-status="started"><span class="tag">Started</span></span></h3>
+  <article class="work" id="WI-6" data-depends="WI-4" data-state="done" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-6</span>Split Team editor sections<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Move related editor controls into components. Verify Team validation and keyboard focus in the browser suite. <code class="path">web/app/components/team-pages.gts:228</code> <code class="path">web/app/components/team-editor-sections.gts</code></p></div></details>
   </article>
-  <article class="work" id="WI-7" data-depends="WI-4" data-state="started" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-7</span>Split transcript sections<span data-status="started"><span class="tag">Started</span></span></h3>
+  <article class="work" id="WI-7" data-depends="WI-4" data-state="done" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-7</span>Split transcript sections<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Move entry and tool activity markup into components. Verify transcript order, scroll position, and tool details in the browser suite. <code class="path">web/app/components/transcript.gts:172</code></p></div></details>
   </article>
-  <article class="work" id="WI-8" data-depends="WI-4" data-state="started" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-8</span>Split Repository assignment controls<span data-status="started"><span class="tag">Started</span></span></h3>
+  <article class="work" id="WI-8" data-depends="WI-4" data-state="done" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-8</span>Split Repository assignment controls<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Move assignment controls into components. Verify Agent team and Sandbox template selection in the browser suite. <code class="path">web/app/components/repository-pages.gts:171</code></p></div></details>
   </article>
-  <article class="work" id="WI-9" data-depends="WI-4" data-state="started" data-reqs="FR-6 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-9</span>Split Agent catalogue storage functions<span data-status="started"><span class="tag">Started</span></span></h3>
+  <article class="work" id="WI-9" data-depends="WI-4" data-state="done" data-reqs="FR-6 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-9</span>Split Agent catalogue storage functions<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate discovery, prompt library, and template binding operations within the current transaction boundaries. Run the PostgreSQL catalogue tests. <code class="path">internal/agents/postgres/mcp.go</code> <code class="path">internal/agents/postgres/prompt_libraries.go</code> <code class="path">internal/agents/postgres/templates.go</code></p></div></details>
   </article>
-  <article class="work" id="WI-10" data-depends="WI-4" data-state="started" data-reqs="FR-7 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-10</span>Split Conversation Message validation and delivery<span data-status="started"><span class="tag">Started</span></span></h3>
+  <article class="work" id="WI-10" data-depends="WI-4" data-state="done" data-reqs="FR-7 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-10</span>Split Conversation Message validation and delivery<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate request validation, continuation checks, and delivery. Run the Task gateway tests. <code class="path">internal/conversations/kagent/task_gateway.go:205</code></p></div></details>
   </article>
-  <article class="work" id="WI-11" data-depends="WI-4" data-state="started" data-reqs="FR-7 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-11</span>Split Conversation history and projection<span data-status="started"><span class="tag">Started</span></span></h3>
+  <article class="work" id="WI-11" data-depends="WI-4" data-state="done" data-reqs="FR-7 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-11</span>Split Conversation history and projection<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate history retrieval, pending question conversion, and transcript entry construction. Run the history and projection tests. <code class="path">internal/conversations/kagent/reader.go:79</code> <code class="path">internal/conversations/kagent/projection.go:26</code></p></div></details>
   </article>
-  <article class="work" id="WI-12" data-depends="WI-4" data-state="started" data-reqs="FR-8 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-12</span>Split Sandbox preparation steps<span data-status="started"><span class="tag">Started</span></span></h3>
+  <article class="work" id="WI-12" data-depends="WI-4" data-state="done" data-reqs="FR-8 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-12</span>Split Sandbox preparation steps<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate the preparation steps at the existing checkpoint boundaries. Run the Sandbox worker tests. <code class="path">internal/sandboxes/worker.go:59</code></p></div></details>
   </article>
-  <article class="work" id="WI-13" data-depends="WI-4" data-state="started" data-reqs="FR-8 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-13</span>Split Sandbox tool dispatch<span data-status="started"><span class="tag">Started</span></span></h3>
+  <article class="work" id="WI-13" data-depends="WI-4" data-state="done" data-reqs="FR-8 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-13</span>Split Sandbox tool dispatch<span data-status="done"><span class="tag">Done</span></span></h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate tool input checks, operation selection, and result conversion. Run the Sandbox tool and process tests. <code class="path">internal/sandboxes/kagent/tools.go:41</code></p></div></details>
   </article>
-  <article class="work" id="WI-14" data-depends="WI-4" data-reqs="NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-14</span>Enforce the three score minimums in CI<span data-status="planned"><span class="tag">Planned</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Wait for a complete report with all scores at or above 85 on <code>main</code>. Enable enforcement and make the check required. Verify that the check fails at 84 for each score and passes when all three scores are 85.</p></div></details>
+  <article class="work" id="WI-14" data-depends="WI-4" data-state="started" data-reqs="NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-14</span>Enforce the three score minimums in CI<span data-status="started"><span class="tag">Started</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body">
+      <p>Enable enforcement after all three scores reach 85 on <code>main</code>. Verify that the job fails at 84 for each score and passes when all three scores are 85.</p>
+      <p>GitHub refused access to required status checks for this private repository on its current plan. Make the job required when the plan supports this setting.</p>
+    </div></details>
   </article>
-  <article class="work" id="WI-15" data-depends="WI-4" data-state="started" data-reqs="FR-9 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-15</span>Separate Team update checks<span data-status="started"><span class="tag">Started</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate roster checks, configuration checks, and checks for new Agents. Verify Team updates and capability feedback in the Go suite. <code class="path">internal/teams/team.go</code> <code class="path">internal/teams/validation.go</code></p><p>Local commits <code>5cabf7d</code>.</p></div></details>
+  <article class="work" id="WI-15" data-depends="WI-4" data-state="done" data-reqs="FR-9 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-15</span>Separate Team update checks<span data-status="done"><span class="tag">Done</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate roster checks, configuration checks, and checks for new Agents. Verify Team updates and capability feedback in the Go suite. <code class="path">internal/teams/team.go</code> <code class="path">internal/teams/validation.go</code></p><p>Refactor commits <code>5cabf7d</code>.</p></div></details>
   </article>
-  <article class="work" id="WI-16" data-depends="WI-4" data-state="started" data-reqs="FR-9 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-16</span>Separate Delegation dispatch and results<span data-status="started"><span class="tag">Started</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate retry handling, continuation checks, and result selection. Run the Delegation tests. <code class="path">internal/delegations/service.go</code> <code class="path">internal/delegations/kagent/messaging.go</code></p><p>Local commits <code>2429447</code> and <code>6849a6f</code>.</p></div></details>
+  <article class="work" id="WI-16" data-depends="WI-4" data-state="done" data-reqs="FR-9 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-16</span>Separate Delegation dispatch and results<span data-status="done"><span class="tag">Done</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate retry handling, continuation checks, and result selection. Run the Delegation tests. <code class="path">internal/delegations/service.go</code> <code class="path">internal/delegations/kagent/messaging.go</code></p><p>Refactor commits <code>2429447</code> and <code>6849a6f</code>.</p></div></details>
   </article>
-  <article class="work" id="WI-17" data-depends="WI-9" data-state="started" data-reqs="FR-6 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-17</span>Name Agent catalogue statements<span data-status="started"><span class="tag">Started</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep the existing transaction and bindings. Verify discovery and catalogue reconciliation with PostgreSQL. <code class="path">internal/agents/postgres/repository_statements.go</code></p><p>Local commits <code>8d24f3c</code>.</p></div></details>
+  <article class="work" id="WI-17" data-depends="WI-9" data-state="done" data-reqs="FR-6 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-17</span>Name Agent catalogue statements<span data-status="done"><span class="tag">Done</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep the existing transaction and bindings. Verify discovery and catalogue reconciliation with PostgreSQL. <code class="path">internal/agents/postgres/repository_statements.go</code></p><p>Refactor commits <code>8d24f3c</code>.</p></div></details>
   </article>
-  <article class="work" id="WI-18" data-depends="WI-4" data-state="started" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-18</span>Split Work item views and closure controls<span data-status="started"><span class="tag">Started</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate status controls, list cards, and lane cards. Verify Work item closure and navigation in the browser suite. <code class="path">web/app/components/work-pages.gts</code> <code class="path">web/app/components/work-item-status-control.gts</code></p><p>Local commits <code>0cd67f1</code>.</p></div></details>
+  <article class="work" id="WI-18" data-depends="WI-4" data-state="done" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-18</span>Split Work item views and closure controls<span data-status="done"><span class="tag">Done</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate status controls, list cards, and lane cards. Verify Work item closure and navigation in the browser suite. <code class="path">web/app/components/work-pages.gts</code> <code class="path">web/app/components/work-item-status-control.gts</code></p><p>Refactor commits <code>0cd67f1</code>.</p></div></details>
   </article>
-  <article class="work" id="WI-19" data-depends="WI-7" data-state="started" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-19</span>Split Conversation question and tool views<span data-status="started"><span class="tag">Started</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate question field rendering and tool value expansion. Verify question answers and tool display in the browser suite. <code class="path">web/app/components/question-form.gts</code> <code class="path">web/app/components/tool-activity.gts</code></p><p>Local commits <code>c8528cc</code>.</p></div></details>
+  <article class="work" id="WI-19" data-depends="WI-7" data-state="done" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-19</span>Split Conversation question and tool views<span data-status="done"><span class="tag">Done</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body"><p>Separate question field rendering and tool value expansion. Verify question answers and tool display in the browser suite. <code class="path">web/app/components/question-form.gts</code> <code class="path">web/app/components/tool-activity.gts</code></p><p>Refactor commits <code>c8528cc</code>.</p></div></details>
   </article>
-  <article class="work" id="WI-20" data-depends="WI-11" data-state="started" data-reqs="FR-7 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-20</span>Separate history windows and public event fields<span data-status="started"><span class="tag">Started</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep the history cursors and limits. Keep the filtering of internal notices and thoughts. Run the history and gateway tests. <code class="path">internal/conversations/kagent/window.go</code> <code class="path">internal/conversations/kagent/task_gateway.go</code></p><p>Local commits <code>d5a04fe</code> and <code>1d121a8</code>.</p></div></details>
+  <article class="work" id="WI-20" data-depends="WI-11" data-state="done" data-reqs="FR-7 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-20</span>Separate history windows and public event fields<span data-status="done"><span class="tag">Done</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep the history cursors and limits. Keep the filtering of internal notices and thoughts. Run the history and gateway tests. <code class="path">internal/conversations/kagent/window.go</code> <code class="path">internal/conversations/kagent/task_gateway.go</code></p><p>Refactor commits <code>d5a04fe</code> and <code>1d121a8</code>.</p></div></details>
   </article>
-  <article class="work" id="WI-21" data-depends="WI-4" data-state="started" data-reqs="FR-9 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-21</span>Separate Work item reservation and closure steps<span data-status="started"><span class="tag">Started</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep the reservation bindings, closure replay checks, and transaction scope. Run the Work item and integration tests. <code class="path">internal/workitems/service.go</code> <code class="path">internal/workitems/postgres/repository.go</code></p><p>Local commits <code>17ea93a</code> and <code>9768b40</code>.</p></div></details>
+  <article class="work" id="WI-21" data-depends="WI-4" data-state="done" data-reqs="FR-9 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-21</span>Separate Work item reservation and closure steps<span data-status="done"><span class="tag">Done</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep the reservation bindings, closure replay checks, and transaction scope. Run the Work item and integration tests. <code class="path">internal/workitems/service.go</code> <code class="path">internal/workitems/postgres/repository.go</code></p><p>Refactor commits <code>17ea93a</code> and <code>9768b40</code>.</p></div></details>
   </article>
-  <article class="work" id="WI-22" data-depends="WI-4" data-state="started" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-22</span>Separate Agent profile mapping and notices<span data-status="started"><span class="tag">Started</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep the profile response fields and notice order. Run the Agent and server tests. <code class="path">internal/server/agents.go</code> <code class="path">internal/agents/profiles.go</code></p><p>Local commits <code>8d24f3c</code> and <code>07416d6</code>.</p></div></details>
+  <article class="work" id="WI-22" data-depends="WI-4" data-state="done" data-reqs="FR-5 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-22</span>Separate Agent profile mapping and notices<span data-status="done"><span class="tag">Done</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep the profile response fields and notice order. Run the Agent and server tests. <code class="path">internal/server/agents.go</code> <code class="path">internal/agents/profiles.go</code></p><p>Refactor commits <code>8d24f3c</code> and <code>07416d6</code>.</p></div></details>
   </article>
-  <article class="work" id="WI-23" data-depends="WI-11" data-state="started" data-reqs="FR-7 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-23</span>Separate Conversation cancellation steps<span data-status="started"><span class="tag">Started</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep the page size, task identity checks, and failure handling. Run the Conversation cancellation tests. <code class="path">internal/conversations/kagent/cancellation.go</code></p><p>Local commits <code>5c3a96c</code>.</p></div></details>
+  <article class="work" id="WI-23" data-depends="WI-11" data-state="done" data-reqs="FR-7 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-23</span>Separate Conversation cancellation steps<span data-status="done"><span class="tag">Done</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep the page size, task identity checks, and failure handling. Run the Conversation cancellation tests. <code class="path">internal/conversations/kagent/cancellation.go</code></p><p>Refactor commits <code>5c3a96c</code>.</p></div></details>
   </article>
-  <article class="work" id="WI-24" data-depends="WI-13" data-state="started" data-reqs="FR-8 NFR-4" data-team="Briquettes" data-issue="">
-    <h3><span class="work-id">WI-24</span>Separate Sandbox command output collection<span data-status="started"><span class="tag">Started</span></span></h3>
-    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep byte offsets, output limits, and cancellation behavior. Run the Sandbox command tests. <code class="path">internal/sandboxes/kagent/commands.go</code> <code class="path">internal/sandboxes/kagent/tools.go</code></p><p>Local commits <code>38ef778</code>.</p></div></details>
+  <article class="work" id="WI-24" data-depends="WI-13" data-state="done" data-reqs="FR-8 NFR-4" data-team="Briquettes" data-issue="">
+    <h3><span class="work-id">WI-24</span>Separate Sandbox command output collection<span data-status="done"><span class="tag">Done</span></span></h3>
+    <details class="more"><summary>Show more</summary><div class="more-body"><p>Keep byte offsets, output limits, and cancellation behavior. Run the Sandbox command tests. <code class="path">internal/sandboxes/kagent/commands.go</code> <code class="path">internal/sandboxes/kagent/tools.go</code></p><p>Refactor commits <code>38ef778</code>.</p></div></details>
   </article>
   <details class="more"><summary>Show the dependencies</summary><div class="more-body"><figure class="work-graph" id="fig-work-items" data-title="Work item dependencies"></figure></div></details>
 </section>
@@ -1159,6 +1166,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
       <tr><td class="num">2026-12-25</td><td>Briquettes (agent)</td><td>Implement WI-12 locally at <code>c23338d</code>. The Sandbox and integration tests passed. The Go score rose from 78 to 79. The combined score is 80.</td></tr>
       <tr><td class="num">2026-12-25</td><td>Briquettes (agent)</td><td>Implement WI-13 locally at <code>b73e507</code>. The full Go CI suite passed. The combined score rose from 80 to 81. Record the remaining deductions.</td></tr>
       <tr><td class="num">2026-12-25</td><td>Briquettes (agent)</td><td>Set the minimum to 85 for each score. Implement WI-15 through WI-24 and group the work into three review branches. Verify 86 combined, 85 for Go, and 88 for the web at <code>c8528cc</code>. The Go CI suite, web build, and browser tests passed.</td></tr>
+      <tr><td class="num">2026-12-25</td><td>Briquettes (agent)</td><td>Record the merge of GitHub stack 175. Verify that all three scores meet the target on <code>main</code>. Start WI-14 and record the limitation on required checks.</td></tr>
     </tbody>
   </table></div></div></details>
 </section>

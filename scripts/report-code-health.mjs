@@ -3,9 +3,11 @@ import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writ
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const skillsawVersion = '0.25.0';
 const lizardVersion = '1.26.2';
+const minimumScore = 85;
 const skillsaw = fileURLToPath(new URL('../node_modules/.bin/skillsaw', import.meta.url));
 const skillsawPackage = new URL('../node_modules/@skillsaw/cli/package.json', import.meta.url);
 
@@ -83,10 +85,22 @@ function measure(directory, reportPath, files) {
   return score;
 }
 
+export function checkMinimum(rows) {
+  const belowMinimum = rows.filter(({ score }) => score < minimumScore);
+  if (belowMinimum.length) {
+    const scores = belowMinimum.map(({ label, score }) => `${label} (${score})`).join(', ');
+    throw new Error(`Skillsaw scores below ${minimumScore}: ${scores}.`);
+  }
+}
+
 function main() {
+  const { values, positionals } = parseArgs({
+    options: { enforce: { type: 'boolean' } },
+    allowPositionals: true,
+  });
   checkToolVersions();
   const revision = execFileSync('git', [
-    'rev-parse', '--verify', '--end-of-options', `${process.argv[2] ?? 'HEAD'}^{commit}`,
+    'rev-parse', '--verify', '--end-of-options', `${positionals[0] ?? 'HEAD'}^{commit}`,
   ], { encoding: 'utf8' }).trim();
   const files = productFiles(revision);
   const goFiles = files.filter(file => !file.startsWith('web/app/'));
@@ -101,25 +115,28 @@ function main() {
       const directory = join(snapshot, label);
       createSnapshot(directory, revision, selected);
       const score = measure(directory, join(snapshot, `${label}.json`), selected);
-      return `| ${label} | ${score} | ${selected.length} |`;
+      return { label, score, files: selected.length };
     });
     console.log([
       '## Code health', '',
       `Commit: \`${revision}\``,
       `Tools: Skillsaw ${skillsawVersion}, Lizard ${lizardVersion}`,
-      'Mode: report only', '',
+      values.enforce ? `Mode: enforce minimum ${minimumScore}` : 'Mode: report only', '',
       '| Source | Score | Files |',
       '| --- | ---: | ---: |',
-      ...rows,
+      ...rows.map(({ label, score, files }) => `| ${label} | ${score} | ${files} |`),
     ].join('\n'));
+    if (values.enforce) checkMinimum(rows);
   } finally {
     rmSync(snapshot, { recursive: true, force: true });
   }
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(`Code health: ${error.message}`);
-  process.exitCode = 1;
+if (import.meta.main) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`Code health: ${error.message}`);
+    process.exitCode = 1;
+  }
 }

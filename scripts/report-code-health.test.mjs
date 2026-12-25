@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { checkMinimum } from './report-code-health.mjs';
 
 const reporter = fileURLToPath(new URL('./report-code-health.mjs', import.meta.url));
 
@@ -42,7 +43,7 @@ function fixture(t) {
   return { root, git };
 }
 
-test('reports the committed Go and web source even when the score is below 90', t => {
+test('reports the committed Go and web source even when a score is below the minimum', t => {
   const { root, git } = fixture(t);
   writeFileSync(join(root, 'web/app/untracked.ts'), 'export const ignored = true;\n');
   writeFileSync(join(root, 'cmd/report/main.go'), 'package main\n');
@@ -56,6 +57,28 @@ test('reports the committed Go and web source even when the score is below 90', 
   assert.match(report.stdout, /\| Combined \| [0-8]?\d \| 4 \|/);
   assert.match(report.stdout, /\| Go \| [0-8]?\d \| 2 \|/);
   assert.match(report.stdout, /\| Web \| 100 \| 2 \|/);
+});
+
+test('enforces the minimum after it prints the complete report', t => {
+  const { root } = fixture(t);
+
+  const report = spawnSync(process.execPath, [reporter, 'HEAD', '--enforce'], {
+    cwd: root, encoding: 'utf8',
+  });
+
+  assert.equal(report.status, 1, report.stderr);
+  assert.match(report.stdout, /Mode: enforce minimum 85/);
+  assert.match(report.stdout, /\| Web \| 100 \| 2 \|/);
+  assert.match(report.stderr, /below 85:.*Go/);
+});
+
+test('requires 85 for every score', () => {
+  const labels = ['Combined', 'Go', 'Web'];
+  assert.doesNotThrow(() => checkMinimum(labels.map(label => ({ label, score: 85 }))));
+  for (const low of labels) {
+    const rows = labels.map(label => ({ label, score: label === low ? 84 : 85 }));
+    assert.throws(() => checkMinimum(rows), { message: `Skillsaw scores below 85: ${low} (84).` });
+  }
 });
 
 test('rejects an incomplete Lizard scan', t => {

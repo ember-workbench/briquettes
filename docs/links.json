@@ -31,7 +31,7 @@
         "FR-7",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split Conversation Message validation and delivery"
     },
@@ -49,7 +49,7 @@
         "FR-7",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split Conversation history and projection"
     },
@@ -67,7 +67,7 @@
         "FR-8",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split Sandbox preparation steps"
     },
@@ -85,7 +85,7 @@
         "FR-8",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split Sandbox tool dispatch"
     },
@@ -102,7 +102,7 @@
       "reqs": [
         "NFR-4"
       ],
-      "state": null,
+      "state": "started",
       "team": "Briquettes",
       "title": "Enforce the three score minimums in CI"
     },
@@ -120,7 +120,7 @@
         "FR-9",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Separate Team update checks"
     },
@@ -138,7 +138,7 @@
         "FR-9",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Separate Delegation dispatch and results"
     },
@@ -156,7 +156,7 @@
         "FR-6",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Name Agent catalogue statements"
     },
@@ -174,7 +174,7 @@
         "FR-5",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split Work item views and closure controls"
     },
@@ -192,7 +192,7 @@
         "FR-5",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split Conversation question and tool views"
     },
@@ -226,7 +226,7 @@
         "FR-7",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Separate history windows and public event fields"
     },
@@ -244,7 +244,7 @@
         "FR-9",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Separate Work item reservation and closure steps"
     },
@@ -262,7 +262,7 @@
         "FR-5",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Separate Agent profile mapping and notices"
     },
@@ -280,7 +280,7 @@
         "FR-7",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Separate Conversation cancellation steps"
     },
@@ -298,7 +298,7 @@
         "FR-8",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Separate Sandbox command output collection"
     },
@@ -330,7 +330,7 @@
         "FR-4",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Report the full source score in CI"
     },
@@ -348,7 +348,7 @@
         "FR-5",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split Agent profile sections"
     },
@@ -366,7 +366,7 @@
         "FR-5",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split Team editor sections"
     },
@@ -384,7 +384,7 @@
         "FR-5",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split transcript sections"
     },
@@ -402,7 +402,7 @@
         "FR-5",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split Repository assignment controls"
     },
@@ -420,7 +420,7 @@
         "FR-6",
         "NFR-4"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Split Agent catalogue storage functions"
     },

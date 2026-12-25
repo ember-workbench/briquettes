@@ -54,7 +54,7 @@ jobs:
       - run: node --test scripts/report-code-health.test.mjs
       - name: Report source score
         shell: bash
-        run: node scripts/report-code-health.mjs "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: node scripts/report-code-health.mjs "$GITHUB_SHA" --enforce | tee -a "$GITHUB_STEP_SUMMARY"
 
   changes:
     runs-on: ubuntu-24.04
