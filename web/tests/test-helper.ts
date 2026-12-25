@@ -6,6 +6,7 @@ import '../app/components/composer.rendering-test.gts';
 import '../app/components/question-form.rendering-test.gts';
 import '../app/components/transcript.rendering-test.gts';
 import '../app/components/modal.rendering-test.gts';
+import '../app/components/work-item-status-control.rendering-test.gts';
 import '../app/components/list-search.rendering-test.gts';
 import '../app/components/agent-pages.rendering-test.gts';
 

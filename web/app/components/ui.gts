@@ -213,6 +213,7 @@ export class Modal extends Component<{
     title: string;
     description: string;
     navigation?: boolean;
+    dismissDisabled?: boolean;
   };
   Blocks: { default: [] };
 }> {
@@ -237,6 +238,7 @@ export class Modal extends Component<{
           <d.Close
             class={{if @navigation 'icon-button drawer-close' 'icon-button'}}
             aria-label={{if @navigation 'Close navigation' 'Close dialog'}}
+            disabled={{@dismissDisabled}}
           >
             <Icon @icon={{X}} @size={{19}} />
           </d.Close>

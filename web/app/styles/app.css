@@ -3492,3 +3492,106 @@ article.repository-row > strong, article.repository-row > span { padding-top:11p
   .repository-field-label { display:block; color:var(--muted); font-size:11px; margin-bottom:5px; font-weight:500; }
   .repository-template-cell .repository-field-label { margin-bottom:0; }
 }
+
+.work-status-control {
+  position: relative;
+  flex: none;
+}
+.work-status-control > .button {
+  inline-size: 124px;
+  block-size: 44px;
+  padding-block: 0;
+  padding-inline: 8px;
+}
+.work-status-trigger {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg));
+  color: var(--accent);
+}
+.work-status-trigger:hover,
+.work-status-trigger[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--accent) 21%, var(--bg));
+}
+.work-status-trigger .status-chevron {
+  inline-size: 6px;
+  block-size: 6px;
+  margin: -3px 2px 0 4px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+.work-status-result {
+  --outcome-color: var(--muted);
+  border-color: color-mix(in srgb, var(--outcome-color) 34%, var(--border));
+  background: color-mix(in srgb, var(--outcome-color) 12%, var(--bg));
+  color: var(--outcome-color);
+}
+.work-status-result[data-outcome='completed'],
+.work-status-options [data-outcome='completed'] {
+  --outcome-color: var(--green);
+}
+.work-status-options [data-outcome='open'] {
+  --outcome-color: var(--accent);
+}
+.work-status-options [data-outcome='canceled'] {
+  --outcome-color: var(--destructive);
+}
+.work-status-options {
+  position: absolute;
+  z-index: 15;
+  inset-block-start: calc(100% + 7px);
+  inset-inline-end: 0;
+  display: grid;
+  inline-size: 186px;
+  padding: 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 21%, var(--border));
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 12px 28px #0007;
+}
+.work-status-options button {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--foreground);
+  text-align: start;
+  font-size: 0.8125rem;
+}
+.work-status-options button:hover,
+.work-status-options [aria-current='true'] {
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+.work-status-options .status-pill-dot {
+  background: var(--outcome-color);
+}
+.closure-item {
+  margin-block: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.closure-summary-input {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 16px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.closure-summary-input textarea {
+  inline-size: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--foreground);
+  font: inherit;
+  font-weight: normal;
+  resize: vertical;
+}
