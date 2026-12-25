@@ -36,11 +36,11 @@ func Validate(profiles []agents.Profile) []Feedback {
 		if i != 0 {
 			continue
 		}
-		if !has(toolnames.GetWorkItem) || !has(toolnames.CompleteWorkItem) {
+		if !has(toolnames.GetWorkItem) {
 			if unconfirmed {
-				result = append(result, Feedback{Message: "The Foreman's work item read and completion capabilities are unconfirmed."})
+				result = append(result, Feedback{Message: "The Foreman's work item read capability is unconfirmed."})
 			} else {
-				result = append(result, Feedback{Error: true, Message: "The Foreman cannot read and complete work items."})
+				result = append(result, Feedback{Error: true, Message: "The Foreman cannot read work items."})
 			}
 		}
 		if len(profiles) > 1 && (!has(toolnames.ListExperts) || !has(toolnames.SendExpertMessage) || !has(toolnames.GetExpertResponse)) {

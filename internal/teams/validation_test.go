@@ -15,7 +15,7 @@ func TestConfiguredCapabilities(t *testing.T) {
 		ToolServers: []agents.ToolServer{{
 			Name: "custom-server", Available: true, AllTools: true,
 			Tools: []agents.Tool{
-				{Name: "br_get_work_item"}, {Name: "br_complete_work_item"},
+				{Name: "br_get_work_item"},
 				{Name: "br_list_experts"}, {Name: "br_send_expert_message"},
 				{Name: "br_get_expert_response"}, {Name: "br_request_sandbox"},
 				{Name: "br_sandbox_write_file"},
@@ -29,7 +29,7 @@ func TestConfiguredCapabilities(t *testing.T) {
 	require.True(t, feedback[0].Error)
 
 	foreman.ToolServers[0].AllTools = false
-	foreman.ToolServers[0].Tools = []agents.Tool{{Name: "br_get_work_item"}, {Name: "br_complete_work_item"}}
+	foreman.ToolServers[0].Tools = []agents.Tool{{Name: "br_get_work_item"}}
 	feedback = Validate([]agents.Profile{foreman})
 	require.Len(t, feedback, 2)
 	for _, f := range feedback {

@@ -240,6 +240,51 @@
   },
   "published": {},
   "artifacts": {
+    "polish/feat-work-item-closure-contract": {
+      "title": "feat/work-item-closure-contract",
+      "branch": "feat/work-item-closure-contract",
+      "pr": 165,
+      "state": "open",
+      "parent": "prd/2026-12-24-work-item-status-selector#WI-2",
+      "parentFrom": "flag",
+      "rungs": []
+    },
+    "polish/feat-work-item-closure-service": {
+      "title": "feat/work-item-closure-service",
+      "branch": "feat/work-item-closure-service",
+      "pr": 166,
+      "state": "open",
+      "parent": "prd/2026-12-24-work-item-status-selector#WI-3",
+      "parentFrom": "flag",
+      "rungs": []
+    },
+    "polish/feat-work-item-status-control": {
+      "title": "feat/work-item-status-control",
+      "branch": "feat/work-item-status-control",
+      "pr": 164,
+      "state": "open",
+      "parent": "prd/2026-12-24-work-item-status-selector#WI-1",
+      "parentFrom": "flag",
+      "rungs": []
+    },
+    "polish/feat-work-item-status-detail": {
+      "title": "feat/work-item-status-detail",
+      "branch": "feat/work-item-status-detail",
+      "pr": 167,
+      "state": "open",
+      "parent": "prd/2026-12-24-work-item-status-selector#WI-4",
+      "parentFrom": "flag",
+      "rungs": []
+    },
+    "polish/feat-work-item-status-selector": {
+      "title": "feat/work-item-status-selector",
+      "branch": "feat/work-item-status-selector",
+      "pr": 168,
+      "state": "open",
+      "parent": "prd/2026-12-24-work-item-status-selector#WI-5",
+      "parentFrom": "flag",
+      "rungs": []
+    },
     "polish/refactor-code-health-2026-12-24-api-startup": {
       "title": "Split API startup",
       "branch": "refactor/code-health-2026-12-24-api-startup",
