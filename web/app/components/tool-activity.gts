@@ -39,38 +39,46 @@ type ToolValueView =
   | { text: string; fields?: never }
   | { fields: { label: string; value: ToolValueView }[]; text?: never };
 
+function isCommandReceipt(value: unknown): boolean {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'handle' in value &&
+    'status' in value &&
+    'output' in value
+  );
+}
+
+function isTextEnvelope(value: object): value is { type: 'text'; text: string } {
+  return (
+    'type' in value && value.type === 'text' && 'text' in value && typeof value.text === 'string'
+  );
+}
+
 function toolValue(value: unknown, decodeJSON = false, depth = 0): ToolValueView {
   const candidate =
     typeof value === 'string' && depth < MAX_EXPANSION_DEPTH ? parseContainer(value) : value;
-  const receipt =
-    candidate !== null &&
-    typeof candidate === 'object' &&
-    'handle' in candidate &&
-    'status' in candidate &&
-    'output' in candidate;
-  const decoded = decodeJSON || receipt ? candidate : value;
+  const decoded = decodeJSON || isCommandReceipt(candidate) ? candidate : value;
   if (decoded !== null && typeof decoded === 'object' && depth < MAX_EXPANSION_DEPTH) {
-    const entries = Object.entries(decoded);
-    const first = entries[0];
-    if (entries.length === 1 && first && ToolField.valueFor(first[0])?.decodesNestedOutput)
-      return toolValue(first[1], true, depth + 1);
-    if (
-      entries.length === 2 &&
-      'type' in decoded &&
-      decoded.type === 'text' &&
-      'text' in decoded &&
-      typeof decoded.text === 'string'
-    )
-      return toolValue(decoded.text, false, depth + 1);
-    if (entries.length)
-      return {
-        fields: entries.map(([key, nested]) => ({
-          label: Array.isArray(decoded) ? 'Item ' + (Number(key) + 1) : key,
-          value: toolValue(nested, ToolField.valueFor(key)?.decodesNestedOutput, depth + 1),
-        })),
-      };
+    const expanded = expandToolValue(decoded, depth + 1);
+    if (expanded) return expanded;
   }
   return { text: typeof decoded === 'string' ? decoded : (JSON.stringify(decoded, null, 2) ?? '') };
+}
+
+function expandToolValue(value: object, depth: number): ToolValueView | undefined {
+  const entries = Object.entries(value);
+  const first = entries[0];
+  if (entries.length === 1 && first && ToolField.valueFor(first[0])?.decodesNestedOutput)
+    return toolValue(first[1], true, depth);
+  if (entries.length === 2 && isTextEnvelope(value)) return toolValue(value.text, false, depth);
+  if (entries.length)
+    return {
+      fields: entries.map(([key, nested]) => ({
+        label: Array.isArray(value) ? 'Item ' + (Number(key) + 1) : key,
+        value: toolValue(nested, ToolField.valueFor(key)?.decodesNestedOutput, depth),
+      })),
+    };
 }
 
 const ToolValue: TOC<{ Args: { value: ToolValueView } }> = <template>

@@ -18,6 +18,156 @@ import type Reads from '../services/reads';
 import type { components } from '../api/schema';
 
 type Repository = components['schemas']['RepositoryOption'];
+type AssignedRepository = RepositoryDirectory['items'][number];
+type TeamOption = RepositoryDirectory['activeTeams'][number];
+type TemplateOption = RepositoryDirectory['activeTemplates'][number];
+
+class RepositoryTeamAssignment extends Component<{
+  Args: {
+    repository: Repository;
+    teams: TeamOption[];
+    saving: boolean;
+    change: (event: Event) => Promise<void>;
+  };
+}> {
+  <template>
+    <div class='repository-team-cell'>
+      <span class='repository-field-label'>Agent team</span>
+      <select
+        aria-label='Agent team for {{@repository.name}}'
+        disabled={{@saving}}
+        {{on 'change' @change}}
+      >
+        <option value='' selected={{eq @repository.team_id undefined}}>Unassigned</option>
+        {{#each @teams as |team|}}<option
+            value={{team.id}}
+            selected={{eq team.id @repository.team_id}}
+          >{{team.name}}</option>{{/each}}
+      </select>
+    </div>
+  </template>
+}
+
+class RepositoryTemplateAssignment extends Component<{
+  Args: {
+    repository: AssignedRepository;
+    templates: TemplateOption[];
+    saving: boolean;
+    change: (event: Event) => Promise<void>;
+  };
+}> {
+  <template>
+    <div class='repository-template-cell'>
+      <span class='repository-field-label'>Sandbox template</span>
+      <select
+        aria-label='Sandbox template for {{@repository.name}}'
+        disabled={{@saving}}
+        {{on 'change' @change}}
+      >
+        <option value='' selected={{eq @repository.sandbox_template undefined}}>Unassigned</option>
+        {{#if @repository.sandbox_template.archived}}
+          <option
+            value={{@repository.sandbox_template.id}}
+            selected
+            disabled
+          >{{@repository.sandbox_template.name}} (archived)</option>
+        {{/if}}
+        {{#each @templates as |template|}}
+          <option
+            value={{template.id}}
+            selected={{eq template.id @repository.sandbox_template.id}}
+          >{{template.name}}</option>
+        {{/each}}
+      </select>
+      {{#if @repository.templateStatus}}
+        <small
+          class='repository-template-status repository-template-status-{{@repository.templateStatus.value}}'
+        >{{@repository.templateStatus.label}}</small>
+      {{/if}}
+    </div>
+  </template>
+}
+
+class RepositoryAssignmentRow extends Component<{
+  Args: {
+    repository: AssignedRepository;
+    teams: TeamOption[];
+    templates: TemplateOption[];
+    saving: boolean;
+    assign: (repository: Repository, field: 'team' | 'template', event: Event) => Promise<void>;
+  };
+}> {
+  <template>
+    <article class='repository-row'>
+      <strong><Icon @icon={{GitBranch}} @size={{16}} />{{@repository.name}}</strong>
+      <span><span class='repository-field-label'>Default branch</span>{{@repository.default_branch}}</span>
+      <span><span class='repository-field-label'>Availability</span><StatusPill
+          @value={{@repository.status}}
+        /></span>
+      <RepositoryTeamAssignment
+        @repository={{@repository}}
+        @teams={{@teams}}
+        @saving={{@saving}}
+        @change={{fn @assign @repository 'team'}}
+      />
+      <RepositoryTemplateAssignment
+        @repository={{@repository}}
+        @templates={{@templates}}
+        @saving={{@saving}}
+        @change={{fn @assign @repository 'template'}}
+      />
+    </article>
+  </template>
+}
+
+class RepositoryFilters extends Component<{
+  Args: {
+    team: string;
+    teams: TeamOption[];
+    templates: TemplateOption[];
+    assignments: RepositoryAssignment[];
+    availability: RepositoryAvailability[];
+    selectTeam: (event: Event) => void;
+    selectTemplate: (event: Event) => void;
+    selectAssignment: (event: Event) => void;
+    selectAvailability: (event: Event) => void;
+  };
+}> {
+  <template>
+    <div class='repository-filters'>
+      <select aria-label='Filter by team' {{on 'change' @selectTeam}}>
+        <option value='' selected={{eq @team ''}}>All teams</option>
+        {{#each @teams as |team|}}<option
+            value={{team.id}}
+            selected={{eq @team team.id}}
+          >{{team.name}}</option>{{/each}}
+      </select>
+      <select aria-label='Filter by sandbox template' {{on 'change' @selectTemplate}}>
+        <option value=''>All templates</option>
+        <option value='unassigned'>Unassigned</option>
+        {{#each @templates as |template|}}
+          <option value={{template.id}}>{{template.name}}{{if
+              template.archived
+              ' (archived)'
+            }}</option>
+        {{/each}}
+      </select>
+      <select aria-label='Filter by assignment' {{on 'change' @selectAssignment}}>
+        <option value=''>All assignments</option>
+        {{#each @assignments as |assignment|}}
+          <option value={{assignment.value}}>{{assignment.label}}</option>
+        {{/each}}
+      </select>
+      <select aria-label='Filter by availability' {{on 'change' @selectAvailability}}>
+        <option value=''>All availability</option>
+        {{#each @availability as |availability|}}
+          <option value={{availability.value}}>{{availability.label}}</option>
+        {{/each}}
+      </select>
+    </div>
+  </template>
+}
+
 export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
   @service declare reads: Reads;
   @service declare router: RouterService;
@@ -100,20 +250,25 @@ export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
   assign = async (repository: Repository, field: 'team' | 'template', event: Event) => {
     if (this.saving) return;
     const select = event.target as HTMLSelectElement;
+    const assignment = {
+      team: repository.team_id ?? null,
+      template: repository.sandbox_template?.id ?? null,
+    };
+    const previousValue = assignment[field];
+    assignment[field] = select.value || null;
     this.saving = true;
     this.error = '';
     try {
       await api.assignRepository(
         repository.id,
         repository.assignment_version,
-        field === 'team' ? select.value || null : (repository.team_id ?? null),
-        field === 'template' ? select.value || null : (repository.sandbox_template?.id ?? null),
+        assignment.team,
+        assignment.template,
       );
       await this.reads.refreshConfiguration();
     } catch (error) {
       this.error = error instanceof Error ? error.message : 'The assignment could not be saved.';
-      select.value =
-        (field === 'team' ? repository.team_id : repository.sandbox_template?.id) ?? '';
+      select.value = previousValue ?? '';
       await this.query.refetch();
     } finally {
       this.saving = false;
@@ -126,37 +281,17 @@ export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
         <page.Description>Assign an Agent team and a sandbox template to each repository that needs
           new work.</page.Description>
         <page.HeaderFooter class='directory-toolbar'>
-          <div class='repository-filters'>
-            <select aria-label='Filter by team' {{on 'change' this.selectTeam}}>
-              <option value='' selected={{eq @team ''}}>All teams</option>
-              {{#each this.allTeams as |team|}}<option
-                  value={{team.id}}
-                  selected={{eq @team team.id}}
-                >{{team.name}}</option>{{/each}}
-            </select>
-            <select aria-label='Filter by sandbox template' {{on 'change' this.selectTemplate}}>
-              <option value=''>All templates</option>
-              <option value='unassigned'>Unassigned</option>
-              {{#each this.allTemplates as |template|}}
-                <option value={{template.id}}>{{template.name}}{{if
-                    template.archived
-                    ' (archived)'
-                  }}</option>
-              {{/each}}
-            </select>
-            <select aria-label='Filter by assignment' {{on 'change' this.selectAssignment}}>
-              <option value=''>All assignments</option>
-              {{#each this.assignmentOptions as |assignment|}}
-                <option value={{assignment.value}}>{{assignment.label}}</option>
-              {{/each}}
-            </select>
-            <select aria-label='Filter by availability' {{on 'change' this.selectAvailability}}>
-              <option value=''>All availability</option>
-              {{#each this.availabilityOptions as |availability|}}
-                <option value={{availability.value}}>{{availability.label}}</option>
-              {{/each}}
-            </select>
-          </div>
+          <RepositoryFilters
+            @team={{@team}}
+            @teams={{this.allTeams}}
+            @templates={{this.allTemplates}}
+            @assignments={{this.assignmentOptions}}
+            @availability={{this.availabilityOptions}}
+            @selectTeam={{this.selectTeam}}
+            @selectTemplate={{this.selectTemplate}}
+            @selectAssignment={{this.selectAssignment}}
+            @selectAvailability={{this.selectAvailability}}
+          />
           <DirectorySearch
             @name='repository-search'
             @label='Search repositories'
@@ -180,61 +315,13 @@ export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
               >Default branch</span><span>Availability</span><span>Agent team</span><span>Sandbox
                 template</span></div>
             {{#each this.items key='id' as |repository|}}
-              <article class='repository-row'>
-                <strong><Icon @icon={{GitBranch}} @size={{16}} />{{repository.name}}</strong>
-                <span><span class='repository-field-label'>Default branch</span>{{repository.default_branch}}</span>
-                <span><span class='repository-field-label'>Availability</span><StatusPill
-                    @value={{repository.status}}
-                  /></span>
-                <div class='repository-team-cell'>
-                  <span class='repository-field-label'>Agent team</span>
-                  <select
-                    aria-label='Agent team for {{repository.name}}'
-                    disabled={{this.saving}}
-                    {{on 'change' (fn this.assign repository 'team')}}
-                  >
-                    <option
-                      value=''
-                      selected={{eq repository.team_id undefined}}
-                    >Unassigned</option>
-                    {{#each this.activeTeams as |team|}}<option
-                        value={{team.id}}
-                        selected={{eq team.id repository.team_id}}
-                      >{{team.name}}</option>{{/each}}
-                  </select>
-                </div>
-                <div class='repository-template-cell'>
-                  <span class='repository-field-label'>Sandbox template</span>
-                  <select
-                    aria-label='Sandbox template for {{repository.name}}'
-                    disabled={{this.saving}}
-                    {{on 'change' (fn this.assign repository 'template')}}
-                  >
-                    <option
-                      value=''
-                      selected={{eq repository.sandbox_template undefined}}
-                    >Unassigned</option>
-                    {{#if repository.sandbox_template.archived}}
-                      <option
-                        value={{repository.sandbox_template.id}}
-                        selected
-                        disabled
-                      >{{repository.sandbox_template.name}} (archived)</option>
-                    {{/if}}
-                    {{#each this.activeTemplates as |template|}}
-                      <option
-                        value={{template.id}}
-                        selected={{eq template.id repository.sandbox_template.id}}
-                      >{{template.name}}</option>
-                    {{/each}}
-                  </select>
-                  {{#if repository.templateStatus}}
-                    <small
-                      class='repository-template-status repository-template-status-{{repository.templateStatus.value}}'
-                    >{{repository.templateStatus.label}}</small>
-                  {{/if}}
-                </div>
-              </article>
+              <RepositoryAssignmentRow
+                @repository={{repository}}
+                @teams={{this.activeTeams}}
+                @templates={{this.activeTemplates}}
+                @saving={{this.saving}}
+                @assign={{this.assign}}
+              />
             {{else}}<div class='empty'><h2>No repositories found</h2></div>{{/each}}
           </div>
         {{/if}}

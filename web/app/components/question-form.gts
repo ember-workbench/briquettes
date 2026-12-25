@@ -11,6 +11,59 @@ import { Button, or } from './ui';
 type Request = components['schemas']['QuestionRequest'];
 type Draft = { selected: string[][]; text: string[] };
 
+class QuestionField extends Component<{
+  Args: {
+    question: QuestionForm['questions'][number];
+    disabled: boolean;
+    choose: (index: number, choice: string, checked?: CheckedState) => void;
+    changeText: (index: number, event: Event) => void;
+  };
+}> {
+  <template>
+    <fieldset disabled={{@disabled}}>
+      <legend>{{@question.text}}</legend>
+      {{#if @question.multiple}}
+        {{#each @question.choices key='name' as |c|}}
+          <Checkbox
+            @name={{c.name}}
+            @checked={{c.checked}}
+            @disabled={{@disabled}}
+            @onCheckedChange={{fn @choose @question.index c.choice}}
+            class='question-choice'
+          >
+            <span class='question-choice-mark' aria-hidden='true'></span>
+            {{c.choice}}
+          </Checkbox>
+        {{/each}}
+      {{else}}
+        <RadioGroup
+          @name={{@question.name}}
+          @value={{@question.chosen}}
+          @disabled={{@disabled}}
+          @onValueChange={{fn @choose @question.index}}
+          aria-label={{@question.text}}
+          as |group|
+        >
+          {{#each @question.choices key='name' as |c|}}
+            <group.Item @value={{c.choice}} class='question-choice'>
+              <span class='question-choice-mark' aria-hidden='true'></span>
+              {{c.choice}}
+            </group.Item>
+          {{/each}}
+        </RadioGroup>
+      {{/if}}
+      <label class='question-free-text'>
+        <span>{{if @question.choices.length 'Or answer in your own words' 'Your answer'}}</span>
+        <textarea
+          rows='2'
+          value={{@question.textValue}}
+          {{on 'input' (fn @changeText @question.index)}}
+        ></textarea>
+      </label>
+    </fieldset>
+  </template>
+}
+
 export default class QuestionForm extends Component<{
   Args: {
     request: Request;
@@ -99,47 +152,12 @@ export default class QuestionForm extends Component<{
     >
       <h2>The foreman needs your input</h2>
       {{#each this.questions key='name' as |question|}}
-        <fieldset disabled={{or @disabled f.state.isSubmitting}}>
-          <legend>{{question.text}}</legend>
-          {{#if question.multiple}}
-            {{#each question.choices key='name' as |c|}}
-              <Checkbox
-                @name={{c.name}}
-                @checked={{c.checked}}
-                @disabled={{or @disabled f.state.isSubmitting}}
-                @onCheckedChange={{fn this.choose question.index c.choice}}
-                class='question-choice'
-              >
-                <span class='question-choice-mark' aria-hidden='true'></span>
-                {{c.choice}}
-              </Checkbox>
-            {{/each}}
-          {{else}}
-            <RadioGroup
-              @name={{question.name}}
-              @value={{question.chosen}}
-              @disabled={{or @disabled f.state.isSubmitting}}
-              @onValueChange={{fn this.choose question.index}}
-              aria-label={{question.text}}
-              as |group|
-            >
-              {{#each question.choices key='name' as |c|}}
-                <group.Item @value={{c.choice}} class='question-choice'>
-                  <span class='question-choice-mark' aria-hidden='true'></span>
-                  {{c.choice}}
-                </group.Item>
-              {{/each}}
-            </RadioGroup>
-          {{/if}}
-          <label class='question-free-text'>
-            <span>{{if question.choices.length 'Or answer in your own words' 'Your answer'}}</span>
-            <textarea
-              rows='2'
-              value={{question.textValue}}
-              {{on 'input' (fn this.changeText question.index)}}
-            ></textarea>
-          </label>
-        </fieldset>
+        <QuestionField
+          @question={{question}}
+          @disabled={{or @disabled f.state.isSubmitting}}
+          @choose={{this.choose}}
+          @changeText={{this.changeText}}
+        />
       {{/each}}
       {{#if this.error}}
         <p role='alert' class='error-text'>{{this.error}}</p>

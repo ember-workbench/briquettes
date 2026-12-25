@@ -16,6 +16,53 @@ type LaneArgs = {
   workItemID: string;
 };
 
+class RecordedLaneRequests extends Component<{
+  Args: {
+    member: WorkItemTeamMember;
+  };
+}> {
+  <template>
+    {{#each @member.requests key='delegation_id' as |request|}}
+      <div class='request-card recorded-request'>
+        <span class='status'>Request recorded</span>
+        <code>{{request.delegation_id}}</code>
+        <p>{{if @member.id 'No agent message visible yet' 'No conversation recorded yet'}}</p>
+      </div>
+    {{/each}}
+  </template>
+}
+
+class LaneTurnCard extends Component<{
+  Args: {
+    card: Lane['cards'][number];
+    workItemID: string;
+    memberID: WorkItemTeamMember['id'];
+  };
+}> {
+  <template>
+    <LinkTo
+      class='request-card'
+      @route='work-item.conversation.turn'
+      @models={{array @workItemID @memberID @card.id}}
+    >
+      <div class='request-card-heading'>
+        <Status @value={{taskStatus @card.status}} />
+        <Icon @icon={{MessageSquare}} @size={{14}} />
+      </div>
+      <strong>{{@card.prompt}}</strong>
+      {{#if @card.response}}
+        <p>{{@card.response}}</p>
+      {{/if}}
+      {{#if @card.created_at}}
+        <time class='request-card-time' datetime={{@card.created_at}}>
+          {{formatTime @card.created_at}}
+        </time>
+      {{/if}}
+      <span class='request-card-link'>Inspect conversation</span>
+    </LinkTo>
+  </template>
+}
+
 class Lane extends Component<{ Args: LaneArgs }> {
   @service declare reads: Reads;
   readonly query;
@@ -76,13 +123,7 @@ class Lane extends Component<{ Args: LaneArgs }> {
       </div>
       <div class='lane-track'>
         {{#if this.recorded}}
-          {{#each @member.requests key='delegation_id' as |request|}}
-            <div class='request-card recorded-request'>
-              <span class='status'>Request recorded</span>
-              <code>{{request.delegation_id}}</code>
-              <p>{{if @member.id 'No agent message visible yet' 'No conversation recorded yet'}}</p>
-            </div>
-          {{/each}}
+          <RecordedLaneRequests @member={{@member}} />
         {{else if this.query}}
           {{#if this.query.isError}}
             <div class='lane-empty'>
@@ -93,26 +134,7 @@ class Lane extends Component<{ Args: LaneArgs }> {
             <div class='lane-empty'>Loading activity…</div>
           {{else}}
             {{#each this.cards key='id' as |card|}}
-              <LinkTo
-                class='request-card'
-                @route='work-item.conversation.turn'
-                @models={{array @workItemID @member.id card.id}}
-              >
-                <div class='request-card-heading'>
-                  <Status @value={{taskStatus card.status}} />
-                  <Icon @icon={{MessageSquare}} @size={{14}} />
-                </div>
-                <strong>{{card.prompt}}</strong>
-                {{#if card.response}}
-                  <p>{{card.response}}</p>
-                {{/if}}
-                {{#if card.created_at}}
-                  <time class='request-card-time' datetime={{card.created_at}}>
-                    {{formatTime card.created_at}}
-                  </time>
-                {{/if}}
-                <span class='request-card-link'>Inspect conversation</span>
-              </LinkTo>
+              <LaneTurnCard @card={{card}} @workItemID={{@workItemID}} @memberID={{@member.id}} />
             {{else}}
               <div class='lane-empty'>
                 No requests yet

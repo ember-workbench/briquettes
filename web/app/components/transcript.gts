@@ -27,6 +27,148 @@ function savedExpansion() {
     return false;
   }
 }
+type Turn = Transcript['turns'][number];
+type MessageGroup = Turn['groups'][number];
+
+class TranscriptTurnNotice extends Component<{
+  Args: {
+    task: Pick<Turn, 'content_error' | 'content_truncated' | 'partial' | 'id'>;
+  };
+}> {
+  <template>
+    {{#if @task.content_error}}
+      <p class='inline-warning'>{{@task.content_error}}</p>
+    {{/if}}
+    {{#if @task.content_truncated}}
+      <p class='history-limit-note'>
+        {{#if @task.partial}}This message exceeds the display limit. A partial transcript is shown.{{else}}This
+          turn is shortened.
+          <LinkTo @route='work-item.conversation.turn' @model={{@task.id}}>Read this turn</LinkTo>
+        {{/if}}
+      </p>
+    {{/if}}
+  </template>
+}
+
+class TranscriptByline extends Component<{
+  Args: {
+    group: MessageGroup;
+  };
+}> {
+  <template>
+    <div class='transcript-entry speaker-heading'>
+      <div class='message-avatar avatar-{{@group.avatar}}' aria-hidden='true'>
+        {{#if @group.avatarIcon}}
+          <Icon @icon={{@group.avatarIcon}} @size={{15}} />
+        {{else}}{{@group.initial}}{{/if}}
+      </div>
+      <div class='message-content'>
+        <div class='message-byline'>
+          <strong>{{@group.sender}}</strong>
+          {{#if @group.agent}}
+            <span class='agent-label'>AGENT</span>
+          {{/if}}
+          {{#if @group.date}}
+            <time datetime={{@group.date}}>{{formatTime @group.date}}</time>
+          {{/if}}
+          {{#if @group.text}}
+            <CopyText @text={{@group.text}} />
+          {{/if}}
+        </div>
+      </div>
+    </div>
+  </template>
+}
+
+class TranscriptMessage extends Component<{
+  Args: {
+    group: MessageGroup;
+    toolOpen: (key: string) => boolean;
+    changeTool: (key: string, open: boolean) => void;
+    blocked?: boolean;
+    checking?: boolean;
+    edit: (delivery: Delivery) => void;
+    retry: (delivery: Delivery) => void;
+    check: () => unknown;
+  };
+}> {
+  <template>
+    <article
+      class='speaker-entry entry-{{@group.entryStyle}}'
+      aria-label='{{@group.sender}} message'
+    >
+      <TranscriptByline @group={{@group}} />
+      {{#each @group.entries key='id' as |entry|}}
+        {{#if entry.tool}}
+          <ToolActivity
+            @entry={{entry}}
+            @open={{@toolOpen entry.key}}
+            @change={{fn @changeTool entry.key}}
+          />
+        {{else}}
+          <Markdown @text={{entry.text}} @class='message-text markdown' />
+        {{/if}}
+      {{/each}}
+    </article>
+    {{#if @group.showState}}
+      <div class='turn-state'>
+        <span class='turn-line'></span>
+        {{#if @group.state}}
+          <span role='status' aria-live='polite' aria-atomic='true'>
+            <Status @value={{@group.state}} />
+          </span>
+        {{/if}}
+      </div>
+    {{/if}}
+    {{#if @group.pending}}
+      <TranscriptDelivery
+        @delivery={{@group.pending}}
+        @blocked={{@blocked}}
+        @checking={{@checking}}
+        @edit={{@edit}}
+        @retry={{@retry}}
+        @check={{@check}}
+      />
+    {{/if}}
+  </template>
+}
+
+class TranscriptDelivery extends Component<{
+  Args: {
+    delivery: Delivery;
+    blocked?: boolean;
+    checking?: boolean;
+    edit: (delivery: Delivery) => void;
+    retry: (delivery: Delivery) => void;
+    check: () => unknown;
+  };
+}> {
+  <template>
+    <div class='delivery-state'>
+      {{#if @delivery.explanation}}
+        <p>{{@delivery.explanation}}</p>
+      {{/if}}
+      {{#if (eq @delivery.state DeliveryState.NotSent)}}
+        <div class='delivery-actions'>
+          <button class='text-button' {{on 'click' (fn @edit @delivery)}}>Edit message</button>
+          <button
+            class='text-button'
+            disabled={{@blocked}}
+            {{on 'click' (fn @retry @delivery)}}
+          >Retry send</button>
+        </div>
+      {{/if}}
+      {{#if (eq @delivery.state DeliveryState.Unconfirmed)}}
+        <button class='text-button' disabled={{@checking}} {{on 'click' @check}}>{{if
+            @checking
+            'Checking…'
+            'Check again'
+          }}</button>
+      {{/if}}
+    </div>
+  </template>
+}
+
 export default class Transcript extends Component<{
   Args: {
     tasks: TaskView[];
@@ -197,92 +339,18 @@ export default class Transcript extends Component<{
                 tabindex='-1'
                 aria-label='Conversation turn'
               >
-                {{#if task.content_error}}
-                  <p class='inline-warning'>{{task.content_error}}</p>
-                {{/if}}
-                {{#if task.content_truncated}}
-                  <p class='history-limit-note'>
-                    {{#if task.partial}}This message exceeds the display limit. A partial transcript
-                      is shown.{{else}}This turn is shortened.
-                      <LinkTo @route='work-item.conversation.turn' @model={{task.id}}>Read this turn</LinkTo>
-                    {{/if}}
-                  </p>
-                {{/if}}
+                <TranscriptTurnNotice @task={{task}} />
                 {{#each task.groups key='id' as |group|}}
-                  <article
-                    class='speaker-entry entry-{{group.entryStyle}}'
-                    aria-label='{{group.sender}} message'
-                  >
-                    <div class='transcript-entry speaker-heading'>
-                      <div class='message-avatar avatar-{{group.avatar}}' aria-hidden='true'>
-                        {{#if group.avatarIcon}}
-                          <Icon @icon={{group.avatarIcon}} @size={{15}} />
-                        {{else}}{{group.initial}}{{/if}}
-                      </div>
-                      <div class='message-content'>
-                        <div class='message-byline'>
-                          <strong>{{group.sender}}</strong>
-                          {{#if group.agent}}
-                            <span class='agent-label'>AGENT</span>
-                          {{/if}}
-                          {{#if group.date}}
-                            <time datetime={{group.date}}>{{formatTime group.date}}</time>
-                          {{/if}}
-                          {{#if group.text}}
-                            <CopyText @text={{group.text}} />
-                          {{/if}}
-                        </div>
-                      </div>
-                    </div>
-                    {{#each group.entries key='id' as |entry|}}
-                      {{#if entry.tool}}
-                        <ToolActivity
-                          @entry={{entry}}
-                          @open={{this.toolOpen entry.key}}
-                          @change={{fn this.changeTool entry.key}}
-                        />
-                      {{else}}
-                        <Markdown @text={{entry.text}} @class='message-text markdown' />
-                      {{/if}}
-                    {{/each}}
-                  </article>
-                  {{#if group.showState}}
-                    <div class='turn-state'>
-                      <span class='turn-line'></span>
-                      {{#if group.state}}
-                        <span role='status' aria-live='polite' aria-atomic='true'>
-                          <Status @value={{group.state}} />
-                        </span>
-                      {{/if}}
-                    </div>
-                  {{/if}}
-                  {{#if group.pending}}
-                    <div class='delivery-state'>
-                      {{#if group.pending.explanation}}
-                        <p>{{group.pending.explanation}}</p>
-                      {{/if}}
-                      {{#if (eq group.pending.state DeliveryState.NotSent)}}
-                        <div class='delivery-actions'>
-                          <button
-                            class='text-button'
-                            {{on 'click' (fn this.edit group.pending)}}
-                          >Edit message</button>
-                          <button
-                            class='text-button'
-                            disabled={{@blocked}}
-                            {{on 'click' (fn this.retry group.pending)}}
-                          >Retry send</button>
-                        </div>
-                      {{/if}}
-                      {{#if (eq group.pending.state DeliveryState.Unconfirmed)}}
-                        <button
-                          class='text-button'
-                          disabled={{@checking}}
-                          {{on 'click' this.check}}
-                        >{{if @checking 'Checking…' 'Check again'}}</button>
-                      {{/if}}
-                    </div>
-                  {{/if}}
+                  <TranscriptMessage
+                    @group={{group}}
+                    @toolOpen={{this.toolOpen}}
+                    @changeTool={{this.changeTool}}
+                    @blocked={{@blocked}}
+                    @checking={{@checking}}
+                    @edit={{this.edit}}
+                    @retry={{this.retry}}
+                    @check={{this.check}}
+                  />
                 {{else}}
                   <div class='turn-state'>
                     <span class='turn-line'></span>

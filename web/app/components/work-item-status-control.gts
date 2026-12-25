@@ -4,6 +4,81 @@ import { tracked } from '@glimmer/tracking';
 import { WorkStatus } from '../status';
 import { Button, Modal } from './ui';
 
+const completionCopy = {
+  title: 'Complete this work item?',
+  description:
+    'Agents can still have active work. Briquettes will close the work item and schedule sandbox deletion. Conversation history remains available.',
+  label: 'Completion summary (optional)',
+  buttonClass: 'button primary',
+  confirm: 'Complete work item',
+};
+const cancellationCopy = {
+  title: 'Cancel this work item?',
+  description:
+    'Briquettes will stop queued work and request cancellation of active agent messages. Conversation history remains available.',
+  label: 'Cancellation message (optional)',
+  buttonClass: 'button danger',
+  confirm: 'Cancel work item',
+};
+
+class WorkItemClosureDialog extends Component<{
+  Args: {
+    title: string;
+    outcome?: WorkStatus;
+    open: boolean;
+    pending: boolean;
+    change: (open: boolean) => void;
+    update: (event: Event) => void;
+    dismiss: () => void;
+    confirm: () => Promise<void>;
+  };
+}> {
+  get completing() {
+    return this.args.outcome === WorkStatus.Completed;
+  }
+
+  get copy() {
+    return this.completing ? completionCopy : cancellationCopy;
+  }
+
+  get confirmLabel() {
+    return this.args.pending ? 'Requesting…' : this.copy.confirm;
+  }
+
+  <template>
+    <Modal
+      @open={{@open}}
+      @change={{@change}}
+      @dismissDisabled={{@pending}}
+      @title={{this.copy.title}}
+      @description={{this.copy.description}}
+    >
+      <div class='closure-item' data-outcome={{@outcome.value}}><strong>{{@title}}</strong></div>
+      {{#unless this.completing}}
+        <p class='cancel-note'>Cancellation is best effort if an agent is unavailable.</p>
+      {{/unless}}
+      <label class='closure-summary-input'>
+        {{this.copy.label}}
+        <textarea rows='3' disabled={{@pending}} {{on 'input' @update}}></textarea>
+      </label>
+      <p role='status' class='sr-only'>{{if @pending 'Requesting closure…'}}</p>
+      <div class='dialog-actions'>
+        <Button class='button secondary' disabled={{@pending}} {{on 'click' @dismiss}}>
+          Keep open
+        </Button>
+        <Button
+          @name='confirm-closure'
+          class={{this.copy.buttonClass}}
+          disabled={{@pending}}
+          {{on 'click' @confirm}}
+        >
+          {{this.confirmLabel}}
+        </Button>
+      </div>
+    </Modal>
+  </template>
+}
+
 export default class WorkItemStatusControl extends Component<{
   Args: {
     title: string;
@@ -22,9 +97,6 @@ export default class WorkItemStatusControl extends Component<{
   }
   get dialogOpen() {
     return this.isOpen && Boolean(this.outcome);
-  }
-  get completing() {
-    return this.outcome === WorkStatus.Completed;
   }
   get triggerLabel() {
     return `Work item status: ${this.args.status.label}`;
@@ -123,44 +195,15 @@ export default class WorkItemStatusControl extends Component<{
         </span>
       {{/if}}
     </div>
-    <Modal
+    <WorkItemClosureDialog
+      @title={{@title}}
+      @outcome={{this.outcome}}
       @open={{this.dialogOpen}}
+      @pending={{this.pending}}
       @change={{this.change}}
-      @dismissDisabled={{this.pending}}
-      @title={{if this.completing 'Complete this work item?' 'Cancel this work item?'}}
-      @description={{if
-        this.completing
-        'Agents can still have active work. Briquettes will close the work item and schedule sandbox deletion. Conversation history remains available.'
-        'Briquettes will stop queued work and request cancellation of active agent messages. Conversation history remains available.'
-      }}
-    >
-      <div class='closure-item' data-outcome={{this.outcome.value}}><strong
-        >{{@title}}</strong></div>
-      {{#unless this.completing}}
-        <p class='cancel-note'>Cancellation is best effort if an agent is unavailable.</p>
-      {{/unless}}
-      <label class='closure-summary-input'>
-        {{if this.completing 'Completion summary (optional)' 'Cancellation message (optional)'}}
-        <textarea rows='3' disabled={{this.pending}} {{on 'input' this.update}}></textarea>
-      </label>
-      <p role='status' class='sr-only'>{{if this.pending 'Requesting closure…'}}</p>
-      <div class='dialog-actions'>
-        <Button class='button secondary' disabled={{this.pending}} {{on 'click' this.dismiss}}>
-          Keep open
-        </Button>
-        <Button
-          @name='confirm-closure'
-          class={{if this.completing 'button primary' 'button danger'}}
-          disabled={{this.pending}}
-          {{on 'click' this.confirm}}
-        >
-          {{if
-            this.pending
-            'Requesting…'
-            (if this.completing 'Complete work item' 'Cancel work item')
-          }}
-        </Button>
-      </div>
-    </Modal>
+      @update={{this.update}}
+      @dismiss={{this.dismiss}}
+      @confirm={{this.confirm}}
+    />
   </template>
 }

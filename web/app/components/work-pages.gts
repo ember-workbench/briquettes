@@ -32,6 +32,103 @@ import { workItemTeamMembers } from './work-item-team';
 const WORK_FILTERS = [WorkStatus.Open, WorkStatus.Completed, WorkStatus.Canceled, undefined];
 const ALL_WORK_FILTER = 'all';
 
+class WorkDirectoryCard extends Component<{
+  Args: {
+    item: WorkPage['items'][number];
+  };
+}> {
+  <template>
+    <Card class='directory-card work-card' @name={{@item.id}} as |c|>
+      <c.Header>
+        <div class='directory-card-top'>
+          <span class='repository-label'>
+            <Icon @icon={{GitBranch}} @size={{14}} />
+            {{@item.repository.name}}
+          </span>
+          <StatusPill @value={{@item.state}} />
+        </div>
+        <h2 {{c.title}}><LinkTo @route='work-item' @model={{@item.id}}>{{@item.title}}</LinkTo></h2>
+        <c.Description>{{@item.description}}</c.Description>
+      </c.Header>
+      <c.Footer>
+        <div
+          class='mini-team'
+          role='group'
+          aria-label='{{@item.team.length}} {{if (eq @item.team.length 1) "agent" "agents"}}'
+        >
+          {{#each @item.team key='identity' as |member|}}
+            <Avatar
+              @size='sm'
+              class='avatar-{{member.style}}'
+              title='{{member.label}}{{unless member.id " (Pending)"}}'
+              as |a|
+            ><a.Fallback>{{member.initial}}</a.Fallback></Avatar>
+          {{/each}}
+          {{#if @item.pendingCount}}
+            <small class='mini-team-pending'>{{@item.pendingCount}} pending</small>
+          {{/if}}
+        </div>
+        <DirectoryCardAction @label='Follow the work' />
+      </c.Footer>
+    </Card>
+  </template>
+}
+
+class WorkItemBrief extends Component<{
+  Args: {
+    item: NonNullable<WorkDetail['item']>;
+  };
+}> {
+  <template>
+    <div class='work-brief'>
+      <div class='brief-main'>
+        <div class='section-label'>THE BRIEF</div>
+        <Markdown @text={{@item.description}} />
+      </div>
+      <dl class='brief-facts'>
+        <div>
+          <dt>Repository</dt>
+          <dd>{{@item.repository.name}}</dd>
+        </div>
+        <div>
+          <dt>Base branch</dt>
+          <dd>
+            <code>{{@item.repository.base_branch}}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Sandbox template</dt>
+          <dd>{{@item.sandbox_template.name}}</dd>
+        </div>
+        <div>
+          <dt>Sandbox</dt>
+          <dd>
+            <SandboxState @item={{@item}} />
+          </dd>
+        </div>
+      </dl>
+    </div>
+  </template>
+}
+
+class WorkCompletionSummary extends Component<{
+  Args: {
+    summary: string;
+    status: string;
+    canceled: boolean;
+  };
+}> {
+  <template>
+    <section class='completion-summary' data-outcome={{@status}}>
+      <h2>
+        <Icon @icon={{if @canceled Square Check}} @size={{18}} />
+        {{if @canceled 'Cancellation message' 'Completion summary'}}
+      </h2>
+      <Markdown @text={{@summary}} />
+    </section>
+  </template>
+}
+
 export class WorkPage extends Component {
   @service declare reads: Reads;
   readonly query;
@@ -131,46 +228,7 @@ export class WorkPage extends Component {
         {{else if this.items.length}}
           <div class='directory-grid'>
             {{#each this.items key='id' as |item|}}
-              <Card class='directory-card work-card' @name={{item.id}} as |c|>
-                <c.Header>
-                  <div class='directory-card-top'>
-                    <span class='repository-label'>
-                      <Icon @icon={{GitBranch}} @size={{14}} />
-                      {{item.repository.name}}
-                    </span>
-                    <StatusPill @value={{item.state}} />
-                  </div>
-                  <h2 {{c.title}}><LinkTo
-                      @route='work-item'
-                      @model={{item.id}}
-                    >{{item.title}}</LinkTo></h2>
-                  <c.Description>{{item.description}}</c.Description>
-                </c.Header>
-                <c.Footer>
-                  <div
-                    class='mini-team'
-                    role='group'
-                    aria-label='{{item.team.length}} {{if
-                      (eq item.team.length 1)
-                      "agent"
-                      "agents"
-                    }}'
-                  >
-                    {{#each item.team key='identity' as |member|}}
-                      <Avatar
-                        @size='sm'
-                        class='avatar-{{member.style}}'
-                        title='{{member.label}}{{unless member.id " (Pending)"}}'
-                        as |a|
-                      ><a.Fallback>{{member.initial}}</a.Fallback></Avatar>
-                    {{/each}}
-                    {{#if item.pendingCount}}
-                      <small class='mini-team-pending'>{{item.pendingCount}} pending</small>
-                    {{/if}}
-                  </div>
-                  <DirectoryCardAction @label='Follow the work' />
-                </c.Footer>
-              </Card>
+              <WorkDirectoryCard @item={{item}} />
             {{/each}}
           </div>
         {{else}}
@@ -268,42 +326,13 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
           <div class='inline-warning' role='status'>Updates are unavailable. Showing the last loaded
             work item.</div>
         {{/if}}
-        <div class='work-brief'>
-          <div class='brief-main'>
-            <div class='section-label'>THE BRIEF</div>
-            <Markdown @text={{this.item.description}} />
-          </div>
-          <dl class='brief-facts'>
-            <div>
-              <dt>Repository</dt>
-              <dd>{{this.item.repository.name}}</dd>
-            </div>
-            <div>
-              <dt>Base branch</dt>
-              <dd>
-                <code>{{this.item.repository.base_branch}}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Sandbox template</dt>
-              <dd>{{this.item.sandbox_template.name}}</dd>
-            </div>
-            <div>
-              <dt>Sandbox</dt>
-              <dd>
-                <SandboxState @item={{this.item}} />
-              </dd>
-            </div>
-          </dl>
-        </div>
+        <WorkItemBrief @item={{this.item}} />
         {{#if this.item.summary}}
-          <section class='completion-summary' data-outcome={{this.item.status}}>
-            <h2>
-              <Icon @icon={{if this.canceled Square Check}} @size={{18}} />
-              {{if this.canceled 'Cancellation message' 'Completion summary'}}
-            </h2>
-            <Markdown @text={{this.item.summary}} />
-          </section>
+          <WorkCompletionSummary
+            @summary={{this.item.summary}}
+            @status={{this.item.status}}
+            @canceled={{this.canceled}}
+          />
         {{/if}}
         <SwimLanes @item={{this.item}} />
       </Page>

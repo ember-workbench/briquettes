@@ -163,15 +163,16 @@ try {
     await page.getByRole('button', { name: 'Add Agent' }).click();
     await dialog.getByRole('button', { name: 'Implement', exact: true }).click();
     await page.getByRole('heading', { name: 'Implement', exact: true }).waitFor();
-    await page
+    const replaceImplement = page
       .locator('.team-member')
       .filter({ hasText: 'Implement' })
-      .getByRole('button', { name: 'Replace Agent' })
-      .click();
+      .getByRole('button', { name: 'Replace Agent' });
+    await replaceImplement.click();
     await dialog.getByRole('button', { name: 'Review', exact: true }).waitFor();
     await capture('replace-agent', false);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
+    await replaceImplement.and(page.locator(':focus')).waitFor();
     await capture('team');
     assert.equal(await page.locator('.team-foreman').count(), 1);
     await page

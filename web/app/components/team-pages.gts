@@ -2,7 +2,6 @@ import Component from '@glimmer/component';
 import { tracked } from '@glimmer/tracking';
 import { service } from '@ember/service';
 import { on } from '@ember/modifier';
-import { fn, hash } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import type RouterService from '@ember/routing/router-service';
 import Page from '@ember-joinery/ember/components/page';
@@ -13,34 +12,33 @@ import { ArrowLeft, ChevronRight, Plus } from 'lucide';
 import { api, ApiError } from '../api/client';
 import type { components } from '../api/schema';
 import type Reads from '../services/reads';
-import { profileAppearance } from './agent-profile';
+import {
+  TeamAgentPicker,
+  TeamArchiveConfirmation,
+  TeamDetailsForm,
+  TeamEditorActions,
+  TeamEditorMembers,
+  TeamEditorSummary,
+  teamAgentAppearance,
+  teamAgentStatus,
+  validateDetails,
+  type TeamDetailsDraft,
+} from './team-editor-sections';
 import { AgentReadiness, TeamStatus } from '../status';
-import { modifier } from 'ember-modifier';
 import { Form, pojoAdapter, type ErrorMap } from '@ember-formwright/ember';
 import {
   DirectorySearch,
   DirectoryCardAction,
   Loading,
   Failure,
-  FormError,
   Modal,
   Icon,
   StatusPill,
-  eq,
 } from './ui';
 
 type Team = components['schemas']['Team'];
-type Agent = components['schemas']['AgentSummary'];
 type Configuration = components['schemas']['TeamConfiguration'];
-type TeamDetailsDraft = { name: string; description: string };
 type TeamDraft = TeamDetailsDraft & { foreman_id: string | null };
-const validateDetails = (draft: TeamDetailsDraft): ErrorMap<TeamDetailsDraft> =>
-  draft.name.trim() ? {} : { name: ['Enter a team name.'] };
-const appearance = (agent: Agent) => profileAppearance(agent.id, agent.name);
-const status = (agent: Agent) =>
-  agent.archived
-    ? 'Archived'
-    : (AgentReadiness.valueFor(agent.readiness) ?? AgentReadiness.Unknown).label;
 const message = (error: unknown) =>
   error instanceof Error ? error.message : 'The change could not be saved.';
 const teamStatus = (team: Team) =>
@@ -83,7 +81,7 @@ export class TeamDirectory extends Component {
   get candidates() {
     return (this.agents.data?.agents ?? [])
       .filter((a) => !a.archived)
-      .map((agent) => ({ id: agent.id, label: appearance(agent).label }));
+      .map((agent) => ({ id: agent.id, label: teamAgentAppearance(agent).label }));
   }
   searchFor = (value: string) => {
     this.search = value;
@@ -159,7 +157,7 @@ export class TeamDirectory extends Component {
                 <c.Header>
                   <div class='directory-card-top'>
                     <div class='team-avatars'>
-                      {{#each team.members as |agent|}}{{#let (appearance agent) as |a|}}
+                      {{#each team.members as |agent|}}{{#let (teamAgentAppearance agent) as |a|}}
                           <Avatar
                             @size='lg'
                             class='agent-avatar avatar-{{a.color}}'
@@ -176,7 +174,7 @@ export class TeamDirectory extends Component {
                     >{{team.name}}</LinkTo></h2>
                   <c.Description>{{team.description}}</c.Description>
                   {{#each (unavailable team) as |agent|}}<p class='team-warning'>{{agent.name}}:
-                      {{status agent}}</p>{{/each}}
+                      {{teamAgentStatus agent}}</p>{{/each}}
                   {{#each team.feedback as |feedback|}}<p
                       class={{if feedback.error 'team-error' 'team-warning'}}
                     >{{feedback.message}}</p>{{/each}}
@@ -237,17 +235,8 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
   @tracked saving = false;
   @tracked error = '';
   @tracked detailsDraft: TeamDetailsDraft = { name: '', description: '' };
-  readonly validateDetails = validateDetails;
-  readonly detailsAdapter = {
-    ...pojoAdapter,
-    errorsFor: (_draft: TeamDetailsDraft, path: string) =>
-      path === '' && this.error ? [this.error] : [],
-  };
   @tracked saved = false;
   @tracked focusRequest = 0;
-  focusAfterMembershipChange = modifier((element: HTMLButtonElement, [request]: [number]) => {
-    if (request && !element.disabled) element.focus();
-  });
   constructor(...args: ConstructorParameters<typeof Component<{ Args: { id: string } }>>) {
     super(...args);
     this.query = this.reads.team(this, this.args.id);
@@ -258,6 +247,9 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
   }
   get modalOpen() {
     return !!this.dialog;
+  }
+  get pageError() {
+    return this.modalOpen ? '' : this.error;
   }
   get picker() {
     return this.dialog === 'add' || this.dialog === 'replace';
@@ -410,110 +402,27 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
               <div class='team-heading'>
                 <div><page.Title>{{team.name}}<span class='heading-period'>.</span></page.Title>
                   <page.Description>{{team.description}}</page.Description></div>
-                <div class='team-controls'>
-                  {{#if team.archived}}<button
-                      type='button'
-                      class='button secondary'
-                      disabled={{this.saving}}
-                      {{on 'click' this.restore}}
-                    >Restore</button>
-                  {{else}}<button
-                      type='button'
-                      class='button secondary'
-                      disabled={{this.saving}}
-                      {{on 'click' this.edit}}
-                    >Edit details</button>
-                    <button
-                      type='button'
-                      class='button secondary'
-                      disabled={{this.saving}}
-                      {{on 'click' this.archive}}
-                    >Archive</button>
-                  {{/if}}
-                </div>
+                <TeamEditorActions
+                  @archived={{team.archived}}
+                  @saving={{this.saving}}
+                  @restore={{this.restore}}
+                  @edit={{this.edit}}
+                  @archive={{this.archive}}
+                />
               </div>
-              <div class='team-stats'>{{team.expert_ids.length}}
-                Experts
-                <LinkTo @route='repositories' @query={{hash team=team.id}}>{{team.repository_count}}
-                  repositories ›</LinkTo>
-              </div>
-              {{#each team.feedback as |feedback|}}<p
-                  class={{if feedback.error 'team-error' 'team-warning'}}
-                >{{feedback.message}}</p>{{/each}}
-              {{#unless this.modalOpen}}{{#if this.error}}<FormError
-                    @message={{this.error}}
-                  />{{/if}}{{/unless}}
+              <TeamEditorSummary @team={{team}} @error={{this.pageError}} />
             </page.Header>
             <page.Body>
-              <div class='team-heading member-heading'><h2>Team members</h2>
-                {{#unless team.archived}}<button
-                    id='add-team-agent'
-                    {{this.focusAfterMembershipChange this.focusRequest}}
-                    type='button'
-                    class='button primary'
-                    disabled={{this.saving}}
-                    {{on 'click' this.add}}
-                  ><Icon @icon={{Plus}} @size={{16}} />Add Agent</button>{{/unless}}
-              </div>
-              <div class='directory-grid team-member-grid'>
-                {{#each team.members key='id' as |agent|}}{{#let
-                    (appearance agent) (eq agent.id team.foreman_id)
-                    as |a foreman|
-                  }}
-                    <Card
-                      @name={{agent.id}}
-                      class='directory-card team-member {{if foreman "team-foreman"}}'
-                      as |c|
-                    >
-                      <c.Header>
-                        <div class='directory-card-top'>
-                          <Avatar
-                            @size='lg'
-                            class='agent-avatar avatar-{{a.color}}'
-                            as |avatar|
-                          ><avatar.Fallback>{{a.initial}}</avatar.Fallback></Avatar>
-                          <StatusPill
-                            @value={{if agent.archived 'archived' agent.readiness}}
-                            @label={{status agent}}
-                          />
-                        </div>
-                        <h2 {{c.title}}>{{a.label}}
-                          {{#if foreman}}<span
-                              class='foreman-designation'
-                            >Foreman</span>{{/if}}</h2>
-                        <c.Description>{{agent.description}}</c.Description>
-                        <dl class='team-agent-detail'><dt>Harness</dt><dd>{{agent.harness}}</dd><dt
-                          >Model</dt><dd>{{agent.model}}</dd></dl>
-                        <LinkTo @route='agent' @model={{agent.id}} class='team-profile-link'>View
-                          Agent profile
-                          <Icon @icon={{ChevronRight}} @size={{14}} /></LinkTo>
-                      </c.Header>
-                      {{#unless team.archived}}
-                        <c.Footer class='team-member-actions'>
-                          {{#unless foreman}}<button
-                              class='button secondary'
-                              type='button'
-                              disabled={{this.saving}}
-                              {{on 'click' (fn this.makeForeman agent.id)}}
-                            >Make Foreman</button>{{/unless}}
-                          <button
-                            class='button secondary'
-                            type='button'
-                            disabled={{this.saving}}
-                            {{on 'click' (fn this.replace agent.id)}}
-                          >Replace Agent</button>
-                          {{#unless foreman}}<button
-                              class='button secondary team-remove'
-                              type='button'
-                              disabled={{this.saving}}
-                              {{on 'click' (fn this.remove agent.id)}}
-                            >Remove from team</button>{{/unless}}
-                        </c.Footer>
-                      {{/unless}}
-                    </Card>
-                  {{/let}}{{/each}}
-              </div>
-              {{#if this.saved}}<p class='team-saved' role='status'>✓ Saved</p>{{/if}}
+              <TeamEditorMembers
+                @team={{team}}
+                @saving={{this.saving}}
+                @saved={{this.saved}}
+                @focusRequest={{this.focusRequest}}
+                @add={{this.add}}
+                @makeForeman={{this.makeForeman}}
+                @replace={{this.replace}}
+                @remove={{this.remove}}
+              />
             </page.Body>
             <Modal
               @open={{this.modalOpen}}
@@ -522,106 +431,31 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
               @description={{this.dialogDescription}}
             >
               {{#if this.editing}}
-                <Form
-                  class='team-form'
-                  @name='edit-team'
-                  @model={{this.detailsDraft}}
-                  @adapter={{this.detailsAdapter}}
-                  @validator={{this.validateDetails}}
-                  @onSubmit={{this.saveDetails}}
-                  @failedSubmit={{this.failedDetails}}
-                  @onChange={{this.clearError}}
-                  @resetOnDestroy={{false}}
-                  as |f|
-                >
-                  <f.Errors class='form-errors' role='alert' />
-                  <f.Field @for='name' @label='Name' @required={{true}} @maxLength={{256}} />
-                  <f.Field
-                    @for='description'
-                    @control='textarea'
-                    @label='Description'
-                    @maxLength={{16384}}
-                  />
-                  <button
-                    class='button primary'
-                    type='submit'
-                    disabled={{f.state.isSubmitting}}
-                  >Save details</button>
-                </Form>
+                <TeamDetailsForm
+                  @draft={{this.detailsDraft}}
+                  @error={{this.error}}
+                  @save={{this.saveDetails}}
+                  @failed={{this.failedDetails}}
+                  @clearError={{this.clearError}}
+                />
               {{else if this.archiving}}
-                {{#if this.error}}<FormError @message={{this.error}} />{{/if}}
-                <p>Remove all repository assignments before you archive this team.</p>
-                <button
-                  class='button secondary'
-                  type='button'
-                  disabled={{this.saving}}
-                  {{on 'click' this.confirmArchive}}
-                >Archive team</button>
+                <TeamArchiveConfirmation
+                  @error={{this.error}}
+                  @saving={{this.saving}}
+                  @confirm={{this.confirmArchive}}
+                />
               {{else if this.picker}}
-                {{#if this.error}}<FormError @message={{this.error}} />{{/if}}
-                <div class='team-picker'>
-                  <DirectorySearch
-                    @name='agent-picker'
-                    @label='Search Agents'
-                    @placeholder='Search Agents…'
-                    @value={{this.search}}
-                    @onValueChange={{this.searchFor}}
-                  />
-                  <div class='team-picker-results'>
-                    {{#if this.agents.isPending}}
-                      <Loading @label='Loading Agents' />
-                    {{else if this.agents.isError}}
-                      <Failure @retry={{this.agents.refetch}} />
-                    {{else}}
-                      {{#each this.candidates key='id' as |agent|}}
-                        {{#let (appearance agent) as |a|}}
-                          <button
-                            type='button'
-                            class='team-agent-option'
-                            disabled={{this.saving}}
-                            aria-labelledby='agent-option-{{agent.id}}'
-                            aria-describedby='agent-option-status-{{agent.id}} agent-option-details-{{agent.id}} agent-option-runtime-{{agent.id}}'
-                            {{on 'click' (fn this.selectAgent agent.id)}}
-                          >
-                            <Avatar
-                              @size='lg'
-                              class='agent-avatar avatar-{{a.color}}'
-                              aria-hidden='true'
-                              as |avatar|
-                            ><avatar.Fallback>{{a.initial}}</avatar.Fallback></Avatar>
-                            <span class='team-agent-option-content'>
-                              <span class='team-agent-option-heading'>
-                                <strong id='agent-option-{{agent.id}}'>{{a.label}}</strong>
-                                <span id='agent-option-status-{{agent.id}}'><StatusPill
-                                    @value={{agent.readiness}}
-                                    @label={{status agent}}
-                                  /></span>
-                              </span>
-                              <span
-                                class='team-agent-option-description'
-                                id='agent-option-details-{{agent.id}}'
-                              >{{agent.description}}</span>
-                              <span
-                                class='team-agent-option-runtime'
-                                id='agent-option-runtime-{{agent.id}}'
-                              >
-                                <span><span class='team-agent-option-label'>Harness</span>
-                                  {{agent.harness}}</span>
-                                <span><span class='team-agent-option-label'>Model</span>
-                                  {{agent.model}}</span>
-                              </span>
-                            </span>
-                            <Icon
-                              @icon={{ChevronRight}}
-                              @size={{16}}
-                              class='team-agent-option-arrow'
-                            />
-                          </button>
-                        {{/let}}
-                      {{else}}<p class='team-picker-empty' role='status'>No Agents found.</p>{{/each}}
-                    {{/if}}
-                  </div>
-                </div>
+                <TeamAgentPicker
+                  @error={{this.error}}
+                  @search={{this.search}}
+                  @onSearch={{this.searchFor}}
+                  @loading={{this.agents.isPending}}
+                  @failed={{this.agents.isError}}
+                  @retry={{this.agents.refetch}}
+                  @candidates={{this.candidates}}
+                  @saving={{this.saving}}
+                  @select={{this.selectAgent}}
+                />
               {{/if}}
             </Modal>
           {{/if}}{{/let}}{{/if}}

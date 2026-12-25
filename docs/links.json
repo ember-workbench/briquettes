@@ -13,9 +13,188 @@
         "FR-1",
         "NFR-1"
       ],
-      "state": null,
+      "state": "done",
       "team": "Briquettes",
       "title": "Split API startup"
+    },
+    "prd/2026-12-24-improve-code-health#WI-10": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-7",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split Conversation Message validation and delivery"
+    },
+    "prd/2026-12-24-improve-code-health#WI-11": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-7",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split Conversation history and projection"
+    },
+    "prd/2026-12-24-improve-code-health#WI-12": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-8",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split Sandbox preparation steps"
+    },
+    "prd/2026-12-24-improve-code-health#WI-13": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-8",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split Sandbox tool dispatch"
+    },
+    "prd/2026-12-24-improve-code-health#WI-14": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "NFR-4"
+      ],
+      "state": null,
+      "team": "Briquettes",
+      "title": "Enforce the three score minimums in CI"
+    },
+    "prd/2026-12-24-improve-code-health#WI-15": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-9",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Separate Team update checks"
+    },
+    "prd/2026-12-24-improve-code-health#WI-16": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-9",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Separate Delegation dispatch and results"
+    },
+    "prd/2026-12-24-improve-code-health#WI-17": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-9"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-6",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Name Agent catalogue statements"
+    },
+    "prd/2026-12-24-improve-code-health#WI-18": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-5",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split Work item views and closure controls"
+    },
+    "prd/2026-12-24-improve-code-health#WI-19": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-7"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-5",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split Conversation question and tool views"
     },
     "prd/2026-12-24-improve-code-health#WI-2": {
       "adrs": [],
@@ -29,9 +208,99 @@
         "FR-2",
         "NFR-2"
       ],
-      "state": null,
+      "state": "done",
       "team": "Briquettes",
       "title": "Split HTTP route registration"
+    },
+    "prd/2026-12-24-improve-code-health#WI-20": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-11"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-7",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Separate history windows and public event fields"
+    },
+    "prd/2026-12-24-improve-code-health#WI-21": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-9",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Separate Work item reservation and closure steps"
+    },
+    "prd/2026-12-24-improve-code-health#WI-22": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-5",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Separate Agent profile mapping and notices"
+    },
+    "prd/2026-12-24-improve-code-health#WI-23": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-11"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-7",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Separate Conversation cancellation steps"
+    },
+    "prd/2026-12-24-improve-code-health#WI-24": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-13"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-8",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Separate Sandbox command output collection"
     },
     "prd/2026-12-24-improve-code-health#WI-3": {
       "adrs": [],
@@ -45,9 +314,115 @@
         "FR-3",
         "NFR-3"
       ],
-      "state": null,
+      "state": "done",
       "team": "Briquettes",
       "title": "Split the Conversation template"
+    },
+    "prd/2026-12-24-improve-code-health#WI-4": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-4",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Report the full source score in CI"
+    },
+    "prd/2026-12-24-improve-code-health#WI-5": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-5",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split Agent profile sections"
+    },
+    "prd/2026-12-24-improve-code-health#WI-6": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-5",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split Team editor sections"
+    },
+    "prd/2026-12-24-improve-code-health#WI-7": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-5",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split transcript sections"
+    },
+    "prd/2026-12-24-improve-code-health#WI-8": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-5",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split Repository assignment controls"
+    },
+    "prd/2026-12-24-improve-code-health#WI-9": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-6",
+        "NFR-4"
+      ],
+      "state": "started",
+      "team": "Briquettes",
+      "title": "Split Agent catalogue storage functions"
     },
     "prd/2026-12-24-work-item-status-selector#WI-1": {
       "adrs": [],
