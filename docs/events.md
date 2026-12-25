@@ -1,13 +1,7 @@
 # Response notifications and sandbox outcomes
 
-Briquettes registers a response webhook for each expert request.
-
-```text
-POST /api/work-items/{id}/delegations/{delegationId}/responses
-```
-
-The URL contains Briquettes's `delegation_id`. Serve this route on the internal
-HTTPS machine origin.
+Briquettes registers the [response webhook](../api/openapi.yaml) for each expert request.
+Its URL contains Briquettes's `delegation_id`. Serve it on the HTTPS machine origin.
 kagent signs each delivery with a controller JWT that has a short lifetime.
 Briquettes verifies the issuer, signature, lifetime, and audience.
 The audience must match the registered URL exactly.
@@ -21,9 +15,7 @@ operations in one PostgreSQL transaction:
 
 Briquettes returns HTTP 204 after it records a new event. It also returns HTTP 204
 for duplicates, non-terminal progress updates, and callbacks for closed or missing
-work items. The HTTP handler encodes the JSON again. Briquettes calculates its SHA-256
-hash before JSONB storage. Retries with the same delegation and hash share one
-event. Briquettes discards the request headers and original formatting.
+work items. Retries with the same delegation and encoded payload share one event.
 
 The worker reads the event. If dispatch has not recorded the task, the worker
 tries again later. The worker checks the session, provider task, and work item.

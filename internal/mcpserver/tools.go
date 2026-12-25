@@ -6,7 +6,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ember-workbench/briquettes/internal/delegations"
-	"github.com/ember-workbench/briquettes/internal/mcpserver/toolnames"
+	"github.com/ember-workbench/briquettes/internal/toolnames"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 

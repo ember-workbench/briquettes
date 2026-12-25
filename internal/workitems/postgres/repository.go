@@ -76,7 +76,7 @@ func (db *Repository) GetReservation(ctx context.Context, id workitems.ID) (work
 }
 
 // UpdateStatus records the outcome, actor and closure time together.
-func (db *Repository) UpdateStatus(ctx context.Context, id workitems.ID, status, summary string, by actors.ID) error {
+func (db *Repository) UpdateStatus(ctx context.Context, id workitems.ID, status workitems.Status, summary string, by actors.ID) error {
 	tx, err := pgxtx.RequireTx(ctx, db.pool)
 	if err != nil {
 		return postgres.Classify(err)

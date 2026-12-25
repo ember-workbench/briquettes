@@ -177,7 +177,7 @@ func (s *Service) identityClient(token *oauth2.Token) (*sdk.Client, error) {
 }
 
 func (s *Service) requireDirectMember(ctx context.Context, client *sdk.Client, userID int64) error {
-	options := &sdk.TeamListTeamMembersOptions{ListOptions: sdk.ListOptions{PerPage: teamPageSize, Page: 1}}
+	options := &sdk.TeamListTeamMembersOptions{PerPage: teamPageSize, Page: 1}
 	for range maxTeamPages {
 		members, response, err := client.Teams.ListTeamMembersBySlug(ctx, s.organization, s.team, options)
 		if err != nil {

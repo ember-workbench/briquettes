@@ -68,18 +68,7 @@ Briquettes checks that the provider accepted that task and that its state permit
 continuation. A terminal task cannot continue.
 
 `br_get_expert_response` reads the state and available answer for a delegation
-on the caller's work item. Briquettes reports the following statuses.
-
-| Status | Meaning |
-| --- | --- |
-| `pending` | The request is queued or the expert is still working. |
-| `completed` | The final answer is available. |
-| `failed` | Dispatch or execution failed. |
-| `dispatch_unconfirmed` | The expert may have started, but Briquettes could not confirm dispatch. |
-| `canceled` | The request was canceled. |
-| `rejected` | The expert rejected the request. |
-| `needs_input` | The task needs more input. |
-| `needs_authentication` | The task needs authentication. |
+on the caller's work item. See the [response type and statuses](../internal/delegations/model.go).
 
 The `response` field contains the expert's text or current question when
 available. Briquettes excludes tool and thought parts. The optional `error` field
@@ -145,15 +134,7 @@ The provider accepts a template name, so a replacement can occur between the cat
 failure. They do not create another sandbox.
 
 The work item includes the retained `sandbox_template` selection. It includes a `sandbox` summary after the first sandbox request.
-It reports the following lifecycle statuses.
-
-| Status | Meaning |
-| --- | --- |
-| `preparing` | Briquettes is creating the sandbox or cloning the repository. |
-| `prepared` | Preparation succeeded. |
-| `deleting` | Briquettes is finishing preparation or deleting the sandbox after closure. |
-| `deleted` | The provider confirmed deletion or absence. |
-| `error` | Preparation, expiry, or deletion failed. |
+The [OpenAPI contract](../api/openapi.yaml) defines its status values.
 
 The summary can also include expiry and a public error description. Provider
 IDs stay private. Closing the item moves its sandbox to `deleting`. A late
@@ -169,10 +150,9 @@ If the provider read itself fails, the tool returns an error. File and process
 operations require a prepared, unexpired sandbox and an open work item. All
 assigned experts share its checkout. Briquettes has no per-expert file lock.
 
-Sandbox file and command calls operate inside the guest. Relative paths and the
-shell working directory start at `/data/workspace/repository`. Absolute paths
-refer to guest paths. Native file transfers enforce the guest root.
-The agent's local tools access its own runtime filesystem.
+Sandbox file and command calls operate inside the guest. See the
+[tool descriptions](../internal/mcpserver/descriptions/) for path and working
+directory rules. The agent's local tools access its own runtime filesystem.
 
 ### File and command behavior
 
@@ -194,12 +174,8 @@ See [sandbox recovery](operations.md#local-style-sandbox-tools).
 
 ## Browser task API
 
-Briquettes exposes A2A 1.0 JSON-RPC at `POST /api/a2a`. The agent card at
-`GET /.well-known/agent-card.json` advertises this endpoint and streaming support.
-All clients use the same message, task, and context contract.
-
-Briquettes supports `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`,
-`SubscribeToTask`, and `CancelTask`. With `configuration.returnImmediately: true`,
+See [OpenAPI](../api/openapi.yaml) for the A2A route, methods, and agent card.
+With `configuration.returnImmediately: true`,
 a send returns after acceptance. With false or no value, it waits until the task
 finishes or needs input or authentication. Closing the connection does not stop
 execution. Push destinations and the extended agent card are unavailable.
@@ -231,12 +207,9 @@ Briquettes checks these values before it sends the continuation. Clients must no
 automatically repeat a send if acceptance is uncertain. See
 [task subscriptions](events.md#browser-task-subscriptions) to recover stream state.
 
-The task history and list page limits are 100 messages per task and 100 tasks
-per list page. Native event payloads have a 16 MiB limit. Input text and raw parts
-share a one MiB decoded size limit. The JSON envelope has a separate limit to
-allow escaped text and metadata. See the
-[server limits](../internal/server/server.go) for HTTP body limits, including the
-separate budget for work item creation.
+Input text and raw parts share the [decoded message limit](../internal/conversations/model.go).
+The [server](../internal/server/server.go) gives the JSON envelope a separate
+limit for escaped text and metadata.
 
 Briquettes permits access only to conversations with recorded work item links.
 Foreman conversations accept user messages and task cancellation. Expert
@@ -269,18 +242,15 @@ and task view routes. Work item links and conversation reads use the recorded
 relationships. The workspace uses REST to create work items and A2A to interact
 with tasks.
 
-A `TaskView` includes the context ID, display status, transcript entries, and
-`content_truncated` and `content_error` indicators. Conversation views contain
-up to 30 tasks per window. Each task view contains up to 100 history messages
-and 16 MiB of content. The native message history limit alone does not set
-`content_truncated`. Briquettes excludes thought parts and internal notices.
+OpenAPI defines `TaskView` and the transcript fields. The native message
+history limit alone does not set `content_truncated`. Briquettes excludes thought
+parts and internal notices.
 
 Use opaque `next_page_token` and `refresh_page_token` values to read older and
 recent windows. Active tasks can appear outside the history window.
 `active_incomplete` indicates that the active-task data is incomplete. A client
-must check this before it permits a new send. Question views have separate
-limits of 64 KiB and 32 questions. Tool entries can include `tool_name`.
-Briquettes does not make up missing tool names or timestamps.
+must check this before it permits a new send. Briquettes leaves missing tool names
+and timestamps absent.
 
 `CancelTask` cancels one task. The work item remains open until it closes through
 the work item contract. See

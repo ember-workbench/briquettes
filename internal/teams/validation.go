@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/ember-workbench/briquettes/internal/agents"
-	"github.com/ember-workbench/briquettes/internal/mcpserver/toolnames"
 	"github.com/ember-workbench/briquettes/internal/sandboxes/sandboxexec"
+	"github.com/ember-workbench/briquettes/internal/toolnames"
 )
 
 // Validate evaluates declared Briquettes tool bindings for the Foreman and Experts.

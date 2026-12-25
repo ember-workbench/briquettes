@@ -57,7 +57,7 @@ func scanItem(row pgx.Row) (workitems.Detail, error) {
 	if w.Experts == nil {
 		w.Experts = make(map[string]workitems.ExpertSession)
 	}
-	w.CancellationRequested = w.Status == workitems.StatusCanceled
+	w.CancellationRequested = w.Status == string(workitems.StatusCanceled)
 	if status != nil {
 		w.Sandbox = &workitems.SandboxView{Status: *status, ExpiresAt: expiry, Error: failure}
 	}

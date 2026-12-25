@@ -16,9 +16,9 @@ import (
 	"github.com/ember-workbench/briquettes/internal/auth"
 	"github.com/ember-workbench/briquettes/internal/delegations"
 	"github.com/ember-workbench/briquettes/internal/logging"
-	"github.com/ember-workbench/briquettes/internal/mcpserver/toolnames"
 	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
+	"github.com/ember-workbench/briquettes/internal/toolnames"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 

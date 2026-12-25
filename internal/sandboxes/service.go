@@ -173,11 +173,11 @@ func (s *Service) BuildForemanNotification(ctx context.Context, id workitems.ID)
 		return "", "", err
 	}
 	message, err = sandboxNotice(string(id), repo, state.Status)
-	return string(id) + "/sandbox-outcome/" + state.Status, message, err
+	return string(id) + "/sandbox-outcome/" + string(state.Status), message, err
 }
 
-func sandboxNotice(id, repository, status string) (string, error) {
-	path := "prompts/sandbox-" + status + ".txt"
+func sandboxNotice(id, repository string, status Status) (string, error) {
+	path := "prompts/sandbox-" + string(status) + ".txt"
 	body, err := sandboxNotices.ReadFile(path)
 	if err != nil {
 		return "", err

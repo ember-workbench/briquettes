@@ -32,7 +32,7 @@ func TestConcurrentCreationAcrossReplicas(t *testing.T) {
 	first := startService(t, pool, testConfig(), remote)
 	other := startService(t, pool, testConfig(), remote)
 	ctx := actors.WithActor(t.Context(), actors.Actor{Issuer: "jobs", ID: "timer", Name: "scheduler"})
-	request := workitems.CreateRequest{RequestID: "same", Creation: workitems.Creation{Title: "Create once", Description: "Concurrent submission", Repository: "demo"}}
+	request := workitems.CreateRequest{RequestID: "same", Title: "Create once", Description: "Concurrent submission", Repository: "demo"}
 	var group sync.WaitGroup
 	var items [2]workitems.Detail
 	var errs [2]error
@@ -210,7 +210,7 @@ func TestCompletionDuringSandboxCreation(t *testing.T) {
 	for range 2 {
 		response, err := s.Sandboxes.RequestSandbox(ctx, workitems.ID(item.ID))
 		require.NoError(t, err)
-		require.Equal(t, "preparing", response.Status)
+		require.Equal(t, "preparing", string(response.Status))
 	}
 	select {
 	case <-box.started:
@@ -320,7 +320,7 @@ func TestLostForemanSessionReply(t *testing.T) {
 	app, _ := newService(t, pool, testConfig(), clients)
 	actor := actors.Actor{ID: "creator", Name: "fixture"}
 	ctx := actors.WithActor(t.Context(), actor)
-	req := workitems.CreateRequest{RequestID: "retry", Creation: workitems.Creation{Repository: "demo", Title: "Retry", Description: "Recover session"}}
+	req := workitems.CreateRequest{RequestID: "retry", Repository: "demo", Title: "Retry", Description: "Recover session"}
 	_, err = app.CreateWorkItem(ctx, req)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	first, err := app.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, req.RequestID)

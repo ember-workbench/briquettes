@@ -69,9 +69,9 @@ func (s *fakeService) ListByWorkItem(_ context.Context, id workitems.ID) ([]work
 		if item.ID != string(id) {
 			continue
 		}
-		bindings := []workitems.ConversationBinding{{WorkItemID: id, Session: workitems.Session{ExpertID: item.Foreman.ExpertID, SessionID: item.Foreman.SessionID}, IsForeman: true}}
+		bindings := []workitems.ConversationBinding{{WorkItemID: id, ExpertID: item.Foreman.ExpertID, SessionID: item.Foreman.SessionID, IsForeman: true}}
 		for name, expert := range item.Experts {
-			bindings = append(bindings, workitems.ConversationBinding{WorkItemID: id, Session: workitems.Session{ExpertID: name, SessionID: expert.SessionID}})
+			bindings = append(bindings, workitems.ConversationBinding{WorkItemID: id, ExpertID: name, SessionID: expert.SessionID})
 		}
 		return bindings, nil
 	}

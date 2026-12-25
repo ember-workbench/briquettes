@@ -63,7 +63,7 @@ func (p *workerProbe) UpdateCloneProcess(context.Context, workitems.ID, string) 
 }
 func (p *workerProbe) Get(context.Context, string) (RuntimeSandbox, error) {
 	if p.pending {
-		return RuntimeSandbox{ID: "box", State: StatusPreparing, Operation: OperationPending, ExpiresAt: *p.state.ExpiresAt}, nil
+		return RuntimeSandbox{ID: "box", State: RuntimePreparing, Operation: OperationPending, ExpiresAt: *p.state.ExpiresAt}, nil
 	}
 	return RuntimeSandbox{ID: "box", State: "ready", ExpiresAt: *p.state.ExpiresAt}, nil
 }
@@ -103,7 +103,7 @@ func TestPrepareSandboxResumesCloneCheckpoint(t *testing.T) {
 			p.closed = tc.closed
 			require.NoError(t, p.worker().PrepareSandbox(t.Context(), "item", time.Now()))
 			require.Zero(t, p.starts)
-			require.Equal(t, tc.status, p.state.Status)
+			require.Equal(t, tc.status, string(p.state.Status))
 			if tc.closed {
 				require.Empty(t, p.queued)
 				return
@@ -134,7 +134,7 @@ func TestDeleteSandboxRespectsRetainedDeadline(t *testing.T) {
 			p := &workerProbe{deletion: Deletion{ID: ProviderID(tc.id), Status: "deleting", DeleteDeadline: time.Now().Add(tc.remaining)}, deleteErr: tc.failure}
 			p.state.Status = "deleting"
 			require.ErrorIs(t, p.worker().DeleteSandbox(t.Context(), "item"), tc.errorResult)
-			require.Equal(t, tc.status, p.state.Status)
+			require.Equal(t, tc.status, string(p.state.Status))
 			require.Equal(t, tc.calls, p.deleted)
 		})
 	}
@@ -153,10 +153,10 @@ func TestPrepareSandboxResolvesCurrentRemoteAndRetainsBranch(t *testing.T) {
 		require.Equal(t, "41", p.resolvedID)
 		if unavailable {
 			require.Zero(t, p.starts)
-			require.Equal(t, "error", p.state.Status)
+			require.Equal(t, "error", string(p.state.Status))
 		} else {
 			require.Equal(t, []string{"git", "clone", "--branch", "retained", "--", "https://github.com/example/renamed.git", CheckoutPath}, p.command)
-			require.Equal(t, "prepared", p.state.Status)
+			require.Equal(t, "prepared", string(p.state.Status))
 		}
 	}
 }
@@ -167,7 +167,7 @@ func TestPrepareSandboxRejectsArchivedTemplateBeforeAllocation(t *testing.T) {
 	p.state = Summary{Status: "preparing", ExpiresAt: &expiry}
 	p.preparation = &Preparation{Summary: p.state, RepositoryID: "41", BaseBranch: "main", Template: "development", TemplateArchived: true}
 	require.NoError(t, p.worker().PrepareSandbox(t.Context(), "item", time.Now()))
-	require.Equal(t, "error", p.state.Status)
+	require.Equal(t, "error", string(p.state.Status))
 	require.Contains(t, p.state.Error, "template")
 	require.Zero(t, p.creates)
 	require.Zero(t, p.starts)
@@ -179,7 +179,7 @@ func TestPrepareSandboxRecoversAllocatedSandboxAfterTemplateArchival(t *testing.
 	p.state = Summary{Status: "preparing", ExpiresAt: &expiry}
 	p.preparation = &Preparation{Summary: p.state, RepositoryID: "41", BaseBranch: "main", ID: "box", Template: "development", TemplateArchived: true}
 	require.NoError(t, p.worker().PrepareSandbox(t.Context(), "item", time.Now()))
-	require.Equal(t, "prepared", p.state.Status)
+	require.Equal(t, "prepared", string(p.state.Status))
 	require.Zero(t, p.creates)
 	require.Equal(t, 1, p.starts)
 }
@@ -190,7 +190,7 @@ func TestPrepareSandboxAdvancesPendingAllocatedSandboxAfterTemplateArchival(t *t
 	p.state = Summary{Status: "preparing", ExpiresAt: &expiry}
 	p.preparation = &Preparation{Summary: p.state, RepositoryID: "41", BaseBranch: "main", ID: "box", Template: "development", TemplateArchived: true}
 	require.NoError(t, p.worker().PrepareSandbox(t.Context(), "item", time.Now()))
-	require.Equal(t, "prepared", p.state.Status)
+	require.Equal(t, "prepared", string(p.state.Status))
 	require.Equal(t, 1, p.creates)
 	require.Equal(t, 1, p.starts)
 }

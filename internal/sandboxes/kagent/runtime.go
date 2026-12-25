@@ -42,7 +42,7 @@ func sandboxValue(s *apiv1.Sandbox) (sandboxes.RuntimeSandbox, error) {
 	state := sandboxes.RuntimeFailed
 	switch s.State {
 	case apiv1.RuntimeState_RUNTIME_STATE_CREATING:
-		state = sandboxes.StatusPreparing
+		state = sandboxes.RuntimePreparing
 	case apiv1.RuntimeState_RUNTIME_STATE_READY:
 		state = sandboxes.RuntimeReady
 	}

@@ -24,7 +24,7 @@ The [Flux example](examples/flux/briquettes.yaml) shows a sample deployment.
 
 Before you start Briquettes, complete these steps.
 
-1. Set up the GitHub App and kagent authentication. See the
+1. Configure the GitHub App and kagent authentication. See the
    [chart guide](charts/briquettes/README.md#authentication).
 2. Supply the [GitHub installation token](charts/briquettes/README.md#github-installation-token) file.
 3. Copy the example environment file if `.env` does not exist.
@@ -104,11 +104,11 @@ work item.
 
 ## Documentation
 
-- [Contributing](CONTRIBUTING.md) — engineering rules, local builds, and tests.
-- [How Briquettes works](docs/how-it-works.md) — architecture and responsibilities.
-- [Work item and tool contracts](docs/workflow-contract.md) — application behavior and client APIs.
-- [Response notifications and sandbox outcomes](docs/events.md) — notices and event streams.
-- [Storage and recovery](docs/operations.md) — persistence and operations.
-- [Project context archive](docs/notes/2026-12-24-project-context/index.html) — earlier decisions and feature records.
-- [OpenAPI](api/openapi.yaml) — REST interface definitions.
-- [Helm chart](charts/briquettes/README.md) — deployment and configuration.
+- [Contributing](CONTRIBUTING.md).
+- [How Briquettes works](docs/how-it-works.md).
+- [Work item and tool contracts](docs/workflow-contract.md).
+- [Response notifications and sandbox outcomes](docs/events.md).
+- [Storage and recovery](docs/operations.md).
+- [Project context archive](docs/notes/2026-12-24-project-context/index.html).
+- [OpenAPI](api/openapi.yaml).
+- [Helm chart](charts/briquettes/README.md).

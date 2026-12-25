@@ -39,14 +39,13 @@ func (h *handlers) CreateWorkItem(ctx context.Context, r briquettesapi.CreateWor
 		return nil, err
 	}
 	id, err := h.options.Commands.CreateWorkItem(ctx, workitems.CreateRequest{
-		RequestID: requestID,
-		Creation: workitems.Creation{
-			Repository: r.Body.Repository, Title: r.Body.Title, Description: r.Body.Description},
+		RequestID:  requestID,
+		Repository: r.Body.Repository, Title: r.Body.Title, Description: r.Body.Description,
 	})
 	auditAction(ctx, "create_work_item", string(id), err)
 	var invalid *workitems.SelectionError
 	if errors.As(err, &invalid) {
-		return briquettesapi.CreateWorkItem400JSONResponse{BadRequestJSONResponse: briquettesapi.BadRequestJSONResponse{Code: errorCodeInvalidRequest, Message: invalid.Error()}}, nil
+		return briquettesapi.CreateWorkItem400JSONResponse{Code: errorCodeInvalidRequest, Message: invalid.Error()}, nil
 	}
 	if errors.Is(err, workitems.ErrCreationConflict) {
 		return briquettesapi.CreateWorkItem409JSONResponse{Code: errorCodeCreationConflict, Message: "This request ID already belongs to a different work item."}, nil

@@ -108,11 +108,11 @@ func TestCatalogueControllerAssignments(t *testing.T) {
 		{"reviewer", "Reviews changes"},
 		{"updated-reviewer", "Reviews updated changes"},
 	} {
-		template := &api.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: configuration.name, Namespace: namespace}}
+		template := &api.AgentTemplate{Name: configuration.name, Namespace: namespace}
 		template.Spec.Description = configuration.description
 		require.NoError(t, writer.Create(ctx, template))
 	}
-	a := &api.Agent{ObjectMeta: metav1.ObjectMeta{Name: "review", Namespace: namespace}}
+	a := &api.Agent{Name: "review", Namespace: namespace}
 	a.Spec.HarnessRef.Name = "runtime"
 	a.Spec.Template.Ref = &corev1.LocalObjectReference{Name: "reviewer"}
 	require.NoError(t, writer.Create(ctx, a))
@@ -155,7 +155,7 @@ func TestCatalogueControllerAssignments(t *testing.T) {
 	a.Status.Conditions[0].ObservedGeneration = 2
 	require.NoError(t, writer.Status().Update(ctx, a))
 	checkReadiness(agents.Ready, "Reviews updated changes")
-	sandbox := &api.SandboxTemplate{ObjectMeta: metav1.ObjectMeta{Name: "development", Namespace: namespace}}
+	sandbox := &api.SandboxTemplate{Name: "development", Namespace: namespace}
 	sandbox.Spec.Workload.Image = "example.com/development@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	sandbox.Spec.Substrate.WorkerPoolRef.Name = "pool"
 	sandbox.Spec.Substrate.SnapshotPolicy.Location = "s3://test"
@@ -247,14 +247,14 @@ func TestCatalogueControllerWatches(t *testing.T) {
 	const namespace = "default"
 	mgr, writer := catalogueManager(t)
 	const otherNamespace = "outside"
-	require.NoError(t, writer.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: otherNamespace}}))
-	outside := &api.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "unrelated", Namespace: otherNamespace}}
+	require.NoError(t, writer.Create(ctx, &corev1.Namespace{Name: otherNamespace}))
+	outside := &api.AgentTemplate{Name: "unrelated", Namespace: otherNamespace}
 	outside.Spec.Description = "outside the catalogue"
 	require.NoError(t, writer.Create(ctx, outside))
 	const promptLabel = "kagent.dev/prompt-library"
 	library := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "instructions", Namespace: namespace},
-		Data:       map[string]string{"system": "unlabelled"},
+		Name: "instructions", Namespace: namespace,
+		Data: map[string]string{"system": "unlabelled"},
 	}
 	require.NoError(t, writer.Create(ctx, library))
 	for _, meta := range []metav1.ObjectMeta{
@@ -322,8 +322,8 @@ func TestCatalogueControllerWatches(t *testing.T) {
 			Header: "Authorization",
 			Prefix: ptr.To("private-prefix"),
 			SecretKeyRef: &corev1.SecretKeySelector{
-				LocalObjectReference: corev1.LocalObjectReference{Name: "private-secret"},
-				Key:                  "private-key",
+				Name: "private-secret",
+				Key:  "private-key",
 			},
 		}},
 	}}

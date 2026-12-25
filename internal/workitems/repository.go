@@ -23,7 +23,7 @@ type Repository interface {
 	Assign(context.Context, ID, TeamAssignment) error
 	GetReservation(context.Context, ID) (WorkItem, error)
 	GetByRequest(context.Context, string, string, RequestID) (WorkItem, error)
-	UpdateStatus(context.Context, ID, string, string, actors.ID) error
+	UpdateStatus(context.Context, ID, Status, string, actors.ID) error
 	GetExpert(context.Context, ID, string) (Session, error)
 	UpdateSession(context.Context, ID, Session) error
 }

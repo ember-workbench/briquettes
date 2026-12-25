@@ -187,7 +187,7 @@ const (
 	workspaceClosure
 )
 
-func (s *Service) closeFromWorkspace(ctx context.Context, id ID, status, summary string) error {
+func (s *Service) closeFromWorkspace(ctx context.Context, id ID, status Status, summary string) error {
 	actor, ok := actors.FromContext(ctx)
 	if !ok || actor.ID == "" || actor.Name == "" || actor.Agent != nil {
 		return apperr.ErrInvalid
@@ -202,7 +202,7 @@ func (s *Service) closeFromWorkspace(ctx context.Context, id ID, status, summary
 }
 
 // close records the actor, outcome and cleanup jobs in the same transaction.
-func (s *Service) close(ctx context.Context, id ID, status, summary string, source closureSource) error {
+func (s *Service) close(ctx context.Context, id ID, status Status, summary string, source closureSource) error {
 	ctx, open, err := s.deps.Transactions.BeginWorkItem(ctx, id)
 	if err != nil {
 		return err

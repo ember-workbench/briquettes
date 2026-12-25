@@ -18,6 +18,21 @@ env:
   HELM_VERSION: v4.3.0
 
 jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.23.0
+          cache: npm
+      - run: npm ci --include=dev
+      - run: node --test scripts/check-docs.test.mjs
+      - run: npm run check:docs
+
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

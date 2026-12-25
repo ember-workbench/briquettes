@@ -13,13 +13,16 @@ type CompleteRequest struct {
 	Summary string
 }
 
+// Status is the saved lifecycle state of a work item.
+type Status string
+
 const (
 	// StatusOpen identifies a work item still being coordinated.
-	StatusOpen = "open"
+	StatusOpen Status = "open"
 	// StatusCompleted identifies an item explicitly completed by its Foreman or a Workspace user.
-	StatusCompleted = "completed"
+	StatusCompleted Status = "completed"
 	// StatusCanceled identifies an item whose coordination was canceled.
-	StatusCanceled = "canceled"
+	StatusCanceled Status = "canceled"
 )
 
 // Creation supplies ticket fields before resolving the configured repository.
@@ -49,7 +52,8 @@ type WorkItem struct {
 	Team               string
 	Title, Description string
 	Repository         RepositoryBinding
-	Status, Summary    string
+	Status             Status
+	Summary            string
 	Foreman            Session
 }
 

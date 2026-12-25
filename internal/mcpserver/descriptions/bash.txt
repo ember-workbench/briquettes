@@ -2,7 +2,6 @@ Execute a bash command inside the shared repository sandbox.
 
 - Working directory: /data/workspace/repository. All assigned experts share these files.
 - Each call starts a new shell; use cd inside a command or absolute paths.
-- wait_seconds defaults to 30; 0 returns immediately. Maximum wait: 30 seconds.
 - Fast commands return readable output or a nonzero-exit error. Longer or output-heavy commands return JSON with handle, status, output, stdout_offset, stderr_offset, and more_output when needed.
 - Follow a returned handle with br_sandbox_read_command until status is exited and more_output is false. Preserve the returned byte offsets to avoid repeating output. Unknown status means the guest no longer retains the result; it is not success.
 - Returning from or cancelling a tool call does not cancel a command. Use br_sandbox_cancel_command explicitly.

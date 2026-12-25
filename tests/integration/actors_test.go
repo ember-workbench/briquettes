@@ -31,7 +31,7 @@ func TestActorLifecycleAcrossLoginsAndRetries(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, remote.Close()) })
 	app := startService(t, pool, testConfig(), remote)
 	stale := actors.WithActor(ctx, original.Actor())
-	r := workitems.CreateRequest{RequestID: "one", Creation: workitems.Creation{Title: "Ticket", Description: "Details", Repository: "demo"}}
+	r := workitems.CreateRequest{RequestID: "one", Title: "Ticket", Description: "Details", Repository: "demo"}
 	item, err := app.createAndRead(stale, r)
 	require.NoError(t, err)
 	retry, err := app.createAndRead(actors.WithActor(ctx, renamed.Actor()), r)

@@ -48,7 +48,7 @@ type Preparation struct {
 
 // Deletion records the cleanup target and deadline across retries.
 type Deletion struct {
-	Status         string
+	Status         Status
 	ID             ProviderID
 	DeleteDeadline time.Time
 }

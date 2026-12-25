@@ -63,14 +63,14 @@ func TestSnapshotReportsLifecycleAndExplainsAvailabilityErrors(t *testing.T) {
 				expires = time.Now().Add(-time.Hour)
 			}
 			runtime := &testClient{expires: expires, liveState: tc.live, liveOperation: tc.operation}
-			binding := Binding{SandboxID: "box", Status: tc.recorded, ExpiresAt: &expires}
+			binding := Binding{SandboxID: "box", Status: Status(tc.recorded), ExpiresAt: &expires}
 			if tc.recorded == "error" {
 				binding.Error = "Preparation failed."
 			}
 			service := NewService(Dependencies{Client: runtime, Repository: testStore{binding: binding}})
 			got, err := service.GetSandbox(t.Context(), "session")
 			require.NoError(t, err)
-			require.Equal(t, tc.wantStatus, got.Status)
+			require.Equal(t, tc.wantStatus, string(got.Status))
 			require.Equal(t, tc.wantError, got.Error)
 			require.Equal(t, &expires, got.ExpiresAt)
 			if tc.recorded != "prepared" {
@@ -107,7 +107,7 @@ func TestScopedExecutionUsesAssignedCheckout(t *testing.T) {
 func TestExecutionRejectsUnavailableSandboxAndInvalidOperations(t *testing.T) {
 	for _, status := range []string{"preparing", "error", "deleting", "deleted", "prepared"} {
 		r := &testClient{expires: time.Now().Add(-time.Hour)}
-		s := NewService(Dependencies{Client: r, Tools: r, Repository: testStore{binding: Binding{SandboxID: "box", Status: status}}})
+		s := NewService(Dependencies{Client: r, Tools: r, Repository: testStore{binding: Binding{SandboxID: "box", Status: Status(status)}}})
 		_, err := s.Execute(t.Context(), sandboxexec.Bash, json.RawMessage(`{"command":"true"}`), "session")
 		require.Error(t, err)
 		require.Zero(t, r.calls)
@@ -123,7 +123,7 @@ func TestExpiredSandboxNeverAnnouncesReadiness(t *testing.T) {
 	now := time.Now()
 	sandbox.ExpiresAt = &now
 	sandbox.ExpireReadiness(now)
-	require.Equal(t, "error", sandbox.Status)
+	require.Equal(t, "error", string(sandbox.Status))
 	message, err := sandboxNotice("work", "demo", sandbox.Status)
 	require.NoError(t, err)
 	require.Contains(t, sandbox.Error, "expired")
@@ -192,14 +192,14 @@ func TestRequestSandboxOnlyQueuesFirstPreparation(t *testing.T) {
 func TestRequestCleanupParticipatesWithoutStartingAnotherTransaction(t *testing.T) {
 	for _, status := range []string{"", "preparing", "prepared", "error", "deleting", "deleted"} {
 		t.Run(status, func(t *testing.T) {
-			store := &lifecycleStore{state: Summary{Status: status}}
+			store := &lifecycleStore{state: Summary{Status: Status(status)}}
 			service := NewService(Dependencies{Repository: store, Queue: store})
 			for range 2 {
 				require.NoError(t, service.RequestCleanup(t.Context(), "item"))
 			}
 			switch status {
 			case "preparing", "prepared", "error":
-				require.Equal(t, "deleting", store.state.Status)
+				require.Equal(t, "deleting", string(store.state.Status))
 				require.Equal(t, []jobs.Args{jobs.DeleteSandbox{ItemID: "item"}}, store.queued)
 			default:
 				require.Empty(t, store.queued)

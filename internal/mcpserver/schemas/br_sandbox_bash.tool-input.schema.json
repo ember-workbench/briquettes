@@ -11,7 +11,9 @@
     "wait_seconds": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 30
+      "maximum": 30,
+      "default": 30,
+      "description": "Use zero to return immediately."
     }
   },
   "required": [

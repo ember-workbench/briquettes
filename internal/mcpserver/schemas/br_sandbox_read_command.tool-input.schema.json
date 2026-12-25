@@ -3,9 +3,9 @@
   "type": "object",
   "properties": {
     "handle": {"type": "string", "minLength": 1},
-    "stdout_offset": {"type": "integer", "minimum": 0},
-    "stderr_offset": {"type": "integer", "minimum": 0},
-    "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 30}
+    "stdout_offset": {"type": "integer", "minimum": 0, "default": 0},
+    "stderr_offset": {"type": "integer", "minimum": 0, "default": 0},
+    "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 30, "default": 30, "description": "Use zero to read available output immediately."}
   },
   "required": ["handle"],
   "additionalProperties": false

@@ -331,7 +331,7 @@ func TestStaleExpertResponseSettlesWithoutNotification(t *testing.T) {
 			p := newDispatchProbe()
 			p.scope.open = tc.open
 			p.task = Delegation{ProviderID: "provider", SessionID: "session"}
-			p.event = StoredExpertResponseEvent{WorkItemID: "item", ExpertResponseEvent: ExpertResponseEvent{DelegationID: "task"}}
+			p.event = StoredExpertResponseEvent{WorkItemID: "item", DelegationID: "task"}
 			s := p.service()
 			s.deps.DecodeResponseWebhook = func([]byte) (TaskRef, bool, error) { return tc.ref, true, nil }
 			require.NoError(t, s.ProcessExpertResponseEvent(t.Context(), jobs.ProcessExpertResponseEvent{EventID: "event"}))

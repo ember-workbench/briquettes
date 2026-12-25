@@ -3,8 +3,6 @@
 Use the Go version in [go.mod](go.mod). Install Helm 4 and Bash for the chart
 tests. Put Helm on `PATH` or set `HELM_BIN` to its location.
 
-Follow the [documentation rules](AGENTS.md#documentation) when you write or edit docs.
-
 ## Skillsaw setup
 
 Use Node.js and npm. Git ignores the local Skillsaw skills and rules.
@@ -28,6 +26,30 @@ The [project configuration](.skillsaw/config.json) comes from Git.
    ```sh
    npx --no @skillsaw/cli livery show
    ```
+
+## Documentation
+
+Use ASD-STE100 and the terms in the [glossary](GLOSSARY.md). Use short sentences
+and the active voice. Use approved words and meanings, technical names, and
+technical verbs. Use at most 20 words for an instruction and 25 for a
+description. Use one instruction per numbered step. Give the necessary
+conditions before the steps. Give the results after the steps.
+
+Use the [document map](AGENTS.md#documentation) to find the owner of a fact.
+Use the chart and skill guides for their respective configuration and packaging.
+Link to the source of exact values, tool signatures, and limits. Update a guide
+only where its reader's steps or system boundaries change. Replace obsolete or
+repeated text. Keep decisions, plans, test evidence, and release history in
+their project records. Keep current installation, upgrade, and recovery
+procedures in the operations guide.
+
+Use synthetic data and reserved example domains in examples. Remove personal
+information, credentials, private URLs, account IDs, and deployment identifiers.
+Apply this rule to the docs, site, diagrams, screenshots, and copied logs.
+Use relative links for this repository. Document Briquettes. Use public
+product and protocol names to describe its integrations.
+
+Run `npm run check:docs` to check prose and local Markdown links.
 
 ## Engineering rules
 

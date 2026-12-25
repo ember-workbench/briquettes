@@ -101,8 +101,8 @@ func TestCreationRollsBackWhenSandboxReservationFails(t *testing.T) {
 	app := queuedApp(t, pool)
 	ctx := actors.WithActor(t.Context(), actors.Actor{ID: "creator", Name: "fixture"})
 	req := workitems.CreateRequest{
-		RequestID: "retry-creation",
-		Creation:  workitems.Creation{Repository: "demo", Title: "Atomic creation", Description: "Reserve a sandbox"},
+		RequestID:  "retry-creation",
+		Repository: "demo", Title: "Atomic creation", Description: "Reserve a sandbox",
 	}
 	_, err := pool.Exec(ctx, "ALTER TABLE work_item_sandboxes ADD CONSTRAINT reject_reservation CHECK (false)")
 	require.NoError(t, err)
@@ -292,7 +292,7 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 	app, _ := newService(t, pool, cfg, testAdapters(remote))
 	actor := actors.Actor{ID: "creator", Name: "fixture"}
 	ctx := actors.WithActor(t.Context(), actor)
-	req := workitems.CreateRequest{RequestID: "first", Creation: workitems.Creation{Repository: "demo", Title: "Review", Description: "Check this change"}}
+	req := workitems.CreateRequest{RequestID: "first", Repository: "demo", Title: "Review", Description: "Check this change"}
 	catalogue := agents.NewService(config.DefaultNamespace, agentdb.NewRepository(pool), app.Transactions)
 	replace := func(name string) agents.ID {
 		t.Helper()
@@ -355,7 +355,7 @@ func TestRejectReplacementSessions(t *testing.T) {
 			app, _ := newService(t, pool, testConfig(), testAdapters(remote))
 			actor := actors.Actor{ID: "creator", Name: "fixture"}
 			ctx := actors.WithActor(t.Context(), actor)
-			req := workitems.CreateRequest{RequestID: "mismatch", Creation: workitems.Creation{Repository: "demo", Title: "Review", Description: "Check the assignment"}}
+			req := workitems.CreateRequest{RequestID: "mismatch", Repository: "demo", Title: "Review", Description: "Check the assignment"}
 			id, err := app.CreateWorkItem(ctx, req)
 			if name == "foreman" {
 				require.ErrorIs(t, err, workitems.ErrSessionIdentity)
@@ -442,7 +442,7 @@ func TestReservationFreezesSandboxTemplate(t *testing.T) {
 	require.NoError(t, err)
 	firstTemplate := *repo.SandboxTemplateID
 	require.NoError(t, app.Config.Assign(ctx, "demo", repositories.Assignment{TeamID: repo.TeamID}, repo.AssignmentVersion))
-	req := workitems.CreateRequest{RequestID: "first", Creation: workitems.Creation{Repository: "demo", Title: "Review", Description: "Check this change"}}
+	req := workitems.CreateRequest{RequestID: "first", Repository: "demo", Title: "Review", Description: "Check this change"}
 	_, err = app.CreateWorkItem(ctx, req)
 	require.ErrorContains(t, err, "Assign a sandbox template")
 	require.NoError(t, app.Config.Assign(ctx, "demo", repositories.Assignment{TeamID: repo.TeamID, SandboxTemplateID: &firstTemplate}, repo.AssignmentVersion+1))

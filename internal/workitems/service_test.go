@@ -81,7 +81,7 @@ func (r *itemStore) UpdateSession(_ context.Context, _ ID, session Session) erro
 	return nil
 }
 
-func (r *itemStore) UpdateStatus(_ context.Context, _ ID, status, summary string, _ actors.ID) error {
+func (r *itemStore) UpdateStatus(_ context.Context, _ ID, status Status, summary string, _ actors.ID) error {
 	r.closures++
 	r.item.Status, r.item.Summary = status, summary
 
@@ -115,7 +115,7 @@ func TestCreateWorkItemRecoversReservation(t *testing.T) {
 	t.Parallel()
 	s, r, cfg := newItemService(t)
 	ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
-	req := CreateRequest{RequestID: "request", Creation: Creation{Title: "Review", Description: "Review change", Repository: "demo"}}
+	req := CreateRequest{RequestID: "request", Title: "Review", Description: "Review change", Repository: "demo"}
 	r.allocationErr = errors.New("reply lost")
 	_, err := s.CreateWorkItem(ctx, req)
 	require.ErrorIs(t, err, apperr.ErrUnavailable)
@@ -129,7 +129,7 @@ func TestCreateWorkItemRecoversReservation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, id, item)
 	require.Equal(t, Session{ExpertID: "foreman", AgentID: agents.ID{1}, SessionID: "session", PreparedRevision: "rev"}, r.item.Foreman)
-	require.Equal(t, "open", r.item.Status)
+	require.Equal(t, "open", string(r.item.Status))
 	delete(cfg, "demo")
 	retry, err := s.CreateWorkItem(ctx, req)
 	require.NoError(t, err)
@@ -176,7 +176,7 @@ func TestWorkItemClosureIsFinal(t *testing.T) {
 			if tc.status == "completed" {
 				require.ErrorIs(t, s.CancelWorkItem(user, "item", ""), apperr.ErrConflict)
 			}
-			require.Equal(t, tc.status, r.item.Status)
+			require.Equal(t, tc.status, string(r.item.Status))
 			require.Equal(t, []ID{"item"}, r.cleanups)
 			require.Equal(t, 1, r.closures)
 			require.ElementsMatch(t, tc.want, r.queued)
@@ -257,7 +257,8 @@ func (p *transactionProbe) GetReservation(ctx context.Context, id ID) (WorkItem,
 func (p *transactionProbe) UpdateStatus(
 	ctx context.Context,
 	id ID,
-	status, summary string,
+	status Status,
+	summary string,
 	by actors.ID,
 ) error {
 	return p.step(ctx, "status")
@@ -301,7 +302,7 @@ func TestCreateWorkItemStopsBeforeAllocationOnReservationFailure(t *testing.T) {
 			ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
 			id, err := s.CreateWorkItem(ctx, CreateRequest{
 				RequestID: "request",
-				Creation:  Creation{Title: "Review", Description: "Review change", Repository: "demo"},
+				Title:     "Review", Description: "Review change", Repository: "demo",
 			})
 			require.ErrorIs(t, err, p.cause)
 			require.Empty(t, id)
@@ -433,7 +434,7 @@ func TestCreateWorkItemRejectsInvalidInputBeforeDependencies(t *testing.T) {
 			s := NewService(Dependencies{})
 			id, err := s.CreateWorkItem(ctx, CreateRequest{
 				RequestID: tc.requestID,
-				Creation:  Creation{Title: tc.title, Description: "Review change", Repository: "demo"},
+				Title:     tc.title, Description: "Review change", Repository: "demo",
 			})
 			require.ErrorIs(t, err, apperr.ErrInvalid)
 			require.Empty(t, id)
@@ -457,7 +458,7 @@ func TestCreateWorkItemRetryRejectsChangedFields(t *testing.T) {
 			ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
 			req := CreateRequest{
 				RequestID: "request",
-				Creation:  Creation{Title: "Review", Description: "Review change", Repository: "demo"},
+				Title:     "Review", Description: "Review change", Repository: "demo",
 			}
 			id, err := s.CreateWorkItem(ctx, req)
 			require.NoError(t, err)
@@ -506,7 +507,7 @@ func TestWorkspaceClosureKeepsFirstOutcomeAndText(t *testing.T) {
 			}
 			if scenario.invalid {
 				require.ErrorIs(t, closeItem(caller, "item", scenario.summary), apperr.ErrInvalid)
-				require.Equal(t, "open", store.item.Status)
+				require.Equal(t, "open", string(store.item.Status))
 				require.Empty(t, store.cleanups)
 				require.Empty(t, store.queued)
 				return
@@ -516,7 +517,7 @@ func TestWorkspaceClosureKeepsFirstOutcomeAndText(t *testing.T) {
 			require.NoError(t, closeItem(retryCaller, "item", ""))
 			require.ErrorIs(t, closeItem(retryCaller, "item", "Different text"), apperr.ErrConflict)
 			require.ErrorIs(t, closeOther(retryCaller, "item", ""), apperr.ErrConflict)
-			require.Equal(t, wantStatus, store.item.Status)
+			require.Equal(t, wantStatus, string(store.item.Status))
 			require.Equal(t, scenario.saved, store.item.Summary)
 			require.Equal(t, 1, store.closures)
 			require.Equal(t, []ID{"item"}, store.cleanups)

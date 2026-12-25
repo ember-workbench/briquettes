@@ -31,7 +31,7 @@ func TestSessionMatchesRequiresCompleteIdentity(t *testing.T) {
 
 func TestFreezeTeamRetainsRosterAndGuidance(t *testing.T) {
 	t.Parallel()
-	team := teams.Detail{Team: teams.Team{Name: "Delivery", Foreman: agents.ID{1}}, Members: []agents.Summary{{ID: agents.ID{1}, Name: "lead"}, {ID: agents.ID{2}, Name: "review", Description: "Review changes."}, {ID: agents.ID{3}, Name: "spec", Description: "Clarify requirements."}}}
+	team := teams.Detail{Name: "Delivery", Foreman: agents.ID{1}, Members: []agents.Summary{{ID: agents.ID{1}, Name: "lead"}, {ID: agents.ID{2}, Name: "review", Description: "Review changes."}, {ID: agents.ID{3}, Name: "spec", Description: "Clarify requirements."}}}
 	frozen := freezeTeam(team)
 	team.Name = "Replacement"
 	team.Members[1].Description = "Changed"
@@ -45,7 +45,7 @@ func TestFreezeTeamRetainsRosterAndGuidance(t *testing.T) {
 
 func TestMemberRequiresItemScopeForUsersAndAgents(t *testing.T) {
 	t.Parallel()
-	binding := ConversationBinding{WorkItemID: "item", Session: Session{ExpertID: "spec", SessionID: "session"}}
+	binding := ConversationBinding{WorkItemID: "item", ExpertID: "spec", SessionID: "session"}
 	for _, tc := range []struct {
 		name  string
 		actor actors.Actor

@@ -25,8 +25,7 @@ The continuity shared by related **Tasks** and **Messages**, identified by a
 context ID. It does not require a separate client-managed resource.
 
 **Conversation**:
-User-facing wording for related interactions in a **Context**, not a separate
-execution or identity.
+The term that users see for related interactions in a **Context**.
 The agent platform manages the **Conversation** and its history.
 
 **Delegation**:

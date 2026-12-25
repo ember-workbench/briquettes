@@ -6,9 +6,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/ember-workbench/briquettes/internal/mcpserver/toolnames"
 	"github.com/ember-workbench/briquettes/internal/sandboxes"
 	"github.com/ember-workbench/briquettes/internal/sandboxes/sandboxexec"
+	"github.com/ember-workbench/briquettes/internal/toolnames"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 

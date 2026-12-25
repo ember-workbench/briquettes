@@ -95,7 +95,7 @@ func (s *Worker) PrepareSandbox(ctx context.Context, id string, createdAt time.T
 		} else {
 			box, err = s.deps.Client.Get(create, string(w.ID))
 			// Get observes pending creation. The idempotent request advances it.
-			if err == nil && box.ID == w.ID && (box.State == StatusPreparing || box.Operation != "") {
+			if err == nil && box.ID == w.ID && (box.State == RuntimePreparing || box.Operation != "") {
 				box, err = s.deps.Client.Create(create, request)
 			}
 		}
@@ -112,7 +112,7 @@ func (s *Worker) PrepareSandbox(ctx context.Context, id string, createdAt time.T
 			return err
 		}
 		if !ready {
-			if box.ID != "" && box.ExpiresAt.After(time.Now()) && (box.State == StatusPreparing || box.Operation != "") {
+			if box.ID != "" && box.ExpiresAt.After(time.Now()) && (box.State == RuntimePreparing || box.Operation != "") {
 				return jobs.RetryAfter(jobs.RetryInterval)
 			}
 			return s.finishPreparation(ctx, id, creationFailure)

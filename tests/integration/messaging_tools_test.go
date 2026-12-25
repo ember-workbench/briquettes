@@ -527,7 +527,7 @@ func (a *toolAgent) ListSessions(_ context.Context, r *apiv1.ListSessionsRequest
 func createTestWorkItem(t *testing.T, ctx context.Context, service *testApp, title, description string) workitems.Detail {
 	t.Helper()
 	ctx = actors.WithActor(ctx, actors.Actor{ID: "creator", Name: "fixture"})
-	item, err := service.createAndRead(ctx, workitems.CreateRequest{RequestID: workitems.RequestID(uuid.NewString()), Creation: workitems.Creation{Title: title, Description: description, Repository: "demo"}})
+	item, err := service.createAndRead(ctx, workitems.CreateRequest{RequestID: workitems.RequestID(uuid.NewString()), Title: title, Description: description, Repository: "demo"})
 	require.NoError(t, err)
 	return item
 }

@@ -5,17 +5,22 @@ import (
 	"time"
 )
 
+// Status is the saved lifecycle state of a work item sandbox.
+type Status string
+
 const (
 	// StatusPreparing means creation or repository cloning is in progress.
-	StatusPreparing = "preparing"
+	StatusPreparing Status = "preparing"
 	// StatusPrepared means repository preparation succeeded and access is available.
-	StatusPrepared = "prepared"
+	StatusPrepared Status = "prepared"
 	// StatusDeleting means closure is settling preparation or deleting the sandbox.
-	StatusDeleting = "deleting"
+	StatusDeleting Status = "deleting"
 	// StatusDeleted means the provider confirmed deletion or absence.
-	StatusDeleted = "deleted"
+	StatusDeleted Status = "deleted"
 	// StatusError means preparation, expiration, or deletion prevents use.
-	StatusError = "error"
+	StatusError Status = "error"
+	// RuntimePreparing means the provider is creating the guest.
+	RuntimePreparing = "preparing"
 	// RuntimeReady means the provider instance is available, before repository preparation.
 	RuntimeReady = "ready"
 	// RuntimeFailed means the provider instance cannot be used.
@@ -49,15 +54,16 @@ type RuntimeSandbox struct {
 
 // RequestResponse reports preparation acceptance or a previously recorded outcome.
 type RequestResponse struct {
-	Status string `json:"status"`
+	Status Status `json:"status"`
 	Error  string `json:"error,omitempty"`
 }
 
 // Binding is an application-private association between a caller and a sandbox.
 type Binding struct {
-	SandboxID                   ProviderID
-	CheckoutPath, Status, Error string
-	ExpiresAt                   *time.Time
+	SandboxID           ProviderID
+	CheckoutPath, Error string
+	Status              Status
+	ExpiresAt           *time.Time
 }
 
 // StartRequest supplies an executable and arguments, not implicit shell text.
@@ -76,7 +82,7 @@ type Process struct {
 
 // Snapshot reports the sandbox lifecycle and any live availability error.
 type Snapshot struct {
-	Status    string     `json:"status"`
+	Status    Status     `json:"status"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	Error     string     `json:"error,omitempty"`
 }
@@ -84,7 +90,7 @@ type Snapshot struct {
 // Summary reports the current lifecycle without exposing provider references.
 // Error explains a failed preparation, expiration, or deletion; expiry bounds live access.
 type Summary struct {
-	Status    string
+	Status    Status
 	ExpiresAt *time.Time
 	Error     string
 }

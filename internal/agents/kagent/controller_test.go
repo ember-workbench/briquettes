@@ -79,8 +79,8 @@ func (r *recorder) ApplyLibrary(context.Context, string, *agents.PromptLibrary) 
 func TestLibraryWriteFailureLog(t *testing.T) {
 	const body = "private prompt text"
 	cm := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: "shared", Namespace: "team", UID: "4b800d67-4882-4c65-a6ac-adca91870b9c", Labels: map[string]string{"kagent.dev/prompt-library": "true"}},
-		Data:       map[string]string{"system": body},
+		Name: "shared", Namespace: "team", UID: "4b800d67-4882-4c65-a6ac-adca91870b9c", Labels: map[string]string{"kagent.dev/prompt-library": "true"},
+		Data: map[string]string{"system": body},
 	}
 	cause := errors.New("rejected row containing " + body)
 	r := reconciler{cache: testCache(t).WithObjects(cm).Build(), namespace: "team", commands: &recorder{libraryErr: cause}}
@@ -120,7 +120,7 @@ func testCache(t *testing.T) *fake.ClientBuilder {
 }
 
 func reviewAgent() *api.Agent {
-	return &api.Agent{ObjectMeta: metav1.ObjectMeta{Name: "review", Namespace: "team", UID: "87a97fd0-2713-49da-9277-1645509efd25"}}
+	return &api.Agent{Name: "review", Namespace: "team", UID: "87a97fd0-2713-49da-9277-1645509efd25"}
 }
 
 func TestCatalogueProjection(t *testing.T) {
@@ -133,20 +133,20 @@ func TestCatalogueProjection(t *testing.T) {
 		DesiredRevision:    "next", LatestSuccessfulRevision: "prior", Warnings: []string{"warning"}, WorkloadImage: ptr.To("agent-image"),
 		Conditions: []metav1.Condition{{Type: "Ready", Status: "False", Reason: "Failed", Message: "update failed", ObservedGeneration: 1, LastTransitionTime: metav1.NewTime(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))}},
 	}
-	h := &api.Harness{ObjectMeta: metav1.ObjectMeta{Name: "shared", Namespace: "team", UID: "4476eeb0-f9c0-4747-b1be-b57798e1cbdd"}}
+	h := &api.Harness{Name: "shared", Namespace: "team", UID: "4476eeb0-f9c0-4747-b1be-b57798e1cbdd"}
 	h.Spec.Workload.Image = ptr.To("runtime-image")
 	fast := &api.ModelConfigReference{Name: "fast"}
 	h.Spec.Kagent = &api.KagentHarness{
 		Memory:     &api.KagentHarnessMemory{ModelConfigRef: api.ModelConfigReference{Name: "embed", Namespace: "remote"}},
 		Compaction: &api.KagentHarnessCompaction{Summarizer: &api.KagentHarnessSummarizer{ModelConfigRef: fast}},
 	}
-	template := &api.AgentTemplate{ObjectMeta: metav1.ObjectMeta{Name: "reviewer", Namespace: "team", UID: "787b0bc2-e9d3-497d-b0fb-8c03712c7262"}}
+	template := &api.AgentTemplate{Name: "reviewer", Namespace: "team", UID: "787b0bc2-e9d3-497d-b0fb-8c03712c7262"}
 	template.Spec = api.AgentTemplateSpec{
 		Description: "Checks code", ModelConfig: fast, SystemPrompt: "direct prompt",
 		Skills: []api.AgentTemplateSkill{{Name: "go"}}, Plugins: []api.PluginBundle{{Skills: []string{"lint"}}},
 		OutputSchemaFrom: &api.ConfigMapKeyReference{}, OutputSchemaStrict: true,
 	}
-	model := &api.ModelConfig{ObjectMeta: metav1.ObjectMeta{Name: "fast", Namespace: "team", UID: "93f442cd-966b-420e-a808-387262c423ea"}}
+	model := &api.ModelConfig{Name: "fast", Namespace: "team", UID: "93f442cd-966b-420e-a808-387262c423ea"}
 	model.Spec.Provider = "Ollama"
 	model.Spec.Model = "small"
 	model.Status.ObservedGeneration = 3
@@ -235,7 +235,7 @@ func TestTemplateSource(t *testing.T) {
 }
 
 func TestPolicyProjection(t *testing.T) {
-	p := &api.EgressPolicy{ObjectMeta: metav1.ObjectMeta{Name: "git", Namespace: "team", UID: "52085c4a-fd14-4782-b1bc-5b9aa31631cd"}}
+	p := &api.EgressPolicy{Name: "git", Namespace: "team", UID: "52085c4a-fd14-4782-b1bc-5b9aa31631cd"}
 	p.Spec.Destinations = []api.EgressDestination{
 		{Origin: "https://git.example.org", Authentication: &api.EgressRule{Header: "Authorization", Prefix: ptr.To("private")}},
 		{Origin: "https://*.example.org"},
