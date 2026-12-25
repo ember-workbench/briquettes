@@ -62,11 +62,13 @@ func TestConversationHTTPContract(t *testing.T) {
 
 type cancelStub struct {
 	fakeService
-	id string
+	id      string
+	summary string
 }
 
-func (c *cancelStub) CancelWorkItem(_ context.Context, id workitems.ID) error {
+func (c *cancelStub) CancelWorkItem(_ context.Context, id workitems.ID, summary string) error {
 	c.id = string(id)
+	c.summary = summary
 	return nil
 }
 func TestCancellationHTTPReportsRequestedNotStopped(t *testing.T) {
@@ -80,7 +82,7 @@ func TestCancellationHTTPReportsRequestedNotStopped(t *testing.T) {
 	require.Equal(t, "item-1", cancel.id)
 }
 
-func TestCancellationHTTPDoesNotDiscardAnUnsupportedSummary(t *testing.T) {
+func TestCancellationHTTPPassesSummaryToCommand(t *testing.T) {
 	cancel := &cancelStub{}
 	h, err := newFixture(cancel, http.NotFoundHandler())
 	require.NoError(t, err)
@@ -89,8 +91,9 @@ func TestCancellationHTTPDoesNotDiscardAnUnsupportedSummary(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/api/work-items/item-1/cancel", strings.NewReader(`{"summary":"Plans changed"}`))
 	h.ServeHTTP(w, r)
 
-	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
-	require.Empty(t, cancel.id)
+	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
+	require.Equal(t, "item-1", cancel.id)
+	require.Equal(t, "Plans changed", cancel.summary)
 }
 
 type toolConversations struct{ Conversations }

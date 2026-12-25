@@ -78,7 +78,7 @@ func TestQueueFailureRollsBackAdmissionAndClosure(t *testing.T) {
 	require.ErrorIs(t, err, apperr.ErrUnavailable)
 	_, err = app.Sandboxes.RequestSandbox(owner, workitems.ID(item.ID))
 	require.ErrorIs(t, err, apperr.ErrUnavailable)
-	require.ErrorIs(t, app.CancelWorkItem(user, workitems.ID(item.ID)), apperr.ErrUnavailable)
+	require.ErrorIs(t, app.CancelWorkItem(user, workitems.ID(item.ID), ""), apperr.ErrUnavailable)
 	var writes int
 	require.NoError(t, pool.QueryRow(ctx, `
 		SELECT (SELECT count(*) FROM delegations) +
@@ -90,8 +90,8 @@ func TestQueueFailureRollsBackAdmissionAndClosure(t *testing.T) {
 	require.Equal(t, "open", current.Status)
 	_, err = pool.Exec(ctx, "ALTER TABLE river_job DROP CONSTRAINT reject_jobs")
 	require.NoError(t, err)
-	require.NoError(t, app.CancelWorkItem(user, workitems.ID(item.ID)))
-	require.NoError(t, app.CancelWorkItem(user, workitems.ID(item.ID)))
+	require.NoError(t, app.CancelWorkItem(user, workitems.ID(item.ID), ""))
+	require.NoError(t, app.CancelWorkItem(user, workitems.ID(item.ID), ""))
 	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM river_job").Scan(&writes))
 	require.Equal(t, 1, writes)
 }
@@ -196,7 +196,7 @@ func TestClosureRollsBackWhenSandboxDeletionCannotBeQueued(t *testing.T) {
 	_, err = pool.Exec(ctx, "ALTER TABLE river_job ADD CONSTRAINT reject_cleanup CHECK (kind <> 'delete_sandbox')")
 	require.NoError(t, err)
 	user := actors.WithActor(ctx, actors.Actor{ID: "user", Name: "User"})
-	require.ErrorIs(t, app.CancelWorkItem(user, id), apperr.ErrUnavailable)
+	require.ErrorIs(t, app.CancelWorkItem(user, id, ""), apperr.ErrUnavailable)
 	current, err := app.GetWorkItem(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, "open", current.Status)
@@ -207,7 +207,7 @@ func TestClosureRollsBackWhenSandboxDeletionCannotBeQueued(t *testing.T) {
 	require.Zero(t, count)
 	_, err = pool.Exec(ctx, "ALTER TABLE river_job DROP CONSTRAINT reject_cleanup")
 	require.NoError(t, err)
-	require.NoError(t, app.CancelWorkItem(user, id))
+	require.NoError(t, app.CancelWorkItem(user, id, ""))
 	current, err = app.GetWorkItem(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, "canceled", current.Status)

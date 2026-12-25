@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
+	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/workitems"
 )
 
@@ -143,4 +144,62 @@ func TestCreationReportsSelectionError(t *testing.T) {
 		`{"request_id":"request-1","repository":"demo","title":"Investigate","description":"Collect evidence"}`)))
 	require.Equal(t, http.StatusBadRequest, w.Code)
 	require.JSONEq(t, `{"code":"invalid_request","message":"Assign an Agent team to the repository."}`, w.Body.String())
+}
+
+type workItemClosureCommands struct {
+	fakeService
+	complete func(context.Context, workitems.ID, string) error
+	cancel   func(context.Context, workitems.ID, string) error
+}
+
+func (commands *workItemClosureCommands) CompleteFromWorkspace(ctx context.Context, id workitems.ID, summary string) error {
+	return commands.complete(ctx, id, summary)
+}
+
+func (commands *workItemClosureCommands) CancelWorkItem(ctx context.Context, id workitems.ID, summary string) error {
+	return commands.cancel(ctx, id, summary)
+}
+
+func TestWorkspaceClosureHTTP(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []struct {
+		name, action, body, summary, result string
+		status                              int
+		err                                 error
+	}{
+		{"complete", "complete", `{"summary":" Verified. "}`, " Verified. ", `{"status":"completed"}`, http.StatusOK, nil},
+		{"complete without body", "complete", "", "", `{"status":"completed"}`, http.StatusOK, nil},
+		{"cancel with message", "cancel", `{"summary":"Stop here."}`, "Stop here.", `{"status":"cancellation_requested"}`, http.StatusAccepted, nil},
+		{"conflict", "complete", "", "", "resource_conflict", http.StatusConflict, apperr.ErrConflict},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			calls := 0
+			command := func(ctx context.Context, id workitems.ID, summary string) error {
+				calls++
+				actor, ok := actors.FromContext(ctx)
+				require.True(t, ok)
+				require.Equal(t, "1", actor.ID)
+				require.Equal(t, workitems.ID("item-1"), id)
+				require.Equal(t, scenario.summary, summary)
+				return scenario.err
+			}
+			service := &workItemClosureCommands{}
+			if scenario.action == "complete" {
+				service.complete = command
+			} else {
+				service.cancel = command
+			}
+			handler, err := newFixture(service, http.NotFoundHandler())
+			require.NoError(t, err)
+			response := httptest.NewRecorder()
+			handler.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/api/work-items/item-1/"+scenario.action, strings.NewReader(scenario.body)))
+			require.Equal(t, scenario.status, response.Code, response.Body.String())
+			require.Equal(t, 1, calls)
+			if scenario.err != nil {
+				require.Contains(t, response.Body.String(), `"code":"`+scenario.result+`"`)
+			} else {
+				require.JSONEq(t, scenario.result, response.Body.String())
+			}
+		})
+	}
 }

@@ -167,16 +167,42 @@ func (s *Service) CompleteWorkItem(ctx context.Context, id ID, r CompleteRequest
 	if err := ValidateSummary(r.Summary); err != nil {
 		return err
 	}
-	return s.close(ctx, id, StatusCompleted, r.Summary)
+	return s.close(ctx, id, StatusCompleted, r.Summary, foremanClosure)
 }
 
-// CancelWorkItem closes admission and schedules conversation and sandbox cleanup.
-func (s *Service) CancelWorkItem(ctx context.Context, id ID) error {
-	return s.close(ctx, id, StatusCanceled, "")
+// CompleteFromWorkspace records completion and schedules sandbox cleanup for a Workspace user.
+func (s *Service) CompleteFromWorkspace(ctx context.Context, id ID, summary string) error {
+	return s.closeFromWorkspace(ctx, id, StatusCompleted, summary)
+}
+
+// CancelWorkItem closes admission and schedules conversation and sandbox cleanup for a Workspace user.
+func (s *Service) CancelWorkItem(ctx context.Context, id ID, summary string) error {
+	return s.closeFromWorkspace(ctx, id, StatusCanceled, summary)
+}
+
+type closureSource uint8
+
+const (
+	foremanClosure closureSource = iota
+	workspaceClosure
+)
+
+func (s *Service) closeFromWorkspace(ctx context.Context, id ID, status, summary string) error {
+	actor, ok := actors.FromContext(ctx)
+	if !ok || actor.ID == "" || actor.Name == "" || actor.Agent != nil {
+		return apperr.ErrInvalid
+	}
+	if len(summary) > summaryLimit {
+		return fmt.Errorf("closure text must be at most %d bytes: %w", summaryLimit, apperr.ErrInvalid)
+	}
+	if strings.TrimSpace(summary) == "" {
+		summary = ""
+	}
+	return s.close(ctx, id, status, summary, workspaceClosure)
 }
 
 // close records the actor, outcome and cleanup jobs in the same transaction.
-func (s *Service) close(ctx context.Context, id ID, status, summary string) error {
+func (s *Service) close(ctx context.Context, id ID, status, summary string, source closureSource) error {
 	ctx, open, err := s.deps.Transactions.BeginWorkItem(ctx, id)
 	if err != nil {
 		return err
@@ -186,8 +212,19 @@ func (s *Service) close(ctx context.Context, id ID, status, summary string) erro
 	if err != nil {
 		return err
 	}
-	if err = item.checkClosure(ctx, status, summary); err != nil || !open {
-		return err
+	if source == foremanClosure {
+		if err := RequireForeman(ctx, item.Foreman); err != nil {
+			return err
+		}
+	}
+	if !open {
+		if item.Status == status && (item.Summary == summary || source == workspaceClosure && summary == "") {
+			return nil
+		}
+		if source == workspaceClosure {
+			return apperr.ErrConflict
+		}
+		return apperr.ErrInvalid
 	}
 	actor, ok := actors.FromContext(ctx)
 	if !ok || actor.ID == "" || actor.Name == "" {

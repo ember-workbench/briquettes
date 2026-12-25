@@ -218,7 +218,7 @@ func TestForemanConversationRemainsWritableAfterClosure(t *testing.T) {
 				require.NoError(t, service.CompleteWorkItem(owner, id, workitems.CompleteRequest{Summary: "Done"}))
 			} else {
 				user := actors.WithActor(ctx, actors.Actor{ID: "user", Name: "User"})
-				require.NoError(t, service.CancelWorkItem(user, id))
+				require.NoError(t, service.CancelWorkItem(user, id, ""))
 			}
 			_, err = service.Experts.SendExpertMessage(owner, id, delegations.MessageRequest{ExpertID: "spec", Message: "New work"})
 			require.ErrorIs(t, err, apperr.ErrInvalid)

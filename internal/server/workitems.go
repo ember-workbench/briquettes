@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
 	"github.com/ember-workbench/briquettes/internal/apperr"
@@ -95,9 +94,26 @@ func (h *handlers) GetWorkItem(ctx context.Context, r briquettesapi.GetWorkItemR
 	return briquettesapi.GetWorkItem200JSONResponse(workItemResponse(item)), nil
 }
 
-// CompleteWorkItem is not available until the closure command is connected.
-func (*handlers) CompleteWorkItem(context.Context, briquettesapi.CompleteWorkItemRequestObject) (briquettesapi.CompleteWorkItemResponseObject, error) {
-	return nil, apperr.ErrUnavailable
+// CompleteWorkItem records completion for the authenticated Workspace user.
+func (h *handlers) CompleteWorkItem(ctx context.Context, request briquettesapi.CompleteWorkItemRequestObject) (briquettesapi.CompleteWorkItemResponseObject, error) {
+	id, err := workitems.ParseID(request.ID)
+	if err != nil {
+		return nil, err
+	}
+	ctx = logging.Enrich(ctx, slog.String(logging.WorkItemID, request.ID))
+	err = h.options.Commands.CompleteFromWorkspace(ctx, id, closureSummary(request.Body))
+	auditAction(ctx, "complete_work_item", request.ID, err)
+	if err != nil {
+		return nil, err
+	}
+	return briquettesapi.CompleteWorkItem200JSONResponse{Status: briquettesapi.CompleteWorkItem200JSONResponseBodyStatusCompleted}, nil
+}
+
+func closureSummary(body *briquettesapi.WorkItemClosure) string {
+	if body != nil && body.Summary != nil {
+		return *body.Summary
+	}
+	return ""
 }
 
 // CancelWorkItem requests graceful cancellation, preserving the retained record.
@@ -106,11 +122,8 @@ func (h *handlers) CancelWorkItem(ctx context.Context, r briquettesapi.CancelWor
 	if err != nil {
 		return nil, err
 	}
-	if r.Body != nil && r.Body.Summary != nil && strings.TrimSpace(*r.Body.Summary) != "" {
-		return nil, apperr.ErrUnavailable
-	}
 	ctx = logging.Enrich(ctx, slog.String(logging.WorkItemID, r.ID))
-	err = h.options.Commands.CancelWorkItem(ctx, id)
+	err = h.options.Commands.CancelWorkItem(ctx, id, closureSummary(r.Body))
 	auditAction(ctx, "cancel_work_item", r.ID, err)
 	if err != nil {
 		return nil, err

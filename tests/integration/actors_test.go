@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/ember-workbench/briquettes/internal/actors"
 	actordb "github.com/ember-workbench/briquettes/internal/actors/postgres"
+	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/auth/github"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/workitems"
@@ -40,8 +42,8 @@ func TestActorLifecycleAcrossLoginsAndRetries(t *testing.T) {
 	require.Equal(t, 1, count, "assigning a team creates no actors")
 
 	other := actors.WithActor(ctx, actors.Actor{Issuer: "automation", ID: "42", Name: "scheduler"})
-	require.NoError(t, app.CancelWorkItem(other, workitems.ID(item.ID)))
-	require.NoError(t, app.CancelWorkItem(stale, workitems.ID(item.ID)))
+	require.NoError(t, app.CancelWorkItem(other, workitems.ID(item.ID), ""))
+	require.NoError(t, app.CancelWorkItem(stale, workitems.ID(item.ID), ""))
 	var login, issuer string
 	var created, canceled time.Time
 	require.NoError(t, pool.QueryRow(ctx, `SELECT creator.display_name,canceler.issuer,w.created_at,w.closed_at
@@ -70,4 +72,62 @@ func TestActorLifecycleAcrossLoginsAndRetries(t *testing.T) {
 		}
 		require.Equal(t, first, completed)
 	}
+}
+
+func TestWorkspaceClosureRaceRetainsTheFirstActorAndText(t *testing.T) {
+	cfg := testConfig()
+	pool := poolWithRoster(t, cfg)
+	remote, err := kagent.NewConnections(agentGateway(t, &toolAgent{}))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, remote.Close()) })
+	app := startService(t, pool, cfg, remote)
+	ctx := t.Context()
+	item := createTestWorkItem(t, ctx, app, "Review closure", "Verify the result")
+	id := workitems.ID(item.ID)
+
+	type outcome struct {
+		status, login, summary string
+		close                  func(context.Context, workitems.ID, string) error
+		err                    error
+	}
+	attempts := []outcome{
+		{status: "completed", login: "reviewer", summary: "  Verified.  ", close: app.CompleteFromWorkspace},
+		{status: "canceled", login: "operator", summary: "  Plans changed.  ", close: app.CancelWorkItem},
+	}
+	started := make(chan struct{})
+	results := make(chan outcome, len(attempts))
+	for index, attempt := range attempts {
+		go func() {
+			<-started
+			caller := github.Session{UserID: int64(index + 100), Login: attempt.login}.Actor()
+			attempt.err = attempt.close(actors.WithActor(ctx, caller), id, attempt.summary)
+			results <- attempt
+		}()
+	}
+	close(started)
+	winner, loser := <-results, <-results
+	if winner.err != nil {
+		winner, loser = loser, winner
+	}
+	require.NoError(t, winner.err)
+	require.ErrorIs(t, loser.err, apperr.ErrConflict)
+
+	var status, summary, closer string
+	var closedAt time.Time
+	read := func() {
+		require.NoError(t, pool.QueryRow(ctx, `SELECT w.status,w.summary,a.display_name,w.closed_at
+ FROM work_items w JOIN actors a ON a.id=w.closed_by WHERE w.id=@item`, pgx.StrictNamedArgs{"item": id}).Scan(&status, &summary, &closer, &closedAt))
+	}
+	read()
+	require.Equal(t, winner.status, status)
+	require.Equal(t, winner.summary, summary)
+	require.Equal(t, winner.login, closer)
+	require.False(t, closedAt.IsZero())
+	firstClosure := closedAt
+	retry := actors.WithActor(ctx, github.Session{UserID: 200, Login: "retry"}.Actor())
+	require.NoError(t, winner.close(retry, id, ""))
+	read()
+	require.Equal(t, winner.summary, summary)
+	require.Equal(t, winner.login, closer)
+	require.Equal(t, firstClosure, closedAt)
 }

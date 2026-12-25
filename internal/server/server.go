@@ -50,10 +50,11 @@ type Responses interface {
 	HandleExpertResponseEvent(context.Context, workitems.ID, delegations.ExpertResponseEvent) error
 }
 
-// Commands starts work items and requests cancellation.
+// Commands starts and closes work items from the Workspace.
 type Commands interface {
 	CreateWorkItem(context.Context, workitems.CreateRequest) (workitems.ID, error)
-	CancelWorkItem(context.Context, workitems.ID) error
+	CompleteFromWorkspace(context.Context, workitems.ID, string) error
+	CancelWorkItem(context.Context, workitems.ID, string) error
 }
 
 // Queries provides browser work item projections.

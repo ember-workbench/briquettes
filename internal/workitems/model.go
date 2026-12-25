@@ -2,7 +2,6 @@
 package workitems
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -17,7 +16,7 @@ type CompleteRequest struct {
 const (
 	// StatusOpen identifies a work item still being coordinated.
 	StatusOpen = "open"
-	// StatusCompleted identifies an item explicitly completed by its foreman.
+	// StatusCompleted identifies an item explicitly completed by its Foreman or a Workspace user.
 	StatusCompleted = "completed"
 	// StatusCanceled identifies an item whose coordination was canceled.
 	StatusCanceled = "canceled"
@@ -57,21 +56,6 @@ type WorkItem struct {
 // Open reports whether the work item still accepts requests.
 func (w *WorkItem) Open() bool {
 	return w.Status == StatusOpen
-}
-
-// checkClosure permits an identical retry but never a second outcome.
-func (w *WorkItem) checkClosure(ctx context.Context, status, summary string) error {
-	if status == StatusCompleted {
-		if err := RequireForeman(ctx, w.Foreman); err != nil {
-			return err
-		}
-	} else if status != StatusCanceled {
-		return apperr.ErrInvalid
-	}
-	if w.Open() || (w.Status == status && w.Summary == summary) {
-		return nil
-	}
-	return apperr.ErrInvalid
 }
 
 const (

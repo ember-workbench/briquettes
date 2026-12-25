@@ -57,7 +57,12 @@ func (s *fakeService) CreateWorkItem(ctx context.Context, r workitems.CreateRequ
 	return workitems.ID(w.ID), err
 }
 
-func (*fakeService) CancelWorkItem(context.Context, workitems.ID) error { return apperr.ErrUnavailable }
+func (*fakeService) CompleteFromWorkspace(context.Context, workitems.ID, string) error {
+	return apperr.ErrUnavailable
+}
+func (*fakeService) CancelWorkItem(context.Context, workitems.ID, string) error {
+	return apperr.ErrUnavailable
+}
 
 func (s *fakeService) ListByWorkItem(_ context.Context, id workitems.ID) ([]workitems.ConversationBinding, error) {
 	for _, item := range s.items {

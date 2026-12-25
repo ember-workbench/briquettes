@@ -3,6 +3,7 @@ package workitems
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -167,13 +168,13 @@ func TestWorkItemClosureIsFinal(t *testing.T) {
 					require.NoError(t, err)
 					require.Equal(t, "Done", r.item.Summary)
 				} else {
-					require.NoError(t, s.CancelWorkItem(user, "item"))
+					require.NoError(t, s.CancelWorkItem(user, "item", ""))
 				}
 			}
 			err = s.CompleteWorkItem(lead, "item", CompleteRequest{Summary: "Changed"})
 			require.ErrorIs(t, err, apperr.ErrInvalid)
 			if tc.status == "completed" {
-				require.ErrorIs(t, s.CancelWorkItem(user, "item"), apperr.ErrInvalid)
+				require.ErrorIs(t, s.CancelWorkItem(user, "item", ""), apperr.ErrConflict)
 			}
 			require.Equal(t, tc.status, r.item.Status)
 			require.Equal(t, []ID{"item"}, r.cleanups)
@@ -333,7 +334,7 @@ func TestClosureDoesNotCommitParticipantFailures(t *testing.T) {
 					if operation == "completion" {
 						err = s.CompleteWorkItem(ctx, "item", CompleteRequest{Summary: "Done"})
 					} else {
-						err = s.CancelWorkItem(ctx, "item")
+						err = s.CancelWorkItem(actors.WithActor(ctx, actors.Actor{ID: "user", Name: "Reviewer"}), "item", "")
 					}
 					require.ErrorIs(t, err, p.cause)
 					assertTransactionFailureCalls(t, stages[:i+1], p.calls)
@@ -473,6 +474,53 @@ func TestCreateWorkItemRetryRejectsChangedFields(t *testing.T) {
 			require.Empty(t, retryID)
 			require.Equal(t, id, store.item.ID)
 			require.Equal(t, []string{"foreman/" + string(id)}, store.allocations)
+		})
+	}
+}
+
+func TestWorkspaceClosureKeepsFirstOutcomeAndText(t *testing.T) {
+	t.Parallel()
+	for _, scenario := range []struct {
+		name, summary, saved string
+		cancel, invalid      bool
+	}{
+		{name: "completion with text", summary: "  Reviewed.\n", saved: "  Reviewed.\n"},
+		{name: "blank completion", summary: " \t\n"},
+		{name: "completion text above byte limit", summary: strings.Repeat("é", 8193), invalid: true},
+		{name: "cancellation with text", cancel: true, summary: "  Plans changed.\n", saved: "  Plans changed.\n"},
+		{name: "blank cancellation", cancel: true, summary: " \t\n"},
+		{name: "cancellation text above byte limit", cancel: true, summary: strings.Repeat("é", 8193), invalid: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			service, store, _ := newItemService(t)
+			store.item = WorkItem{ID: "item", Status: "open"}
+			caller := actors.WithActor(t.Context(), actors.Actor{ID: "other-user", Name: "Reviewer"})
+			retryCaller := actors.WithActor(t.Context(), actors.Actor{ID: "another-user", Name: "Another reviewer"})
+			closeItem, closeOther := service.CompleteFromWorkspace, service.CancelWorkItem
+			wantStatus := "completed"
+			var wantJobs []jobs.Args
+			if scenario.cancel {
+				closeItem, closeOther = closeOther, closeItem
+				wantStatus = "canceled"
+				wantJobs = []jobs.Args{jobs.CancelConversations{ItemID: "item"}}
+			}
+			if scenario.invalid {
+				require.ErrorIs(t, closeItem(caller, "item", scenario.summary), apperr.ErrInvalid)
+				require.Equal(t, "open", store.item.Status)
+				require.Empty(t, store.cleanups)
+				require.Empty(t, store.queued)
+				return
+			}
+			require.NoError(t, closeItem(caller, "item", scenario.summary))
+			require.NoError(t, closeItem(retryCaller, "item", scenario.summary))
+			require.NoError(t, closeItem(retryCaller, "item", ""))
+			require.ErrorIs(t, closeItem(retryCaller, "item", "Different text"), apperr.ErrConflict)
+			require.ErrorIs(t, closeOther(retryCaller, "item", ""), apperr.ErrConflict)
+			require.Equal(t, wantStatus, store.item.Status)
+			require.Equal(t, scenario.saved, store.item.Summary)
+			require.Equal(t, 1, store.closures)
+			require.Equal(t, []ID{"item"}, store.cleanups)
+			require.ElementsMatch(t, wantJobs, store.queued)
 		})
 	}
 }

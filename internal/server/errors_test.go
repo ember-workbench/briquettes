@@ -27,7 +27,7 @@ func (unavailableService) GetWorkItem(context.Context, workitems.ID) (workitems.
 	return workitems.Detail{}, unavailableCause()
 }
 
-func (unavailableService) CancelWorkItem(context.Context, workitems.ID) error {
+func (unavailableService) CancelWorkItem(context.Context, workitems.ID, string) error {
 	return unavailableCause()
 }
 

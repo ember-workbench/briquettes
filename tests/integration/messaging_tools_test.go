@@ -483,7 +483,7 @@ func TestCancellationStopsForemanAndExpertTasks(t *testing.T) {
 	// The sweep includes a foreman task without a saved per-task reference.
 	err = chatadapter.NewDelivery(remote.A2A()).SendForemanNotification(ctx, conversations.ForemanNotification{WorkItemID: id, SessionID: foremanSession, MessageID: "notice", Message: "Update"})
 	require.NoError(t, err)
-	require.NoError(t, service.CancelWorkItem(actors.WithActor(ctx, actors.Actor{ID: "cancel-user", Name: "user"}), workitems.ID(id)))
+	require.NoError(t, service.CancelWorkItem(actors.WithActor(ctx, actors.Actor{ID: "cancel-user", Name: "user"}), workitems.ID(id), ""))
 	require.Eventually(t, func() bool {
 		agent.mu.Lock()
 		defer agent.mu.Unlock()
