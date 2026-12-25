@@ -111,7 +111,7 @@ func TestWebConversationUsesNativeA2AAndRecordedExpertLinks(t *testing.T) {
 	resumed, err := agentClient.SendMessage(ctx, a2aclient.ServiceParams{}, &a2a.SendMessageRequest{Message: reply, Config: &a2a.SendMessageConfig{ReturnImmediately: true}})
 	require.NoError(t, err)
 	require.Equal(t, continuation, resumed.(*a2a.Task).ID)
-	canceled, err := client.CancelWorkItemWithResponse(ctx, work.ID, nil)
+	canceled, err := client.CancelWorkItemWithResponse(ctx, work.ID, nil, briquettesapi.CancelWorkItemJSONRequestBody{})
 	require.NoError(t, err)
 	require.Equal(t, 202, canceled.StatusCode())
 	// Starting through A2A does not require the optional named-context helper.

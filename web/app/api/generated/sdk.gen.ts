@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AssignRepositoryData, AssignRepositoryErrors, AssignRepositoryResponses, BeginGitHubLoginData, BeginGitHubLoginErrors, CallAgentData, CallAgentErrors, CallAgentResponses, CancelWorkItemData, CancelWorkItemErrors, CancelWorkItemResponses, CreateTeamData, CreateTeamErrors, CreateTeamResponses, CreateWorkItemData, CreateWorkItemErrors, CreateWorkItemResponses, EndBrowserSessionData, EndBrowserSessionErrors, EndBrowserSessionResponses, FindWorkItemsData, FindWorkItemsErrors, FindWorkItemsResponses, FinishGitHubLoginData, GetAgentCardData, GetAgentCardResponses, GetAgentData, GetAgentErrors, GetAgentResponses, GetBrowserSessionData, GetBrowserSessionErrors, GetBrowserSessionResponses, GetTeamData, GetTeamErrors, GetTeamResponses, GetWorkItemConversationData, GetWorkItemConversationErrors, GetWorkItemConversationResponses, GetWorkItemData, GetWorkItemErrors, GetWorkItemResponses, GetWorkItemTaskViewData, GetWorkItemTaskViewErrors, GetWorkItemTaskViewResponses, ListAgentsData, ListAgentsErrors, ListAgentsResponses, ListRepositoriesData, ListRepositoriesErrors, ListRepositoriesResponses, ListSandboxTemplatesData, ListSandboxTemplatesErrors, ListSandboxTemplatesResponses, ListTeamsData, ListTeamsErrors, ListTeamsResponses, ListWorkItemConversationsData, ListWorkItemConversationsErrors, ListWorkItemConversationsResponses, ReceiveResponseData, ReceiveResponseErrors, ReceiveResponseResponses, UpdateTeamData, UpdateTeamErrors, UpdateTeamResponses } from './types.gen';
+import type { AssignRepositoryData, AssignRepositoryErrors, AssignRepositoryResponses, BeginGitHubLoginData, BeginGitHubLoginErrors, CallAgentData, CallAgentErrors, CallAgentResponses, CancelWorkItemData, CancelWorkItemErrors, CancelWorkItemResponses, CompleteWorkItemData, CompleteWorkItemErrors, CompleteWorkItemResponses, CreateTeamData, CreateTeamErrors, CreateTeamResponses, CreateWorkItemData, CreateWorkItemErrors, CreateWorkItemResponses, EndBrowserSessionData, EndBrowserSessionErrors, EndBrowserSessionResponses, FindWorkItemsData, FindWorkItemsErrors, FindWorkItemsResponses, FinishGitHubLoginData, GetAgentCardData, GetAgentCardResponses, GetAgentData, GetAgentErrors, GetAgentResponses, GetBrowserSessionData, GetBrowserSessionErrors, GetBrowserSessionResponses, GetTeamData, GetTeamErrors, GetTeamResponses, GetWorkItemConversationData, GetWorkItemConversationErrors, GetWorkItemConversationResponses, GetWorkItemData, GetWorkItemErrors, GetWorkItemResponses, GetWorkItemTaskViewData, GetWorkItemTaskViewErrors, GetWorkItemTaskViewResponses, ListAgentsData, ListAgentsErrors, ListAgentsResponses, ListRepositoriesData, ListRepositoriesErrors, ListRepositoriesResponses, ListSandboxTemplatesData, ListSandboxTemplatesErrors, ListSandboxTemplatesResponses, ListTeamsData, ListTeamsErrors, ListTeamsResponses, ListWorkItemConversationsData, ListWorkItemConversationsErrors, ListWorkItemConversationsResponses, ReceiveResponseData, ReceiveResponseErrors, ReceiveResponseResponses, UpdateTeamData, UpdateTeamErrors, UpdateTeamResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -117,6 +117,23 @@ export const getWorkItemTaskView = <ThrowOnError extends boolean = false>(option
     ...options
 });
 
+/**
+ * Record completion as the authenticated Workspace user.
+ */
+export const completeWorkItem = <ThrowOnError extends boolean = false>(options: Options<CompleteWorkItemData, ThrowOnError>): RequestResult<CompleteWorkItemResponses, CompleteWorkItemErrors, ThrowOnError> => (options.client ?? client).post<CompleteWorkItemResponses, CompleteWorkItemErrors, ThrowOnError>({
+    security: [{
+            in: 'cookie',
+            name: '__Host-briquettes-session',
+            type: 'apiKey'
+        }],
+    url: '/api/work-items/{id}/complete',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
 export const cancelWorkItem = <ThrowOnError extends boolean = false>(options: Options<CancelWorkItemData, ThrowOnError>): RequestResult<CancelWorkItemResponses, CancelWorkItemErrors, ThrowOnError> => (options.client ?? client).post<CancelWorkItemResponses, CancelWorkItemErrors, ThrowOnError>({
     security: [{
             in: 'cookie',
@@ -124,7 +141,11 @@ export const cancelWorkItem = <ThrowOnError extends boolean = false>(options: Op
             type: 'apiKey'
         }],
     url: '/api/work-items/{id}/cancel',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 export const listRepositories = <ThrowOnError extends boolean = false>(options?: Options<ListRepositoriesData, ThrowOnError>): RequestResult<ListRepositoriesResponses, ListRepositoriesErrors, ThrowOnError> => (options?.client ?? client).get<ListRepositoriesResponses, ListRepositoriesErrors, ThrowOnError>({

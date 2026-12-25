@@ -196,14 +196,39 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/work-items/{id}/complete:
+    post:
+      operationId: completeWorkItem
+      description: Record completion as the authenticated Workspace user.
+      parameters:
+        - {$ref: '#/components/parameters/ExpectedUserID'}
+        - {$ref: '#/components/parameters/ConversationID'}
+      requestBody: {$ref: '#/components/requestBodies/WorkItemClosure'}
+      responses:
+        '200':
+          description: Completion recorded. Read the work item to get the saved result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [completed]}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/WorkItemClosureConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/work-items/{id}/cancel:
     post:
       operationId: cancelWorkItem
       parameters:
         - {$ref: '#/components/parameters/ExpectedUserID'}
         - {$ref: '#/components/parameters/ConversationID'}
+      requestBody: {$ref: '#/components/requestBodies/WorkItemClosure'}
       responses:
-        '409': {$ref: '#/components/responses/SessionChanged'}
+        '409': {$ref: '#/components/responses/WorkItemClosureConflict'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '202':
@@ -493,7 +518,21 @@ components:
       name: page_token
       in: query
       schema: {type: string, maxLength: 4096, description: At most 4096 UTF-8 bytes.}
+  requestBodies:
+    WorkItemClosure:
+      required: false
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/WorkItemClosure'}
   schemas:
+    WorkItemClosure:
+      type: object
+      additionalProperties: false
+      properties:
+        summary:
+          type: string
+          maxLength: 16384
+          description: Optional closure text of at most 16384 UTF-8 bytes. Briquettes treats blank text as absent.
     AgentReadiness:
       type: string
       enum: [ready, pending, failed, unknown]
@@ -913,6 +952,13 @@ components:
         code: {type: string}
         message: {type: string}
   responses:
+    WorkItemClosureConflict:
+      description: The saved outcome or closure text conflicts with the request, or the signed-in user changed.
+      headers:
+        X-Briquettes-Session-Changed: {schema: {type: string, enum: ['true']}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     Conflict:
       description: A resource version or configuration conflict.
       content:

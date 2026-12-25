@@ -280,6 +280,21 @@ func (e CancelWorkItem202JSONResponseBodyStatus) Valid() bool {
 	}
 }
 
+// Defines values for CompleteWorkItem200JSONResponseBodyStatus.
+const (
+	CompleteWorkItem200JSONResponseBodyStatusCompleted CompleteWorkItem200JSONResponseBodyStatus = "completed"
+)
+
+// Valid indicates whether the value is a known member of the CompleteWorkItem200JSONResponseBodyStatus enum.
+func (e CompleteWorkItem200JSONResponseBodyStatus) Valid() bool {
+	switch e {
+	case CompleteWorkItem200JSONResponseBodyStatusCompleted:
+		return true
+	default:
+		return false
+	}
+}
+
 // AgentDestination defines model for AgentDestination.
 type AgentDestination struct {
 	// Headers Rule header names only
@@ -708,6 +723,12 @@ type WorkItem struct {
 // WorkItemStatus defines model for WorkItem.Status.
 type WorkItemStatus string
 
+// WorkItemClosure defines model for WorkItemClosure.
+type WorkItemClosure struct {
+	// Summary Optional closure text of at most 16384 UTF-8 bytes. Briquettes treats blank text as absent.
+	Summary *string `json:"summary,omitempty"`
+}
+
 // WorkItemCollection defines model for WorkItemCollection.
 type WorkItemCollection struct {
 	Items []WorkItem `json:"items"`
@@ -745,6 +766,9 @@ type Unauthorized = Error
 
 // Unavailable defines model for Unavailable.
 type Unavailable = Error
+
+// WorkItemClosureConflict defines model for WorkItemClosureConflict.
+type WorkItemClosureConflict = Error
 
 // CallAgentParams defines parameters for CallAgent.
 type CallAgentParams struct {
@@ -883,6 +907,15 @@ type CancelWorkItemParams struct {
 // CancelWorkItem202JSONResponseBodyStatus defines parameters for CancelWorkItem.
 type CancelWorkItem202JSONResponseBodyStatus string
 
+// CompleteWorkItemParams defines parameters for CompleteWorkItem.
+type CompleteWorkItemParams struct {
+	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+	XBriquettesUserID *ExpectedUserID `json:"X-Briquettes-User-ID,omitempty"`
+}
+
+// CompleteWorkItem200JSONResponseBodyStatus defines parameters for CompleteWorkItem.
+type CompleteWorkItem200JSONResponseBodyStatus string
+
 // ListWorkItemConversationsParams defines parameters for ListWorkItemConversations.
 type ListWorkItemConversationsParams struct {
 	// XBriquettesUserID User ID from the workspace shell. Required for state-changing requests and checked whenever present.
@@ -920,6 +953,12 @@ type UpdateTeamJSONRequestBody = TeamConfiguration
 
 // CreateWorkItemJSONRequestBody defines body for CreateWorkItem for application/json ContentType.
 type CreateWorkItemJSONRequestBody CreateWorkItemJSONBody
+
+// CancelWorkItemJSONRequestBody defines body for CancelWorkItem for application/json ContentType.
+type CancelWorkItemJSONRequestBody = WorkItemClosure
+
+// CompleteWorkItemJSONRequestBody defines body for CompleteWorkItem for application/json ContentType.
+type CompleteWorkItemJSONRequestBody = WorkItemClosure
 
 // ReceiveResponseJSONRequestBody defines body for ReceiveResponse for application/json ContentType.
 type ReceiveResponseJSONRequestBody ReceiveResponseJSONBody
@@ -1087,8 +1126,25 @@ type ClientInterface interface {
 	// GetWorkItem performs a GET /api/work-items/{id} (the `GetWorkItem` operationId) request.
 	GetWorkItem(ctx context.Context, id string, params *GetWorkItemParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CancelWorkItemWithBody performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request,
+	// with any type of body and a specified content type.
+	CancelWorkItemWithBody(ctx context.Context, id ConversationID, params *CancelWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// CancelWorkItem performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
-	CancelWorkItem(ctx context.Context, id ConversationID, params *CancelWorkItemParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+	// Takes a body of the `application/json` content type.
+	CancelWorkItem(ctx context.Context, id ConversationID, params *CancelWorkItemParams, body CancelWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CompleteWorkItemWithBody performs a POST /api/work-items/{id}/complete (the `CompleteWorkItem` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Record completion as the authenticated Workspace user.
+	CompleteWorkItemWithBody(ctx context.Context, id ConversationID, params *CompleteWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CompleteWorkItem performs a POST /api/work-items/{id}/complete (the `CompleteWorkItem` operationId) request.
+	// Takes a body of the `application/json` content type.
+	//
+	// Record completion as the authenticated Workspace user.
+	CompleteWorkItem(ctx context.Context, id ConversationID, params *CompleteWorkItemParams, body CompleteWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListWorkItemConversations performs a GET /api/work-items/{id}/conversations (the `ListWorkItemConversations` operationId) request.
 	ListWorkItemConversations(ctx context.Context, id ConversationID, params *ListWorkItemConversationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1429,9 +1485,56 @@ func (c *Client) GetWorkItem(ctx context.Context, id string, params *GetWorkItem
 	return c.Client.Do(req)
 }
 
+// CancelWorkItemWithBody performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request,
+// with any type of body and a specified content type.
+func (c *Client) CancelWorkItemWithBody(ctx context.Context, id ConversationID, params *CancelWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelWorkItemRequestWithBody(c.Server, id, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // CancelWorkItem performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
-func (c *Client) CancelWorkItem(ctx context.Context, id ConversationID, params *CancelWorkItemParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewCancelWorkItemRequest(c.Server, id, params)
+// Takes a body of the `application/json` content type.
+func (c *Client) CancelWorkItem(ctx context.Context, id ConversationID, params *CancelWorkItemParams, body CancelWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCancelWorkItemRequest(c.Server, id, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CompleteWorkItemWithBody performs a POST /api/work-items/{id}/complete (the `CompleteWorkItem` operationId) request,
+// with any type of body and a specified content type.
+//
+// Record completion as the authenticated Workspace user.
+func (c *Client) CompleteWorkItemWithBody(ctx context.Context, id ConversationID, params *CompleteWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCompleteWorkItemRequestWithBody(c.Server, id, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CompleteWorkItem performs a POST /api/work-items/{id}/complete (the `CompleteWorkItem` operationId) request.
+// Takes a body of the `application/json` content type.
+//
+// Record completion as the authenticated Workspace user.
+func (c *Client) CompleteWorkItem(ctx context.Context, id ConversationID, params *CompleteWorkItemParams, body CompleteWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCompleteWorkItemRequest(c.Server, id, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2466,8 +2569,19 @@ func NewGetWorkItemRequest(server string, id string, params *GetWorkItemParams) 
 	return req, nil
 }
 
-// NewCancelWorkItemRequest constructs an http.Request for the CancelWorkItem method
-func NewCancelWorkItemRequest(server string, id ConversationID, params *CancelWorkItemParams) (*http.Request, error) {
+// NewCancelWorkItemRequest calls the generic CancelWorkItem builder with application/json body
+func NewCancelWorkItemRequest(server string, id ConversationID, params *CancelWorkItemParams, body CancelWorkItemJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCancelWorkItemRequestWithBody(server, id, params, "application/json", bodyReader)
+}
+
+// NewCancelWorkItemRequestWithBody constructs an http.Request for the CancelWorkItem method, with any body, and a specified content type
+func NewCancelWorkItemRequestWithBody(server string, id ConversationID, params *CancelWorkItemParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -2492,10 +2606,74 @@ func NewCancelWorkItemRequest(server string, id ConversationID, params *CancelWo
 		return nil, err
 	}
 
-	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
 	if err != nil {
 		return nil, err
 	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XBriquettesUserID != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "X-Briquettes-User-ID", *params.XBriquettesUserID, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("X-Briquettes-User-ID", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewCompleteWorkItemRequest calls the generic CompleteWorkItem builder with application/json body
+func NewCompleteWorkItemRequest(server string, id ConversationID, params *CompleteWorkItemParams, body CompleteWorkItemJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCompleteWorkItemRequestWithBody(server, id, params, "application/json", bodyReader)
+}
+
+// NewCompleteWorkItemRequestWithBody constructs an http.Request for the CompleteWorkItem method, with any body, and a specified content type
+func NewCompleteWorkItemRequestWithBody(server string, id ConversationID, params *CompleteWorkItemParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/work-items/%s/complete", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	if params != nil {
 
@@ -2933,10 +3111,29 @@ type ClientWithResponsesInterface interface {
 	// Returns a wrapper object for the known response body format(s).
 	GetWorkItemWithResponse(ctx context.Context, id string, params *GetWorkItemParams, reqEditors ...RequestEditorFn) (*GetWorkItemResponse, error)
 
-	// CancelWorkItemWithResponse performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
+	// CancelWorkItemWithBodyWithResponse performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request,
+	// with any type of body and a specified content type.
 	//
 	// Returns a wrapper object for the known response body format(s).
-	CancelWorkItemWithResponse(ctx context.Context, id ConversationID, params *CancelWorkItemParams, reqEditors ...RequestEditorFn) (*CancelWorkItemResponse, error)
+	CancelWorkItemWithBodyWithResponse(ctx context.Context, id ConversationID, params *CancelWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CancelWorkItemResponse, error)
+
+	// CancelWorkItemWithResponse performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	CancelWorkItemWithResponse(ctx context.Context, id ConversationID, params *CancelWorkItemParams, body CancelWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*CancelWorkItemResponse, error)
+
+	// CompleteWorkItemWithBodyWithResponse performs a POST /api/work-items/{id}/complete (the `CompleteWorkItem` operationId) request,
+	// with any type of body and a specified content type.
+	//
+	// Record completion as the authenticated Workspace user.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	CompleteWorkItemWithBodyWithResponse(ctx context.Context, id ConversationID, params *CompleteWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CompleteWorkItemResponse, error)
+
+	// CompleteWorkItemWithResponse performs a POST /api/work-items/{id}/complete (the `CompleteWorkItem` operationId) request.
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Record completion as the authenticated Workspace user.
+	CompleteWorkItemWithResponse(ctx context.Context, id ConversationID, params *CompleteWorkItemParams, body CompleteWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*CompleteWorkItemResponse, error)
 
 	// ListWorkItemConversationsWithResponse performs a GET /api/work-items/{id}/conversations (the `ListWorkItemConversations` operationId) request.
 	//
@@ -4279,7 +4476,7 @@ func (r GetWorkItemResponse) ContentType() string {
 
 // CancelWorkItemResponse409Headers the declared response headers of an HTTP 409 response for CancelWorkItem
 type CancelWorkItemResponse409Headers struct {
-	XBriquettesSessionChanged string
+	XBriquettesSessionChanged *string
 }
 
 type CancelWorkItemResponse struct {
@@ -4298,7 +4495,7 @@ type CancelWorkItemResponse struct {
 	// JSON404 the response for an HTTP 404 `application/json` response
 	JSON404 *NotFound
 	// JSON409 the response for an HTTP 409 `application/json` response
-	JSON409 *SessionChanged
+	JSON409 *WorkItemClosureConflict
 	// JSON503 the response for an HTTP 503 `application/json` response
 	JSON503 *Unavailable
 	// Headers409 the parsed response headers for an HTTP 409 response
@@ -4333,7 +4530,7 @@ func (r CancelWorkItemResponse) GetJSON404() *NotFound {
 }
 
 // GetJSON409 returns the response for an HTTP 409 `application/json` response
-func (r CancelWorkItemResponse) GetJSON409() *SessionChanged {
+func (r CancelWorkItemResponse) GetJSON409() *WorkItemClosureConflict {
 	return r.JSON409
 }
 
@@ -4365,6 +4562,100 @@ func (r CancelWorkItemResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r CancelWorkItemResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// CompleteWorkItemResponse409Headers the declared response headers of an HTTP 409 response for CompleteWorkItem
+type CompleteWorkItemResponse409Headers struct {
+	XBriquettesSessionChanged *string
+}
+
+type CompleteWorkItemResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *struct {
+		Status CompleteWorkItem200JSONResponseBodyStatus `json:"status"`
+	}
+	// JSON400 the response for an HTTP 400 `application/json` response
+	JSON400 *BadRequest
+	// JSON401 the response for an HTTP 401 `application/json` response
+	JSON401 *Unauthorized
+	// JSON403 the response for an HTTP 403 `application/json` response
+	JSON403 *Forbidden
+	// JSON404 the response for an HTTP 404 `application/json` response
+	JSON404 *NotFound
+	// JSON409 the response for an HTTP 409 `application/json` response
+	JSON409 *WorkItemClosureConflict
+	// JSON503 the response for an HTTP 503 `application/json` response
+	JSON503 *Unavailable
+	// Headers409 the parsed response headers for an HTTP 409 response
+	Headers409 *CompleteWorkItemResponse409Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CompleteWorkItemResponse) GetJSON200() *struct {
+	Status CompleteWorkItem200JSONResponseBodyStatus `json:"status"`
+} {
+	return r.JSON200
+}
+
+// GetJSON400 returns the response for an HTTP 400 `application/json` response
+func (r CompleteWorkItemResponse) GetJSON400() *BadRequest {
+	return r.JSON400
+}
+
+// GetJSON401 returns the response for an HTTP 401 `application/json` response
+func (r CompleteWorkItemResponse) GetJSON401() *Unauthorized {
+	return r.JSON401
+}
+
+// GetJSON403 returns the response for an HTTP 403 `application/json` response
+func (r CompleteWorkItemResponse) GetJSON403() *Forbidden {
+	return r.JSON403
+}
+
+// GetJSON404 returns the response for an HTTP 404 `application/json` response
+func (r CompleteWorkItemResponse) GetJSON404() *NotFound {
+	return r.JSON404
+}
+
+// GetJSON409 returns the response for an HTTP 409 `application/json` response
+func (r CompleteWorkItemResponse) GetJSON409() *WorkItemClosureConflict {
+	return r.JSON409
+}
+
+// GetJSON503 returns the response for an HTTP 503 `application/json` response
+func (r CompleteWorkItemResponse) GetJSON503() *Unavailable {
+	return r.JSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r CompleteWorkItemResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CompleteWorkItemResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CompleteWorkItemResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CompleteWorkItemResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -4952,15 +5243,52 @@ func (c *ClientWithResponses) GetWorkItemWithResponse(ctx context.Context, id st
 	return ParseGetWorkItemResponse(rsp)
 }
 
-// CancelWorkItemWithResponse performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
+// CancelWorkItemWithBodyWithResponse performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request,
+// with any type of body and a specified content type.
 //
 // Returns a wrapper object for the known response body format(s).
-func (c *ClientWithResponses) CancelWorkItemWithResponse(ctx context.Context, id ConversationID, params *CancelWorkItemParams, reqEditors ...RequestEditorFn) (*CancelWorkItemResponse, error) {
-	rsp, err := c.CancelWorkItem(ctx, id, params, reqEditors...)
+func (c *ClientWithResponses) CancelWorkItemWithBodyWithResponse(ctx context.Context, id ConversationID, params *CancelWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CancelWorkItemResponse, error) {
+	rsp, err := c.CancelWorkItemWithBody(ctx, id, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseCancelWorkItemResponse(rsp)
+}
+
+// CancelWorkItemWithResponse performs a POST /api/work-items/{id}/cancel (the `CancelWorkItem` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CancelWorkItemWithResponse(ctx context.Context, id ConversationID, params *CancelWorkItemParams, body CancelWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*CancelWorkItemResponse, error) {
+	rsp, err := c.CancelWorkItem(ctx, id, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCancelWorkItemResponse(rsp)
+}
+
+// CompleteWorkItemWithBodyWithResponse performs a POST /api/work-items/{id}/complete (the `CompleteWorkItem` operationId) request,
+// with any type of body and a specified content type.
+//
+// Record completion as the authenticated Workspace user.
+//
+// Returns a wrapper object for the known response body format(s).
+func (c *ClientWithResponses) CompleteWorkItemWithBodyWithResponse(ctx context.Context, id ConversationID, params *CompleteWorkItemParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CompleteWorkItemResponse, error) {
+	rsp, err := c.CompleteWorkItemWithBody(ctx, id, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCompleteWorkItemResponse(rsp)
+}
+
+// CompleteWorkItemWithResponse performs a POST /api/work-items/{id}/complete (the `CompleteWorkItem` operationId) request.
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Record completion as the authenticated Workspace user.
+func (c *ClientWithResponses) CompleteWorkItemWithResponse(ctx context.Context, id ConversationID, params *CompleteWorkItemParams, body CompleteWorkItemJSONRequestBody, reqEditors ...RequestEditorFn) (*CompleteWorkItemResponse, error) {
+	rsp, err := c.CompleteWorkItem(ctx, id, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCompleteWorkItemResponse(rsp)
 }
 
 // ListWorkItemConversationsWithResponse performs a GET /api/work-items/{id}/conversations (the `ListWorkItemConversations` operationId) request.
@@ -6226,7 +6554,7 @@ func ParseCancelWorkItemResponse(rsp *http.Response) (*CancelWorkItemResponse, e
 		response.JSON404 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
-		var dest SessionChanged
+		var dest WorkItemClosureConflict
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -6246,10 +6574,93 @@ func ParseCancelWorkItemResponse(rsp *http.Response) (*CancelWorkItemResponse, e
 		var headers CancelWorkItemResponse409Headers
 		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
 			var value string
-			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""}); err != nil {
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
 				return nil, err
 			}
-			headers.XBriquettesSessionChanged = value
+			headers.XBriquettesSessionChanged = &value
+		}
+		response.Headers409 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseCompleteWorkItemResponse parses an HTTP response from a CompleteWorkItemWithResponse call
+func ParseCompleteWorkItemResponse(rsp *http.Response) (*CompleteWorkItemResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CompleteWorkItemResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Status CompleteWorkItem200JSONResponseBodyStatus `json:"status"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest BadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest Forbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest NotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest WorkItemClosureConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 409:
+		var headers CompleteWorkItemResponse409Headers
+		if values := rsp.Header.Values("X-Briquettes-Session-Changed"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-Session-Changed", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.XBriquettesSessionChanged = &value
 		}
 		response.Headers409 = &headers
 	}
@@ -6595,6 +7006,9 @@ type ServerInterface interface {
 
 	// (POST /api/work-items/{id}/cancel)
 	CancelWorkItem(w http.ResponseWriter, r *http.Request, id ConversationID, params CancelWorkItemParams)
+
+	// (POST /api/work-items/{id}/complete)
+	CompleteWorkItem(w http.ResponseWriter, r *http.Request, id ConversationID, params CompleteWorkItemParams)
 
 	// (GET /api/work-items/{id}/conversations)
 	ListWorkItemConversations(w http.ResponseWriter, r *http.Request, id ConversationID, params ListWorkItemConversationsParams)
@@ -7537,6 +7951,56 @@ func (siw *ServerInterfaceWrapper) CancelWorkItem(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// CompleteWorkItem operation middleware
+func (siw *ServerInterfaceWrapper) CompleteWorkItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ConversationID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CompleteWorkItemParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "X-Briquettes-User-ID" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Briquettes-User-ID")]; found {
+		var XBriquettesUserID ExpectedUserID
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Briquettes-User-ID", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Briquettes-User-ID", valueList[0], &XBriquettesUserID, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Briquettes-User-ID", Err: err})
+			return
+		}
+
+		params.XBriquettesUserID = &XBriquettesUserID
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompleteWorkItem(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWorkItemConversations operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkItemConversations(w http.ResponseWriter, r *http.Request) {
 
@@ -7893,6 +8357,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}/conversations", wrapper.ListWorkItemConversations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}/conversations/{contextId}", wrapper.GetWorkItemConversation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/work-items/{id}/conversations/{contextId}/tasks/{taskId}/view", wrapper.GetWorkItemTaskView)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/complete", wrapper.CompleteWorkItem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/work-items/{id}/cancel", wrapper.CancelWorkItem)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/repositories", wrapper.ListRepositories)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/sandbox-templates", wrapper.ListSandboxTemplates)
@@ -7929,6 +8394,15 @@ type SessionChangedJSONResponse struct {
 type UnauthorizedJSONResponse Error
 
 type UnavailableJSONResponse Error
+
+type WorkItemClosureConflictResponseHeaders struct {
+	XBriquettesSessionChanged *string
+}
+type WorkItemClosureConflictJSONResponse struct {
+	Body Error
+
+	Headers WorkItemClosureConflictResponseHeaders
+}
 
 type GetAgentCardRequestObject struct {
 }
@@ -9314,6 +9788,7 @@ func (response GetWorkItem503JSONResponse) VisitGetWorkItemResponse(w http.Respo
 type CancelWorkItemRequestObject struct {
 	ID     ConversationID `json:"id"`
 	Params CancelWorkItemParams
+	Body   *CancelWorkItemJSONRequestBody
 }
 
 type CancelWorkItemResponseObject interface {
@@ -9392,7 +9867,9 @@ func (response CancelWorkItem404JSONResponse) VisitCancelWorkItemResponse(w http
 	return err
 }
 
-type CancelWorkItem409JSONResponse struct{ SessionChangedJSONResponse }
+type CancelWorkItem409JSONResponse struct {
+	WorkItemClosureConflictJSONResponse
+}
 
 func (response CancelWorkItem409JSONResponse) VisitCancelWorkItemResponse(w http.ResponseWriter) error {
 
@@ -9401,7 +9878,9 @@ func (response CancelWorkItem409JSONResponse) VisitCancelWorkItemResponse(w http
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(response.Headers.XBriquettesSessionChanged))
+	if response.Headers.XBriquettesSessionChanged != nil {
+		w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(*response.Headers.XBriquettesSessionChanged))
+	}
 	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
@@ -9410,6 +9889,121 @@ func (response CancelWorkItem409JSONResponse) VisitCancelWorkItemResponse(w http
 type CancelWorkItem503JSONResponse struct{ UnavailableJSONResponse }
 
 func (response CancelWorkItem503JSONResponse) VisitCancelWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteWorkItemRequestObject struct {
+	ID     ConversationID `json:"id"`
+	Params CompleteWorkItemParams
+	Body   *CompleteWorkItemJSONRequestBody
+}
+
+type CompleteWorkItemResponseObject interface {
+	VisitCompleteWorkItemResponse(w http.ResponseWriter) error
+}
+
+type CompleteWorkItem200JSONResponse struct {
+	Status CompleteWorkItem200JSONResponseBodyStatus `json:"status"`
+}
+
+func (response CompleteWorkItem200JSONResponse) VisitCompleteWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteWorkItem400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CompleteWorkItem400JSONResponse) VisitCompleteWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteWorkItem401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CompleteWorkItem401JSONResponse) VisitCompleteWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteWorkItem403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CompleteWorkItem403JSONResponse) VisitCompleteWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteWorkItem404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CompleteWorkItem404JSONResponse) VisitCompleteWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteWorkItem409JSONResponse struct {
+	WorkItemClosureConflictJSONResponse
+}
+
+func (response CompleteWorkItem409JSONResponse) VisitCompleteWorkItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.XBriquettesSessionChanged != nil {
+		w.Header().Set("X-Briquettes-Session-Changed", fmt.Sprint(*response.Headers.XBriquettesSessionChanged))
+	}
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompleteWorkItem503JSONResponse struct{ UnavailableJSONResponse }
+
+func (response CompleteWorkItem503JSONResponse) VisitCompleteWorkItemResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -9853,6 +10447,9 @@ type StrictServerInterface interface {
 
 	// (POST /api/work-items/{id}/cancel)
 	CancelWorkItem(ctx context.Context, request CancelWorkItemRequestObject) (CancelWorkItemResponseObject, error)
+
+	// (POST /api/work-items/{id}/complete)
+	CompleteWorkItem(ctx context.Context, request CompleteWorkItemRequestObject) (CompleteWorkItemResponseObject, error)
 
 	// (GET /api/work-items/{id}/conversations)
 	ListWorkItemConversations(ctx context.Context, request ListWorkItemConversationsRequestObject) (ListWorkItemConversationsResponseObject, error)
@@ -10419,6 +11016,16 @@ func (sh *strictHandler) CancelWorkItem(w http.ResponseWriter, r *http.Request, 
 	request.ID = id
 	request.Params = params
 
+	var body CancelWorkItemJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.CancelWorkItem(ctx, request.(CancelWorkItemRequestObject))
 	}
@@ -10432,6 +11039,43 @@ func (sh *strictHandler) CancelWorkItem(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CancelWorkItemResponseObject); ok {
 		if err := validResponse.VisitCancelWorkItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CompleteWorkItem operation middleware
+func (sh *strictHandler) CompleteWorkItem(w http.ResponseWriter, r *http.Request, id ConversationID, params CompleteWorkItemParams) {
+	var request CompleteWorkItemRequestObject
+
+	request.ID = id
+	request.Params = params
+
+	var body CompleteWorkItemJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CompleteWorkItem(ctx, request.(CompleteWorkItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompleteWorkItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompleteWorkItemResponseObject); ok {
+		if err := validResponse.VisitCompleteWorkItemResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -10562,102 +11206,105 @@ func (sh *strictHandler) ReceiveResponse(w http.ResponseWriter, r *http.Request,
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"7D1rc9s4kn8Fxduqq9qiJOexczPOJ4+tzGomk2QteefqsjkVRLYkjCmAAUDb2pT/+xUeJEESFEVZ9iRz",
+	"+ZRYBIFGv9Dd6G5+DiK2SRkFKkVw+jlIMccbkMD1X+eM3gAXWBJGJxfqF0KD0yDFch2EAcUbCE4DEgdh",
+	"wOFTRjjEwankGYSBiNawweqNDb57A3Ql18Hps+ffh8GG0OLvUE0lgatJ//cDHvz7bPA/J4MfPpb/nQ8+",
+	"/vUvQRjIbarWEpITugru78NgfJdCJCG+EsANbDGIiJNUARucBup3NLlAS842SK4B3TJ+LVIcARJrSJIh",
+	"urQwoyXjSEgsYRCtMV0RukJqPyCkQJjGKFpDdA0xul0DhRvgKOUggMphEBqErAHHwEuU/PfgR04+ZSAl",
+	"iIECZDC5CFykuNtWG/78LHz2w71/o5Plr1hG6wL79cUmy4EZsIsKzoL/Cj48UzhW6/71X4F/0fd4BTN2",
+	"DbRY9lMGfFuumuIVzKUe4a5TpcGZRBsmJHp58sN36Gr2evA9WmwlCIU4hy/U4yYQ92Y/IOSPLCagGfI3",
+	"xq8nEjbnCRMZB/VTxKgEKtV/cZomJNLcOvpdMA17CdpfOCyD0+A/RiXHj8xTMarPe39v1xcpo8Ks/SOO",
+	"Lw08R1t2zDnjZqtVxE3oDU5IjJypc5YcBvehEsxlQqIngOQMcRAs4xEgpQoUIIyjiNElWWXcQBZZaDRo",
+	"rxlfkDgG+viwzdaQYwURgVgmBYlBC3uEkwT4fwqUAt8QoeAWGry3TL5mGY0fHzrFU4hI2CiE5WBSJtFS",
+	"ra+BmYKG7FxpHYifBmELzm6FRk1MRJrgLcQoU7qSMpQwugKONkqdgNCIxJEkN4CEgVQJrtE/WiQqes5u",
+	"ZuDspl0fAc02wemHQP0efPQI/30YXFGcyTXj5N9PgZszZEQu4hADlQQniqfyHWhyXVF8g0mCFwk8Pjzn",
+	"jPGYUCNhWbmyhqSmr55OHSgOEvgGYiVtEduA1gYGCiThThbKQKBbIteahyzzh2qs+luQFYV4QKhhvMgw",
+	"TE/e6sNL9znr6ZnPVkDlBQhpsatRFcdE/R8n7zlLgUt94CxxIiAMUuenzy6MVdxcZgkg8xSpU1IgRhN1",
+	"ZColoMfXIAsDY04IiDhIxX+ZOhtPaZYkxTYw53irxjJOVoR6prl3D/4P+bgSmSVK2OJ3iKSaTOPgLUhl",
+	"FL1nCYm2PbFQkQQ7/YKxBDANDNfk6NXDCxTs4roGYe6bWDDmRxcO9KjQAbIGUTtKmCQRNGk7oTGkQJVm",
+	"QBGWOGGrTBM7kWu0BIgXOLpGcJdyEAJiRCjS8yEJfKPtnZxLK0fnnMPv2orVAJoFIgJinlEOgiU3+kn1",
+	"FUIV6rAkZl/UEHGOowiEelGP5hv95obFkMxblzSP2xfGagtzs0vvzN5H1eVuMaeKRE3BtCh/z9mSJNCT",
+	"/6qLVLixqbHywRBbqhAqJM8iNcSa+DjFC5IQNT2KMEULQBywVkpN7l5jThWyO4TAXWUv3n/P2SbVzGjQ",
+	"2zF/TvpUCTCBnoJWlX6fqGlZ6Durfsk3XcrhhrBMzNW/SpvPUw4p5hA3iXaG8kGIyTWoYwNTfXbEILTP",
+	"Vjy/xQLlUydblM/pJ1yqETw3Bm3PnRniTPWrvv2Ja5IknmPhvGS+8lQYovOKCW0prThwqwwzSegqI0JZ",
+	"Ydp8pSsUg8QkEcahxRTBJpVbJCABzWHDnQdNA9hsoYW7Jw6m9jX/lJsN5ts95zFj1TSMJXMB/AZ4T2Bm",
+	"jCVT/WITnNp5kMMWtuoNn1A3xXAnF5cSUxP9Bt8VzFLbvksXj3i3nlpWb3Rp0BpfZpzr46zkT+voKTtu",
+	"iMaavxKy4JhvtZK8hi2KgTIJCKOYcIgkMjt7hQoctXCvtg2rrAtU8u0w6GlZLFi89bL4Nfh/tzvoNhr0",
+	"zOV4M6NrRHTgf0ylWabHMdZzNzWIDYB6jg7YrNrqaeMlBPvVSQeNFGXJYfrVIPHBhp+GvGoA5kC1YuoS",
+	"cEwoCOE6FcoIUEhWJpJaMAyWmCRa2jN6TdktbbdsnHBRFbFEH3l3gxUb2DeVeza8xLe/ghB4pc8X9RNP",
+	"IxeY58MT72obkGsWeymlA7qinfDGMa8iJNwNWg3lOZyhiQRbWHZg2cTUmlgB7XQ2fo5Y7BKeUAkro/Jj",
+	"LJUDqBFgYOvkDz1ZOd4HpSZOP/xzEFmi6LwTN60oKU7VJxLPTRWj5XsS8xXIbizm4mXH2xn3UpXT0kro",
+	"s1UerckNxK3OZnmuebZlT3bvMyOKS8Y3WAanQZZpJm5KmDIEPC6/9ZWQfq7tuzzIEUOUYF59pC4QUOlh",
+	"DX0rteg5jZEbEgP3PuSu7upUtaWmq1NW794qUXerYUkCd7EStw58ObZaeUAZbg8JN9R9hchaMji+UW8I",
+	"2Ki/iEBO0Cw8gG96HTk1bHVLgmO+9pX7ZK7MRo+vMdXegEA4SUqs0BgtM6kDdOotRMpYRrJFbKkstojd",
+	"gDHGmmjq8kLbGNYiaY5TxRo48b9e7KSf4d9p8ntCQCXiPMDlkHjpxSVZ4shzkmP7ZOI/fbs4DO4kUNEI",
+	"knW6bxuQ2J5+Pc71ndoF8x7O4HvMZScFHNzk8/uQ614ye05/DlhCPMeyoqdjdVsriSaxB6tqgjnxBRZ0",
+	"+EcrYyxMHBpJhuSaCBQ5gHhVM/ETmYj5knHYYNpc77c12PgFEcjAhaI8sm+vWG7ziyK/+LWSLEvj3qjR",
+	"DqVaa+7dzI7ToERqZcddFD1niQ1QeMzgnNX24jl31k7eMzN2AXehQypWp75bBqcfeoHQUAb6rswGaBOQ",
+	"LQrTDpNYXO+/+xkW1/8kcOt1jeBOzp0Leb8yXnIQ665hxwKqRg4zbZMcH+/D4AISWGmUXqqV6kiNi8de",
+	"gXYuiditkuZyPJpcDNEFEam6zlTmQJxxHaFQJyIWWxqtOaMsE0NvCoQLfxUIH1uN93JeXJfteB7LWIum",
+	"vSPbhcH9KVslii/aZ1bbS404Y8MKNL7NvC5VaXUbFa3ewGcfeFxV5rzng+bXkkx1wlIV0prERz7X9XIT",
+	"D6O/S/GnDJAAGgMfFIeXfQMRfWktt7XUGk/KlS96cJgxcQybQWsm4EAjUNpkEvfEGGcJuC765bs34/nV",
+	"dHwZhOb/Zz+N387yP67eTt+PzyevJ+MLryMvNQjdHFTSyUKwy8DRG29KZRG8ULdfrYf8BmKCZ9u07emB",
+	"pOP41o9euJPeBxlP/GhpTP2PDESLLbdmjQulbpHIEknSNuejBd768aNGhcX6zqQfd2zgjIrb/s6ZfqnF",
+	"vOkSREInZugzDx7wnX344nnH0E92A34LuE9O3k6Aa0h2Vw0LPOxCcEd8tIGffIX9dU6+Ure9GAfu/D6o",
+	"LyFlgkjGt02AF1jAfMExNXma+3oO7aZ9m7S1WefqhbACxu4tvEv9Iro70GZOnQ1QObfJgBXPg1D53csg",
+	"9ERqO7NFljhL5DExKDCNF+xuLmGTJlhCF6dMzfhZPlzrFpy7SZ3xQT322OSsoaUSg6vENZpk8VHfbnFH",
+	"4L0rJ1d7gYSD6OVzCollVrlUMVemRF+nONenyjSU5lf9X/2jAe5jl/axi+zY98zhhD5MvycH7AiDHT80",
+	"6w3G7rH3s4JT2pRuPb4tMVFmphUnlIsTurqaXPSJX7duxge1sgTbY209ooX2DZ9dsduAXxORa/q9VnLu",
+	"7eoLkfi4plspTl2u+dSM9OK+3H64S3bUNOMbL7/k5LjSYSjP8zQF2naQOAHVfQm4m2AJFvJ8ndFr/4IH",
+	"Y3tfj8COqyK22KYPtU4EYE/OMnRqw/du/Dwhuz0QaTu4UVq90AWJ3zFxYGwg7zBiVDzP2dn0l/l0djYb",
+	"z6dXP/46mc3GqujH+fm3d5e/TN7+VP1x8vb91Wx+Of7H1eSy/sLZ1ezvLY/O3/36/s24scTrs8mbxtCz",
+	"t+fjxq+X45/H5433Ox1ksgEh8Sbd9/j3HNPtOl/HEv2MTeW8MFMaUOUjJM9ohGXbSW65rC2EdNBVQ89M",
+	"lxnH1BywrYkuLdARmmZynlGRpSnjrXv85Hjf+3hGuQ/mtdNEttgQaewwdXNgbDMDSUHVMFBlGu7fefhb",
+	"/x/TCEy+TJE442QgZ1SkEJElgbjbxnMPLhu9MyDvTu6ZAd70Nfq6L+5sCLFK+m4/oUbsPHW8MkuLde47",
+	"1fYMIps5dkeRG6CZQOy+HtCewzawWfTO9HTTRfdLC1Pbz33decQyKv0pRH3c2L1TJRzMVTilYrfnK5co",
+	"cbjBA34bZ1fyiB8zrcaNKn/34vuX4SNJhVIK6k7Hxrckz6A/N+Zs4QD9/G89A1qH0raVUhwOIVJ/Mvxx",
+	"uHJW9mKhdvod5ba/5by8JtT/IL8xqIVFdamhWJNUZcSoa3mTnmxK1MztytIUhySJ+kUdgiHCppykfCx1",
+	"vZtImU4XNc9DJLZCwsYd59xbroACV9tGNn881DeUNr3UFJvzGxCqClBKThaZGmttHq8P3hrF19nmOb1r",
+	"dTKMJcUtki6JV4ORPVhDJDnZbCBW2BEZ5ywzG7xdEwm6rH6I3hljIU9zK0JUr0z2t2INQg2KiD73pXqK",
+	"UrxNGI67b2GJc92iyWt36mO1vELSw2PaIknyYiht/vhqUC7sbbGpUXReQkRj/hWKlKbMUrTBWyQkSRJV",
+	"NSRAyoTQ1WEpZ0aj7MjX7ajbrNwE19fLr9pVPMcMESqnH2K02ObJKZWoTolOJ8Fl1/r55W27WPJKFH3X",
+	"XE68vYzn7hnGPUIE2AmVeW1jlgJts3V9npNTHuONHu8sHFIDVDOLCKcy47mIaUFSekXVQFnV6dcHRCb7",
+	"BuVySudv1Q9Ah4Cu/W351oP2XdLp9HHocSI6qKzfkZsZqhXJbImwvfTSJ2bl1stRxEgqFAq0SDC9Nq9i",
+	"gfAib/XRefLe79rp0fKg8hkPzoFSzAhRxoncTtWctr2F6QvgZJEQhdKIsWsCZd+P+fzvTMjBojy+rCop",
+	"+Q6n5BfQQvuLPv7OcZLkPs4CMAf+Oj/Yf/5tlrcP0YpSPy1nWkuZmip0QpesJZuPRGjKlvIWc0CvcWQ5",
+	"07K8kx/k2NynwbPhyfBEgajEGKckOA1eDE+GL/RFvlxrjIyGt5AkA30Kj/ROBhHm8TAvpbep8oqSpkNO",
+	"HJwGP4E8M5vmxtV1Oog8PznpVaHfI07XrNR3+NoYKZUSV2Vg6FJ8iWmMeYx+nr57O7h8f46AxikjiuNd",
+	"RglOP3xUf49wSkb4uQYvZebutkaT52fo2fCknHBBtKUwRFOgsQ2ghfqPqRK4DaGr4tefQKo4UIjeEKH/",
+	"J0I0zRZq/gXMmPpFg36uNa3+MxPOLlLOJIu02XIDCUuVgI/vIMrMuV3Jfc7tPLZQ5lXRyYSW5ZRVyio2",
+	"1qQNwkqbpJacwXLIqNaq6D60slXv5HP2/Gzwz8ItLPmgoWZ2vD8uM486pvBnjktTLl2kOWpL0NT0CITj",
+	"2Na3L7ZIBWPR5OIVsv6rMp2JUF1idDhnv+ZI5yaaU++PVAf3o9sLaHu0NheVKq37qv60fueDBHiPtc3s",
+	"5uyAOzkCddkyEFoyqpN5+iPVSNiQZVOXNNLRH919AyOhdksjUNxfjNOL2tECMdWTYjod604jL0+ete2k",
+	"QM2o0qlFv/Si+6WyUZB+44fuN2rtctRrz140NdCYRizWJeKasAjuIoDYsPZC+S26P0OaSbTI4hWYtkV/",
+	"2wdktwHM/X2pD4tKansk1C9RcZzLVaUSXDcjK7tJqH4pLNMFuVLlCNMVymtqRFMdKQ15lpcKP1gf1btd",
+	"REkWA8pDGrlfqE+OhNGV7rNkWwMZIApxr/UJcyJebpcwndhQmHd1P8nI+9FPTn8M7KAy+JZ4ZL0Cwsz9",
+	"cY/jWs+LjGWr0Jwzg6mvRgvdAs10kkqw8f9zg1JYQT3pZmCnh9nhsn2QpD5cvkafSXzfaXcd7XDu1eSw",
+	"I8b2YH7ep3haN1HxNZJq1vnbVhKvCmbKe7wJpKxoyiQyCRAkwgkSFKdizeRT89nL7peKbm5/EGNmcj1a",
+	"EbnOFqPI8XK8HPqaUCLWPxH592zxhpkWTTVW9SlQm//vbaj5/OTl92GreVibyFy97mrN2cW1L05eeFOE",
+	"Mk5NEZXbZJNx3edLdflK8Qpq3b3esKiIhbeLlb+Tl9clcSiRMNsny0uGH2FFaG8qcL3LGetHib0QqExg",
+	"QjNQKDRwoVwSilK0B2MuDKYgB+fGme+J84NkZBedRBljaNPltWjEQ5X6Q/VvoxKldxKkL7tuauLfNNsA",
+	"J1FO/Mw2ruVg28xCrONQyEy2M+muOr+dUMvDntH1stgv3+E+xsu02tAvDy7kFciW3kjPuh2iiQn+67Yw",
+	"66K3JIoZCH32cKBwi4gcfg1GSljEQapMPKbxozPxS189nF6zxLl2dxRFiFQlrkoB6IsL3ui4+BAN8WW7",
+	"iQ8544t4txV+r8ZSztilO/DLUlj1Pezl6TSKBbq8ncoq+6iNIrvYKqpigm3pFQ+/JkfFxYB2V0a4mnCd",
+	"eXjHXDRdutcqD/ZgOt7IW4of5uwcMTjX59Kndq/Ukt2geqdqslTj5LVKjYPebRSVmYlCL2h+/n+68GJT",
+	"en3yV8hbyacILyWYFjamMW/tlBjP8OqQ8+Fr9hqL/soP1A+WUQY5o+w+UGoX0l/aoVLn+v1PFl+t1a6D",
+	"pblSr9OlUbvydR4uSt/sZpiZHvFlcUkB9X7p0YC777XNlL1YIO/FjDfiq3YqdAohaCwdhczHv1KrJDru",
+	"deY9O+ra3gioSY1xuODBZ1p4cATrC4vUH+to07LVGaK3nPtoVk8bB5SUr3665Ei2zZ8svO2PiB71QiQ8",
+	"RF953SdTDneQSizcoMfUhS67PbUT0CYOBmdHVYjfjPxcE6orkEFh7bRdBcV5Gt8fb7Dt9WGsMn3Rp16T",
+	"pGynV7SzEyGicAtCoiXh4muL5rZm0+nPBBXN+8qYVViioJQrk8rf8EAWsGRcvVyknnnyzbTVkhPgj7T3",
+	"jlOscvLy+7/913ed3aiqCeLeC5NmuNBkrffse2XRYYNBj/KdQif1upk93Ke+xoG1loLty9I+LPj07Oha",
+	"Y5cxXqgJ247Pio6tIEC2zHOIxp8ynCAOugxF5x3qT1Bt8m+8IQ66eW35e95K8wjXzU95ph14F/J0n9ib",
+	"XOhCg0xAbL7tFZOlbt2mFDwksSg+8LWoXUIVX/g62tHa6WkcTW8eFCLfLdpPcWDvygTSWWQ2MqIqJaw0",
+	"asyaD6F+y/TZzXkjU+rjZsHXk8XV82MyYccbtU/1eo57/76dD6w2v4La4NPnD4kXN0qoWirxDu/15GF5",
+	"ZwlULKG+/YvjUghq3K9z3u0XzYxxht7bRFx/zZ/9OIgSLNXk4Imlp//B8Rjy1vZJymMLntNa2W+qX0LE",
+	"eIzsQEV3bD9lmsm1rhfS9sdvRaZaJoB7zG+70J9Ohk+OK8NF/eNRxbYkHtfkLGS20jBdpcytQFrT78Yk",
+	"smaJ/CaAjymAJZPuvo4qAKq88QeJ0SOZWy2t7n0xkhy5lfIqgRJCr/OPEFS+BfDNAtufD0efiw5ie3kF",
+	"Ltm+RA/BP6XbJe0BM3dsr/z0/5NJjv0Ogy+zNGKpaXZRDDbxAnUuAJXoltCY3ZquFLZZVd4TvahyJRwV",
+	"2xiiMY7WZdt0U+kkygrxk5N8all0K8m7YAzRbM2y1Vrm3Tf0Z+fNqt8E9lCBHemvQ4w+m26A96Mb2wXO",
+	"W0xXlPjnlXwOlVLOfjcKWFvw2JSoEsUxqMRfEVoKwnYFUXSj+/+mHDwzF10ad0zbJ/L6qGqlIJyvJD5n",
+	"GcUWNrler/FKp51X6uH1mFvCwXy/7Zt0d0i381mP0efyDyXPFVr7wyWXEAG5gaIc+gg30Idwugv3sfn9",
+	"mFcvrS0gukL8noIB9cHupQWgcLZ0rXiiv32KCOeQwA2mfzq36qFlTZ8bDU4+fLz/eN8YVW+tokf93wA=",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
 	"github.com/ember-workbench/briquettes/internal/apperr"
@@ -94,11 +95,19 @@ func (h *handlers) GetWorkItem(ctx context.Context, r briquettesapi.GetWorkItemR
 	return briquettesapi.GetWorkItem200JSONResponse(workItemResponse(item)), nil
 }
 
+// CompleteWorkItem is not available until the closure command is connected.
+func (*handlers) CompleteWorkItem(context.Context, briquettesapi.CompleteWorkItemRequestObject) (briquettesapi.CompleteWorkItemResponseObject, error) {
+	return nil, apperr.ErrUnavailable
+}
+
 // CancelWorkItem requests graceful cancellation, preserving the retained record.
 func (h *handlers) CancelWorkItem(ctx context.Context, r briquettesapi.CancelWorkItemRequestObject) (briquettesapi.CancelWorkItemResponseObject, error) {
 	id, err := workitems.ParseID(r.ID)
 	if err != nil {
 		return nil, err
+	}
+	if r.Body != nil && r.Body.Summary != nil && strings.TrimSpace(*r.Body.Summary) != "" {
+		return nil, apperr.ErrUnavailable
 	}
 	ctx = logging.Enrich(ctx, slog.String(logging.WorkItemID, r.ID))
 	err = h.options.Commands.CancelWorkItem(ctx, id)

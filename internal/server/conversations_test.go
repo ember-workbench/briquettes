@@ -80,6 +80,19 @@ func TestCancellationHTTPReportsRequestedNotStopped(t *testing.T) {
 	require.Equal(t, "item-1", cancel.id)
 }
 
+func TestCancellationHTTPDoesNotDiscardAnUnsupportedSummary(t *testing.T) {
+	cancel := &cancelStub{}
+	h, err := newFixture(cancel, http.NotFoundHandler())
+	require.NoError(t, err)
+
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodPost, "/api/work-items/item-1/cancel", strings.NewReader(`{"summary":"Plans changed"}`))
+	h.ServeHTTP(w, r)
+
+	require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+	require.Empty(t, cancel.id)
+}
+
 type toolConversations struct{ Conversations }
 
 func (toolConversations) GetTaskView(_ context.Context, id conversations.ContextID, task string, _ workitems.ID) (conversations.TaskView, error) {

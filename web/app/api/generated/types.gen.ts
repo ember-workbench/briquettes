@@ -4,6 +4,13 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type WorkItemClosure = {
+    /**
+     * Optional closure text of at most 16384 UTF-8 bytes. Briquettes treats blank text as absent.
+     */
+    summary?: string;
+};
+
 export type AgentReadiness = 'ready' | 'pending' | 'failed' | 'unknown';
 
 export type AgentSummary = {
@@ -421,6 +428,8 @@ export type ConversationId = string;
  * At most 4096 UTF-8 bytes.
  */
 export type PageToken = string;
+
+export type WorkItemClosure2 = WorkItemClosure;
 
 export type ListAgentsData = {
     body?: never;
@@ -867,8 +876,63 @@ export type GetWorkItemTaskViewResponses = {
 
 export type GetWorkItemTaskViewResponse = GetWorkItemTaskViewResponses[keyof GetWorkItemTaskViewResponses];
 
+export type CompleteWorkItemData = {
+    body?: WorkItemClosure2;
+    headers?: {
+        /**
+         * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
+         */
+        'X-Briquettes-User-ID'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/work-items/{id}/complete';
+};
+
+export type CompleteWorkItemErrors = {
+    /**
+     * Invalid application request.
+     */
+    400: Error;
+    /**
+     * A valid credential is required.
+     */
+    401: Error;
+    /**
+     * The request is outside the caller's permissions.
+     */
+    403: Error;
+    /**
+     * Work item or request not found.
+     */
+    404: Error;
+    /**
+     * The saved outcome or closure text conflicts with the request, or the signed-in user changed.
+     */
+    409: Error;
+    /**
+     * Coordination unavailable.
+     */
+    503: Error;
+};
+
+export type CompleteWorkItemError = CompleteWorkItemErrors[keyof CompleteWorkItemErrors];
+
+export type CompleteWorkItemResponses = {
+    /**
+     * Completion recorded. Read the work item to get the saved result.
+     */
+    200: {
+        status: 'completed';
+    };
+};
+
+export type CompleteWorkItemResponse = CompleteWorkItemResponses[keyof CompleteWorkItemResponses];
+
 export type CancelWorkItemData = {
-    body?: never;
+    body?: WorkItemClosure2;
     headers?: {
         /**
          * User ID from the workspace shell. Required for state-changing requests and checked whenever present.
@@ -900,7 +964,7 @@ export type CancelWorkItemErrors = {
      */
     404: Error;
     /**
-     * The browser's displayed user no longer matches the active session.
+     * The saved outcome or closure text conflicts with the request, or the signed-in user changed.
      */
     409: Error;
     /**
