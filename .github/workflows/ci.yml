@@ -33,6 +33,29 @@ jobs:
       - run: node --test scripts/check-docs.test.mjs
       - run: npm run check:docs
 
+  code-health:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.23.0
+          cache: npm
+      - run: npm ci --include=dev
+      - name: Install Lizard
+        run: |
+          python3 -m venv "$RUNNER_TEMP/code-health"
+          "$RUNNER_TEMP/code-health/bin/python" -m pip install lizard==1.26.2
+          echo "$RUNNER_TEMP/code-health/bin" >> "$GITHUB_PATH"
+      - run: node --test scripts/report-code-health.test.mjs
+      - name: Report source score
+        shell: bash
+        run: node scripts/report-code-health.mjs "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

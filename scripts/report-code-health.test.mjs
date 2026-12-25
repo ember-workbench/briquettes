@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const reporter = fileURLToPath(new URL('./report-code-health.mjs', import.meta.url));
+
+function fixture(t) {
+  const root = mkdtempSync(join(tmpdir(), 'code-health-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '--quiet', '--template=');
+  const files = {
+    'cmd/report/main.go': [
+      'package main', '', 'func score(value int) int {',
+      ...Array.from({ length: 18 }, (_, index) => `    if value == ${index} { return ${index} }`),
+      '    return 0', '}', '',
+    ].join('\n'),
+    'internal/note.go': 'package internal\n',
+    'web/app/example.gts': 'export const View = <template>Example</template>;\n',
+    'web/app/widgets.harness.js': 'export function label() { return "hello"; }\n',
+    'pkg/briquettesapi/api.gen.go': 'package briquettesapi\n',
+    'cmd/report/main_test.go': 'package main\n',
+    'web/app/example.rendering-test.gts': 'export const Test = <template>Test</template>;\n',
+    'web/app/api/generated/model.ts': 'export const generated = 1;\n',
+    'web/app/api/schema.ts': 'export const schema = 1;\n',
+    'web/app/example.d.ts': 'declare const example: number;\n',
+    'web/app/types.spec.ts': 'export const fixture = 1;\n',
+    'scripts/report.ts': 'export const report = 1;\n',
+  };
+  for (const [file, content] of Object.entries(files)) {
+    const path = join(root, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+  }
+  git('add', '--', ...Object.keys(files));
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+    'commit', '--quiet', '--no-gpg-sign', '-m', 'Add source fixture');
+  return { root, git };
+}
+
+test('reports the committed Go and web source even when the score is below 90', t => {
+  const { root, git } = fixture(t);
+  writeFileSync(join(root, 'web/app/untracked.ts'), 'export const ignored = true;\n');
+  writeFileSync(join(root, 'cmd/report/main.go'), 'package main\n');
+
+  const report = spawnSync(process.execPath, [reporter, git('rev-parse', 'HEAD')], {
+    cwd: root, encoding: 'utf8',
+  });
+
+  assert.equal(report.status, 0, report.stderr);
+  assert.match(report.stdout, new RegExp(git('rev-parse', 'HEAD')));
+  assert.match(report.stdout, /\| Combined \| [0-8]?\d \| 4 \|/);
+  assert.match(report.stdout, /\| Go \| [0-8]?\d \| 2 \|/);
+  assert.match(report.stdout, /\| Web \| 100 \| 2 \|/);
+});
+
+test('rejects an incomplete Lizard scan', t => {
+  const { root } = fixture(t);
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'lizard'), `#!/usr/bin/env node
+const { spawnSync } = require('node:child_process');
+const args = process.argv.slice(2).filter(arg => arg !== 'internal/note.go');
+const result = spawnSync('lizard', args, {
+  stdio: 'inherit', env: { ...process.env, PATH: process.env.TEST_LIZARD_PATH },
+});
+process.exitCode = result.status ?? 1;
+`, { mode: 0o755 });
+
+  const report = spawnSync(process.execPath, [reporter], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TEST_LIZARD_PATH: process.env.PATH },
+  });
+
+  assert.equal(report.status, 1);
+  assert.match(report.stderr, /Incomplete Lizard measurement for Combined\. Missing files: internal\/note\.go\./);
+  assert.equal(report.stdout, '');
+});
