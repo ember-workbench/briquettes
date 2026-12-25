@@ -100,18 +100,11 @@ func (s *Service) Update(ctx context.Context, team Team) error {
 
 func (s *Service) change(ctx context.Context, team Team, create bool) error {
 	team.Name = strings.TrimSpace(team.Name)
-	if team.Name == "" || team.Foreman == (agents.ID{}) {
+	if team.Name == "" || !validTeamMembers(team) {
 		return apperr.ErrInvalid
 	}
 	if team.Experts == nil {
 		team.Experts = []agents.ID{}
-	}
-	seen := map[agents.ID]bool{}
-	for _, id := range team.Members() {
-		if id == (agents.ID{}) || seen[id] {
-			return apperr.ErrInvalid
-		}
-		seen[id] = true
 	}
 	ctx, err := s.tx.Begin(ctx)
 	if err != nil {
@@ -121,39 +114,19 @@ func (s *Service) change(ctx context.Context, team Team, create bool) error {
 	if err := s.repo.Lock(ctx); err != nil {
 		return err
 	}
-	var prior Team
+	var prior *Team
 	if !create {
-		prior, err = s.repo.Get(ctx, team.ID)
+		previous, err := s.repo.Get(ctx, team.ID)
 		if err != nil {
 			return err
 		}
-		if prior.Version != team.Version {
-			return apperr.ErrConflict
+		if err := s.validateUpdate(ctx, previous, team); err != nil {
+			return err
 		}
-		if (team.Archived || prior.Archived) && (team.Name != prior.Name || team.Description != prior.Description || team.Foreman != prior.Foreman || !slices.Equal(team.Experts, prior.Experts)) {
-			return apperr.ErrConflict
-		}
-		if team.Archived && !prior.Archived {
-			count, err := s.repo.RepositoryCount(ctx, team.ID)
-			if err != nil {
-				return err
-			}
-			if count != 0 {
-				return apperr.ErrConflict
-			}
-		}
+		prior = &previous
 	}
-	for _, id := range team.Members() {
-		if !create && slices.Contains(prior.Members(), id) && (id != team.Foreman || id == prior.Foreman) {
-			continue
-		}
-		profile, err := s.catalogue.GetAgent(ctx, s.namespace, id)
-		if errors.Is(err, apperr.ErrNotFound) || err == nil && profile.Summary.Archived {
-			return apperr.ErrInvalid
-		}
-		if err != nil {
-			return err
-		}
+	if err := s.validateNewMembers(ctx, team, prior); err != nil {
+		return err
 	}
 	if create {
 		err = s.repo.Create(ctx, team)
@@ -164,6 +137,60 @@ func (s *Service) change(ctx context.Context, team Team, create bool) error {
 		return err
 	}
 	return s.tx.Commit(ctx)
+}
+
+func validTeamMembers(team Team) bool {
+	seen := map[agents.ID]bool{}
+	for _, id := range team.Members() {
+		if id == (agents.ID{}) || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
+}
+
+func (s *Service) validateUpdate(ctx context.Context, prior, next Team) error {
+	if prior.Version != next.Version {
+		return apperr.ErrConflict
+	}
+	if (next.Archived || prior.Archived) && !sameConfiguration(prior, next) {
+		return apperr.ErrConflict
+	}
+	if next.Archived && !prior.Archived {
+		count, err := s.repo.RepositoryCount(ctx, next.ID)
+		if err != nil {
+			return err
+		}
+		if count != 0 {
+			return apperr.ErrConflict
+		}
+	}
+	return nil
+}
+
+func sameConfiguration(a, b Team) bool {
+	return a.Name == b.Name && a.Description == b.Description && a.Foreman == b.Foreman && slices.Equal(a.Experts, b.Experts)
+}
+
+func (s *Service) validateNewMembers(ctx context.Context, team Team, prior *Team) error {
+	var members []agents.ID
+	if prior != nil {
+		members = prior.Members()
+	}
+	for _, id := range team.Members() {
+		if prior != nil && slices.Contains(members, id) && (id != team.Foreman || id == prior.Foreman) {
+			continue
+		}
+		profile, err := s.catalogue.GetAgent(ctx, s.namespace, id)
+		if errors.Is(err, apperr.ErrNotFound) || err == nil && profile.Summary.Archived {
+			return apperr.ErrInvalid
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Get reads the current team and its Agent summaries.

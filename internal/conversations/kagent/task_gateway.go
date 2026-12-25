@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"maps"
 	"strings"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
@@ -202,61 +203,88 @@ func (g *TaskGateway) ListTasks(ctx context.Context, r *a2a.ListTasksRequest) (*
 }
 
 func (g *TaskGateway) prepare(ctx context.Context, c *taskConnection, r *a2a.SendMessageRequest) (*a2a.SendMessageRequest, error) {
-	if r == nil || r.Message == nil || r.Tenant != "" || (r.Message.ID == "" || len(r.Message.ID) > messageIDLimit) || r.Message.Role != a2a.MessageRoleUser || len(r.Message.Parts) == 0 {
+	if r == nil || r.Message == nil || r.Tenant != "" {
 		return nil, a2a.ErrInvalidParams
 	}
+	if !validMessageHeader(r.Message) || !validMessageParts(r.Message.Parts) {
+		return nil, a2a.ErrInvalidParams
+	}
+
 	request := *r
 	message := *r.Message
-	request.Message = &message
 	message.ContextID = c.contextID
-	if message.Metadata != nil {
-		message.Metadata = make(map[string]any, len(r.Message.Metadata))
-		for k, v := range r.Message.Metadata {
-			if k != conversationSpeakerKey {
-				message.Metadata[k] = v
-			}
-		}
+	message.Metadata = maps.Clone(message.Metadata)
+	delete(message.Metadata, conversationSpeakerKey)
+	if err := validateMessageContinuation(ctx, c, &message); err != nil {
+		return nil, err
 	}
+	configuration, err := sendConfiguration(r.Config)
+	if err != nil {
+		return nil, err
+	}
+	request.Message = &message
+	request.Config = configuration
+	return &request, nil
+}
+
+func validMessageHeader(message *a2a.Message) bool {
+	return message.ID != "" && len(message.ID) <= messageIDLimit && message.Role == a2a.MessageRoleUser
+}
+
+func validMessageParts(parts []*a2a.Part) bool {
 	size := 0
 	nonblank := false
-	for _, part := range message.Parts {
+	for _, part := range parts {
 		if part == nil {
-			return nil, a2a.ErrInvalidParams
+			return false
 		}
 		size += len(part.Text()) + len(part.Raw())
-		nonblank = nonblank || strings.TrimSpace(part.Text()) != "" || part.Data() != nil || part.URL() != "" || len(part.Raw()) > 0
+		nonblank = nonblank || partHasContent(part)
 	}
-	if size > conversations.TextLimit || !nonblank {
-		return nil, a2a.ErrInvalidParams
-	}
-	if message.TaskID != "" {
-		none := 0
-		task, err := c.task(ctx, &a2a.GetTaskRequest{ID: message.TaskID, HistoryLength: &none})
-		if err != nil {
-			return nil, err
-		}
-		if task.Status.State.Terminal() {
-			return nil, a2a.ErrUnsupportedOperation
-		}
+	return size <= conversations.TextLimit && nonblank
+}
 
-		question, err := ka.ParseAskUserRequest(task.Status.Message)
-		if err != nil {
-			return nil, a2a.ErrInvalidAgentResponse
-		}
-		if question != nil {
-			answer, err := ka.ParseAskUserResponse(&message)
-			if task.Status.State != a2a.TaskStateInputRequired || err != nil || ka.ValidateAskUserResponse(question, answer) != nil {
-				return nil, a2a.ErrInvalidParams
-			}
-		} else if _, declared := message.Metadata[ka.HITLExtensionURI]; declared {
-			return nil, a2a.ErrInvalidParams
-		}
-	} else if _, declared := message.Metadata[ka.HITLExtensionURI]; declared {
-		return nil, a2a.ErrInvalidParams
+func partHasContent(part *a2a.Part) bool {
+	return strings.TrimSpace(part.Text()) != "" || part.Data() != nil || part.URL() != "" || len(part.Raw()) > 0
+}
+
+func validateMessageContinuation(ctx context.Context, c *taskConnection, message *a2a.Message) error {
+	if message.TaskID == "" {
+		return rejectUnsolicitedAnswer(message)
 	}
+	none := 0
+	task, err := c.task(ctx, &a2a.GetTaskRequest{ID: message.TaskID, HistoryLength: &none})
+	if err != nil {
+		return err
+	}
+	if task.Status.State.Terminal() {
+		return a2a.ErrUnsupportedOperation
+	}
+	question, err := ka.ParseAskUserRequest(task.Status.Message)
+	if err != nil {
+		return a2a.ErrInvalidAgentResponse
+	}
+	if question == nil {
+		return rejectUnsolicitedAnswer(message)
+	}
+	answer, err := ka.ParseAskUserResponse(message)
+	if task.Status.State != a2a.TaskStateInputRequired || err != nil || ka.ValidateAskUserResponse(question, answer) != nil {
+		return a2a.ErrInvalidParams
+	}
+	return nil
+}
+
+func rejectUnsolicitedAnswer(message *a2a.Message) error {
+	if _, declared := message.Metadata[ka.HITLExtensionURI]; declared {
+		return a2a.ErrInvalidParams
+	}
+	return nil
+}
+
+func sendConfiguration(config *a2a.SendMessageConfig) (*a2a.SendMessageConfig, error) {
 	configuration := a2a.SendMessageConfig{}
-	if r.Config != nil {
-		configuration = *r.Config
+	if config != nil {
+		configuration = *config
 	}
 	if configuration.PushConfig != nil {
 		return nil, a2a.ErrPushNotificationNotSupported
@@ -266,8 +294,7 @@ func (g *TaskGateway) prepare(ctx context.Context, c *taskConnection, r *a2a.Sen
 	if err != nil {
 		return nil, err
 	}
-	request.Config = &configuration
-	return &request, nil
+	return &configuration, nil
 }
 
 func validSendEvent(request *a2a.SendMessageRequest, event a2a.Event) error {
@@ -307,43 +334,9 @@ func (g *TaskGateway) SendMessage(ctx context.Context, r *a2a.SendMessageRequest
 	ctx = logging.Enrich(ctx, slog.String(logging.ContextID, result.TaskInfo().ContextID), slog.String(logging.TaskID, string(result.TaskInfo().TaskID)))
 	slog.InfoContext(ctx, "foreman message accepted")
 	if task, ok := result.(*a2a.Task); ok && !immediate && !pausedTask(task.Status.State) {
-		for event, err := range c.SubscribeToTask(ctx, &a2a.SubscribeToTaskRequest{ID: task.ID}) {
-			if err != nil {
-				return nil, err
-			}
-			if err := validSendEvent(request, event); err != nil {
-				return nil, err
-			}
-			if event.TaskInfo().TaskID != task.ID {
-				return nil, a2a.ErrInvalidAgentResponse
-			}
-			state := a2a.TaskStateUnspecified
-			switch e := event.(type) {
-			case *a2a.Task:
-				state = e.Status.State
-			case *a2a.TaskStatusUpdateEvent:
-				state = e.Status.State
-			}
-			if pausedTask(state) {
-				latest, err := c.GetTask(ctx, &a2a.GetTaskRequest{ID: task.ID, HistoryLength: request.Config.HistoryLength})
-				if err != nil {
-					return nil, err
-				}
-				if err := validSendEvent(request, latest); err != nil {
-					return nil, err
-				}
-				if latest.ID != task.ID {
-					return nil, a2a.ErrInvalidAgentResponse
-				}
-				result = latest
-				break
-			}
-		}
-		if !pausedTask(result.(*a2a.Task).Status.State) {
-			if err := ctx.Err(); err != nil {
-				return nil, err
-			}
-			return nil, a2a.ErrInternalError
+		result, err = waitForSend(ctx, c, request, task.ID)
+		if err != nil {
+			return nil, err
 		}
 	}
 	if task, ok := result.(*a2a.Task); ok {
@@ -357,6 +350,52 @@ func (g *TaskGateway) SendMessage(ctx context.Context, r *a2a.SendMessageRequest
 		return nil, a2a.ErrInvalidAgentResponse
 	}
 	return event.(a2a.SendMessageResult), nil
+}
+
+func waitForSend(ctx context.Context, c *taskConnection, request *a2a.SendMessageRequest, id a2a.TaskID) (*a2a.Task, error) {
+	for event, err := range c.SubscribeToTask(ctx, &a2a.SubscribeToTaskRequest{ID: id}) {
+		if err != nil {
+			return nil, err
+		}
+		if err := validSendEvent(request, event); err != nil {
+			return nil, err
+		}
+		if event.TaskInfo().TaskID != id {
+			return nil, a2a.ErrInvalidAgentResponse
+		}
+		if !pausedTask(sendEventState(event)) {
+			continue
+		}
+		latest, err := c.GetTask(ctx, &a2a.GetTaskRequest{ID: id, HistoryLength: request.Config.HistoryLength})
+		if err != nil {
+			return nil, err
+		}
+		if err := validSendEvent(request, latest); err != nil {
+			return nil, err
+		}
+		if latest.ID != id {
+			return nil, a2a.ErrInvalidAgentResponse
+		}
+		if pausedTask(latest.Status.State) {
+			return latest, nil
+		}
+		break
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return nil, a2a.ErrInternalError
+}
+
+func sendEventState(event a2a.Event) a2a.TaskState {
+	switch event := event.(type) {
+	case *a2a.Task:
+		return event.Status.State
+	case *a2a.TaskStatusUpdateEvent:
+		return event.Status.State
+	default:
+		return a2a.TaskStateUnspecified
+	}
 }
 
 func pausedTask(state a2a.TaskState) bool {
@@ -525,50 +564,54 @@ func publicTaskEvent(event a2a.Event) (a2a.Event, error) {
 	if err := json.Unmarshal(body, &copy); err != nil {
 		return nil, err
 	}
-	parts := func(values a2a.ContentParts) a2a.ContentParts {
-		out := make(a2a.ContentParts, 0, len(values))
-		for _, p := range values {
-			if p != nil && !ka.IsThought(p) {
-				out = append(out, p)
-			}
-		}
-		return out
-	}
-	message := func(m *a2a.Message) *a2a.Message {
-		if internalNotice(m) {
-			return nil
-		}
-		if m != nil {
-			m.Parts = parts(m.Parts)
-		}
-		return m
-	}
 	switch e := copy.Event.(type) {
 	case *a2a.Task:
-		history := make([]*a2a.Message, 0, len(e.History))
-		for _, m := range e.History {
-			if visible := message(m); visible != nil {
-				history = append(history, visible)
-			}
-		}
-		e.History = history
-		e.Status.Message = message(e.Status.Message)
-		for _, a := range e.Artifacts {
-			if a != nil {
-				a.Parts = parts(a.Parts)
-			}
-		}
+		filterPublicTask(e)
 	case *a2a.Message:
-		if message(e) == nil {
+		if filterPublicMessage(e) == nil {
 			return nil, nil
 		}
 	case *a2a.TaskStatusUpdateEvent:
-		e.Status.Message = message(e.Status.Message)
+		e.Status.Message = filterPublicMessage(e.Status.Message)
 	case *a2a.TaskArtifactUpdateEvent:
 		if e.Artifact == nil {
 			return nil, a2a.ErrInvalidAgentResponse
 		}
-		e.Artifact.Parts = parts(e.Artifact.Parts)
+		e.Artifact.Parts = publicContentParts(e.Artifact.Parts)
 	}
 	return copy.Event, nil
+}
+
+func filterPublicTask(task *a2a.Task) {
+	history := make([]*a2a.Message, 0, len(task.History))
+	for _, message := range task.History {
+		if visible := filterPublicMessage(message); visible != nil {
+			history = append(history, visible)
+		}
+	}
+	task.History = history
+	task.Status.Message = filterPublicMessage(task.Status.Message)
+	for _, artifact := range task.Artifacts {
+		if artifact != nil {
+			artifact.Parts = publicContentParts(artifact.Parts)
+		}
+	}
+}
+
+func filterPublicMessage(message *a2a.Message) *a2a.Message {
+	if message == nil || internalNotice(message) {
+		return nil
+	}
+	message.Parts = publicContentParts(message.Parts)
+	return message
+}
+
+func publicContentParts(values a2a.ContentParts) a2a.ContentParts {
+	out := make(a2a.ContentParts, 0, len(values))
+	for _, part := range values {
+		if part != nil && !ka.IsThought(part) {
+			out = append(out, part)
+		}
+	}
+	return out
 }

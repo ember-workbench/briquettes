@@ -61,19 +61,8 @@ func (c *Messaging) Send(ctx context.Context, r delegations.SendRequest) (delega
 	message.ID = r.MessageID
 	message.ContextID = r.SessionID
 	message.TaskID = a2a.TaskID(r.TaskID)
-	if r.TaskID != "" {
-		task, err := agentClient.GetTask(ctx, &a2a.GetTaskRequest{ID: a2a.TaskID(r.TaskID)})
-		if err != nil {
-			return delegations.TaskRef{}, fmt.Errorf("check continuation task: %w", err)
-		}
-		switch task.Status.State {
-		case a2a.TaskStateSubmitted, a2a.TaskStateWorking, a2a.TaskStateInputRequired, a2a.TaskStateAuthRequired:
-		default:
-			return delegations.TaskRef{}, fmt.Errorf("task state does not permit continuation: %w", a2a.ErrInvalidRequest)
-		}
-		if task.ContextID != r.SessionID || string(task.ID) != r.TaskID {
-			return delegations.TaskRef{}, fmt.Errorf("task cannot be continued: %w", a2a.ErrInvalidRequest)
-		}
+	if err := checkDelegationContinuation(ctx, agentClient, r); err != nil {
+		return delegations.TaskRef{}, err
 	}
 	send := &a2a.SendMessageConfig{ReturnImmediately: true}
 	if r.ResponseWebhookURL != "" {
@@ -83,8 +72,36 @@ func (c *Messaging) Send(ctx context.Context, r delegations.SendRequest) (delega
 	if err != nil {
 		return delegations.TaskRef{}, fmt.Errorf("send agent input: %w", err)
 	}
+	ref, err := acceptedTaskRef(response, r)
+	if err != nil {
+		return delegations.TaskRef{}, err
+	}
+	slog.InfoContext(ctx, "agent input accepted", logging.WorkItemID, r.WorkItemID, logging.TaskID, a2a.TaskID(ref.TaskID), logging.SessionID, ref.SessionID)
+	return ref, nil
+}
+
+func checkDelegationContinuation(ctx context.Context, agentClient *a2aclient.Client, r delegations.SendRequest) error {
+	if r.TaskID == "" {
+		return nil
+	}
+	task, err := agentClient.GetTask(ctx, &a2a.GetTaskRequest{ID: a2a.TaskID(r.TaskID)})
+	if err != nil {
+		return fmt.Errorf("check continuation task: %w", err)
+	}
+	switch task.Status.State {
+	case a2a.TaskStateSubmitted, a2a.TaskStateWorking, a2a.TaskStateInputRequired, a2a.TaskStateAuthRequired:
+	default:
+		return fmt.Errorf("task state does not permit continuation: %w", a2a.ErrInvalidRequest)
+	}
+	if task.ContextID != r.SessionID || string(task.ID) != r.TaskID {
+		return fmt.Errorf("task cannot be continued: %w", a2a.ErrInvalidRequest)
+	}
+	return nil
+}
+
+func acceptedTaskRef(response a2a.SendMessageResult, r delegations.SendRequest) (delegations.TaskRef, error) {
 	task, ok := response.(*a2a.Task)
-	if !ok || task.ID == "" || task.ContextID == "" {
+	if !ok || task == nil || task.ID == "" || task.ContextID == "" {
 		return delegations.TaskRef{}, fmt.Errorf("agent did not return a durable task")
 	}
 	if r.TaskID != "" && string(task.ID) != r.TaskID {
@@ -93,7 +110,6 @@ func (c *Messaging) Send(ctx context.Context, r delegations.SendRequest) (delega
 	if r.SessionID != "" && task.ContextID != r.SessionID {
 		return delegations.TaskRef{}, fmt.Errorf("agent changed conversation identity")
 	}
-	slog.InfoContext(ctx, "agent input accepted", logging.WorkItemID, r.WorkItemID, logging.TaskID, task.ID, logging.SessionID, task.ContextID)
 	return delegations.TaskRef{TaskID: string(task.ID), SessionID: task.ContextID}, nil
 }
 

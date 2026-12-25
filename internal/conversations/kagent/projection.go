@@ -29,134 +29,65 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.TaskView, er
 	}
 	out := conversations.TaskView{ID: string(raw.ID), ContextID: raw.ContextID, Status: conversationStatus(raw.Status.State), Entries: []conversations.Entry{}}
 	if raw.Status.State == a2a.TaskStateInputRequired {
-		question, err := ka.ParseAskUserRequest(raw.Status.Message)
-		if err != nil {
-			out.InputUnsupported = true
-			out.ContentError = "The pending question could not be read."
-		} else if question != nil {
-			encoded, _ := json.Marshal(question)
-			if len(encoded) > questionRequestLimit || len(question.Questions) == 0 || len(question.Questions) > conversations.QuestionLimit || len(question.ID) > conversations.QuestionIDLimit {
-				out.InputUnsupported = true
-				out.ContentError = "The pending question exceeds the input display limit."
-			} else {
-				out.Question = &conversations.QuestionRequest{ID: question.ID, Questions: []conversations.Question{}}
-				for _, q := range question.Questions {
-					choices := q.Choices
-					if choices == nil {
-						choices = []string{}
-					}
-					out.Question.Questions = append(out.Question.Questions, conversations.Question{Text: q.Question, Choices: choices, Multiple: q.Multiple})
-				}
-			}
-		} else if approval, _ := ka.ParseToolApprovalRequest(raw.Status.Message); approval != nil {
-			out.InputUnsupported = true
-		}
+		projectPendingInput(&out, raw.Status.Message)
 	}
 	if t, ok := ka.TaskCreatedAt(raw); ok {
 		out.CreatedAt = &t
 	}
-	seen := map[string]bool{}
-	total := 0
-	add := func(id, role, kind string, parts []*a2a.Part, carrier a2a.MetadataCarrier) error {
-		if seen[id] {
-			return nil
-		}
-		seen[id] = true
-
-		appendEntry := func(entryID, entryKind, text, toolName string) error {
-			if text == "" {
-				return nil
-			}
-			remaining := limit - total
-			if len(text) > remaining {
-				out.ContentTruncated = true
-				text = text[:remaining]
-				for !utf8.ValidString(text) && len(text) > 0 {
-					text = text[:len(text)-1]
-				}
-			}
-			if text == "" {
-				return nil
-			}
-			total += len(text)
-			entry := conversations.Entry{
-				ID: entryID, Role: role, Kind: entryKind, Text: text, ToolName: toolName,
-			}
-			if t, ok := ka.TimelinePosition(carrier); ok {
-				entry.CreatedAt = &t
-			}
-			out.Entries = append(out.Entries, entry)
-			return nil
-		}
-		var b strings.Builder
-		segment := 0
-		flush := func() error {
-			entryID := id
-			if segment > 0 {
-				entryID += "-text-" + strconv.Itoa(segment)
-			}
-			segment++
-			err := appendEntry(entryID, kind, b.String(), "")
-			b.Reset()
-			return err
-		}
-		for i, part := range parts {
-			if part == nil || ka.IsThought(part) {
-				continue
-			}
-			if activity, ok := ka.ParseToolActivity(part); ok {
-				if b.Len() > 0 {
-					if err := flush(); err != nil {
-						return err
-					}
-				}
-				encoded, err := json.MarshalIndent(part.Data(), "", "  ")
-				if err != nil {
-					return fmt.Errorf("encode tool activity: %w", err)
-				}
-				if err := appendEntry(
-					id+"-tool-"+strconv.Itoa(i),
-					conversations.EntryTool,
-					string(encoded),
-					strings.TrimSpace(activity.Name),
-				); err != nil {
-					return err
-				}
-				continue
-			}
-			switch content := part.Content.(type) {
-			case a2a.Text:
-				b.WriteString(string(content))
-			case a2a.Data:
-				encoded, err := json.MarshalIndent(content.Value, "", "  ")
-				if err != nil {
-					return err
-				}
-				b.Write(encoded)
-			case a2a.URL:
-				parsed, err := url.Parse(string(content))
-				if err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != "" {
-					b.WriteString("\nAttachment: " + part.Filename + "\n" + parsed.String() + "\n")
-				}
-			case a2a.Raw:
-				b.WriteString("\nInline attachment: " + part.Filename + " (" + part.MediaType + ")\n")
-			}
-			if b.Len() > limit {
-				out.ContentTruncated = true
-			}
-		}
-		return flush()
+	projection := transcriptProjection{task: &out, limit: limit, seen: map[string]bool{}}
+	if err := projection.addTaskContent(raw); err != nil {
+		return out, err
 	}
-	for i, m := range raw.History {
-		if m == nil || internalNotice(m) {
+	orderTranscript(out.Entries)
+	return out, nil
+}
+
+func projectPendingInput(out *conversations.TaskView, message *a2a.Message) {
+	question, err := ka.ParseAskUserRequest(message)
+	if err != nil {
+		out.InputUnsupported = true
+		out.ContentError = "The pending question could not be read."
+		return
+	}
+	if question == nil {
+		approval, _ := ka.ParseToolApprovalRequest(message)
+		out.InputUnsupported = approval != nil
+		return
+	}
+	encoded, _ := json.Marshal(question)
+	if len(encoded) > questionRequestLimit || len(question.Questions) == 0 || len(question.Questions) > conversations.QuestionLimit || len(question.ID) > conversations.QuestionIDLimit {
+		out.InputUnsupported = true
+		out.ContentError = "The pending question exceeds the input display limit."
+		return
+	}
+	out.Question = &conversations.QuestionRequest{ID: question.ID, Questions: make([]conversations.Question, 0, len(question.Questions))}
+	for _, q := range question.Questions {
+		choices := q.Choices
+		if choices == nil {
+			choices = []string{}
+		}
+		out.Question.Questions = append(out.Question.Questions, conversations.Question{Text: q.Question, Choices: choices, Multiple: q.Multiple})
+	}
+}
+
+type transcriptProjection struct {
+	task  *conversations.TaskView
+	limit int
+	total int
+	seen  map[string]bool
+}
+
+func (p *transcriptProjection) addTaskContent(raw *a2a.Task) error {
+	for i, message := range raw.History {
+		if message == nil || internalNotice(message) {
 			continue
 		}
-		id := m.ID
+		id := message.ID
 		if id == "" {
-			id = out.ID + "-message-" + strconv.Itoa(i)
+			id = p.task.ID + "-message-" + strconv.Itoa(i)
 		}
-		if err := add(id, conversationMessageSpeaker(m), conversations.EntryMessage, m.Parts, m); err != nil {
-			return out, err
+		if err := p.addMessage(id, message); err != nil {
+			return err
 		}
 	}
 	for i, artifact := range raw.Artifacts {
@@ -167,23 +98,124 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.TaskView, er
 		if id == "" {
 			id = strconv.Itoa(i)
 		}
-		if err := add(out.ID+"-artifact-"+id, conversations.SpeakerAgent, conversations.EntryArtifact, artifact.Parts, artifact); err != nil {
-			return out, err
+		entry := conversations.Entry{
+			ID: p.task.ID + "-artifact-" + id, Role: conversations.SpeakerAgent, Kind: conversations.EntryArtifact,
+		}
+		if err := p.addParts(entry, artifact.Parts, artifact); err != nil {
+			return err
 		}
 	}
-	if m := raw.Status.Message; m != nil && !internalNotice(m) {
-		id := m.ID
+	if message := raw.Status.Message; message != nil && !internalNotice(message) {
+		id := message.ID
 		if id == "" {
-			id = out.ID + "-status"
+			id = p.task.ID + "-status"
 		}
-		if err := add(id, conversationMessageSpeaker(m), conversations.EntryMessage, m.Parts, m); err != nil {
-			return out, err
+		return p.addMessage(id, message)
+	}
+	return nil
+}
+
+func (p *transcriptProjection) addMessage(id string, message *a2a.Message) error {
+	entry := conversations.Entry{ID: id, Role: conversationMessageSpeaker(message), Kind: conversations.EntryMessage}
+	return p.addParts(entry, message.Parts, message)
+}
+
+func (p *transcriptProjection) addParts(base conversations.Entry, parts []*a2a.Part, carrier a2a.MetadataCarrier) error {
+	if p.seen[base.ID] {
+		return nil
+	}
+	p.seen[base.ID] = true
+	if t, ok := ka.TimelinePosition(carrier); ok {
+		base.CreatedAt = &t
+	}
+
+	var text strings.Builder
+	segment := 0
+	flush := func() {
+		entry := base
+		if segment > 0 {
+			entry.ID += "-text-" + strconv.Itoa(segment)
+		}
+		segment++
+		entry.Text = text.String()
+		p.appendEntry(entry)
+		text.Reset()
+	}
+	for i, part := range parts {
+		if part == nil || ka.IsThought(part) {
+			continue
+		}
+		if activity, ok := ka.ParseToolActivity(part); ok {
+			if text.Len() > 0 {
+				flush()
+			}
+			encoded, err := json.MarshalIndent(part.Data(), "", "  ")
+			if err != nil {
+				return fmt.Errorf("encode tool activity: %w", err)
+			}
+			entry := base
+			entry.ID += "-tool-" + strconv.Itoa(i)
+			entry.Kind = conversations.EntryTool
+			entry.Text = string(encoded)
+			entry.ToolName = strings.TrimSpace(activity.Name)
+			p.appendEntry(entry)
+			continue
+		}
+		if err := writeTranscriptPart(&text, part); err != nil {
+			return err
+		}
+		if text.Len() > p.limit {
+			p.task.ContentTruncated = true
 		}
 	}
-	// Timestamped entries share one native timeline; unknown positions retain their slots.
+	flush()
+	return nil
+}
+
+func writeTranscriptPart(text *strings.Builder, part *a2a.Part) error {
+	switch content := part.Content.(type) {
+	case a2a.Text:
+		text.WriteString(string(content))
+	case a2a.Data:
+		encoded, err := json.MarshalIndent(content.Value, "", "  ")
+		if err != nil {
+			return err
+		}
+		text.Write(encoded)
+	case a2a.URL:
+		parsed, err := url.Parse(string(content))
+		if err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != "" {
+			text.WriteString("\nAttachment: " + part.Filename + "\n" + parsed.String() + "\n")
+		}
+	case a2a.Raw:
+		text.WriteString("\nInline attachment: " + part.Filename + " (" + part.MediaType + ")\n")
+	}
+	return nil
+}
+
+func (p *transcriptProjection) appendEntry(entry conversations.Entry) {
+	if entry.Text == "" {
+		return
+	}
+	remaining := p.limit - p.total
+	if len(entry.Text) > remaining {
+		p.task.ContentTruncated = true
+		entry.Text = entry.Text[:remaining]
+		for len(entry.Text) > 0 && !utf8.ValidString(entry.Text) {
+			entry.Text = entry.Text[:len(entry.Text)-1]
+		}
+	}
+	if entry.Text != "" {
+		p.total += len(entry.Text)
+		p.task.Entries = append(p.task.Entries, entry)
+	}
+}
+
+// Timestamped entries share one native timeline; unknown positions retain their slots.
+func orderTranscript(entries []conversations.Entry) {
 	positions := []int{}
 	positioned := []conversations.Entry{}
-	for i, entry := range out.Entries {
+	for i, entry := range entries {
 		if entry.CreatedAt != nil {
 			positions = append(positions, i)
 			positioned = append(positioned, entry)
@@ -191,10 +223,10 @@ func conversationTaskLimit(raw *a2a.Task, limit int) (conversations.TaskView, er
 	}
 	sort.SliceStable(positioned, func(i, j int) bool { return positioned[i].CreatedAt.Before(*positioned[j].CreatedAt) })
 	for i, index := range positions {
-		out.Entries[index] = positioned[i]
+		entries[index] = positioned[i]
 	}
-	return out, nil
 }
+
 func conversationStatus(state a2a.TaskState) string {
 	switch state {
 	case a2a.TaskStateSubmitted:

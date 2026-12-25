@@ -31,63 +31,89 @@ func (c *Delivery) CancelRequests(ctx context.Context, workItemID, sessionID str
 	defer agentClient.Destroy()
 	historyLength := 0
 	request := &a2a.ListTasksRequest{ContextID: sessionID, PageSize: cancellationPageSize, HistoryLength: &historyLength}
-	var firstFailure error
-	failures := 0
+	var failures cancellationFailures
 	for {
-		page, err := agentClient.ListTasks(ctx, request)
+		page, err := listCancellationPage(ctx, agentClient, request)
 		if err != nil {
-			return errors.Join(firstFailure, fmt.Errorf("list conversation tasks for cancellation: %w", err))
+			return errors.Join(failures.first, err)
 		}
-		if page == nil {
-			return errors.Join(firstFailure, fmt.Errorf("list conversation tasks returned no page"))
-		}
-		if len(page.Tasks) > cancellationPageSize {
-			return errors.Join(firstFailure, fmt.Errorf("task listing exceeded requested page size"))
-		}
-		// Each page bounds concurrency and memory. Slow provider calls cannot
-		// prevent other tasks in the batch from receiving cancellation.
-		taskErrors := make([]error, len(page.Tasks))
-		var batch sync.WaitGroup
-		for index, task := range page.Tasks {
-			batch.Go(func() {
-				if err := ctx.Err(); err != nil {
-					taskErrors[index] = err
-					return
-				}
-				if task == nil || task.ID == "" || task.ContextID != sessionID {
-					taskErrors[index] = fmt.Errorf("listed task identity mismatch during cancellation")
-				} else if !task.Status.State.Terminal() {
-					taskErrors[index] = cancelConversationTask(ctx, agentClient, workItemID, sessionID, task.ID)
-				}
-			})
-		}
-		batch.Wait()
-		for index, taskErr := range taskErrors {
-			if taskErr == nil {
-				continue
-			}
-			failures++
-			if firstFailure == nil {
-				firstFailure = taskErr
-			}
-			taskID := ""
-			if task := page.Tasks[index]; task != nil {
-				taskID = string(task.ID)
-			}
-			slog.ErrorContext(ctx, "agent task cancellation failed", logging.WorkItemID, workItemID, logging.SessionID, sessionID, logging.TaskID, taskID, "error", taskErr)
-		}
+		taskErrors := cancelListedTasks(ctx, agentClient, workItemID, sessionID, page.Tasks)
+		failures.recordPage(ctx, workItemID, sessionID, page.Tasks, taskErrors)
 		if page.NextPageToken == "" {
 			break
 		}
 		if page.NextPageToken == request.PageToken {
-			return errors.Join(firstFailure, fmt.Errorf("task listing repeated pagination token"))
+			return errors.Join(failures.first, fmt.Errorf("task listing repeated pagination token"))
 		}
 		request.PageToken = page.NextPageToken
 	}
-	if firstFailure != nil {
-		return fmt.Errorf("%d task cancellations failed: %w", failures, firstFailure)
+	if failures.first != nil {
+		return fmt.Errorf("%d task cancellations failed: %w", failures.count, failures.first)
 	}
 	return nil
+}
+
+func listCancellationPage(ctx context.Context, agentClient *a2aclient.Client, request *a2a.ListTasksRequest) (*a2a.ListTasksResponse, error) {
+	page, err := agentClient.ListTasks(ctx, request)
+	if err != nil {
+		return nil, fmt.Errorf("list conversation tasks for cancellation: %w", err)
+	}
+	if page == nil {
+		return nil, fmt.Errorf("list conversation tasks returned no page")
+	}
+	if len(page.Tasks) > cancellationPageSize {
+		return nil, fmt.Errorf("task listing exceeded requested page size")
+	}
+	return page, nil
+}
+
+func cancelListedTasks(ctx context.Context, agentClient *a2aclient.Client, workItemID, sessionID string, tasks []*a2a.Task) []error {
+	// Each page bounds concurrency and memory. Slow provider calls cannot
+	// prevent other tasks in the batch from receiving cancellation.
+	taskErrors := make([]error, len(tasks))
+	var batch sync.WaitGroup
+	for index, task := range tasks {
+		batch.Go(func() {
+			taskErrors[index] = cancelListedTask(ctx, agentClient, workItemID, sessionID, task)
+		})
+	}
+	batch.Wait()
+	return taskErrors
+}
+
+func cancelListedTask(ctx context.Context, agentClient *a2aclient.Client, workItemID, sessionID string, task *a2a.Task) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if task == nil || task.ID == "" || task.ContextID != sessionID {
+		return fmt.Errorf("listed task identity mismatch during cancellation")
+	}
+	if task.Status.State.Terminal() {
+		return nil
+	}
+	return cancelConversationTask(ctx, agentClient, workItemID, sessionID, task.ID)
+}
+
+type cancellationFailures struct {
+	first error
+	count int
+}
+
+func (f *cancellationFailures) recordPage(ctx context.Context, workItemID, sessionID string, tasks []*a2a.Task, taskErrors []error) {
+	for index, taskErr := range taskErrors {
+		if taskErr == nil {
+			continue
+		}
+		f.count++
+		if f.first == nil {
+			f.first = taskErr
+		}
+		taskID := ""
+		if task := tasks[index]; task != nil {
+			taskID = string(task.ID)
+		}
+		slog.ErrorContext(ctx, "agent task cancellation failed", logging.WorkItemID, workItemID, logging.SessionID, sessionID, logging.TaskID, taskID, "error", taskErr)
+	}
 }
 
 func cancelConversationTask(ctx context.Context, agentClient *a2aclient.Client, workItemID string, sessionID string, taskID a2a.TaskID) error {

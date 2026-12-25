@@ -189,50 +189,69 @@ func (s *Service) Dispatch(ctx context.Context, d jobs.Dispatch) error {
 	if s.deps.WebhookURL != nil {
 		request.ResponseWebhookURL = s.deps.WebhookURL(d.ItemID, d.DelegationID)
 	}
-	for attempt := 1; attempt <= expertDispatchAttempts; attempt++ {
+	outcome, err = s.sendDispatch(ctx, d, request, allocation)
+	if err != nil {
+		return err
+	}
+	return finish(outcome)
+}
+
+func (s *Service) sendDispatch(ctx context.Context, d jobs.Dispatch, request SendRequest, allocation *workitems.Allocation) (Delegation, error) {
+	for attempt := 1; ; attempt++ {
 		open, err := s.markDispatch(ctx, d, allocation, true)
 		if errors.Is(err, workitems.ErrSessionIdentity) {
 			slog.WarnContext(ctx, "expert session identity rejected", "delegation_id", d.DelegationID)
-			outcome.Status = StatusFailed
-			return finish(outcome)
+			return Delegation{ExpertID: d.ExpertID, Status: StatusFailed}, nil
 		}
 		if err != nil {
-			return err
+			return Delegation{}, err
 		}
 		if !open {
-			outcome.Status = StatusCanceled
-			return finish(outcome)
+			return Delegation{ExpertID: d.ExpertID, Status: StatusCanceled}, nil
 		}
 		allocation = nil
+
 		send, cancel := context.WithTimeout(ctx, providerTimeout)
 		ref, err := s.deps.Client.Send(send, request)
 		cancel()
-		switch {
-		case err == nil && ref.SessionID == session && ref.TaskID != "":
-			outcome.Status, outcome.ProviderID = StatusPending, ref.TaskID
-		case s.deps.Client.DispatchBusy(err):
-			if attempt < expertDispatchAttempts {
-				_, err = s.markDispatch(ctx, d, nil, false)
-				if err != nil {
-					return err
-				}
-				select {
-				case <-ctx.Done():
-					return ctx.Err()
-				case <-time.After(jobs.RetryInterval):
-					continue
-				}
+		outcome, busy := s.dispatchOutcome(d.ExpertID, request.SessionID, ref, err)
+		if busy && attempt < expertDispatchAttempts {
+			if err := s.waitForDispatchRetry(ctx, d); err != nil {
+				return Delegation{}, err
 			}
-			outcome.Status, outcome.Error = StatusFailed, busyDispatchMessage
-		case s.deps.Client.DispatchRejected(err):
-			outcome.Status = StatusFailed
+			continue
 		}
 		if err != nil {
 			slog.WarnContext(ctx, "expert dispatch failed", "delegation_id", d.DelegationID, "error", err)
 		}
-		break
+		return outcome, nil
 	}
-	return finish(outcome)
+}
+
+func (s *Service) dispatchOutcome(expertID, session string, ref TaskRef, err error) (Delegation, bool) {
+	outcome := Delegation{ExpertID: expertID, Status: StatusDispatchUnconfirmed}
+	switch {
+	case err == nil && ref.SessionID == session && ref.TaskID != "":
+		outcome.Status, outcome.ProviderID = StatusPending, ref.TaskID
+	case s.deps.Client.DispatchBusy(err):
+		outcome.Status, outcome.Error = StatusFailed, busyDispatchMessage
+		return outcome, true
+	case s.deps.Client.DispatchRejected(err):
+		outcome.Status = StatusFailed
+	}
+	return outcome, false
+}
+
+func (s *Service) waitForDispatchRetry(ctx context.Context, d jobs.Dispatch) error {
+	if _, err := s.markDispatch(ctx, d, nil, false); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(jobs.RetryInterval):
+		return nil
+	}
 }
 
 // A closed item cannot begin a send. A rejected send can still clear its marker.

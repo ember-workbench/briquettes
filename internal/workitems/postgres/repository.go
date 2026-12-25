@@ -25,7 +25,19 @@ func (db *Repository) Create(ctx context.Context, creator actors.ID, requestID w
 	if err != nil {
 		return false, postgres.Classify(err)
 	}
-	result, err := tx.Exec(ctx, `
+	result, err := tx.Exec(ctx, createReservation, pgx.StrictNamedArgs{
+		"id": w.ID, "creator": creator, "request": requestID,
+		"title": w.Title, "description": w.Description, "status": w.Status,
+		"repo_id": w.Repository.ID, "repo": w.Repository.Name, "url": w.Repository.URL, "branch": w.Repository.BaseBranch,
+		"team": w.Team, "name": teamName,
+	})
+	if err != nil || result.RowsAffected() == 0 {
+		return false, postgres.Classify(err)
+	}
+	return true, nil
+}
+
+const createReservation = `
 INSERT INTO work_items (
     id,
     created_by,
@@ -54,17 +66,7 @@ INSERT INTO work_items (
     @name
 )
 ON CONFLICT (created_by, request_id) DO NOTHING
-`, pgx.StrictNamedArgs{
-		"id": w.ID, "creator": creator, "request": requestID,
-		"title": w.Title, "description": w.Description, "status": w.Status,
-		"repo_id": w.Repository.ID, "repo": w.Repository.Name, "url": w.Repository.URL, "branch": w.Repository.BaseBranch,
-		"team": w.Team, "name": teamName,
-	})
-	if err != nil || result.RowsAffected() == 0 {
-		return false, postgres.Classify(err)
-	}
-	return true, nil
-}
+`
 
 // GetReservation includes items awaiting their foreman session.
 func (db *Repository) GetReservation(ctx context.Context, id workitems.ID) (workitems.WorkItem, error) {

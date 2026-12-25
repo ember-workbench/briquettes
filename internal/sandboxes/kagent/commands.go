@@ -130,6 +130,13 @@ func (c *Tools) readToolCommand(ctx context.Context, id string, r sandboxexec.Re
 	if err != nil {
 		return result, err
 	}
+	request := &guestpb.StreamProcessOutputRequest{
+		ProcessId: process, StdoutOffset: r.StdoutOffset, StderrOffset: r.StderrOffset, Follow: wait > 0,
+	}
+	return c.readCommandOutput(ctx, id, request, wait, result)
+}
+
+func (c *Tools) readCommandOutput(ctx context.Context, id string, request *guestpb.StreamProcessOutputRequest, wait time.Duration, result sandboxexec.CommandResult) (sandboxexec.CommandResult, error) {
 	// Keep the observation timer separate from the RPC deadline. Advertising
 	// the wait as an RPC deadline lets the remote/client transport expire before
 	// the local context timer, making an ordinary yield look like an I/O failure.
@@ -139,76 +146,97 @@ func (c *Tools) readToolCommand(ctx context.Context, id string, r sandboxexec.Re
 		timer := time.AfterFunc(wait, func() { cancel(errCommandWaitElapsed) })
 		defer timer.Stop()
 	}
-	var output strings.Builder
-	drained := false
-	err = c.api.ReadProcessOutput(readCtx, id, &guestpb.StreamProcessOutputRequest{ProcessId: process, StdoutOffset: r.StdoutOffset, StderrOffset: r.StderrOffset, Follow: wait > 0}, func(record *guestpb.ProcessOutput) error {
-		var data []byte
-		var offset *int64
-		switch v := record.Output.(type) {
-		case *guestpb.ProcessOutput_Stdout:
-			data, offset = v.Stdout, &result.StdoutOffset
-		case *guestpb.ProcessOutput_Stderr:
-			data, offset = v.Stderr, &result.StderrOffset
-		case *guestpb.ProcessOutput_Exit:
-			if v.Exit == nil {
-				return fmt.Errorf("missing command exit status")
-			}
-			result.Status, result.ExitCode = sandboxexec.CommandExited, &v.Exit.ExitCode
-			drained = true
-			return nil
-		default:
-			return fmt.Errorf("unknown command output record")
-		}
-		keep := min(len(data), sandboxexec.MaxOutputBytes-output.Len())
-		if keep < len(data) {
-			// Rewind only a valid rune crossing the page boundary. Invalid
-			// continuation bytes must still advance the native byte cursor.
-			start := keep
-			for start > 0 && keep-start < utf8.UTFMax && !utf8.RuneStart(data[start]) {
-				start--
-			}
-			_, width := utf8.DecodeRune(data[start:])
-			if start < keep && width > keep-start {
-				keep = start
-			}
-		}
-		output.Write(data[:keep])
-		if int64(keep) > math.MaxInt64-*offset {
-			return fmt.Errorf("command output offset overflow")
-		}
-		*offset += int64(keep)
-		if keep < len(data) {
-			result.MoreOutput = true
-			return errCommandOutputPage
-		}
-		return nil
-	})
-	result.Output = strings.ToValidUTF8(output.String(), "�")
-	if result.Status == sandboxexec.CommandExited && !drained {
-		result.MoreOutput = true
-	}
+	page := commandOutputPage{result: result}
+	err := c.api.ReadProcessOutput(readCtx, id, request, page.record)
+	return page.finish(), commandReadError(ctx, readCtx, err)
+}
+
+func commandReadError(ctx, readCtx context.Context, err error) error {
 	if errors.Is(err, errCommandOutputPage) {
-		return result, nil
+		return nil
 	}
 	if ctx.Err() != nil {
-		return result, ctx.Err()
+		return ctx.Err()
 	}
 	if errors.Is(context.Cause(readCtx), errCommandWaitElapsed) &&
 		(errors.Is(err, context.Canceled) || status.Code(err) == codes.Canceled) {
-		return result, nil
+		return nil
 	}
-	if err != nil {
-		// Preserve standard context classification even when the transport
-		// observes caller cancellation before the local context reports it.
-		switch status.Code(err) {
-		case codes.Canceled:
-			err = errors.Join(err, context.Canceled)
-		case codes.DeadlineExceeded:
-			err = errors.Join(err, context.DeadlineExceeded)
+	if err == nil {
+		return nil
+	}
+	// Preserve standard context classification even when the transport
+	// observes caller cancellation before the local context reports it.
+	switch status.Code(err) {
+	case codes.Canceled:
+		err = errors.Join(err, context.Canceled)
+	case codes.DeadlineExceeded:
+		err = errors.Join(err, context.DeadlineExceeded)
+	}
+	return fmt.Errorf("read command output: %w", err)
+}
+
+type commandOutputPage struct {
+	result  sandboxexec.CommandResult
+	output  strings.Builder
+	drained bool
+}
+
+func (p *commandOutputPage) finish() sandboxexec.CommandResult {
+	p.result.Output = strings.ToValidUTF8(p.output.String(), "�")
+	if p.result.Status == sandboxexec.CommandExited && !p.drained {
+		p.result.MoreOutput = true
+	}
+	return p.result
+}
+
+func (p *commandOutputPage) record(record *guestpb.ProcessOutput) error {
+	switch v := record.Output.(type) {
+	case *guestpb.ProcessOutput_Stdout:
+		return p.append(v.Stdout, &p.result.StdoutOffset)
+	case *guestpb.ProcessOutput_Stderr:
+		return p.append(v.Stderr, &p.result.StderrOffset)
+	case *guestpb.ProcessOutput_Exit:
+		if v.Exit == nil {
+			return fmt.Errorf("missing command exit status")
 		}
-		return result, fmt.Errorf("read command output: %w", err)
+		p.result.Status, p.result.ExitCode = sandboxexec.CommandExited, &v.Exit.ExitCode
+		p.drained = true
+		return nil
+	default:
+		return fmt.Errorf("unknown command output record")
 	}
-	return result, nil
+}
+
+func (p *commandOutputPage) append(data []byte, offset *int64) error {
+	keep := min(len(data), sandboxexec.MaxOutputBytes-p.output.Len())
+	if keep < len(data) {
+		keep = commandOutputBoundary(data, keep)
+	}
+	p.output.Write(data[:keep])
+	if int64(keep) > math.MaxInt64-*offset {
+		return fmt.Errorf("command output offset overflow")
+	}
+	*offset += int64(keep)
+	if keep < len(data) {
+		p.result.MoreOutput = true
+		return errCommandOutputPage
+	}
+	return nil
+}
+
+// Rewind only a valid rune crossing the page boundary. Invalid continuation
+// bytes must still advance the native byte cursor.
+func commandOutputBoundary(data []byte, keep int) int {
+	start := keep
+	for start > 0 && keep-start < utf8.UTFMax && !utf8.RuneStart(data[start]) {
+		start--
+	}
+	_, width := utf8.DecodeRune(data[start:])
+	if start < keep && width > keep-start {
+		return start
+	}
+	return keep
 }
 
 func (c *Tools) cancelToolCommand(ctx context.Context, id string, r sandboxexec.CommandRequest) (sandboxexec.CommandResult, error) {

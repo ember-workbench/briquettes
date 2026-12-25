@@ -22,6 +22,7 @@ const (
 	commandTransportGrace = 10 * time.Second
 	commandRequestTimeout = time.Duration(sandboxexec.CommandWaitSeconds)*time.Second + commandTransportGrace
 	commandOutputMarker   = "\n[output truncated; redirect output to a file for the full result]"
+	fileUtilityTimeout    = time.Duration(sandboxexec.DefaultTimeoutSeconds) * time.Second
 )
 
 //go:embed scripts/command.sh
@@ -41,12 +42,17 @@ func (c *Tools) ExecuteTool(ctx context.Context, id, workspace, operation string
 	if len(input) > sandboxexec.MaxRequestBytes {
 		return "", fmt.Errorf("tool request exceeds size limit")
 	}
-	if operation == sandboxexec.Bash || operation == sandboxexec.ReadCommand || operation == sandboxexec.CancelCommand {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, commandRequestTimeout)
+	switch operation {
+	case sandboxexec.Bash, sandboxexec.ReadCommand, sandboxexec.CancelCommand:
+		ctx, cancel := context.WithTimeout(ctx, commandRequestTimeout)
 		defer cancel()
+		return c.executeCommandTool(ctx, id, workspace, operation, input)
+	default:
+		return c.executeFileTool(ctx, id, workspace, operation, input)
 	}
-	timeout := time.Duration(sandboxexec.DefaultTimeoutSeconds) * time.Second
+}
+
+func (c *Tools) executeFileTool(ctx context.Context, id, workspace, operation string, input json.RawMessage) (string, error) {
 	switch operation {
 	case sandboxexec.ReadFile:
 		var r sandboxexec.ReadRequest
@@ -67,44 +73,16 @@ func (c *Tools) ExecuteTool(ctx context.Context, id, workspace, operation string
 		}
 		return c.editToolFile(ctx, id, workspace, r)
 	case sandboxexec.ListFiles:
-		var r sandboxexec.ListRequest
-		if err := json.Unmarshal(input, &r); err != nil {
-			return "", err
-		}
-		if strings.TrimSpace(r.Path) == "" {
-			r.Path = "."
-		}
-		p, err := toolPath(workspace, r.Path)
-		if err != nil {
-			return "", err
-		}
-		out, code, err := c.runToolCommand(ctx, id, workspace, []string{"ls", "-lAp", "--", p}, timeout)
-		return commandResult(out, code, err)
+		return c.listToolFiles(ctx, id, workspace, input)
 	case sandboxexec.GrepFile:
-		var r sandboxexec.GrepRequest
-		if err := json.Unmarshal(input, &r); err != nil {
-			return "", err
-		}
-		if strings.TrimSpace(r.Pattern) == "" {
-			return "Error: No pattern provided", nil
-		}
-		p, err := toolPath(workspace, r.Path)
-		if err != nil {
-			return "", err
-		}
-		argv := []string{"grep", "-nHE"}
-		if r.Recursive {
-			argv = append(argv, "-r")
-		}
-		if r.IgnoreCase {
-			argv = append(argv, "-i")
-		}
-		argv = append(argv, "--", r.Pattern, p)
-		out, code, err := c.runToolCommand(ctx, id, workspace, argv, timeout)
-		if err == nil && code == 1 {
-			return "no matches found", nil
-		}
-		return commandResult(out, code, err)
+		return c.grepToolFiles(ctx, id, workspace, input)
+	default:
+		return "", fmt.Errorf("unknown sandbox operation %q", operation)
+	}
+}
+
+func (c *Tools) executeCommandTool(ctx context.Context, id, workspace, operation string, input json.RawMessage) (string, error) {
+	switch operation {
 	case sandboxexec.Bash:
 		var r sandboxexec.BashRequest
 		if err := json.Unmarshal(input, &r); err != nil {
@@ -133,6 +111,49 @@ func (c *Tools) ExecuteTool(ctx context.Context, id, workspace, operation string
 	}
 }
 
+func (c *Tools) listToolFiles(ctx context.Context, id, workspace string, input json.RawMessage) (string, error) {
+	var r sandboxexec.ListRequest
+	if err := json.Unmarshal(input, &r); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(r.Path) == "" {
+		r.Path = "."
+	}
+	p, err := toolPath(workspace, r.Path)
+	if err != nil {
+		return "", err
+	}
+	out, code, err := c.runToolCommand(ctx, id, workspace, []string{"ls", "-lAp", "--", p}, fileUtilityTimeout)
+	return commandResult(out, code, err)
+}
+
+func (c *Tools) grepToolFiles(ctx context.Context, id, workspace string, input json.RawMessage) (string, error) {
+	var r sandboxexec.GrepRequest
+	if err := json.Unmarshal(input, &r); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(r.Pattern) == "" {
+		return "Error: No pattern provided", nil
+	}
+	p, err := toolPath(workspace, r.Path)
+	if err != nil {
+		return "", err
+	}
+	argv := []string{"grep", "-nHE"}
+	if r.Recursive {
+		argv = append(argv, "-r")
+	}
+	if r.IgnoreCase {
+		argv = append(argv, "-i")
+	}
+	argv = append(argv, "--", r.Pattern, p)
+	out, code, err := c.runToolCommand(ctx, id, workspace, argv, fileUtilityTimeout)
+	if err == nil && code == 1 {
+		return "no matches found", nil
+	}
+	return commandResult(out, code, err)
+}
+
 func commandResult(out string, code int32, err error) (string, error) {
 	if err != nil {
 		return out, fmt.Errorf("%w\n%s", err, out)
@@ -158,45 +179,62 @@ func (c *Tools) runToolCommand(ctx context.Context, id, workspace string, argv [
 	if p == nil || p.ProcessId == "" {
 		return "", 0, fmt.Errorf("command start returned no process reference; it may have started")
 	}
-	var captured strings.Builder
-	truncated := false
-	exited := false
-	code := int32(0)
-	err = c.api.ReadProcessOutput(ctx, id, &guestpb.StreamProcessOutputRequest{ProcessId: p.ProcessId, Follow: true}, func(record *guestpb.ProcessOutput) error {
-		var data []byte
-		switch v := record.Output.(type) {
-		case *guestpb.ProcessOutput_Stdout:
-			data = v.Stdout
-		case *guestpb.ProcessOutput_Stderr:
-			data = v.Stderr
-		case *guestpb.ProcessOutput_Exit:
-			if v.Exit != nil {
-				exited = true
-				code = v.Exit.ExitCode
-			}
-		default:
-			return fmt.Errorf("unknown process output record")
+	var captured utilityOutput
+	request := &guestpb.StreamProcessOutputRequest{ProcessId: p.ProcessId, Follow: true}
+	err = c.api.ReadProcessOutput(ctx, id, request, captured.record)
+	out := captured.text()
+	if err != nil || !captured.exited {
+		err = c.interruptedCommand(ctx, id, p.ProcessId, err)
+	}
+	return out, captured.code, err
+}
+
+type utilityOutput struct {
+	captured  strings.Builder
+	truncated bool
+	exited    bool
+	code      int32
+}
+
+func (o *utilityOutput) record(record *guestpb.ProcessOutput) error {
+	var data []byte
+	switch v := record.Output.(type) {
+	case *guestpb.ProcessOutput_Stdout:
+		data = v.Stdout
+	case *guestpb.ProcessOutput_Stderr:
+		data = v.Stderr
+	case *guestpb.ProcessOutput_Exit:
+		if v.Exit != nil {
+			o.exited = true
+			o.code = v.Exit.ExitCode
 		}
-		keep := min(len(data), sandboxexec.MaxOutputBytes-captured.Len())
-		captured.Write(data[:keep])
-		truncated = truncated || keep < len(data)
 		return nil
-	})
-	out := strings.TrimSpace(strings.ToValidUTF8(captured.String(), "�"))
-	if truncated {
-		out += commandOutputMarker
+	default:
+		return fmt.Errorf("unknown process output record")
 	}
-	if err != nil || !exited {
-		cleanupErr := c.stopToolCommand(ctx, id, p.ProcessId)
-		if ctx.Err() != nil {
-			err = ctx.Err()
-		}
-		if err == nil {
-			err = fmt.Errorf("process stream ended without exit")
-		}
-		return out, code, errors.Join(fmt.Errorf("command interrupted: %w", err), cleanupErr)
+	keep := min(len(data), sandboxexec.MaxOutputBytes-o.captured.Len())
+	o.captured.Write(data[:keep])
+	o.truncated = o.truncated || keep < len(data)
+	return nil
+}
+
+func (o *utilityOutput) text() string {
+	out := strings.TrimSpace(strings.ToValidUTF8(o.captured.String(), "�"))
+	if o.truncated {
+		return out + commandOutputMarker
 	}
-	return out, code, nil
+	return out
+}
+
+func (c *Tools) interruptedCommand(ctx context.Context, id, process string, err error) error {
+	cleanupErr := c.stopToolCommand(ctx, id, process)
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if err == nil {
+		err = fmt.Errorf("process stream ended without exit")
+	}
+	return errors.Join(fmt.Errorf("command interrupted: %w", err), cleanupErr)
 }
 
 func (c *Tools) stopToolCommand(ctx context.Context, id, process string) error {

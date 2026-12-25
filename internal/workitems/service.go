@@ -218,14 +218,25 @@ func (s *Service) close(ctx context.Context, id ID, status Status, summary strin
 		}
 	}
 	if !open {
-		if item.Status == status && (item.Summary == summary || source == workspaceClosure && summary == "") {
-			return nil
-		}
-		if source == workspaceClosure {
-			return apperr.ErrConflict
-		}
-		return apperr.ErrInvalid
+		return validateClosedOutcome(item, status, summary, source)
 	}
+	if err := s.recordClosure(ctx, id, status, summary); err != nil {
+		return err
+	}
+	return s.deps.Transactions.Commit(ctx)
+}
+
+func validateClosedOutcome(item WorkItem, status Status, summary string, source closureSource) error {
+	if item.Status == status && (item.Summary == summary || source == workspaceClosure && summary == "") {
+		return nil
+	}
+	if source == workspaceClosure {
+		return apperr.ErrConflict
+	}
+	return apperr.ErrInvalid
+}
+
+func (s *Service) recordClosure(ctx context.Context, id ID, status Status, summary string) error {
 	actor, ok := actors.FromContext(ctx)
 	if !ok || actor.ID == "" || actor.Name == "" {
 		return apperr.ErrInvalid
@@ -242,8 +253,5 @@ func (s *Service) close(ctx context.Context, id ID, status Status, summary strin
 			return err
 		}
 	}
-	if err := s.deps.Sandboxes.RequestCleanup(ctx, id); err != nil {
-		return err
-	}
-	return s.deps.Transactions.Commit(ctx)
+	return s.deps.Sandboxes.RequestCleanup(ctx, id)
 }

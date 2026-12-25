@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/a2aproject/a2a-go/v2/a2a"
+
 	"github.com/ember-workbench/briquettes/internal/apperr"
 	"github.com/ember-workbench/briquettes/internal/conversations"
 )
@@ -35,15 +37,16 @@ func decodeConversationCursor(token string) (conversationCursor, error) {
 	return cursor, nil
 }
 
-type windowValue[T any] struct {
-	value T
+type windowTask struct {
+	task  *a2a.Task
+	id    string
 	start string
 }
 
 // latestWindow scans metadata only, retaining a fixed-size tail. Refresh cursors
 // start before that tail, so recurring reads do not re-scan old history. Older
 // cursors select the tail before a known record without downloading transcripts.
-func latestWindow[T any](ctx context.Context, token string, list func(context.Context, string) ([]T, string, error), identity func(T) string) ([]T, string, string, error) {
+func (h historySession) latestWindow(ctx context.Context, token string) ([]*a2a.Task, string, string, error) {
 	cursor, err := decodeConversationCursor(token)
 	if err != nil {
 		return nil, "", "", err
@@ -52,56 +55,71 @@ func latestWindow[T any](ctx context.Context, token string, list func(context.Co
 	if cursor.Before != "" {
 		start = ""
 	}
-	window := []windowValue[T]{}
-	dropped := start != ""
-	found := cursor.Before == ""
-	stop := false
-	for !stop {
+	window := historyWindow{dropped: start != ""}
+	for {
 		if err := ctx.Err(); err != nil {
 			return nil, "", "", err
 		}
-		values, next, err := list(ctx, start)
+		tasks, next, err := h.listPage(ctx, start)
 		if err != nil {
 			return nil, "", "", err
 		}
-		if len(values) > conversations.PageSize || next != "" && next == start {
+		if next != "" && next == start {
 			return nil, "", "", apperr.ErrUnavailable
 		}
-		for _, value := range values {
-			id := identity(value)
-			if id == "" {
-				return nil, "", "", apperr.ErrUnavailable
-			}
-			if cursor.Before != "" && id == cursor.Before {
-				found = true
-				stop = true
-				break
-			}
-			window = append(window, windowValue[T]{value: value, start: start})
-			if len(window) > conversations.PageSize {
-				window = window[1:]
-				dropped = true
-			}
+		found, err := window.addPage(h, tasks, cursor.Before, start)
+		if err != nil {
+			return nil, "", "", err
+		}
+		if found || next == "" && cursor.Before == "" {
+			out, older, refresh := window.result()
+			return out, older, refresh, nil
 		}
 		if next == "" {
-			break
+			return nil, "", "", apperr.ErrInvalid
 		}
 		start = next
 	}
-	if !found {
-		return nil, "", "", apperr.ErrInvalid
+}
+
+type historyWindow struct {
+	tasks   []windowTask
+	dropped bool
+}
+
+func (w *historyWindow) addPage(h historySession, tasks []*a2a.Task, before, start string) (bool, error) {
+	if len(tasks) > conversations.PageSize {
+		return false, apperr.ErrUnavailable
 	}
-	out := make([]T, 0, len(window))
-	for _, value := range window {
-		out = append(out, value.value)
-	}
-	older := ""
-	refresh := encodeConversationCursor(conversationCursor{})
-	if len(window) > 0 {
-		refresh = encodeConversationCursor(conversationCursor{Start: window[0].start})
-		if dropped {
-			older = encodeConversationCursor(conversationCursor{Before: identity(window[0].value)})
+	for _, task := range tasks {
+		id := h.identity(task)
+		if id == "" {
+			return false, apperr.ErrUnavailable
+		}
+		if id == before {
+			return true, nil
+		}
+		w.tasks = append(w.tasks, windowTask{task: task, id: id, start: start})
+		if len(w.tasks) > conversations.PageSize {
+			w.tasks = w.tasks[1:]
+			w.dropped = true
 		}
 	}
-	return out, older, refresh, nil
+	return false, nil
+}
+
+func (w *historyWindow) result() ([]*a2a.Task, string, string) {
+	out := make([]*a2a.Task, 0, len(w.tasks))
+	for _, entry := range w.tasks {
+		out = append(out, entry.task)
+	}
+	var older string
+	var refresh conversationCursor
+	if len(w.tasks) > 0 {
+		refresh.Start = w.tasks[0].start
+		if w.dropped {
+			older = encodeConversationCursor(conversationCursor{Before: w.tasks[0].id})
+		}
+	}
+	return out, older, encodeConversationCursor(refresh)
 }

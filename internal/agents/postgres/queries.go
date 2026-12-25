@@ -17,13 +17,7 @@ type Queries struct{ pool *pgxpool.Pool }
 // NewQueries borrows the shared pool for catalogue reads.
 func NewQueries(pool *pgxpool.Pool) *Queries { return &Queries{pool: pool} }
 
-// Active returns the keys to recheck for deletions missed while offline.
-func (db *Queries) Active(ctx context.Context, namespace string) ([]agents.Key, error) {
-	conn, err := pgxtx.Connection(ctx, db.pool)
-	if err != nil {
-		return nil, postgres.Classify(err)
-	}
-	rows, err := conn.Query(ctx, `
+const activeCatalogueKeys = `
 SELECT
     @agent::text,
     name
@@ -69,7 +63,15 @@ UNION ALL
 SELECT @sandbox_template::text, name
 FROM sandbox_templates
 WHERE namespace = @namespace AND archived_at IS NULL
-`, pgx.StrictNamedArgs{
+`
+
+// Active returns the keys to recheck for deletions missed while offline.
+func (db *Queries) Active(ctx context.Context, namespace string) ([]agents.Key, error) {
+	conn, err := pgxtx.Connection(ctx, db.pool)
+	if err != nil {
+		return nil, postgres.Classify(err)
+	}
+	rows, err := conn.Query(ctx, activeCatalogueKeys, pgx.StrictNamedArgs{
 		"agent":            agents.AgentKind,
 		"policy":           agents.PolicyKind,
 		"template":         agents.TemplateKind,

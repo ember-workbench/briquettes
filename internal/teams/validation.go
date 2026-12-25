@@ -22,40 +22,11 @@ func Validate(profiles []agents.Profile) []Feedback {
 			unknownWrites = true
 			continue
 		}
-		tools := map[string]bool{}
-		unconfirmed := false
-		for _, b := range p.ToolServers {
-			unconfirmed = unconfirmed || (b.AllTools && !b.Available)
-			for _, tool := range b.Tools {
-				tools[tool.Name] = true
-			}
-		}
-		has := func(tool string) bool { return tools[tool] }
+		tools, unconfirmed := declaredTools(p)
 		unknownWrites = unknownWrites || unconfirmed
-		writes = writes || has(sandboxexec.ToolPrefix+sandboxexec.WriteFile) || has(sandboxexec.ToolPrefix+sandboxexec.EditFile) || has(sandboxexec.ToolPrefix+sandboxexec.Bash)
-		if i != 0 {
-			continue
-		}
-		if !has(toolnames.GetWorkItem) {
-			if unconfirmed {
-				result = append(result, Feedback{Message: "The Foreman's work item read capability is unconfirmed."})
-			} else {
-				result = append(result, Feedback{Error: true, Message: "The Foreman cannot read work items."})
-			}
-		}
-		if len(profiles) > 1 && (!has(toolnames.ListExperts) || !has(toolnames.SendExpertMessage) || !has(toolnames.GetExpertResponse)) {
-			if unconfirmed {
-				result = append(result, Feedback{Message: "The Foreman's Expert delegation capabilities are unconfirmed."})
-			} else {
-				result = append(result, Feedback{Error: true, Message: "The Foreman cannot discover or delegate to Experts and retrieve responses."})
-			}
-		}
-		if !has(toolnames.RequestSandbox) {
-			message := "The Foreman cannot request sandbox preparation."
-			if unconfirmed {
-				message = "The Foreman's sandbox preparation capability is unconfirmed."
-			}
-			result = append(result, Feedback{Message: message})
+		writes = writes || canModifySandbox(tools)
+		if i == 0 {
+			result = append(result, foremanFeedback(tools, unconfirmed, len(profiles) > 1)...)
 		}
 	}
 	if !writes {
@@ -66,4 +37,55 @@ func Validate(profiles []agents.Profile) []Feedback {
 		result = append(result, Feedback{Message: message})
 	}
 	return result
+}
+
+func declaredTools(profile agents.Profile) (map[string]bool, bool) {
+	tools := map[string]bool{}
+	unconfirmed := false
+	for _, binding := range profile.ToolServers {
+		unconfirmed = unconfirmed || (binding.AllTools && !binding.Available)
+		for _, tool := range binding.Tools {
+			tools[tool.Name] = true
+		}
+	}
+	return tools, unconfirmed
+}
+
+func canModifySandbox(tools map[string]bool) bool {
+	return tools[sandboxexec.ToolPrefix+sandboxexec.WriteFile] ||
+		tools[sandboxexec.ToolPrefix+sandboxexec.EditFile] ||
+		tools[sandboxexec.ToolPrefix+sandboxexec.Bash]
+}
+
+func foremanFeedback(tools map[string]bool, unconfirmed, hasExperts bool) []Feedback {
+	var result []Feedback
+	if !tools[toolnames.GetWorkItem] {
+		result = append(result, capabilityFeedback(unconfirmed,
+			"The Foreman's work item read capability is unconfirmed.",
+			"The Foreman cannot read work items."))
+	}
+	if hasExperts && !canDelegate(tools) {
+		result = append(result, capabilityFeedback(unconfirmed,
+			"The Foreman's Expert delegation capabilities are unconfirmed.",
+			"The Foreman cannot discover or delegate to Experts and retrieve responses."))
+	}
+	if !tools[toolnames.RequestSandbox] {
+		f := capabilityFeedback(unconfirmed,
+			"The Foreman's sandbox preparation capability is unconfirmed.",
+			"The Foreman cannot request sandbox preparation.")
+		f.Error = false
+		result = append(result, f)
+	}
+	return result
+}
+
+func canDelegate(tools map[string]bool) bool {
+	return tools[toolnames.ListExperts] && tools[toolnames.SendExpertMessage] && tools[toolnames.GetExpertResponse]
+}
+
+func capabilityFeedback(unconfirmed bool, warning, missing string) Feedback {
+	if unconfirmed {
+		return Feedback{Message: warning}
+	}
+	return Feedback{Error: true, Message: missing}
 }

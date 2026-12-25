@@ -94,40 +94,12 @@ const (
 func ReportedNotices(conditions, modelConditions []Condition, hasWarnings bool) []Notice {
 	notices := []Notice{}
 	for _, c := range conditions {
-		if c.Status == conditionTrue || c.Type == ReadyCondition {
-			continue
-		}
-		notice := AgentHealthUnconfirmed
-		if c.Type == EgressCondition {
-			notice = NetworkAccessUnconfirmed
-		} else if c.Status == conditionFalse {
-			switch c.Type {
-			case acceptedCondition:
-				notice = ConfigurationRejected
-			case resolvedRefsCondition:
-				notice = DependenciesUnresolved
-			case compatibleCondition:
-				notice = ConfigurationIncompatible
-			}
-		}
-		if !slices.Contains(notices, notice) {
+		if notice := agentConditionNotice(c); notice != "" && !slices.Contains(notices, notice) {
 			notices = append(notices, notice)
 		}
 	}
 	for _, c := range modelConditions {
-		if c.Status == conditionTrue {
-			continue
-		}
-		notice := ModelHealthUnconfirmed
-		if c.Status == conditionFalse {
-			switch c.Type {
-			case acceptedCondition:
-				notice = ModelConfigurationRejected
-			case resolvedRefsCondition:
-				notice = ModelDependenciesUnresolved
-			}
-		}
-		if !slices.Contains(notices, notice) {
+		if notice := modelConditionNotice(c); notice != "" && !slices.Contains(notices, notice) {
 			notices = append(notices, notice)
 		}
 	}
@@ -135,6 +107,41 @@ func ReportedNotices(conditions, modelConditions []Condition, hasWarnings bool) 
 		notices = append(notices, ConfigurationWarning)
 	}
 	return notices
+}
+
+func agentConditionNotice(c Condition) Notice {
+	if c.Status == conditionTrue || c.Type == ReadyCondition {
+		return ""
+	}
+	if c.Type == EgressCondition {
+		return NetworkAccessUnconfirmed
+	}
+	if c.Status == conditionFalse {
+		switch c.Type {
+		case acceptedCondition:
+			return ConfigurationRejected
+		case resolvedRefsCondition:
+			return DependenciesUnresolved
+		case compatibleCondition:
+			return ConfigurationIncompatible
+		}
+	}
+	return AgentHealthUnconfirmed
+}
+
+func modelConditionNotice(c Condition) Notice {
+	if c.Status == conditionTrue {
+		return ""
+	}
+	if c.Status == conditionFalse {
+		switch c.Type {
+		case acceptedCondition:
+			return ModelConfigurationRejected
+		case resolvedRefsCondition:
+			return ModelDependenciesUnresolved
+		}
+	}
+	return ModelHealthUnconfirmed
 }
 
 // ReportedReadiness interprets only Ready, independently of other conditions.

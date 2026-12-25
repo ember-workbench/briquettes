@@ -20,6 +20,24 @@ func resultFromTask(task *a2a.Task) ([]byte, error) {
 		}
 		return nil, nil
 	}
+	found, err := lastArtifactAnswer(task)
+	if err != nil || found != nil {
+		return found, err
+	}
+	if message := task.Status.Message; message != nil && message.Role == a2a.MessageRoleAgent {
+		found, err = answerFromParts(message.Parts)
+		if err != nil || found != nil {
+			return found, err
+		}
+	}
+	found, err = lastHistoryAnswer(task)
+	if err != nil || found != nil {
+		return found, err
+	}
+	return nil, fmt.Errorf("agent returned no answer")
+}
+
+func lastArtifactAnswer(task *a2a.Task) ([]byte, error) {
 	var found []byte
 	var position time.Time
 	var positioned bool
@@ -40,32 +58,23 @@ func resultFromTask(task *a2a.Task) ([]byte, error) {
 		}
 		found, position, positioned = body, next, hasPosition
 	}
-	if found == nil && task.Status.Message != nil && task.Status.Message.Role == a2a.MessageRoleAgent {
-		var err error
-		found, err = answerFromParts(task.Status.Message.Parts)
+	return found, nil
+}
+
+func lastHistoryAnswer(task *a2a.Task) ([]byte, error) {
+	for _, message := range slices.Backward(task.History) {
+		if message == nil || message.Role != a2a.MessageRoleAgent {
+			continue
+		}
+		found, err := answerFromParts(message.Parts)
 		if err != nil {
 			return nil, err
 		}
-	}
-	if found == nil {
-		for _, message := range slices.Backward(task.History) {
-			if message == nil || message.Role != a2a.MessageRoleAgent {
-				continue
-			}
-			var err error
-			found, err = answerFromParts(message.Parts)
-			if err != nil {
-				return nil, err
-			}
-			if found != nil {
-				break
-			}
+		if found != nil {
+			return found, nil
 		}
 	}
-	if found == nil {
-		return nil, fmt.Errorf("agent returned no answer")
-	}
-	return found, nil
+	return nil, nil
 }
 
 func answerFromParts(parts []*a2a.Part) ([]byte, error) {

@@ -46,8 +46,19 @@ func (h *handlers) GetAgent(
 	if err != nil {
 		return nil, err
 	}
-	sources := make([]briquettesapi.AgentPromptSource, len(p.PromptSources))
-	for i, source := range p.PromptSources {
+	return briquettesapi.GetAgent200JSONResponse{
+		NetworkPolicies: agentNetworkPolicies(p.NetworkPolicies),
+		Skills:          append([]string{}, p.Skills...), ToolServers: agentToolServers(p.ToolServers), Subagents: agentSubagents(p.Subagents),
+		Instructions: agentPrompt(p.Instructions), PromptSources: agentPromptSources(p.PromptSources),
+		Summary: agentSummary(p.Summary), Notices: agentNotices(p.Notices),
+		ConfigurationAvailable: p.ConfigurationAvailable, HarnessAvailable: p.HarnessAvailable,
+		ModelAvailable: p.ModelAvailable, PreviousRevisionPrepared: p.PreviousRevisionPrepared,
+	}, nil
+}
+
+func agentPromptSources(items []agents.PromptDocument) []briquettesapi.AgentPromptSource {
+	sources := make([]briquettesapi.AgentPromptSource, len(items))
+	for i, source := range items {
 		entries := make([]briquettesapi.AgentPromptEntry, len(source.Entries))
 		for j, entry := range source.Entries {
 			entries[j] = briquettesapi.AgentPromptEntry{Key: entry.Key, Body: entry.Body}
@@ -59,8 +70,12 @@ func (h *handlers) GetAgent(
 			Entries:   entries,
 		}
 	}
-	servers := make([]briquettesapi.AgentToolServer, len(p.ToolServers))
-	for i, server := range p.ToolServers {
+	return sources
+}
+
+func agentToolServers(items []agents.ToolServer) []briquettesapi.AgentToolServer {
+	servers := make([]briquettesapi.AgentToolServer, len(items))
+	for i, server := range items {
 		tools := make([]briquettesapi.AgentTool, len(server.Tools))
 		for j, tool := range server.Tools {
 			tools[j] = briquettesapi.AgentTool{Name: tool.Name, Description: tool.Description, Available: tool.Available}
@@ -73,8 +88,12 @@ func (h *handlers) GetAgent(
 			Tools:           tools,
 		}
 	}
-	subagents := make([]briquettesapi.AgentSubagent, len(p.Subagents))
-	for i, subagent := range p.Subagents {
+	return servers
+}
+
+func agentSubagents(items []agents.SubagentView) []briquettesapi.AgentSubagent {
+	subagents := make([]briquettesapi.AgentSubagent, len(items))
+	for i, subagent := range items {
 		subagents[i] = briquettesapi.AgentSubagent{
 			Alias:     subagent.Alias,
 			Target:    subagent.Target,
@@ -82,8 +101,12 @@ func (h *handlers) GetAgent(
 			Available: subagent.Available,
 		}
 	}
-	policies := make([]briquettesapi.AgentNetworkPolicy, len(p.NetworkPolicies))
-	for i, policy := range p.NetworkPolicies {
+	return subagents
+}
+
+func agentNetworkPolicies(items []agents.NetworkPolicy) []briquettesapi.AgentNetworkPolicy {
+	policies := make([]briquettesapi.AgentNetworkPolicy, len(items))
+	for i, policy := range items {
 		destinations := make([]briquettesapi.AgentDestination, len(policy.Destinations))
 		for j, dest := range policy.Destinations {
 			destinations[j] = briquettesapi.AgentDestination{Origin: dest.Origin, Headers: append([]string{}, dest.Headers...)}
@@ -94,18 +117,15 @@ func (h *handlers) GetAgent(
 			Destinations: destinations,
 		}
 	}
-	notices := make([]briquettesapi.AgentNotice, len(p.Notices))
-	for i, notice := range p.Notices {
+	return policies
+}
+
+func agentNotices(items []agents.Notice) []briquettesapi.AgentNotice {
+	notices := make([]briquettesapi.AgentNotice, len(items))
+	for i, notice := range items {
 		notices[i] = briquettesapi.AgentNotice(notice)
 	}
-	return briquettesapi.GetAgent200JSONResponse{
-		NetworkPolicies: policies,
-		Skills:          append([]string{}, p.Skills...), ToolServers: servers, Subagents: subagents,
-		Instructions: agentPrompt(p.Instructions), PromptSources: sources,
-		Summary: agentSummary(p.Summary), Notices: notices,
-		ConfigurationAvailable: p.ConfigurationAvailable, HarnessAvailable: p.HarnessAvailable,
-		ModelAvailable: p.ModelAvailable, PreviousRevisionPrepared: p.PreviousRevisionPrepared,
-	}, nil
+	return notices
 }
 
 func agentSummary(s agents.Summary) briquettesapi.AgentSummary {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/a2aproject/a2a-go/v2/a2aclient"
 	"github.com/kagent-dev/kagent/go/api/client"
 	apiv1 "github.com/kagent-dev/kagent/go/api/gen/kagent/api/v1"
 	"google.golang.org/grpc/codes"
@@ -83,32 +84,57 @@ func (c *Reader) History(ctx context.Context, id, token string) (conversations.H
 		return conversations.History{}, conversationError(err)
 	}
 	defer session.Destroy()
-	none := 0
-	values, older, refresh, err := latestWindow(ctx, token, func(ctx context.Context, native string) ([]*a2a.Task, string, error) {
-		page, err := session.ListTasks(ctx, &a2a.ListTasksRequest{ContextID: id, PageSize: conversations.PageSize, PageToken: native, HistoryLength: &none, IncludeArtifacts: false})
-		if err != nil {
-			return nil, "", conversationError(err)
-		}
-		if page == nil {
-			return nil, "", apperr.ErrUnavailable
-		}
-		return page.Tasks, page.NextPageToken, nil
-	}, func(task *a2a.Task) string {
-		if task == nil || task.ContextID != id {
-			return ""
-		}
-		return string(task.ID)
-	})
+	history := historySession{client: session, id: id}
+	values, older, refresh, err := history.latestWindow(ctx, token)
 	out := conversations.History{Tasks: []conversations.TaskView{}, NextPageToken: older, RefreshPageToken: refresh}
 	if err != nil {
 		return out, err
 	}
-	length := conversations.HistoryLength
+	if err := history.appendWindow(ctx, &out, values); err != nil {
+		return out, err
+	}
+	cursor, _ := decodeConversationCursor(token)
+	if cursor.Before == "" {
+		if err := history.appendActive(ctx, &out, values); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+type historySession struct {
+	client *a2aclient.Client
+	id     string
+}
+
+func (h historySession) listPage(ctx context.Context, native string) ([]*a2a.Task, string, error) {
+	none := 0
+	page, err := h.client.ListTasks(ctx, &a2a.ListTasksRequest{
+		ContextID: h.id, PageSize: conversations.PageSize, PageToken: native, HistoryLength: &none, IncludeArtifacts: false,
+	})
+	if err != nil {
+		return nil, "", conversationError(err)
+	}
+	if page == nil {
+		return nil, "", apperr.ErrUnavailable
+	}
+	return page.Tasks, page.NextPageToken, nil
+}
+
+func (h historySession) identity(task *a2a.Task) string {
+	if task == nil || task.ContextID != h.id {
+		return ""
+	}
+	return string(task.ID)
+}
+
+func (h historySession) appendWindow(ctx context.Context, out *conversations.History, values []*a2a.Task) error {
 	for _, summary := range values {
-		raw, readErr := session.GetTask(ctx, &a2a.GetTaskRequest{ID: summary.ID, HistoryLength: &length})
+		length := conversations.HistoryLength
+		raw, readErr := h.client.GetTask(ctx, &a2a.GetTaskRequest{ID: summary.ID, HistoryLength: &length})
 		if readErr != nil {
 			if ctx.Err() != nil {
-				return out, ctx.Err()
+				return ctx.Err()
 			}
 			task, _ := conversationTask(summary)
 			task.Entries = []conversations.Entry{}
@@ -116,59 +142,76 @@ func (c *Reader) History(ctx context.Context, id, token string) (conversations.H
 			out.Tasks = append(out.Tasks, task)
 			continue
 		}
-		if raw == nil || raw.ID != summary.ID || raw.ContextID != id {
-			return out, apperr.ErrUnavailable
-		}
-		task, err := conversationTask(raw)
+		task, err := h.projectTask(raw, summary.ID)
 		if err != nil {
-			return out, err
+			return err
 		}
 		out.Tasks = append(out.Tasks, task)
 	}
-	cursor, _ := decodeConversationCursor(token)
-	if cursor.Before == "" {
-		loaded := map[a2a.TaskID]bool{}
-		for _, task := range values {
-			loaded[task.ID] = true
-		}
-		for _, state := range []a2a.TaskState{a2a.TaskStateSubmitted, a2a.TaskStateWorking, a2a.TaskStateInputRequired, a2a.TaskStateAuthRequired} {
-			page, err := session.ListTasks(ctx, &a2a.ListTasksRequest{ContextID: id, Status: state, PageSize: conversations.PageSize, HistoryLength: &none, IncludeArtifacts: false})
-			if err != nil {
-				return out, conversationError(err)
-			}
-			if page == nil || len(page.Tasks) > conversations.PageSize {
-				return out, apperr.ErrUnavailable
-			}
-			if page.NextPageToken != "" {
-				out.ActiveIncomplete = true
-			}
-			for _, summary := range page.Tasks {
-				if summary == nil || summary.ContextID != id {
-					return out, apperr.ErrUnavailable
-				}
-				if loaded[summary.ID] || summary.Status.State != state {
-					continue
-				}
-				loaded[summary.ID] = true
-				raw, err := session.GetTask(ctx, &a2a.GetTaskRequest{ID: summary.ID, HistoryLength: &length})
-				if err != nil {
-					if ctx.Err() != nil {
-						return out, ctx.Err()
-					}
-					raw = summary
-				}
-				if raw == nil || raw.ID != summary.ID || raw.ContextID != id {
-					return out, apperr.ErrUnavailable
-				}
-				task, err := conversationTask(raw)
-				if err != nil {
-					return out, err
-				}
-				out.ActiveTasks = append(out.ActiveTasks, task)
-			}
+	return nil
+}
+
+func (h historySession) appendActive(ctx context.Context, out *conversations.History, values []*a2a.Task) error {
+	loaded := map[a2a.TaskID]bool{}
+	for _, task := range values {
+		loaded[task.ID] = true
+	}
+	for _, state := range []a2a.TaskState{a2a.TaskStateSubmitted, a2a.TaskStateWorking, a2a.TaskStateInputRequired, a2a.TaskStateAuthRequired} {
+		if err := h.appendActiveState(ctx, out, loaded, state); err != nil {
+			return err
 		}
 	}
-	return out, nil
+	return nil
+}
+
+func (h historySession) appendActiveState(ctx context.Context, out *conversations.History, loaded map[a2a.TaskID]bool, state a2a.TaskState) error {
+	none := 0
+	page, err := h.client.ListTasks(ctx, &a2a.ListTasksRequest{
+		ContextID: h.id, Status: state, PageSize: conversations.PageSize, HistoryLength: &none, IncludeArtifacts: false,
+	})
+	if err != nil {
+		return conversationError(err)
+	}
+	if page == nil || len(page.Tasks) > conversations.PageSize {
+		return apperr.ErrUnavailable
+	}
+	if page.NextPageToken != "" {
+		out.ActiveIncomplete = true
+	}
+	for _, summary := range page.Tasks {
+		if summary == nil || summary.ContextID != h.id {
+			return apperr.ErrUnavailable
+		}
+		if loaded[summary.ID] || summary.Status.State != state {
+			continue
+		}
+		loaded[summary.ID] = true
+		task, err := h.readActiveTask(ctx, summary)
+		if err != nil {
+			return err
+		}
+		out.ActiveTasks = append(out.ActiveTasks, task)
+	}
+	return nil
+}
+
+func (h historySession) readActiveTask(ctx context.Context, summary *a2a.Task) (conversations.TaskView, error) {
+	length := conversations.HistoryLength
+	raw, err := h.client.GetTask(ctx, &a2a.GetTaskRequest{ID: summary.ID, HistoryLength: &length})
+	if err != nil {
+		if ctx.Err() != nil {
+			return conversations.TaskView{}, ctx.Err()
+		}
+		raw = summary
+	}
+	return h.projectTask(raw, summary.ID)
+}
+
+func (h historySession) projectTask(raw *a2a.Task, id a2a.TaskID) (conversations.TaskView, error) {
+	if raw == nil || raw.ID != id || raw.ContextID != h.id {
+		return conversations.TaskView{}, apperr.ErrUnavailable
+	}
+	return conversationTask(raw)
 }
 
 // TaskView retrieves a transcript view and validates its native context binding.
