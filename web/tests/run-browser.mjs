@@ -17,6 +17,21 @@ const { origin } = host;
 let browser;
 let failures = 0,
   passed = 0;
+function workItemStatus(page) {
+  const open = page.getByRole('button', { name: 'Work item status: Open' });
+  const status = page.getByTestId('work-item-status');
+  const control = page.getByTestId('work-item-status-control');
+  return {
+    open,
+    box: () => status.boundingBox(),
+    result: (label) => status.filter({ hasText: label }),
+    async select(label) {
+      await open.click();
+      await control.getByRole('button', { name: label, exact: true }).click();
+      return page.getByRole('dialog');
+    },
+  };
+}
 async function test(name, run) {
   if (process.env.BROWSER_TEST && !new RegExp(process.env.BROWSER_TEST).test(name)) return;
   const context = await browser.newContext({
@@ -294,31 +309,100 @@ try {
     await page.getByText('review-request-1', { exact: true }).waitFor();
     await page.getByText('No conversation recorded yet', { exact: true }).waitFor();
   });
-  await test('cancellation confirmation focus and retained requested state', async (page) => {
+  await test('status selector dismisses and records cancellation without moving', async (page) => {
     const fixture = await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
-    const trigger = page.getByRole('button', { name: 'Cancel work', exact: true });
-    await trigger.waitFor();
-    assert.equal(await page.title(), 'Work items · Briquettes');
-    await trigger.click();
-    const dialog = page.getByRole('dialog');
+    const status = workItemStatus(page);
+    await status.open.waitFor();
+    const originBox = await status.box();
+    const foremanBox = await page.getByRole('link', { name: 'Talk to foreman' }).boundingBox();
+    assert.equal(originBox.height, foremanBox.height);
+    assert(originBox.x > foremanBox.x + foremanBox.width, 'status is to the right of the Foreman link');
+    const dialog = await status.select('Canceled');
     await dialog.waitFor();
-    assert.equal(fixture.calls.filter((c) => c.path.endsWith('/cancel')).length, 0);
+    assert.match(await dialog.textContent(), /best effort/);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    await trigger.and(page.locator(':focus')).waitFor();
-    await trigger.click();
-    await dialog.getByRole('button', { name: 'Cancel this work', exact: true }).click();
-    await dialog.waitFor({ state: 'hidden' });
-    await page.getByText('Cancellation requested', { exact: true }).waitFor();
-    assert(await trigger.isDisabled());
-    await page
-      .getByRole('link', { name: /^Work items\b/ })
-      .first()
-      .click();
-    await page.getByRole('main').getByRole('link', { name: /Fix worker recovery/ }).click();
-    await trigger.waitFor();
-    assert(await trigger.isDisabled());
+    await status.open.and(page.locator(':focus')).waitFor();
+    assert.equal(fixture.calls.filter((call) => call.method === 'POST').length, 0);
+    await status.select('Canceled');
+    await dialog.getByRole('textbox', { name: 'Cancellation message (optional)' }).fill('Plans changed.');
+    await dialog.getByRole('button', { name: 'Cancel work item', exact: true }).click();
+    await page.getByRole('heading', { name: 'Cancellation message' }).waitFor();
+    await page.getByText('Plans changed.', { exact: true }).waitFor();
+    assert.deepEqual(await status.box(), originBox);
+    assert.equal(await status.open.count(), 0);
+    assert.deepEqual(JSON.parse(fixture.calls.find((call) => call.path.endsWith('/cancel')).body), { summary: 'Plans changed.' });
+    await page.reload();
+    await status.result('Canceled').waitFor();
+  });
+  await test('status selector records completion and displays the saved summary', async (page) => {
+    const fixture = await installFixture(page);
+    await page.goto(origin + '/work-items/work-1');
+    const status = workItemStatus(page);
+    await status.open.waitFor();
+    const originBox = await status.box();
+    const dialog = await status.select('Completed');
+    assert.match(await dialog.textContent(), /Agents can still have active work/);
+    assert.match(await dialog.textContent(), /schedule sandbox deletion/);
+    await dialog.getByRole('textbox', { name: 'Completion summary (optional)' }).fill('Verified **the fix**.');
+    await dialog.getByRole('button', { name: 'Complete work item', exact: true }).click();
+    await status.result('Completed').waitFor();
+    await page.getByRole('heading', { name: 'Completion summary' }).waitFor();
+    await page.getByText('the fix', { exact: true }).waitFor();
+    assert.deepEqual(await status.box(), originBox);
+    const complete = fixture.calls.findIndex((call) => call.path.endsWith('/complete'));
+    assert(complete >= 0);
+    assert.deepEqual(JSON.parse(fixture.calls[complete].body), { summary: 'Verified **the fix**.' });
+    assert(fixture.calls.slice(complete + 1).some((call) => call.path === '/api/work-items/work-1'));
+    assert(fixture.calls.slice(complete + 1).some((call) => call.path === '/api/work-items'));
+  });
+  await test('status selector reads the saved outcome after a closure conflict', async (page) => {
+    const fixture = await installFixture(page, { completeStatus: 409 });
+    await page.goto(origin + '/work-items/work-1');
+    const status = workItemStatus(page);
+    const dialog = await status.select('Completed');
+    fixture.item.status = 'canceled';
+    fixture.item.summary = 'The request was withdrawn.';
+    await dialog.getByRole('button', { name: 'Complete work item', exact: true }).click();
+    await status.result('Canceled').waitFor();
+    await page.getByText(fixture.item.summary, { exact: true }).waitFor();
+    await page.getByRole('status').filter({ hasText: 'Briquettes did not accept the request' }).waitFor();
+    const write = fixture.calls.findIndex((call) => call.path.endsWith('/complete'));
+    assert(write >= 0);
+    assert(fixture.calls.slice(write + 1).some((call) => call.path === '/api/work-items/work-1'));
+    assert(fixture.calls.slice(write + 1).some((call) => call.path === '/api/work-items'));
+  });
+  await test('status selector reloads after a stale Workspace session', async (page) => {
+    const fixture = await installFixture(page);
+    await page.route('**/api/work-items/work-1/complete', (route) => route.fulfill({
+      status: 409,
+      headers: { 'X-Briquettes-Session-Changed': 'true' },
+      json: { code: 'session_changed', message: 'Reload the workspace.' },
+    }), { times: 1 });
+    await page.goto(origin + '/work-items/work-1');
+    const status = workItemStatus(page);
+    const dialog = await status.select('Completed');
+    await Promise.all([
+      page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame() }),
+      dialog.getByRole('button', { name: 'Complete work item', exact: true }).click(),
+    ]);
+    await status.open.waitFor();
+    assert.equal(fixture.item.status, 'open');
+    assert(!fixture.calls.some((call) => call.method === 'POST'));
+  });
+  await test('status selector reflects Foreman completion on query refresh', async (page) => {
+    const fixture = await installFixture(page);
+    await page.goto(origin + '/work-items/work-1');
+    const status = workItemStatus(page);
+    await status.open.waitFor();
+    const originBox = await status.box();
+    fixture.item.status = 'completed';
+    fixture.item.summary = 'The Foreman verified the result.';
+    await status.result('Completed').waitFor({ timeout: 15000 });
+    await page.getByText(fixture.item.summary, { exact: true }).waitFor();
+    assert.deepEqual(await status.box(), originBox);
+    assert(!fixture.calls.some((call) => call.method === 'POST'));
   });
   await test('mobile drawer team dismissal focus and overflow', async (page) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -842,7 +926,7 @@ try {
         path,
       );
     }
-    await page.getByRole('button', { name: 'Cancel work', exact: true }).click();
+    await workItemStatus(page).select('Canceled');
     assert.deepEqual(
       (await new AxeBuilder({ page }).disableRules(['color-contrast']).analyze()).violations.map(
         (v) => v.id,
@@ -956,22 +1040,24 @@ try {
     assert.notEqual(sends[0].messageId, sends[1].messageId);
     assert.equal(await page.getByText('Same text', { exact: true }).count(), 2);
   });
-  await test('cancel pending dismissal and failure retain controlled dialog', async (page) => {
+  await test('closure pending blocks dismissal and failure refreshes saved status', async (page) => {
     const fixture = await installFixture(page, { blockCancel: true, cancelStatus: 503 });
     await page.goto(origin + '/work-items/work-1');
-    await page.getByRole('button', { name: 'Cancel work', exact: true }).click();
+    await workItemStatus(page).select('Canceled');
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('button', { name: 'Cancel this work', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Cancel work item', exact: true }).click();
     await dialog.getByRole('button', { name: 'Requesting…', exact: true }).waitFor();
     await page.keyboard.press('Escape');
     assert(await dialog.isVisible());
     fixture.releaseCancel();
-    await dialog.getByRole('alert').waitFor();
-    assert(await dialog.isVisible());
-    fixture.cancelStatus = 200;
-    await dialog.getByRole('button', { name: 'Cancel this work', exact: true }).click();
     await dialog.waitFor({ state: 'hidden' });
-    await page.getByText('Cancellation requested', { exact: true }).waitFor();
+    await page.getByRole('status').filter({ hasText: 'Could not confirm the request' }).waitFor();
+    await workItemStatus(page).open.waitFor();
+    fixture.cancelStatus = 202;
+    await workItemStatus(page).select('Canceled');
+    await dialog.getByRole('button', { name: 'Cancel work item', exact: true }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    await workItemStatus(page).result('Canceled').waitFor();
   });
   await test('stream reconnect reads canonical history before resubscription', async (page) => {
     const conversation = detail('owner-1');
@@ -1050,8 +1136,16 @@ try {
   await test('keyboard dialog focus remains trapped and returns to trigger', async (page) => {
     await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
-    const trigger = page.getByRole('button', { name: 'Cancel work', exact: true });
+    const trigger = workItemStatus(page).open;
     await trigger.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    const current = page.getByRole('button', { name: 'Open', exact: true });
+    await current.and(page.locator(':focus')).waitFor();
+    assert.equal(await current.getAttribute('aria-current'), 'true');
+    await page.keyboard.press('Tab');
+    const completed = page.getByRole('button', { name: 'Completed', exact: true });
+    await completed.and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog');
     await dialog.waitFor();

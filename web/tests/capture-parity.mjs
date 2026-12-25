@@ -56,7 +56,8 @@ try {
           }
         }
         if (screen === 'work-detail') {
-          await page.getByRole('button', { name: 'Cancel work', exact: true }).click();
+          await page.getByRole('button', { name: 'Work item status: Open' }).click();
+          await page.getByRole('button', { name: 'Canceled', exact: true }).click();
           await page.getByRole('dialog').waitFor();
           await capture('cancel-confirmation');
         }

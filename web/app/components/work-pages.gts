@@ -10,18 +10,14 @@ import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { array } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
-import { GitBranch, MessageSquare, Square, Check, AlertTriangle, Layers } from 'lucide';
+import { GitBranch, MessageSquare, Square, Check, Layers } from 'lucide';
 import type Reads from '../services/reads';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import {
-  Breadcrumb,
   Loading,
   Failure,
-  Status,
   StatusPill,
   Markdown,
-  Modal,
-  Button,
   Icon,
   eq,
   DirectorySearch,
@@ -29,6 +25,7 @@ import {
 } from './ui';
 import { SandboxState } from './team';
 import SwimLanes from './swim-lanes';
+import WorkItemStatusControl from './work-item-status-control';
 import { WorkStatus, workStatus } from '../status';
 import { workItemTeamMembers } from './work-item-team';
 
@@ -196,10 +193,8 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
   @service declare reads: Reads;
   readonly query;
 
-  @tracked confirm = false;
+  @tracked closureNotice = '';
   @tracked acknowledged = false;
-  @tracked pending = false;
-  @tracked error = false;
 
   constructor(owner: Owner, args: { id: string }) {
     super(owner, args);
@@ -209,58 +204,42 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
   get item() {
     return this.query.data;
   }
-  get requested() {
-    return this.acknowledged || !!this.item?.cancellation_requested;
+  get status() {
+    return this.item && WorkStatus.valueFor(this.item.status);
   }
-  get isOpen() {
-    return this.item?.status === WorkStatus.Open.value;
+  get canceled() {
+    return this.status === WorkStatus.Canceled;
   }
-  open = () => {
-    this.confirm = true;
-  };
-  change = (open: boolean) => {
-    if (!this.pending) this.confirm = open;
-  };
-  keep = () => this.change(false);
-  cancel = async () => {
+  get waitingForOutcome() {
+    return this.acknowledged && this.status === WorkStatus.Open;
+  }
+  submitClosure = async (outcome: WorkStatus, summary: string) => {
     const item = this.item;
-    if (this.pending || !item) return;
-    this.pending = true;
-    this.error = false;
+    if (!item || this.status !== WorkStatus.Open) return;
+    this.closureNotice = '';
+    this.acknowledged = false;
+    const closeItem = outcome === WorkStatus.Completed ? api.complete : api.cancel;
     try {
-      await api.cancel(item.id);
-      void this.reads.refreshWorkItem(item.id);
+      await closeItem(item.id, summary);
+      if (!this.isDestroying) this.acknowledged = true;
+    } catch (error) {
       if (!this.isDestroying) {
-        this.acknowledged = true;
-        this.confirm = false;
+        this.closureNotice =
+          error instanceof ApiError && error.status < 500
+            ? 'Briquettes did not accept the request. Check the saved status before you try again.'
+            : 'Could not confirm the request. Check the saved status before you try again.';
       }
-    } catch {
-      if (!this.isDestroying) this.error = true;
     } finally {
-      if (!this.isDestroying) this.pending = false;
+      await this.reads.refreshWorkItem(item.id);
     }
   };
   <template>
     {{#if this.query.isPending}}
       <Loading @label='Loading work item' />
     {{else if this.item}}
-      <div class='page work-detail'>
-        <Breadcrumb
-          @section='Work items'
-          @route='work-items'
-          @title={{this.item.repository.name}}
-        />
-        <div class='work-detail-heading'>
-          <div>
-            <div class='work-detail-state'>
-              <Status @value={{workStatus this.item.status this.requested}} />
-              <span class='repository-label'>
-                <Icon @icon={{GitBranch}} @size={{14}} />
-                {{this.item.repository.name}}
-              </span>
-            </div>
-            <h1>{{this.item.title}}</h1>
-          </div>
+      <Page class='page directory-page work-detail' @name='work-item' as |page|>
+        <page.Header class='work-detail-heading'>
+          <page.Title>{{this.item.title}}</page.Title>
           <div class='work-detail-actions'>
             <LinkTo
               class='button secondary'
@@ -270,23 +249,20 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
               <Icon @icon={{MessageSquare}} @size={{16}} />
               Talk to foreman
             </LinkTo>
-            {{#if this.isOpen}}
-              <Button
-                class='button cancel-button'
-                disabled={{this.requested}}
-                {{on 'click' this.open}}
-              >
-                <Icon @icon={{Square}} @size={{13}} />
-                Cancel work
-              </Button>
+            {{#if this.status}}
+              <WorkItemStatusControl
+                @title={{this.item.title}}
+                @status={{this.status}}
+                @submit={{this.submitClosure}}
+              />
             {{/if}}
           </div>
-        </div>
-        {{#if this.requested}}
-          {{#if this.isOpen}}
-            <div class='inline-warning' role='status'>Cancellation requested. Waiting for Briquettes to
-              confirm the item’s state.</div>
-          {{/if}}
+        </page.Header>
+        {{#if this.closureNotice}}
+          <div class='inline-warning' role='status'>{{this.closureNotice}}</div>
+        {{else if this.waitingForOutcome}}
+          <div class='inline-warning' role='status'>Briquettes accepted the request. Waiting for the
+            saved status.</div>
         {{/if}}
         {{#if this.query.isError}}
           <div class='inline-warning' role='status'>Updates are unavailable. Showing the last loaded
@@ -321,41 +297,16 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
           </dl>
         </div>
         {{#if this.item.summary}}
-          <section class='completion-summary'>
+          <section class='completion-summary' data-outcome={{this.item.status}}>
             <h2>
-              <Icon @icon={{Check}} @size={{18}} />
-              Completion summary
+              <Icon @icon={{if this.canceled Square Check}} @size={{18}} />
+              {{if this.canceled 'Cancellation message' 'Completion summary'}}
             </h2>
             <Markdown @text={{this.item.summary}} />
           </section>
         {{/if}}
         <SwimLanes @item={{this.item}} />
-        <Modal
-          @open={{this.confirm}}
-          @change={{this.change}}
-          @title='Cancel this work?'
-          @description='Briquettes will stop queued work and request cancellation of active agent messages in every connected conversation. History remains available.'
-        >
-          <div class='cancel-item'>
-            <Icon @icon={{AlertTriangle}} @size={{20}} />
-            <strong>{{this.item.title}}</strong>
-          </div>
-          <p class='cancel-note'>Cancellation is best effort if an agent is unavailable. Briquettes’s
-            canceled status does not guarantee that an unreachable agent has stopped.</p>
-          {{#if this.error}}
-            <p class='error-text' role='alert'>Could not confirm the cancellation request. Check the
-              work item’s state before trying again.</p>
-          {{/if}}
-          <div class='dialog-actions'>
-            <Button class='button secondary' disabled={{this.pending}} {{on 'click' this.keep}}>
-              Keep working
-            </Button>
-            <Button class='button danger' disabled={{this.pending}} {{on 'click' this.cancel}}>
-              {{if this.pending 'Requesting…' 'Cancel this work'}}
-            </Button>
-          </div>
-        </Modal>
-      </div>
+      </Page>
     {{else}}
       <Failure @message='This work item could not be loaded' @retry={{this.query.refetch}} />
     {{/if}}

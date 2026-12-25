@@ -92,29 +92,29 @@ Reading an answer does not change the work item. See
 
 ## Stored record, completion and cancellation
 
-Work item reads expose the saved repository and assignment, the Foreman
-conversation, expert conversations, delegation IDs, and the completion summary.
-Provider task references and dispatch records stay private. The provider keeps
-the answer and execution history. The work item response does not include actor
-identities.
+Work item reads show the saved repository and assignment, conversations,
+delegation IDs, and any closure text. Provider task references and dispatch
+records stay private. The provider keeps the answer and execution history.
+The work item response does not include actor identities.
 
-Only the owning Foreman can complete a work item. Completion requires a nonblank
-summary. Briquettes returns the completed item. A repeated request with the same
-summary succeeds. A different summary causes a conflict. Briquettes does not check
-whether a pull request was merged. Completion of an expert task does not close
-a work item.
+Authorized Workspace users can complete or cancel an open work item from its
+status control. A completion summary or cancellation message is optional. Briquettes
+records the authenticated user, the closure time, and the outcome. The command
+acknowledges the request. The Workspace reads the saved outcome and text separately.
 
-A browser user can cancel a work item with `POST /api/work-items/{id}/cancel`.
-Briquettes records cancellation and queues cleanup before it confirms the request.
-The item stops accepting new expert messages, sandbox requests, and completion.
-Briquettes waits for active sends to settle, then requests cancellation of active
-tasks in all recorded conversations. This includes tasks that wait for input or
-authentication. Completed tasks and conversation history remain available.
+Only the assigned Foreman can use the completion tool. The tool requires a
+nonblank summary and returns the completed item. Briquettes does not check whether a
+pull request was merged. Completion of an Expert task does not close a work item.
 
-Completed items reject cancellation. A repeated cancellation of a canceled item
-succeeds. Completion succeeds only if Briquettes records it before cancellation
-intent. Users can read closed items and send messages to their Foreman
-conversations. These messages leave the items closed.
+Briquettes keeps the first closure. A browser retry of the same outcome succeeds if
+the text is absent or matches the saved text. A different outcome or different
+nonblank text causes a conflict. The Foreman tool requires identical text on retry.
+
+A closed item stops accepting new Expert messages and sandbox requests. For
+cancellation, Briquettes waits for active sends to settle. Then it requests
+cancellation of active tasks, including tasks that wait for input or authentication.
+Completed tasks and conversation history remain available. Users can still send
+messages to the Foreman conversation. These messages leave the item closed.
 
 Completion and cancellation schedule sandbox deletion. Completion does not
 cancel conversation tasks. Cleanup failures do not change the work item outcome.

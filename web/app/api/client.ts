@@ -24,6 +24,7 @@ import {
   findWorkItems,
   getWorkItem,
   cancelWorkItem,
+  completeWorkItem,
 } from './generated/sdk.gen';
 async function unwrap<T>(
   request: Promise<{ data?: T; error?: unknown; response?: Response }>,
@@ -132,5 +133,8 @@ export const api = {
   },
   work: (signal?: AbortSignal) => unwrap(findWorkItems({ signal })),
   item: (id: string, signal?: AbortSignal) => unwrap(getWorkItem({ path: { id }, signal })),
-  cancel: (id: string) => unwrap(cancelWorkItem({ path: { id } })),
+  complete: (id: string, summary: string) =>
+    unwrap(completeWorkItem({ path: { id }, body: summary ? { summary } : undefined })),
+  cancel: (id: string, summary: string) =>
+    unwrap(cancelWorkItem({ path: { id }, body: summary ? { summary } : undefined })),
 };

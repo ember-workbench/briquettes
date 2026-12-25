@@ -98,7 +98,8 @@ export async function installFixture(
     blockCreate = false,
     createStatus = 200,
     blockCancel = false,
-    cancelStatus = 200,
+    cancelStatus = 202,
+    completeStatus = 200,
   } = {},
 ) {
   const item = structuredClone(work);
@@ -127,6 +128,7 @@ export async function installFixture(
     createStatus,
     releaseCancel,
     cancelStatus,
+    completeStatus,
   };
   await page.route('**/api/**', async (route) => {
     const request = route.request();
@@ -216,15 +218,16 @@ export async function installFixture(
     if (state === 'error')
       return route.fulfill({ status: 503, json: { message: 'Briquettes unavailable' } });
     let body;
-    if (url.pathname.endsWith('/cancel')) {
-      if (blockCancel) await cancelGate;
-      if (control.cancelStatus !== 200)
-        return route.fulfill({
-          status: control.cancelStatus,
-          json: { message: 'Cancel unavailable' },
-        });
-      item.cancellation_requested = true;
-      body = { status: 'cancellation_requested' };
+    if (url.pathname.endsWith('/cancel') || url.pathname.endsWith('/complete')) {
+      const completing = url.pathname.endsWith('/complete');
+      if (!completing && blockCancel) await cancelGate;
+      const expected = completing ? 200 : 202;
+      const status = completing ? control.completeStatus : control.cancelStatus;
+      if (status !== expected)
+        return route.fulfill({ status, json: { message: 'Closure not confirmed' } });
+      item.status = completing ? 'completed' : 'canceled';
+      item.summary = request.postDataJSON()?.summary;
+      return route.fulfill({ status, json: { status: completing ? 'completed' : 'cancellation_requested' } });
     } else if (url.pathname === '/api/teams')
       body = { teams: [{ id: teamID, name: 'Delivery', archived: false, feedback: [] }] };
     else if (url.pathname === '/api/sandbox-templates') body = { sandbox_templates: [template] };
