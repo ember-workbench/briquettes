@@ -321,8 +321,9 @@ func TestLostForemanSessionReply(t *testing.T) {
 	actor := actors.Actor{ID: "creator", Name: "fixture"}
 	ctx := actors.WithActor(t.Context(), actor)
 	req := workitems.CreateRequest{RequestID: "retry", Repository: "demo", Title: "Retry", Description: "Recover session"}
-	_, err = app.CreateWorkItem(ctx, req)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	id, err := app.CreateWorkItem(ctx, req)
+	require.NoError(t, err)
+	require.Error(t, app.StartForeman(ctx, string(id), false))
 	first, err := app.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, req.RequestID)
 	require.NoError(t, err)
 	require.Empty(t, first.Foreman.SessionID)
@@ -332,6 +333,7 @@ func TestLostForemanSessionReply(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, first.ID, id)
 	}
+	require.NoError(t, app.StartForeman(ctx, string(first.ID), false))
 	require.Equal(t, []string{string(first.ID), string(first.ID)}, probe.calls)
 	saved, err := app.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, req.RequestID)
 	require.NoError(t, err)

@@ -108,7 +108,7 @@ func newItemService(t *testing.T) (*Service, *itemStore, selections) {
 	t.Helper()
 	cfg := selections{"demo": {SandboxTemplate: SandboxTemplateBinding{ID: uuid.UUID{1}, Name: "test-template"}, Repository: RepositoryBinding{ID: "demo", Name: "example/demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, TeamID: "delivery", Team: TeamAssignment{Name: "Delivery", Foreman: ExpertAssignment{ID: "foreman", AgentID: agents.ID{1}}, Experts: []ExpertAssignment{{ID: "spec", AgentID: agents.ID{2}}}}}}
 	r := &itemStore{}
-	return NewService(Dependencies{QueueForemanStartup: true, Configuration: cfg, Transactions: r, Actors: r, Repository: r, Client: r, Queue: r, Sandboxes: sandboxStore{items: r}}), r, cfg
+	return NewService(Dependencies{Configuration: cfg, Transactions: r, Actors: r, Repository: r, Client: r, Queue: r, Sandboxes: sandboxStore{items: r}}), r, cfg
 }
 
 func TestCreateWorkItemRecoversReservation(t *testing.T) {
@@ -292,10 +292,7 @@ func TestCreateWorkItemStopsBeforeAllocationOnReservationFailure(t *testing.T) {
 			repo.SandboxTemplate = SandboxTemplateBinding{ID: uuid.UUID{1}, Name: "test-template"}
 			cfg["demo"] = repo
 			p := &transactionProbe{itemStore: store, t: t, failAt: stage, cause: errors.New("reservation failed"), selections: cfg}
-			s := NewService(Dependencies{
-				Configuration: p, Transactions: p, Actors: p, Repository: p,
-				Sandboxes: p, Client: store, Queue: p, QueueForemanStartup: true,
-			})
+			s := NewService(Dependencies{Configuration: p, Transactions: p, Actors: p, Repository: p, Sandboxes: p, Client: store, Queue: p})
 			ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
 			id, err := s.CreateWorkItem(ctx, CreateRequest{
 				RequestID: "request",

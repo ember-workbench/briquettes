@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/delegations"
 	delegateadapter "github.com/ember-workbench/briquettes/internal/delegations/kagent"
 	delegationdb "github.com/ember-workbench/briquettes/internal/delegations/postgres"
+	"github.com/ember-workbench/briquettes/internal/jobs"
 	jobdb "github.com/ember-workbench/briquettes/internal/jobs/postgres"
 	"github.com/ember-workbench/briquettes/internal/kagent"
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
@@ -60,18 +62,23 @@ func (a *testApp) tools() mcpserver.Services {
 }
 
 type adapters struct {
-	queueForemanStartup bool
-	sessions            workitems.Client
-	messaging           delegations.Client
-	notices             conversations.DeliveryClient
-	runtime             sandboxes.Runtime
-	tools               sandboxes.Tools
+	sessions  workitems.Client
+	opening   workitems.OpeningSender
+	messaging delegations.Client
+	notices   conversations.DeliveryClient
+	runtime   sandboxes.Runtime
+	tools     sandboxes.Tools
 }
+
+type acceptedOpening struct{}
+
+func (acceptedOpening) SendOpening(context.Context, workitems.OpeningMessage) error { return nil }
 
 func testAdapters(remote *kagent.Connections) adapters {
 	const namespace = "briquettes"
 	return adapters{
 		sessions:  itemadapter.NewSessions(namespace, remote.Sessions()),
+		opening:   acceptedOpening{},
 		messaging: delegateadapter.NewMessaging(namespace, remote.A2A()),
 		notices:   chatadapter.NewDelivery(remote.A2A()),
 		runtime:   sandboxadapter.NewRuntime(namespace, remote.Sandboxes()),
@@ -215,10 +222,9 @@ func newService(t *testing.T, pool *pgxpool.Pool, cfg *testConfiguration, client
 		Client: clients.runtime, Tools: clients.tools, Repository: store,
 	})
 	service := workitems.NewService(workitems.Dependencies{
-		QueueForemanStartup: clients.queueForemanStartup,
-		Configuration:       workitems.NewResolver(repositoryService, teamService, teamStore),
-		Transactions:        transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
-		Client: clients.sessions, Repository: items,
+		Configuration: workitems.NewResolver(repositoryService, teamService, teamStore),
+		Transactions:  transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
+		Client: clients.sessions, Opening: clients.opening, Locks: locks, Repository: items,
 	})
 	delegates := delegations.NewService(delegations.Dependencies{
 		DecodeResponseWebhook: delegateadapter.DecodeResponseWebhook,
@@ -232,19 +238,12 @@ func newService(t *testing.T, pool *pgxpool.Pool, cfg *testConfiguration, client
 		Client: clients.runtime, Repository: store, Locks: locks, Repositories: lookup,
 	})
 	delivery := conversations.NewDelivery(conversations.DeliveryDependencies{Client: clients.notices, Assignments: workQueries, Experts: delegates, Sandboxes: boxes, Locks: locks})
-	var startForeman func(context.Context, string, bool) error
-	if clients.queueForemanStartup {
-		startForeman = func(context.Context, string, bool) error {
-			t.Error("The reservation test must leave the worker stopped.")
-			return nil
-		}
-	}
 	err := workers.Configure(jobdb.Handlers{
 		ProcessExpertResponseEvent: delegates.ProcessExpertResponseEvent,
 		Dispatch:                   delegates.Dispatch, NotifyForeman: delivery.NotifyForeman,
 		PrepareSandbox: worker.PrepareSandbox, DeleteSandbox: worker.DeleteSandbox,
 		CancelConversations: delivery.CancelConversations,
-		StartForeman:        startForeman,
+		StartForeman:        service.StartForeman,
 	}, sandboxes.WorkerTimeout)
 	require.NoError(t, err)
 	return &testApp{Config: repositoryService, Teams: teamService, RepoLookup: lookup, Transactions: transactions, Queue: workers, Repository: items, Delegations: delegationStore, Queries: workQueries, Service: service, Experts: delegates, Sandboxes: boxes, SandboxStore: store}, workers
@@ -271,5 +270,19 @@ func (a *testApp) createAndRead(ctx context.Context, r workitems.CreateRequest) 
 	if err != nil {
 		return workitems.Detail{}, err
 	}
-	return a.GetWorkItem(ctx, id)
+	for {
+		err := a.StartForeman(ctx, string(id), false)
+		if err == nil {
+			return a.GetWorkItem(ctx, id)
+		}
+		var retry jobs.RetryAfter
+		if !errors.As(err, &retry) {
+			return workitems.Detail{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return workitems.Detail{}, ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
 }

@@ -28,7 +28,7 @@ import { SandboxState } from './team';
 import SwimLanes from './swim-lanes';
 import WorkItemStatusControl from './work-item-status-control';
 import { WorkStatus, workStatus } from '../status';
-import { workItemTeamMembers } from './work-item-team';
+import { foremanContext, workItemTeamMembers } from './work-item-team';
 
 const WORK_FILTERS = [WorkStatus.Open, WorkStatus.Completed, WorkStatus.Canceled, undefined];
 const ALL_WORK_FILTER = 'all';
@@ -269,6 +269,9 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
   get canceled() {
     return this.status === WorkStatus.Canceled;
   }
+  get foremanContext() {
+    return foremanContext(this.item);
+  }
   get waitingForOutcome() {
     return this.acknowledged && this.status === WorkStatus.Open;
   }
@@ -304,11 +307,11 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
           <div class='work-detail-heading'>
             <page.Title>{{this.item.title}}</page.Title>
             <div class='work-detail-actions'>
-              {{#if this.item.foreman.session_id}}
+              {{#if this.foremanContext}}
                 <LinkTo
                   class='button secondary'
                   @route='work-item.conversation'
-                  @models={{array this.item.id this.item.foreman.session_id}}
+                  @models={{array this.item.id this.foremanContext}}
                 >
                   <Icon @icon={{MessageSquare}} @size={{16}} />
                   Talk to foreman

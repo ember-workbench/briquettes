@@ -15,6 +15,7 @@ require (
 	github.com/jackc/pgx/v5 v5.12.0
 	github.com/kagent-dev/kagent/go v0.0.0-20261218142246-52af2d351378
 	github.com/lestrrat-go/jwx/v4 v4.7.2
+	github.com/looplab/fsm v1.0.3
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	github.com/oapi-codegen/nethttp-middleware v1.2.0
 	github.com/oapi-codegen/runtime v1.7.0

@@ -72,7 +72,7 @@ func TestQueueFailureRollsBackAdmissionAndClosure(t *testing.T) {
 	item := createTestWorkItem(t, ctx, app, "Atomic writes", "Exercise queue failure")
 	owner := actors.WithActor(ctx, testAgent(item.Foreman.SessionID, "foreman"))
 	user := actors.WithActor(ctx, actors.Actor{ID: "creator", Name: "fixture"})
-	_, err := pool.Exec(ctx, "ALTER TABLE river_job ADD CONSTRAINT reject_jobs CHECK (false)")
+	_, err := pool.Exec(ctx, "ALTER TABLE river_job ADD CONSTRAINT reject_jobs CHECK (false) NOT VALID")
 	require.NoError(t, err)
 	_, err = app.Experts.SendExpertMessage(owner, workitems.ID(item.ID), delegations.MessageRequest{ExpertID: "spec", Message: "Work"})
 	require.ErrorIs(t, err, apperr.ErrUnavailable)
@@ -92,7 +92,7 @@ func TestQueueFailureRollsBackAdmissionAndClosure(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, app.CancelWorkItem(user, workitems.ID(item.ID), ""))
 	require.NoError(t, app.CancelWorkItem(user, workitems.ID(item.ID), ""))
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM river_job").Scan(&writes))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM river_job WHERE kind = 'cancel_conversations'").Scan(&writes))
 	require.Equal(t, 1, writes)
 }
 
@@ -161,7 +161,7 @@ func TestTransactionContextAcrossRepositories(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, after.Experts["spec"].Delegations)
 	var count int
-	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM river_job").Scan(&count))
+	require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM river_job WHERE kind = 'notify_foreman'").Scan(&count))
 	require.Zero(t, count)
 }
 
@@ -320,6 +320,7 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, expert, member.AgentID)
 	}
+	require.NoError(t, app.StartForeman(ctx, string(first), false))
 	check(first, lead, spec)
 	require.NoError(t, catalogue.ApplyAgent(ctx, "foreman", nil))
 	require.NoError(t, catalogue.ApplyAgent(ctx, "spec", nil))
@@ -335,6 +336,7 @@ func TestReservationFreezesAgentIDs(t *testing.T) {
 	app, _ = newService(t, pool, cfg, testAdapters(remote))
 	second, err := app.CreateWorkItem(ctx, req)
 	require.NoError(t, err)
+	require.NoError(t, app.StartForeman(ctx, string(second), false))
 	check(second, newLead, newSpec)
 	check(first, lead, spec)
 	delete(cfg.Repositories, "demo")
@@ -357,8 +359,9 @@ func TestRejectReplacementSessions(t *testing.T) {
 			ctx := actors.WithActor(t.Context(), actor)
 			req := workitems.CreateRequest{RequestID: "mismatch", Repository: "demo", Title: "Review", Description: "Check the assignment"}
 			id, err := app.CreateWorkItem(ctx, req)
+			require.NoError(t, err)
+			require.NoError(t, app.StartForeman(ctx, string(id), false))
 			if name == "foreman" {
-				require.ErrorIs(t, err, workitems.ErrSessionIdentity)
 				saved, err := app.Repository.GetByRequest(ctx, actor.Issuer, actor.ID, req.RequestID)
 				require.NoError(t, err)
 				require.Empty(t, saved.Foreman.SessionID)

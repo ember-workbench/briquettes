@@ -564,65 +564,17 @@ try {
     await page.getByRole('heading', { name: 'Foreman conversation', exact: true }).waitFor();
     await page.getByRole('region', { name: 'Conversation transcript' }).waitFor();
   });
-  await test('first send immediate optimistic identity newer draft and reload', async (page) => {
-    const fixture = await installFixture(page, { blockSend: true });
+  await test('creation opens details without a browser send', async (page) => {
+    const fixture = await installFixture(page);
     await page.goto(origin + '/work-items/new');
-    const input = page.getByRole('textbox', { name: 'Message the foreman' });
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('First work item');
     await page.getByRole('textbox', { name: 'Description', exact: true }).fill('First request');
     await page.getByRole('button', { name: 'Create work item', exact: true }).click();
-    await page
-      .getByRole('article', { name: 'You message' })
-      .getByText('First request', { exact: true })
-      .waitFor();
-    await page.waitForURL('**/work-items/created-work-1/conversations/created-1');
+    await page.waitForURL('**/work-items/created-work-1');
     await page.getByRole('heading', { name: 'First work item', exact: true }).waitFor();
-    assert.equal(fixture.conversations.get('created-1').name, '');
-    await input.fill('Keep this newer draft');
-    await page
-      .getByRole('link', { name: /^Work items\b/ })
-      .first()
-      .click();
-    fixture.releaseSend();
-    await page.goto(origin + '/work-items/created-work-1/conversations/created-1');
-    await input.waitFor();
-    assert.equal(await input.inputValue(), 'Keep this newer draft');
-    const reloadedItem = page.waitForResponse(
-      (response) => new URL(response.url()).pathname === '/api/work-items/created-work-1',
-    );
-    await page.reload();
-    const item = await (await reloadedItem).json();
-    assert.equal(item.title, 'First work item');
-    assert.equal(item.description, 'First request');
-    await page.getByRole('heading', { name: 'First work item', exact: true }).waitFor();
-    await input.waitFor();
-    assert.equal(await input.inputValue(), 'Keep this newer draft');
-    assert.equal(
-      await page
-        .getByRole('region', { name: 'Conversation transcript' })
-        .getByText('First request', { exact: true })
-        .count(),
-      1,
-    );
-    const sends = fixture.calls.filter(
-      (c) => c.path === '/api/a2a' && JSON.parse(c.body).method === 'SendMessage',
-    );
-    assert.equal(sends.length, 1);
-    assert.equal(
-      fixture.calls.filter((c) => c.path === '/api/work-items' && c.method === 'POST').length,
-      1,
-    );
-    const id = JSON.parse(sends[0].body).params.message.messageId;
-    assert.equal(fixture.conversations.get('created-1').tasks[0].entries[0].id, id);
-    await page
-      .getByRole('navigation', { name: 'Recent work items' })
-      .getByRole('link', { name: 'Fix worker recovery' })
-      .click();
-    await page.getByRole('link', { name: 'Talk to foreman' }).click();
-    await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
-    await page.goBack();
-    await page.goBack();
-    await page.getByRole('heading', { name: 'First work item', exact: true }).waitFor();
+    assert.equal(fixture.calls.filter(
+      (call) => call.path === '/api/a2a' && JSON.parse(call.body).method === 'SendMessage',
+    ).length, 0);
   });
   await test('definite rejection retry preserves message identity with blocked storage', async (page) => {
     await page.addInitScript(() => {
@@ -1005,7 +957,7 @@ try {
     await page.getByRole('alert').getByText('Creation unavailable').waitFor();
     fixture.createStatus = 200;
     await page.getByRole('button', { name: 'Create work item', exact: true }).click();
-    await page.waitForURL('**/work-items/created-work-1/conversations/created-1');
+    await page.waitForURL('**/work-items/created-work-1');
     const creates = fixture.calls
       .filter((c) => c.path === '/api/work-items' && c.method === 'POST')
       .map((c) => JSON.parse(c.body));
@@ -1015,7 +967,7 @@ try {
       fixture.calls.filter(
         (c) => c.path === '/api/a2a' && JSON.parse(c.body).method === 'SendMessage',
       ).length,
-      1,
+      0,
     );
   });
   await test('edit recovery protects newer drafts and is consumed after retry', async (page) => {

@@ -23,6 +23,7 @@ import Transcript from './transcript';
 import { agentAppearance } from '../agent-appearance';
 import { ConnectionState, RepositoryAvailability, TaskStatus } from '../status';
 import { findUserEntry } from '../transcript-entry';
+import { foremanContext } from './work-item-team';
 
 const WORK_TITLE_LIMIT = 16 * 1024;
 const WORK_DESCRIPTION_LIMIT = 1024 * 1024;
@@ -42,7 +43,6 @@ const repositoryProblem = (repository: RepositoryOption, teams: TeamOption[]) =>
 };
 
 export class NewWorkItem extends Component {
-  @service declare delivery: DeliveryService;
   @service declare router: RouterService;
   @service declare reads: Reads;
   @tracked repositories?: RepositoryOption[];
@@ -116,15 +116,7 @@ export class NewWorkItem extends Component {
       description,
     });
     void this.reads.refreshWorkItem(item.id);
-    const context = item.foreman.session_id;
-    if (!context) {
-      if (!this.isDestroying) await this.router.replaceWith('work-item.index', item.id);
-      return;
-    }
-    const send = this.delivery.send(context, description, { workItemID: item.id });
-    if (!this.isDestroying)
-      await this.router.replaceWith('work-item.conversation', item.id, context);
-    await send;
+    if (!this.isDestroying) await this.router.replaceWith('work-item.index', item.id);
   };
 
   <template>
@@ -234,7 +226,7 @@ export class ConversationPage extends Component<{
   }
   get foremanRoute(): [string, string] | undefined {
     const item = this.item;
-    const context = item?.foreman.session_id;
+    const context = foremanContext(item);
     return item && context ? [item.id, context] : undefined;
   }
   get agentLabel() {

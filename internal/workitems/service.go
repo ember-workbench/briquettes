@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/ember-workbench/briquettes/internal/actors"
 	"github.com/ember-workbench/briquettes/internal/apperr"
@@ -20,14 +19,15 @@ type Client interface {
 
 // Dependencies supplies caller-owned dependencies for work item coordination.
 type Dependencies struct {
-	Transactions        Transactions
-	Queue               jobs.Scheduler
-	Actors              Actors
-	Sandboxes           Sandboxes
-	Configuration       Configuration
-	Client              Client
-	QueueForemanStartup bool
-	Repository          Repository
+	Transactions  Transactions
+	Queue         jobs.Scheduler
+	Actors        Actors
+	Sandboxes     Sandboxes
+	Configuration Configuration
+	Client        Client
+	Opening       OpeningSender
+	Locks         jobs.Locker
+	Repository    Repository
 }
 
 // Service owns work-item creation, assignment and closure.
@@ -35,8 +35,6 @@ type Service struct{ deps Dependencies }
 
 // NewService wires work item coordination using the supplied dependencies.
 func NewService(deps Dependencies) *Service { return &Service{deps: deps} }
-
-const providerTimeout = 30 * time.Second
 
 // ErrCreationConflict indicates reuse of a request ID with different creation fields.
 var ErrCreationConflict = errors.New("work item creation conflict")
@@ -58,17 +56,7 @@ func (s *Service) CreateWorkItem(ctx context.Context, r CreateRequest) (ID, erro
 	if reserved.Title != r.Title || reserved.Description != r.Description || reserved.Repository.ID != r.Repository {
 		return "", ErrCreationConflict
 	}
-	if s.deps.QueueForemanStartup || reserved.Foreman.SessionID != "" {
-		return reserved.ID, nil
-	}
-	// Allocation uses the same provider request ID after a lost reply or concurrent retry.
-	attempt, cancel := context.WithTimeout(ctx, providerTimeout)
-	defer cancel()
-	session, err := s.deps.Client.CreateSession(attempt, config.AgentRef{Name: reserved.Foreman.ExpertID}, string(reserved.ID))
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", apperr.ErrUnavailable, err)
-	}
-	return s.bindForeman(ctx, reserved.ID, session)
+	return reserved.ID, nil
 }
 
 // reserve saves the work item, team and sandbox template together.
@@ -96,12 +84,12 @@ func (s *Service) reserve(ctx context.Context, request CreateRequest, actor acto
 		}
 		return WorkItem{}, err
 	}
-	return s.storeReservation(txCtx, request, actor, selection)
-}
-
-func (s *Service) storeReservation(txCtx context.Context, request CreateRequest, actor actors.Actor, selection Selection) (WorkItem, error) {
 	team := selection.Team
-	w := s.newReservation(request, selection)
+	reason := ReasonForemanStartupPending
+	w := WorkItem{
+		ID: NewID(), Team: selection.TeamID, Title: request.Title, Description: request.Description,
+		Repository: selection.Repository, Status: StatusPending, StatusReason: &reason,
+	}
 	creator, err := s.deps.Actors.GetOrCreate(txCtx, actor)
 	if err != nil {
 		return WorkItem{}, err
@@ -113,7 +101,13 @@ func (s *Service) storeReservation(txCtx context.Context, request CreateRequest,
 	if !inserted {
 		return s.deps.Repository.GetByRequest(txCtx, actor.Issuer, actor.ID, request.RequestID)
 	}
-	if err := s.reserveAssignments(txCtx, w.ID, selection); err != nil {
+	if err := s.deps.Repository.Assign(txCtx, w.ID, team); err != nil {
+		return WorkItem{}, err
+	}
+	if err := s.deps.Sandboxes.Reserve(txCtx, w.ID, selection.SandboxTemplate); err != nil {
+		return WorkItem{}, err
+	}
+	if err := s.deps.Queue.Insert(txCtx, jobs.StartForeman{ItemID: string(w.ID)}); err != nil {
 		return WorkItem{}, err
 	}
 	if err := s.deps.Transactions.Commit(txCtx); err != nil {
@@ -121,52 +115,6 @@ func (s *Service) storeReservation(txCtx context.Context, request CreateRequest,
 	}
 	w.Foreman = Session{ExpertID: team.Foreman.ID, AgentID: team.Foreman.AgentID}
 	return w, nil
-}
-
-func (s *Service) newReservation(request CreateRequest, selection Selection) WorkItem {
-	item := WorkItem{
-		ID: NewID(), Team: selection.TeamID, Title: request.Title, Description: request.Description,
-		Repository: selection.Repository, Status: StatusOpen,
-	}
-	if s.deps.QueueForemanStartup {
-		reason := ReasonForemanStartupPending
-		item.Status, item.StatusReason = StatusPending, &reason
-	}
-	return item
-}
-
-func (s *Service) reserveAssignments(ctx context.Context, item ID, selection Selection) error {
-	if err := s.deps.Repository.Assign(ctx, item, selection.Team); err != nil {
-		return err
-	}
-	if err := s.deps.Sandboxes.Reserve(ctx, item, selection.SandboxTemplate); err != nil {
-		return err
-	}
-	if !s.deps.QueueForemanStartup {
-		return nil
-	}
-	return s.deps.Queue.Insert(ctx, jobs.StartForeman{ItemID: string(item)})
-}
-
-// bindForeman checks the frozen identity under the item lock. Concurrent
-// attempts must agree on the session and prepared revision.
-func (s *Service) bindForeman(ctx context.Context, id ID, session Allocation) (ID, error) {
-	ctx, _, err := s.deps.Transactions.BeginWorkItem(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	defer s.deps.Transactions.Rollback(ctx)
-	item, err := s.deps.Repository.GetReservation(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	if err := s.bind(ctx, id, item.Foreman, session); err != nil {
-		return "", err
-	}
-	if err := s.deps.Transactions.Commit(ctx); err != nil {
-		return "", err
-	}
-	return id, nil
 }
 
 // BindExpert binds an assigned delegate under the dispatcher's item lock.
@@ -230,7 +178,7 @@ func (s *Service) closeFromWorkspace(ctx context.Context, id ID, status Status, 
 
 // close records the actor, outcome and cleanup jobs in the same transaction.
 func (s *Service) close(ctx context.Context, id ID, status Status, summary string, source closureSource) error {
-	ctx, open, err := s.deps.Transactions.BeginWorkItem(ctx, id)
+	ctx, _, err := s.deps.Transactions.BeginWorkItem(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -244,10 +192,25 @@ func (s *Service) close(ctx context.Context, id ID, status Status, summary strin
 			return err
 		}
 	}
-	if !open {
+	if item.Status == StatusCompleted || item.Status == StatusCanceled {
 		return validateClosedOutcome(item, status, summary, source)
 	}
-	if err := s.recordClosure(ctx, id, status, summary); err != nil {
+	event := cancelItem
+	if status == StatusCompleted {
+		event = complete
+		if source == foremanClosure && item.startupPending() {
+			if err := item.transition(ctx, startupAccepted); err != nil {
+				return err
+			}
+		}
+	}
+	if err := item.transition(ctx, event); err != nil {
+		if source == foremanClosure && errors.Is(err, apperr.ErrConflict) {
+			return apperr.ErrInvalid
+		}
+		return err
+	}
+	if err := s.recordClosure(ctx, id, item.Status, summary); err != nil {
 		return err
 	}
 	return s.deps.Transactions.Commit(ctx)

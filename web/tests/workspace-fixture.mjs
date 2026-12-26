@@ -209,9 +209,25 @@ export async function installFixture(
         title: creation.title,
         description: creation.description,
         repository: { ...item.repository, name: creation.repository },
-        foreman: { expert_id: 'lead', session_id: conversation.id },
+        foreman: { expert_id: 'lead' },
+        status: 'pending',
+        status_reason: 'foreman_startup_pending',
         experts: {},
       };
+      control.finishStartup = (status) => {
+        createdItem.status = status;
+        if (status === 'open') {
+          createdItem.foreman.session_id = conversation.id;
+          delete createdItem.status_reason;
+          conversation.tasks = [{
+            id: 'opening-task', context_id: conversation.id, status: 'working',
+            entries: [{ id: 'opening-message', role: 'user', kind: 'message', text: creation.description }],
+          }];
+        } else {
+          createdItem.status_reason = 'foreman_startup_failed';
+        }
+      };
+      control.createdItem = createdItem;
       return route.fulfill({ status: 201, json: createdItem });
     }
     if (state === 'loading') return; // Keep reads pending until the page closes.

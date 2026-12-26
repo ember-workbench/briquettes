@@ -225,7 +225,7 @@ func configureAPIServices(ctx context.Context, deps apiDependencies) (apiService
 	workService := workitems.NewService(workitems.Dependencies{
 		Configuration: selection,
 		Transactions:  transactions, Queue: workers, Actors: deps.actors, Sandboxes: boxes,
-		Client: sessions, Repository: items,
+		Client: sessions, Opening: itemadapter.NewOpening(connections.A2A()), Locks: locks, Repository: items,
 	})
 	delegates := delegations.NewService(delegations.Dependencies{
 		DecodeResponseWebhook: delegateadapter.DecodeResponseWebhook,
@@ -247,6 +247,7 @@ func configureAPIServices(ctx context.Context, deps apiDependencies) (apiService
 		PrepareSandbox:             sandboxWorker.PrepareSandbox,
 		DeleteSandbox:              sandboxWorker.DeleteSandbox,
 		CancelConversations:        delivery.CancelConversations,
+		StartForeman:               workService.StartForeman,
 	}, sandboxes.WorkerTimeout); err != nil {
 		return apiServices{}, err
 	}

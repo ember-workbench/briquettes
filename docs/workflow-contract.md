@@ -38,16 +38,20 @@ Briquettes reserves the repository, default branch, sandbox template, and team i
 one transaction. The assignment retains Agent IDs, names, and descriptions from the Agent profiles.
 It also retains the sandbox template ID and name. Assignment changes apply to new work items.
 
-Briquettes creates the Foreman conversation. The provider must return the assigned
-Agent UUID and a prepared revision before Briquettes records the binding.
+Briquettes saves the work item and its Foreman startup job in one transaction.
+HTTP 201 returns the saved work item and its `Location`. The Foreman context ID
+can be absent. The Workspace opens the work item detail page.
+
+The worker verifies the assigned Agent UUID and prepared revision before it saves
+the conversation binding. It then sends the description as the first user message.
 A replacement Agent with the same name cannot take over an assignment.
 
-A successful creation returns HTTP 201, the work item with its Foreman context
-ID, and a `Location` header. The client can then send the first A2A message.
+The item stays Pending until the provider accepts the message. Failed startup
+saves a status reason. A Workspace user can cancel a Pending or Failed item.
+
 If creation succeeds but the response is lost, retry with the same `request_id`
-and fields. Briquettes returns the original assignment and conversation even if the
-configuration changed. The request ID is unique to the caller. Reuse with different
-fields returns HTTP 409.
+and fields. Briquettes returns the saved item without adding a job. The request ID
+is unique to the caller. Reuse with different fields returns HTTP 409.
 
 ## Messaging and responses
 
@@ -180,9 +184,10 @@ a send returns after acceptance. With false or no value, it waits until the task
 finishes or needs input or authentication. Closing the connection does not stop
 execution. Push destinations and the extended agent card are unavailable.
 
-Use the Foreman `contextId` from work item creation to send the first message.
-Include a sender-assigned `messageId` of 1 to 128 UTF-8 bytes for each message. To continue a task,
-include its `taskId`. Treat issued identifiers as opaque values.
+Briquettes sends the work item description. For later messages, use the `contextId`
+from the saved Foreman conversation. Include a sender-assigned `messageId` of
+1 to 128 UTF-8 bytes for each message. To continue a task, include its `taskId`.
+Treat issued identifiers as opaque values.
 
 ```json
 {

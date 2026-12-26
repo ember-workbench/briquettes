@@ -74,7 +74,7 @@ type WorkItem struct {
 
 // Open reports whether the work item still accepts requests.
 func (w *WorkItem) Open() bool {
-	return w.Status == StatusOpen
+	return w.Status == StatusOpen || w.startupPending()
 }
 
 const (

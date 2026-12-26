@@ -46,6 +46,8 @@ export class TaskStatus extends BadgeStatus {
 }
 
 export class WorkStatus extends BadgeStatus {
+  static readonly Pending = WorkStatus.of('pending', LoaderCircle);
+  static readonly Failed = WorkStatus.of('failed', AlertCircle);
   static readonly Open = WorkStatus.of('open');
   static readonly Completed = WorkStatus.of('completed', Check);
   static readonly Canceled = WorkStatus.of('canceled', Square);

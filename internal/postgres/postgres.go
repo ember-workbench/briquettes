@@ -49,7 +49,9 @@ func lockWorkItem(ctx context.Context, tx pgx.Tx, id workitems.ID) (bool, error)
 	}
 	var open bool
 	err := tx.QueryRow(ctx, `
-		SELECT closed_at IS NULL FROM work_items
-		WHERE id = @item FOR UPDATE`, pgx.StrictNamedArgs{"item": id}).Scan(&open)
+		SELECT status IN (@open, @pending) FROM work_items
+		WHERE id = @item FOR UPDATE`, pgx.StrictNamedArgs{
+		"item": id, "open": workitems.StatusOpen, "pending": workitems.StatusPending,
+	}).Scan(&open)
 	return open, Classify(err)
 }

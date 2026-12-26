@@ -23,6 +23,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/mcpserver"
 	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/workitems"
+	itemadapter "github.com/ember-workbench/briquettes/internal/workitems/kagent"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
 )
 
@@ -136,7 +137,9 @@ func TestRepositoryWorkItemBindsItsForemanBeforeFirstMessage(t *testing.T) {
 	cfg.Teams["platform"] = testTeam{Name: "Platform", Foreman: binding.Name}
 	cfg.Repositories["infra"] = testRepository{URL: "https://github.com/example/infra.git", Team: "platform"}
 	pool := poolWithRoster(t, cfg)
-	service := startService(t, pool, cfg, remote)
+	clients := testAdapters(remote)
+	clients.opening = itemadapter.NewOpening(remote.A2A())
+	service, workers := newService(t, pool, cfg, clients)
 	chats := conversations.NewService(chatadapter.NewReader(remote.Sessions(), remote.A2A()), service)
 	h, err := serverHandler(service, chats, remote)
 	require.NoError(t, err)
@@ -170,31 +173,69 @@ func TestRepositoryWorkItemBindsItsForemanBeforeFirstMessage(t *testing.T) {
 	require.Equal(t, item, retry.response.JSON201)
 	require.Equal(t, "/api/work-items/"+item.ID, first.response.HTTPResponse.Header.Get("Location"))
 	require.Equal(t, "platform-foreman", item.Foreman.ExpertID)
-	require.NotNil(t, item.Foreman.SessionID)
-	session := *item.Foreman.SessionID
-	require.NotEqual(t, item.ID, session)
+	require.Nil(t, item.Foreman.SessionID)
+	require.Equal(t, "pending", string(item.Status))
+	require.Equal(t, "foreman_startup_pending", string(*item.StatusReason))
 	require.Equal(t, "infra", item.Repository.Name)
 	require.NotEmpty(t, *item.Team)
-
-	turn := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(input.Description))
-	turn.ID, turn.ContextID = "first-message", session
-	agentClient := a2aclient.NewJSONRPCTransport(app.URL+"/api/a2a", app.Client())
-	sent, err := agentClient.SendMessage(ctx, a2aclient.ServiceParams{}, &a2a.SendMessageRequest{
-		Message: turn, Config: &a2a.SendMessageConfig{ReturnImmediately: true},
-	})
+	list, err := client.FindWorkItemsWithResponse(ctx, nil)
 	require.NoError(t, err)
-	require.Equal(t, session, sent.(*a2a.Task).ContextID)
-	agent.mu.Lock()
-	require.Equal(t, "briquettes/platform-foreman", agent.requests[0].Tenant)
-	agent.mu.Unlock()
+	require.NotNil(t, list.JSON200)
+	require.Equal(t, []briquettesapi.WorkItem{*item}, list.JSON200.Items)
+	var queued int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind = 'start_foreman'`).Scan(&queued))
+	require.Equal(t, 1, queued)
+	secondInput := input
+	secondInput.RequestID = "other-request"
+	secondInput.Description = "Review the dashboard."
+	second, err := client.CreateWorkItemWithResponse(ctx, nil, secondInput)
+	require.NoError(t, err)
+	require.NotNil(t, second.JSON201, string(second.Body))
+	require.Nil(t, second.JSON201.Foreman.SessionID)
 
-	read, err := client.GetWorkItemConversationWithResponse(ctx, item.ID, session, nil)
+	require.NoError(t, workers.Start(t.Context()))
+	t.Cleanup(func() {
+		stop, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		require.NoError(t, workers.Stop(stop))
+	})
+	waitForSession := func(id string) string {
+		t.Helper()
+		var session string
+		require.Eventually(t, func() bool {
+			current, err := service.GetWorkItem(ctx, workitems.ID(id))
+			if err != nil || current.Status != "open" || current.StatusReason != nil {
+				return false
+			}
+			session = current.Foreman.SessionID
+			return session != ""
+		}, 10*time.Second, 25*time.Millisecond)
+		return session
+	}
+	sessionID := waitForSession(item.ID)
+	secondSession := waitForSession(second.JSON201.ID)
+	require.NotEqual(t, sessionID, secondSession)
+	agent.mu.Lock()
+	requests := append([]*a2a.SendMessageRequest{}, agent.requests...)
+	agent.mu.Unlock()
+	require.Len(t, requests, 2)
+	for _, request := range requests {
+		require.Equal(t, "briquettes/platform-foreman", request.Tenant)
+		require.Equal(t, a2a.MessageRoleUser, request.Message.Role)
+	}
+	secondRead, err := client.GetWorkItemConversationWithResponse(ctx, second.JSON201.ID, secondSession, nil)
+	require.NoError(t, err)
+	require.NotNil(t, secondRead.JSON200, string(secondRead.Body))
+	require.Len(t, secondRead.JSON200.Tasks, 1)
+	require.Equal(t, secondInput.Description, secondRead.JSON200.Tasks[0].Entries[0].Text)
+
+	read, err := client.GetWorkItemConversationWithResponse(ctx, item.ID, sessionID, nil)
 	require.NoError(t, err)
 	require.NotNil(t, read.JSON200, string(read.Body))
 	require.True(t, read.JSON200.IsForeman)
 	require.Equal(t, "platform-foreman", read.JSON200.ExpertID)
 	require.Equal(t, input.Description, read.JSON200.Tasks[0].Entries[0].Text)
-	roster, err := service.ListExperts(actors.WithActor(ctx, testAgent(session, binding.Name)), workitems.ID(item.ID))
+	roster, err := service.ListExperts(actors.WithActor(ctx, testAgent(sessionID, binding.Name)), workitems.ID(item.ID))
 	require.NoError(t, err)
 	require.Empty(t, roster)
 	_, err = service.ListExperts(actors.WithActor(ctx, testAgent("unlinked", binding.Name)), workitems.ID(item.ID))
