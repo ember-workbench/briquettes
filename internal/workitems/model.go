@@ -17,12 +17,26 @@ type CompleteRequest struct {
 type Status string
 
 const (
+	// StatusPending identifies an item waiting for its Foreman to accept the opening message.
+	StatusPending Status = "pending"
+	// StatusFailed identifies an item whose Foreman startup ended without acceptance.
+	StatusFailed Status = "failed"
 	// StatusOpen identifies a work item still being coordinated.
 	StatusOpen Status = "open"
 	// StatusCompleted identifies an item explicitly completed by its Foreman or a Workspace user.
 	StatusCompleted Status = "completed"
 	// StatusCanceled identifies an item whose coordination was canceled.
 	StatusCanceled Status = "canceled"
+)
+
+// StatusReason describes the saved startup outcome, independently of the closure summary.
+type StatusReason string
+
+const (
+	// ReasonForemanStartupPending identifies a queued or retrying startup.
+	ReasonForemanStartupPending StatusReason = "foreman_startup_pending"
+	// ReasonForemanStartupFailed identifies a terminal startup failure.
+	ReasonForemanStartupFailed StatusReason = "foreman_startup_failed"
 )
 
 // Creation supplies ticket fields before resolving the configured repository.
@@ -53,6 +67,7 @@ type WorkItem struct {
 	Title, Description string
 	Repository         RepositoryBinding
 	Status             Status
+	StatusReason       *StatusReason
 	Summary            string
 	Foreman            Session
 }

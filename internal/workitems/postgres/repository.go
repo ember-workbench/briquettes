@@ -27,7 +27,7 @@ func (db *Repository) Create(ctx context.Context, creator actors.ID, requestID w
 	}
 	result, err := tx.Exec(ctx, createReservation, pgx.StrictNamedArgs{
 		"id": w.ID, "creator": creator, "request": requestID,
-		"title": w.Title, "description": w.Description, "status": w.Status,
+		"title": w.Title, "description": w.Description, "status": w.Status, "reason": w.StatusReason,
 		"repo_id": w.Repository.ID, "repo": w.Repository.Name, "url": w.Repository.URL, "branch": w.Repository.BaseBranch,
 		"team": w.Team, "name": teamName,
 	})
@@ -45,6 +45,7 @@ INSERT INTO work_items (
     title,
     description,
     status,
+    status_reason,
     repository_id,
     repository_name,
     repository_url,
@@ -58,6 +59,7 @@ INSERT INTO work_items (
     @title,
     @description,
     @status,
+    @reason,
     @repo_id,
     @repo,
     @url,
@@ -85,8 +87,20 @@ func (db *Repository) UpdateStatus(ctx context.Context, id workitems.ID, status 
 	}
 	_, err = tx.Exec(ctx, `
 		UPDATE work_items
-		SET status = @status, summary = @summary, closed_by = @actor, closed_at = clock_timestamp()
+		SET status = @status, status_reason = NULL, summary = @summary, closed_by = @actor, closed_at = clock_timestamp()
 		WHERE id = @item`, pgx.StrictNamedArgs{"item": id, "actor": by, "status": status, "summary": summary})
+	return postgres.Classify(err)
+}
+
+// UpdateStartup records the startup outcome without changing closure fields.
+func (db *Repository) UpdateStartup(ctx context.Context, id workitems.ID, status workitems.Status, reason *workitems.StatusReason) error {
+	tx, err := pgxtx.RequireTx(ctx, db.pool)
+	if err != nil {
+		return postgres.Classify(err)
+	}
+	_, err = tx.Exec(ctx, `
+		UPDATE work_items SET status = @status, status_reason = @reason WHERE id = @item`,
+		pgx.StrictNamedArgs{"item": id, "status": status, "reason": reason})
 	return postgres.Classify(err)
 }
 
@@ -99,6 +113,7 @@ func (db *Repository) CheckSchema(ctx context.Context) error {
 	_, err = conn.Exec(ctx, `
 SELECT
     w.id,
+    w.status_reason,
     w.created_by,
     w.team_key,
     w.repository_id,
@@ -126,6 +141,7 @@ SELECT
     w.repository_url,
     w.base_branch,
     w.status,
+    w.status_reason,
     w.summary,
     w.team_key,
     f.expert_id,
@@ -140,7 +156,10 @@ JOIN work_item_experts AS f
 
 func scanReservation(row pgx.Row) (workitems.WorkItem, error) {
 	var w workitems.WorkItem
-	err := row.Scan(&w.ID, &w.Title, &w.Description, &w.Repository.ID, &w.Repository.Name, &w.Repository.URL, &w.Repository.BaseBranch, &w.Status, &w.Summary, &w.Team, &w.Foreman.ExpertID, &w.Foreman.AgentID, &w.Foreman.SessionID, &w.Foreman.PreparedRevision)
+	err := row.Scan(&w.ID, &w.Title, &w.Description,
+		&w.Repository.ID, &w.Repository.Name, &w.Repository.URL, &w.Repository.BaseBranch,
+		&w.Status, &w.StatusReason, &w.Summary, &w.Team,
+		&w.Foreman.ExpertID, &w.Foreman.AgentID, &w.Foreman.SessionID, &w.Foreman.PreparedRevision)
 	return w, postgres.Classify(err)
 }
 

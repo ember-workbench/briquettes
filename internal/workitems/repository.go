@@ -24,6 +24,7 @@ type Repository interface {
 	GetReservation(context.Context, ID) (WorkItem, error)
 	GetByRequest(context.Context, string, string, RequestID) (WorkItem, error)
 	UpdateStatus(context.Context, ID, Status, string, actors.ID) error
+	UpdateStartup(context.Context, ID, Status, *StatusReason) error
 	GetExpert(context.Context, ID, string) (Session, error)
 	UpdateSession(context.Context, ID, Session) error
 }

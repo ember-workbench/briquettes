@@ -61,6 +61,7 @@ type Detail struct {
 	Description           string              `json:"description"`
 	Repository            RepositoryView      `json:"repository"`
 	Status                string              `json:"status"`
+	StatusReason          *StatusReason       `json:"status_reason,omitempty"`
 
 	Foreman ForemanView              `json:"foreman"`
 	Experts map[string]ExpertSession `json:"experts"`
