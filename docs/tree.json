@@ -249,6 +249,56 @@
   },
   "published": {},
   "artifacts": {
+    "polish/feat-foreman-startup-wi-1": {
+      "title": "WI-1: Store the Foreman startup status",
+      "branch": "feat/foreman-startup-wi-1",
+      "pr": 185,
+      "prUrl": "previous pull request",
+      "state": "open",
+      "parent": "prd/2026-12-26-start-foreman-on-work-item-creation#WI-1",
+      "parentFrom": "flag",
+      "rungs": []
+    },
+    "polish/feat-foreman-startup-wi-2": {
+      "title": "WI-2: Expose the Foreman startup status in the API",
+      "branch": "feat/foreman-startup-wi-2",
+      "pr": 186,
+      "prUrl": "previous pull request",
+      "state": "open",
+      "parent": "prd/2026-12-26-start-foreman-on-work-item-creation#WI-2",
+      "parentFrom": "flag",
+      "rungs": []
+    },
+    "polish/feat-foreman-startup-wi-3": {
+      "title": "WI-3: Reserve the Foreman startup job with the work item",
+      "branch": "feat/foreman-startup-wi-3",
+      "pr": 187,
+      "prUrl": "previous pull request",
+      "state": "open",
+      "parent": "prd/2026-12-26-start-foreman-on-work-item-creation#WI-3",
+      "parentFrom": "flag",
+      "rungs": []
+    },
+    "polish/feat-foreman-startup-wi-4": {
+      "title": "WI-4: Start the Foreman conversation in the worker",
+      "branch": "feat/foreman-startup-wi-4",
+      "pr": 188,
+      "prUrl": "previous pull request",
+      "state": "open",
+      "parent": "prd/2026-12-26-start-foreman-on-work-item-creation#WI-4",
+      "parentFrom": "flag",
+      "rungs": []
+    },
+    "polish/feat-foreman-startup-wi-5": {
+      "title": "WI-5: Show Foreman startup on work item details",
+      "branch": "feat/foreman-startup-wi-5",
+      "pr": 189,
+      "prUrl": "previous pull request",
+      "state": "open",
+      "parent": "prd/2026-12-26-start-foreman-on-work-item-creation#WI-5",
+      "parentFrom": "flag",
+      "rungs": []
+    },
     "polish/feat-work-item-closure-contract": {
       "title": "feat/work-item-closure-contract",
       "branch": "feat/work-item-closure-contract",

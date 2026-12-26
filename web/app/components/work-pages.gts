@@ -27,7 +27,7 @@ import {
 import { SandboxState } from './team';
 import SwimLanes from './swim-lanes';
 import WorkItemStatusControl from './work-item-status-control';
-import { WorkStatus, workStatus } from '../status';
+import { canCancelWork, WorkStatus, workStatus } from '../status';
 import { foremanContext, workItemTeamMembers } from './work-item-team';
 
 const WORK_FILTERS = [WorkStatus.Open, WorkStatus.Completed, WorkStatus.Canceled, undefined];
@@ -273,11 +273,12 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
     return foremanContext(this.item);
   }
   get waitingForOutcome() {
-    return this.acknowledged && this.status === WorkStatus.Open;
+    return this.acknowledged && canCancelWork(this.status);
   }
   submitClosure = async (outcome: WorkStatus, summary: string) => {
     const item = this.item;
-    if (!item || this.status !== WorkStatus.Open) return;
+    if (!item || !canCancelWork(this.status)) return;
+    if (outcome === WorkStatus.Completed && this.status !== WorkStatus.Open) return;
     this.closureNotice = '';
     this.acknowledged = false;
     const closeItem = outcome === WorkStatus.Completed ? api.complete : api.cancel;

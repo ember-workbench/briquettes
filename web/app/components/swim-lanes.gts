@@ -118,7 +118,7 @@ class Lane extends Component<{ Args: LaneArgs }> {
               {{@member.label}}
             {{/if}}
           </h3>
-          <span>{{this.summary}}</span>
+          <span role='status'>{{if @member.startup @member.startup this.summary}}</span>
         </div>
       </div>
       <div class='lane-track'>

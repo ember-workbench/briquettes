@@ -1,7 +1,7 @@
 import Component from '@glimmer/component';
 import { on } from '@ember/modifier';
 import { tracked } from '@glimmer/tracking';
-import { WorkStatus } from '../status';
+import { canCancelWork, WorkStatus } from '../status';
 import { Button, Modal } from './ui';
 
 const completionCopy = {
@@ -86,17 +86,21 @@ export default class WorkItemStatusControl extends Component<{
     submit: (status: WorkStatus, summary: string) => Promise<void>;
   };
 }> {
-  readonly outcomes = [WorkStatus.Completed, WorkStatus.Canceled];
+  get outcomes() {
+    return this.args.status === WorkStatus.Open
+      ? [WorkStatus.Completed, WorkStatus.Canceled]
+      : [WorkStatus.Canceled];
+  }
   @tracked expanded = false;
   @tracked outcome?: WorkStatus;
   @tracked summary = '';
   @tracked pending = false;
 
-  get isOpen() {
-    return this.args.status === WorkStatus.Open;
+  get canChange() {
+    return canCancelWork(this.args.status);
   }
   get dialogOpen() {
-    return this.isOpen && Boolean(this.outcome);
+    return this.canChange && Boolean(this.outcome);
   }
   get triggerLabel() {
     return `Work item status: ${this.args.status.label}`;
@@ -121,7 +125,7 @@ export default class WorkItemStatusControl extends Component<{
       ?.querySelector('button')
       ?.focus();
     this.expanded = false;
-    if (outcome === WorkStatus.Open) return;
+    if (outcome === this.args.status) return;
     this.summary = '';
     this.outcome = outcome;
   };
@@ -133,7 +137,7 @@ export default class WorkItemStatusControl extends Component<{
     this.summary = (event.currentTarget as HTMLTextAreaElement).value;
   };
   confirm = async () => {
-    if (!this.outcome || this.pending || !this.isOpen) return;
+    if (!this.outcome || this.pending || !this.canChange) return;
     this.pending = true;
     try {
       await this.args.submit(this.outcome, this.summary);
@@ -152,7 +156,7 @@ export default class WorkItemStatusControl extends Component<{
       {{on 'focusout' this.closeOnBlur}}
       {{on 'keydown' this.closeOnEscape}}
     >
-      {{#if this.isOpen}}
+      {{#if this.canChange}}
         <Button
           @name='work-item-status'
           class='button work-status-trigger'
@@ -168,12 +172,12 @@ export default class WorkItemStatusControl extends Component<{
         {{#if this.expanded}}
           <div class='work-status-options'>
             <Button
-              data-outcome='open'
+              data-outcome={{@status.value}}
               aria-current='true'
-              {{on 'click' (fn this.select WorkStatus.Open)}}
+              {{on 'click' (fn this.select @status)}}
             >
               <span class='status-pill-dot' aria-hidden='true'></span>
-              Open
+              {{@status.label}}
               <span aria-hidden='true'>✓</span>
             </Button>
             {{#each this.outcomes as |outcome|}}

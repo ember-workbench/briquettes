@@ -564,18 +564,43 @@ try {
     await page.getByRole('heading', { name: 'Foreman conversation', exact: true }).waitFor();
     await page.getByRole('region', { name: 'Conversation transcript' }).waitFor();
   });
-  await test('creation opens details without a browser send', async (page) => {
-    const fixture = await installFixture(page);
-    await page.goto(origin + '/work-items/new');
-    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('First work item');
-    await page.getByRole('textbox', { name: 'Description', exact: true }).fill('First request');
-    await page.getByRole('button', { name: 'Create work item', exact: true }).click();
-    await page.waitForURL('**/work-items/created-work-1');
-    await page.getByRole('heading', { name: 'First work item', exact: true }).waitFor();
-    assert.equal(fixture.calls.filter(
-      (call) => call.path === '/api/a2a' && JSON.parse(call.body).method === 'SendMessage',
-    ).length, 0);
-  });
+  for (const status of ['open', 'failed']) {
+    await test(`Foreman startup shows ${status} without leaving work item detail`, async (page) => {
+      const fixture = await installFixture(page);
+      await page.goto(origin + '/work-items/new');
+      await page.getByRole('textbox', { name: 'Title', exact: true }).fill('First work item');
+      await page.getByRole('textbox', { name: 'Description', exact: true }).fill('First request');
+      await page.getByRole('button', { name: 'Create work item', exact: true }).click();
+      await page.waitForURL('**/work-items/created-work-1');
+      const panel = page.getByRole('region', { name: 'Agent swim lanes' });
+      const link = page.getByRole('link', { name: 'Talk to foreman' });
+      await panel.getByRole('heading', { name: 'Foreman', exact: true }).waitFor();
+      await panel.getByText('Starting conversation…', { exact: true }).waitFor();
+      assert.equal(await link.count(), 0);
+
+      fixture.createdItem.foreman.session_id = 'created-1';
+      await page.waitForResponse((response) => response.url().endsWith('/api/work-items/created-work-1'), {
+        timeout: 12000,
+      });
+      assert.equal(await link.count(), 0, 'a bound context does not enable the pending link');
+      fixture.finishStartup(status);
+      if (status === 'open') {
+        await link.waitFor({ timeout: 12000 });
+        assert.equal(new URL(page.url()).pathname, '/work-items/created-work-1');
+        await link.click();
+        await page.waitForURL('**/work-items/created-work-1/conversations/created-1');
+        await page.getByRole('region', { name: 'Conversation transcript' })
+          .getByText('First request', { exact: true }).waitFor();
+      } else {
+        await panel.getByText('The Foreman conversation could not start.', { exact: true })
+          .waitFor({ timeout: 12000 });
+        assert.equal(await link.count(), 0);
+      }
+      assert.equal(fixture.calls.filter(
+        (call) => call.path === '/api/a2a' && JSON.parse(call.body).method === 'SendMessage',
+      ).length, 0);
+    });
+  }
   await test('definite rejection retry preserves message identity with blocked storage', async (page) => {
     await page.addInitScript(() => {
       Storage.prototype.setItem = () => {

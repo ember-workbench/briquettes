@@ -58,6 +58,15 @@ export class WorkStatus extends BadgeStatus {
   );
 }
 
+export class WorkStartupReason extends Enum {
+  static readonly Pending = WorkStartupReason.of('foreman_startup_pending');
+  static readonly Failed = WorkStartupReason.of('foreman_startup_failed');
+}
+
+export function canCancelWork(status?: WorkStatus) {
+  return status === WorkStatus.Open || status === WorkStatus.Pending || status === WorkStatus.Failed;
+}
+
 export class SandboxStatus extends BadgeStatus {
   static readonly Preparing = SandboxStatus.of('preparing', LoaderCircle);
   static readonly Prepared = SandboxStatus.of('prepared', Check);
