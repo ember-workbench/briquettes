@@ -517,6 +517,97 @@
       "state": "done",
       "team": "Briquettes",
       "title": "Make the Foreman completion tool optional"
+    },
+    "prd/2026-12-26-start-foreman-on-work-item-creation#WI-1": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-6"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Extend the stored work item status"
+    },
+    "prd/2026-12-26-start-foreman-on-work-item-creation#WI-2": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-1"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "FR-4",
+        "FR-6"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Define the creation and status contract"
+    },
+    "prd/2026-12-26-start-foreman-on-work-item-creation#WI-3": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-2"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "FR-5",
+        "FR-6"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Queue Foreman startup with work item creation"
+    },
+    "prd/2026-12-26-start-foreman-on-work-item-creation#WI-4": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-3"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-2",
+        "FR-3",
+        "FR-6",
+        "NFR-1"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Start the Foreman conversation in the worker"
+    },
+    "prd/2026-12-26-start-foreman-on-work-item-creation#WI-5": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-4",
+        "FR-6"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Show work item startup status in the Workspace"
     }
   },
   "pages": {
@@ -595,6 +686,13 @@
       "onePager": null,
       "path": "docs/prd/2026-12-24-work-item-status-selector/index.html",
       "title": "Work item completion",
+      "tracker": null
+    },
+    "prd/2026-12-26-start-foreman-on-work-item-creation": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html",
+      "title": "Start the Foreman conversation on creation",
       "tracker": null
     }
   },
