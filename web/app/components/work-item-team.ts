@@ -18,7 +18,7 @@ export type WorkItemTeamMember = ReturnType<typeof teamMember>;
 
 export function workItemTeamMembers(item?: WorkItem) {
   if (!item) return [];
-  const members = [teamMember(item.foreman.expert_id, item.foreman.session_id, item.id, true)];
+  const members = [teamMember(item.foreman.expert_id, item.foreman.session_id ?? '', item.id, true)];
   for (const [name, expert] of Object.entries(item.experts)) {
     members.push(teamMember(name, expert.session_id, item.id, false, expert.delegations));
   }

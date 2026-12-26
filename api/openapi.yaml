@@ -423,7 +423,7 @@ paths:
                 description: {type: string, minLength: 1, maxLength: 1048576}
       responses:
         '201':
-          description: Created work item and assigned Foreman context. Equal retries by the same caller recover the same item.
+          description: Briquettes saved the new work item and startup job. The Foreman context can be absent. Equal retries by the same caller return the same item.
           headers:
             Location: {required: true, schema: {type: string}}
           content:
@@ -446,7 +446,7 @@ paths:
         '409': {$ref: '#/components/responses/SessionChanged'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '200':
-          description: All assigned work items, newest first.
+          description: All assigned work items, newest first. Includes items without a Foreman context.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WorkItemCollection'}
@@ -461,7 +461,7 @@ paths:
         '409': {$ref: '#/components/responses/SessionChanged'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '200':
-          description: Current or retained closed work-item state.
+          description: Current or retained closed work-item state. The Foreman context can be absent.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WorkItem'}
@@ -893,10 +893,10 @@ components:
         base_branch: {type: string}
     Foreman:
       type: object
-      required: [expert_id, session_id]
+      required: [expert_id]
       properties:
         expert_id: {type: string}
-        session_id: {type: string}
+        session_id: {type: string, minLength: 1}
     DelegationRef:
       type: object
       required: [delegation_id]
@@ -931,7 +931,8 @@ components:
         title: {type: string}
         description: {type: string}
         repository: {$ref: '#/components/schemas/Repository'}
-        status: {type: string, enum: [open, completed, canceled]}
+        status: {type: string, enum: [pending, open, failed, completed, canceled]}
+        status_reason: {type: string, enum: [foreman_startup_pending, foreman_startup_failed]}
         cancellation_requested: {type: boolean, description: Durable user cancellation intent; cleanup may still be settling.}
         experts:
           description: Delegated sessions keyed by expert ID.

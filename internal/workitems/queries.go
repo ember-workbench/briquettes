@@ -45,7 +45,7 @@ type RepositoryView struct {
 // ForemanView identifies the coordinating agent and its session.
 type ForemanView struct {
 	ExpertID  string `json:"expert_id"`
-	SessionID string `json:"session_id"`
+	SessionID string `json:"session_id,omitempty"`
 }
 
 // Detail contains ticket state and conversation references, without transcripts.

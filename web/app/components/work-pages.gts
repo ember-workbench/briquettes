@@ -304,14 +304,16 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
           <div class='work-detail-heading'>
             <page.Title>{{this.item.title}}</page.Title>
             <div class='work-detail-actions'>
-              <LinkTo
-                class='button secondary'
-                @route='work-item.conversation'
-                @models={{array this.item.id this.item.foreman.session_id}}
-              >
-                <Icon @icon={{MessageSquare}} @size={{16}} />
-                Talk to foreman
-              </LinkTo>
+              {{#if this.item.foreman.session_id}}
+                <LinkTo
+                  class='button secondary'
+                  @route='work-item.conversation'
+                  @models={{array this.item.id this.item.foreman.session_id}}
+                >
+                  <Icon @icon={{MessageSquare}} @size={{16}} />
+                  Talk to foreman
+                </LinkTo>
+              {{/if}}
               {{#if this.status}}
                 <WorkItemStatusControl
                   @title={{this.item.title}}

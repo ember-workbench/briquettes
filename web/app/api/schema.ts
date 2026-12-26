@@ -641,7 +641,7 @@ export interface components {
         };
         Foreman: {
             expert_id: string;
-            session_id: string;
+            session_id?: string;
         };
         DelegationRef: {
             /** @description Briquettes-owned delegation ID. Dispatch is durable and asynchronous. */
@@ -672,7 +672,9 @@ export interface components {
             description: string;
             repository: components["schemas"]["Repository"];
             /** @enum {string} */
-            status: "open" | "completed" | "canceled";
+            status: "pending" | "open" | "failed" | "completed" | "canceled";
+            /** @enum {string} */
+            status_reason?: "foreman_startup_pending" | "foreman_startup_failed";
             /** @description Durable user cancellation intent; cleanup may still be settling. */
             cancellation_requested?: boolean;
             /** @description Delegated sessions keyed by expert ID. */
@@ -1416,7 +1418,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description All assigned work items, newest first. */
+            /** @description All assigned work items, newest first. Includes items without a Foreman context. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1452,7 +1454,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Created work item and assigned Foreman context. Equal retries by the same caller recover the same item. */
+            /** @description Briquettes saved the new work item and startup job. The Foreman context can be absent. Equal retries by the same caller return the same item. */
             201: {
                 headers: {
                     Location: string;
@@ -1491,7 +1493,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current or retained closed work-item state. */
+            /** @description Current or retained closed work-item state. The Foreman context can be absent. */
             200: {
                 headers: {
                     [name: string]: unknown;

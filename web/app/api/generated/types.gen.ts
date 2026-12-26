@@ -351,7 +351,7 @@ export type Repository = {
 
 export type Foreman = {
     expert_id: string;
-    session_id: string;
+    session_id?: string;
 };
 
 export type DelegationRef = {
@@ -390,7 +390,8 @@ export type WorkItem = {
     title: string;
     description: string;
     repository: Repository;
-    status: 'open' | 'completed' | 'canceled';
+    status: 'pending' | 'open' | 'failed' | 'completed' | 'canceled';
+    status_reason?: 'foreman_startup_pending' | 'foreman_startup_failed';
     /**
      * Durable user cancellation intent; cleanup may still be settling.
      */
@@ -1332,7 +1333,7 @@ export type FindWorkItemsError = FindWorkItemsErrors[keyof FindWorkItemsErrors];
 
 export type FindWorkItemsResponses = {
     /**
-     * All assigned work items, newest first.
+     * All assigned work items, newest first. Includes items without a Foreman context.
      */
     200: WorkItemCollection;
 };
@@ -1387,7 +1388,7 @@ export type CreateWorkItemError = CreateWorkItemErrors[keyof CreateWorkItemError
 
 export type CreateWorkItemResponses = {
     /**
-     * Created work item and assigned Foreman context. Equal retries by the same caller recover the same item.
+     * Briquettes saved the new work item and startup job. The Foreman context can be absent. Equal retries by the same caller return the same item.
      */
     201: WorkItem;
 };
@@ -1436,7 +1437,7 @@ export type GetWorkItemError = GetWorkItemErrors[keyof GetWorkItemErrors];
 
 export type GetWorkItemResponses = {
     /**
-     * Current or retained closed work-item state.
+     * Current or retained closed work-item state. The Foreman context can be absent.
      */
     200: WorkItem;
 };

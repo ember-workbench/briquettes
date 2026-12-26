@@ -117,6 +117,10 @@ export class NewWorkItem extends Component {
     });
     void this.reads.refreshWorkItem(item.id);
     const context = item.foreman.session_id;
+    if (!context) {
+      if (!this.isDestroying) await this.router.replaceWith('work-item.index', item.id);
+      return;
+    }
     const send = this.delivery.send(context, description, { workItemID: item.id });
     if (!this.isDestroying)
       await this.router.replaceWith('work-item.conversation', item.id, context);
@@ -230,7 +234,8 @@ export class ConversationPage extends Component<{
   }
   get foremanRoute(): [string, string] | undefined {
     const item = this.item;
-    return item ? [item.id, item.foreman.session_id] : undefined;
+    const context = item?.foreman.session_id;
+    return item && context ? [item.id, context] : undefined;
   }
   get agentLabel() {
     return agentAppearance(this.expertID, this.isForeman).label;

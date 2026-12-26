@@ -40,7 +40,7 @@ func TestWorkItemCollectionAndDetail(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, w.Code)
 }
 
-func TestCreateWorkItemReturnsLocationAndForemanContext(t *testing.T) {
+func TestCreateWorkItemReturnsLocationWithoutForemanContext(t *testing.T) {
 	h, err := newFixture(&fakeService{create: func(ctx context.Context, r workitems.CreateRequest) (workitems.Detail, error) {
 		require.Equal(t, workitems.RequestID("request-1"), r.RequestID)
 		require.Equal(t, workitems.Creation{Repository: "demo", Title: "Investigate", Description: "Collect evidence"}, r.Creation)
@@ -48,7 +48,8 @@ func TestCreateWorkItemReturnsLocationAndForemanContext(t *testing.T) {
 		require.True(t, ok)
 		require.Equal(t, "1", caller.ID)
 		require.Equal(t, "fixture", caller.Name)
-		return workitems.Detail{ID: "work-1", Foreman: workitems.ForemanView{SessionID: "foreman-1"}}, nil
+		reason := workitems.ReasonForemanStartupPending
+		return workitems.Detail{ID: "work-1", Status: "pending", StatusReason: &reason, Foreman: workitems.ForemanView{ExpertID: "lead"}}, nil
 	}}, http.NotFoundHandler())
 	require.NoError(t, err)
 	w := httptest.NewRecorder()
@@ -56,7 +57,9 @@ func TestCreateWorkItemReturnsLocationAndForemanContext(t *testing.T) {
 		`{"request_id":"request-1","repository":"demo","title":"Investigate","description":"Collect evidence"}`)))
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	require.Equal(t, "/api/work-items/work-1", w.Header().Get("Location"))
-	require.Contains(t, w.Body.String(), `"session_id":"foreman-1"`)
+	require.NotContains(t, w.Body.String(), `"session_id"`)
+	require.Contains(t, w.Body.String(), `"status":"pending"`)
+	require.Contains(t, w.Body.String(), `"status_reason":"foreman_startup_pending"`)
 }
 
 func TestWorkItemEmptyCollectionAndMCPMount(t *testing.T) {

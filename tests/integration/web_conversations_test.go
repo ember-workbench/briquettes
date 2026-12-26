@@ -170,29 +170,31 @@ func TestRepositoryWorkItemBindsItsForemanBeforeFirstMessage(t *testing.T) {
 	require.Equal(t, item, retry.response.JSON201)
 	require.Equal(t, "/api/work-items/"+item.ID, first.response.HTTPResponse.Header.Get("Location"))
 	require.Equal(t, "platform-foreman", item.Foreman.ExpertID)
-	require.NotEqual(t, item.ID, item.Foreman.SessionID)
+	require.NotNil(t, item.Foreman.SessionID)
+	session := *item.Foreman.SessionID
+	require.NotEqual(t, item.ID, session)
 	require.Equal(t, "infra", item.Repository.Name)
 	require.NotEmpty(t, *item.Team)
 
 	turn := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(input.Description))
-	turn.ID, turn.ContextID = "first-message", item.Foreman.SessionID
+	turn.ID, turn.ContextID = "first-message", session
 	agentClient := a2aclient.NewJSONRPCTransport(app.URL+"/api/a2a", app.Client())
 	sent, err := agentClient.SendMessage(ctx, a2aclient.ServiceParams{}, &a2a.SendMessageRequest{
 		Message: turn, Config: &a2a.SendMessageConfig{ReturnImmediately: true},
 	})
 	require.NoError(t, err)
-	require.Equal(t, item.Foreman.SessionID, sent.(*a2a.Task).ContextID)
+	require.Equal(t, session, sent.(*a2a.Task).ContextID)
 	agent.mu.Lock()
 	require.Equal(t, "briquettes/platform-foreman", agent.requests[0].Tenant)
 	agent.mu.Unlock()
 
-	read, err := client.GetWorkItemConversationWithResponse(ctx, item.ID, item.Foreman.SessionID, nil)
+	read, err := client.GetWorkItemConversationWithResponse(ctx, item.ID, session, nil)
 	require.NoError(t, err)
 	require.NotNil(t, read.JSON200, string(read.Body))
 	require.True(t, read.JSON200.IsForeman)
 	require.Equal(t, "platform-foreman", read.JSON200.ExpertID)
 	require.Equal(t, input.Description, read.JSON200.Tasks[0].Entries[0].Text)
-	roster, err := service.ListExperts(actors.WithActor(ctx, testAgent(item.Foreman.SessionID, binding.Name)), workitems.ID(item.ID))
+	roster, err := service.ListExperts(actors.WithActor(ctx, testAgent(session, binding.Name)), workitems.ID(item.ID))
 	require.NoError(t, err)
 	require.Empty(t, roster)
 	_, err = service.ListExperts(actors.WithActor(ctx, testAgent("unlinked", binding.Name)), workitems.ID(item.ID))

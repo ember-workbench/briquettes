@@ -26,7 +26,7 @@ func auditAction(ctx context.Context, action, target string, err error) {
 	slog.InfoContext(ctx, "user action", "action", action, "target", target, "outcome", outcome)
 }
 
-// CreateWorkItem creates an item and returns the assigned Foreman conversation.
+// CreateWorkItem creates an item and returns its saved state and Foreman assignment.
 func (h *handlers) CreateWorkItem(ctx context.Context, r briquettesapi.CreateWorkItemRequestObject) (briquettesapi.CreateWorkItemResponseObject, error) {
 	if _, ok := actors.FromContext(ctx); !ok {
 		return briquettesapi.CreateWorkItem401JSONResponse{Code: unauthorizedCode, Message: "Sign in to continue."}, nil
@@ -136,8 +136,12 @@ func workItemResponse(item workitems.Detail) briquettesapi.WorkItem {
 		Status: briquettesapi.WorkItemStatus(item.Status), Team: optional(item.Team),
 		Summary: optional(item.Summary), CancellationRequested: optional(item.CancellationRequested),
 		Repository: briquettesapi.Repository{ID: item.Repository.ID, Name: item.Repository.Name, URL: item.Repository.URL, BaseBranch: item.Repository.BaseBranch},
-		Foreman:    briquettesapi.Foreman(item.Foreman),
+		Foreman:    briquettesapi.Foreman{ExpertID: item.Foreman.ExpertID, SessionID: optional(item.Foreman.SessionID)},
 		Experts:    make(map[string]briquettesapi.ExpertSession, len(item.Experts)),
+	}
+	if item.StatusReason != nil {
+		reason := briquettesapi.WorkItemStatusReason(*item.StatusReason)
+		result.StatusReason = &reason
 	}
 	for name, session := range item.Experts {
 		refs := make([]briquettesapi.DelegationRef, len(session.Delegations))
