@@ -8,7 +8,7 @@ import { LinkTo } from '@ember/routing';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import Icon from '@ember-joinery/ember/components/icon';
-import Button from '@ember-joinery/ember/components/button';
+import Button, { asButton } from '@ember-joinery/ember/components/button';
 import Badge from '@ember-joinery/ember/components/badge';
 import InputGroup from '@ember-joinery/ember/components/input-group';
 import { Dialog } from '@ember-joinery/primitives/dialog';
@@ -22,6 +22,7 @@ import {
   Copy,
   Search,
   ChevronRight,
+  ArrowLeft,
 } from 'lucide';
 import type { BadgeStatus } from '../status';
 import { readTimestamp } from '../api/timestamp';
@@ -143,6 +144,13 @@ export const DirectoryCardAction: TOC<{ Args: { label: string } }> = <template>
       @icon={{ChevronRight}}
       @size={{15}}
     /></span>
+</template>;
+// Put this link in page.Nav at the top of a detail page header.
+export const PageBackLink: TOC<{ Args: { route: string; label: string } }> = <template>
+  <LinkTo class='page-back-link' @route={{@route}} {{asButton variant='ghost' size='sm'}}>
+    <Icon @icon={{ArrowLeft}} @size={{16}} />
+    {{@label}}
+  </LinkTo>
 </template>;
 export const Breadcrumb: TOC<{ Args: { route: string; section: string; title: string } }> =
   <template>

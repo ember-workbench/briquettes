@@ -5,11 +5,10 @@ import { on } from '@ember/modifier';
 import { array } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import Page from '@ember-joinery/ember/components/page';
-import { asButton } from '@ember-joinery/ember/components/button';
 import Card from '@ember-joinery/ember/components/card';
 import Avatar from '@ember-joinery/ember/components/avatar';
 import ToggleGroup from '@ember-joinery/ember/components/toggle-group';
-import { ArrowLeft, ChevronRight, Info, AlertTriangle } from 'lucide';
+import { ChevronRight, Info, AlertTriangle } from 'lucide';
 import { profileAppearance } from './agent-profile';
 import {
   ProfileCapabilities,
@@ -21,7 +20,15 @@ import { AgentReadiness } from '../status';
 import type Reads from '../services/reads';
 import type { components } from '../api/schema';
 import { ApiError } from '../api/client';
-import { Loading, Failure, Icon, DirectorySearch, DirectoryCardAction, StatusPill } from './ui';
+import {
+  Loading,
+  Failure,
+  Icon,
+  DirectorySearch,
+  DirectoryCardAction,
+  PageBackLink,
+  StatusPill,
+} from './ui';
 
 type AgentNotice = components['schemas']['AgentNotice'];
 const NOTICE_MESSAGES: Record<AgentNotice, string> = {
@@ -44,12 +51,7 @@ const MODEL_NOTICES = new Set<AgentNotice>([
   'model_health_unconfirmed',
 ]);
 const NETWORK_NOTICE: AgentNotice = 'network_access_unconfirmed';
-const AgentBack = <template>
-  <LinkTo class='agent-back' @route='agents' {{asButton variant='ghost' size='sm'}}><Icon
-      @icon={{ArrowLeft}}
-      @size={{16}}
-    />All agents</LinkTo>
-</template>;
+const AgentBack = <template><PageBackLink @route='agents' @label='All agents' /></template>;
 
 export class AgentDirectory extends Component {
   @service declare reads: Reads;
@@ -197,7 +199,7 @@ export class ProfileDocument extends Component<{
   <template>
     <Page class='agent-profile-page' @name='agent-profile' as |page|>
       <page.Header class='agent-profile-heading'>
-        <page.Nav class='agent-profile-nav'>
+        <page.Nav>
           <AgentBack />
         </page.Nav>
         <Avatar

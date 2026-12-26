@@ -8,7 +8,7 @@ import Page from '@ember-joinery/ember/components/page';
 import Card from '@ember-joinery/ember/components/card';
 import Avatar from '@ember-joinery/ember/components/avatar';
 import ToggleGroup from '@ember-joinery/ember/components/toggle-group';
-import { ArrowLeft, ChevronRight, Plus } from 'lucide';
+import { ChevronRight, Plus } from 'lucide';
 import { api, ApiError } from '../api/client';
 import type { components } from '../api/schema';
 import type Reads from '../services/reads';
@@ -33,6 +33,7 @@ import {
   Failure,
   Modal,
   Icon,
+  PageBackLink,
   StatusPill,
 } from './ui';
 
@@ -407,8 +408,9 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
       {{else if this.query.isError}}<Failure @retry={{this.query.refetch}} />
       {{else}}{{#let this.team as |team|}}{{#if team}}
             <page.Header>
-              <LinkTo @route='teams' class='agent-back'><Icon @icon={{ArrowLeft}} @size={{16}} />All
-                teams</LinkTo>
+              <page.Nav>
+                <PageBackLink @route='teams' @label='All teams' />
+              </page.Nav>
               <div class='team-heading'>
                 <div><page.Title>{{team.name}}<span class='heading-period'>.</span></page.Title>
                   <page.Description>{{team.description}}</page.Description></div>

@@ -128,6 +128,14 @@ try {
         'no horizontal page overflow',
       );
     };
+    const backLinkPosition = async (name) => {
+      const link = page.getByRole('link', { name, exact: true });
+      await link.waitFor();
+      const { x, y, height } = await link.boundingBox();
+      return { x, y, height };
+    };
+    await page.goto(host.origin + '/work-items/work-1');
+    const workItemBack = await backLinkPosition('All work items');
     await page.goto(host.origin + '/teams');
     await page.getByRole('button', { name: 'New team' }).click();
     const dialog = page.getByRole('dialog');
@@ -142,6 +150,7 @@ try {
     await dialog.getByRole('combobox', { name: 'Foreman' }).selectOption(agents[0].id);
     await dialog.getByRole('button', { name: 'Create team' }).click();
     await page.waitForURL('**/teams/' + teamID);
+    assert.deepEqual(await backLinkPosition('All teams'), workItemBack, 'team back link aligns');
     await page.getByRole('button', { name: 'Edit details' }).click();
     await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('');
     await dialog.getByRole('button', { name: 'Save details' }).click();
@@ -185,6 +194,7 @@ try {
     await page.locator('.team-foreman').getByRole('link', { name: 'View Agent profile' }).click();
     await page.waitForURL('**/agents/' + agents[1].id);
     await page.getByRole('heading', { name: 'Spec', exact: true }).waitFor();
+    assert.deepEqual(await backLinkPosition('All agents'), workItemBack, 'Agent back link aligns');
     assert.equal(context.pages().length, 1, 'Agent profile opens in the same tab');
     await page.goBack();
     await page.getByRole('link', { name: '0 repositories' }).click();

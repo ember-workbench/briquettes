@@ -10,7 +10,7 @@ import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { array } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
-import { ArrowLeft, GitBranch, MessageSquare, Square, Check, Layers } from 'lucide';
+import { GitBranch, MessageSquare, Square, Check, Layers } from 'lucide';
 import type Reads from '../services/reads';
 import { api, ApiError } from '../api/client';
 import {
@@ -22,6 +22,7 @@ import {
   eq,
   DirectorySearch,
   DirectoryCardAction,
+  PageBackLink,
 } from './ui';
 import { SandboxState } from './team';
 import SwimLanes from './swim-lanes';
@@ -296,12 +297,9 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
       <Loading @label='Loading work item' />
     {{else if this.item}}
       <Page class='page directory-page work-detail' @name='work-item' as |page|>
-        <page.Header class='work-detail-header'>
+        <page.Header>
           <page.Nav>
-            <LinkTo class='agent-back' @route='work-items' {{asButton variant='ghost' size='sm'}}>
-              <Icon @icon={{ArrowLeft}} @size={{16}} />
-              All work items
-            </LinkTo>
+            <PageBackLink @route='work-items' @label='All work items' />
           </page.Nav>
           <div class='work-detail-heading'>
             <page.Title>{{this.item.title}}</page.Title>
