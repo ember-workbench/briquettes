@@ -20,13 +20,14 @@ type Client interface {
 
 // Dependencies supplies caller-owned dependencies for work item coordination.
 type Dependencies struct {
-	Transactions  Transactions
-	Queue         jobs.Scheduler
-	Actors        Actors
-	Sandboxes     Sandboxes
-	Configuration Configuration
-	Client        Client
-	Repository    Repository
+	Transactions        Transactions
+	Queue               jobs.Scheduler
+	Actors              Actors
+	Sandboxes           Sandboxes
+	Configuration       Configuration
+	Client              Client
+	QueueForemanStartup bool
+	Repository          Repository
 }
 
 // Service owns work-item creation, assignment and closure.
@@ -40,8 +41,8 @@ const providerTimeout = 30 * time.Second
 // ErrCreationConflict indicates reuse of a request ID with different creation fields.
 var ErrCreationConflict = errors.New("work item creation conflict")
 
-// CreateWorkItem allocates a repository work item and waits for its
-// Foreman assignment to be recorded. The caller's request ID can recover an uncertain result.
+// CreateWorkItem saves a repository work item and queues Foreman startup.
+// The caller's request ID can recover an uncertain result.
 func (s *Service) CreateWorkItem(ctx context.Context, r CreateRequest) (ID, error) {
 	if err := ValidateCreation(r.Creation); err != nil {
 		return "", err
@@ -57,7 +58,7 @@ func (s *Service) CreateWorkItem(ctx context.Context, r CreateRequest) (ID, erro
 	if reserved.Title != r.Title || reserved.Description != r.Description || reserved.Repository.ID != r.Repository {
 		return "", ErrCreationConflict
 	}
-	if reserved.Foreman.SessionID != "" {
+	if s.deps.QueueForemanStartup || reserved.Foreman.SessionID != "" {
 		return reserved.ID, nil
 	}
 	// Allocation uses the same provider request ID after a lost reply or concurrent retry.
@@ -95,8 +96,12 @@ func (s *Service) reserve(ctx context.Context, request CreateRequest, actor acto
 		}
 		return WorkItem{}, err
 	}
+	return s.storeReservation(txCtx, request, actor, selection)
+}
+
+func (s *Service) storeReservation(txCtx context.Context, request CreateRequest, actor actors.Actor, selection Selection) (WorkItem, error) {
 	team := selection.Team
-	w := WorkItem{ID: NewID(), Team: selection.TeamID, Title: request.Title, Description: request.Description, Repository: selection.Repository, Status: StatusOpen}
+	w := s.newReservation(request, selection)
 	creator, err := s.deps.Actors.GetOrCreate(txCtx, actor)
 	if err != nil {
 		return WorkItem{}, err
@@ -108,10 +113,7 @@ func (s *Service) reserve(ctx context.Context, request CreateRequest, actor acto
 	if !inserted {
 		return s.deps.Repository.GetByRequest(txCtx, actor.Issuer, actor.ID, request.RequestID)
 	}
-	if err := s.deps.Repository.Assign(txCtx, w.ID, team); err != nil {
-		return WorkItem{}, err
-	}
-	if err := s.deps.Sandboxes.Reserve(txCtx, w.ID, selection.SandboxTemplate); err != nil {
+	if err := s.reserveAssignments(txCtx, w.ID, selection); err != nil {
 		return WorkItem{}, err
 	}
 	if err := s.deps.Transactions.Commit(txCtx); err != nil {
@@ -119,6 +121,31 @@ func (s *Service) reserve(ctx context.Context, request CreateRequest, actor acto
 	}
 	w.Foreman = Session{ExpertID: team.Foreman.ID, AgentID: team.Foreman.AgentID}
 	return w, nil
+}
+
+func (s *Service) newReservation(request CreateRequest, selection Selection) WorkItem {
+	item := WorkItem{
+		ID: NewID(), Team: selection.TeamID, Title: request.Title, Description: request.Description,
+		Repository: selection.Repository, Status: StatusOpen,
+	}
+	if s.deps.QueueForemanStartup {
+		reason := ReasonForemanStartupPending
+		item.Status, item.StatusReason = StatusPending, &reason
+	}
+	return item
+}
+
+func (s *Service) reserveAssignments(ctx context.Context, item ID, selection Selection) error {
+	if err := s.deps.Repository.Assign(ctx, item, selection.Team); err != nil {
+		return err
+	}
+	if err := s.deps.Sandboxes.Reserve(ctx, item, selection.SandboxTemplate); err != nil {
+		return err
+	}
+	if !s.deps.QueueForemanStartup {
+		return nil
+	}
+	return s.deps.Queue.Insert(ctx, jobs.StartForeman{ItemID: string(item)})
 }
 
 // bindForeman checks the frozen identity under the item lock. Concurrent

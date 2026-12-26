@@ -108,7 +108,7 @@ func newItemService(t *testing.T) (*Service, *itemStore, selections) {
 	t.Helper()
 	cfg := selections{"demo": {SandboxTemplate: SandboxTemplateBinding{ID: uuid.UUID{1}, Name: "test-template"}, Repository: RepositoryBinding{ID: "demo", Name: "example/demo", URL: "https://github.com/example/demo.git", BaseBranch: "main"}, TeamID: "delivery", Team: TeamAssignment{Name: "Delivery", Foreman: ExpertAssignment{ID: "foreman", AgentID: agents.ID{1}}, Experts: []ExpertAssignment{{ID: "spec", AgentID: agents.ID{2}}}}}}
 	r := &itemStore{}
-	return NewService(Dependencies{Configuration: cfg, Transactions: r, Actors: r, Repository: r, Client: r, Queue: r, Sandboxes: sandboxStore{items: r}}), r, cfg
+	return NewService(Dependencies{QueueForemanStartup: true, Configuration: cfg, Transactions: r, Actors: r, Repository: r, Client: r, Queue: r, Sandboxes: sandboxStore{items: r}}), r, cfg
 }
 
 func TestCreateWorkItemRecoversReservation(t *testing.T) {
@@ -116,20 +116,13 @@ func TestCreateWorkItemRecoversReservation(t *testing.T) {
 	s, r, cfg := newItemService(t)
 	ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
 	req := CreateRequest{RequestID: "request", Title: "Review", Description: "Review change", Repository: "demo"}
-	r.allocationErr = errors.New("reply lost")
-	_, err := s.CreateWorkItem(ctx, req)
-	require.ErrorIs(t, err, apperr.ErrUnavailable)
-	require.ErrorIs(t, err, r.allocationErr)
-	id := r.item.ID
-	require.NotEmpty(t, id)
-	require.Empty(t, r.item.Foreman.SessionID)
-
-	r.allocationErr = nil
 	item, err := s.CreateWorkItem(ctx, req)
 	require.NoError(t, err)
-	require.Equal(t, id, item)
-	require.Equal(t, Session{ExpertID: "foreman", AgentID: agents.ID{1}, SessionID: "session", PreparedRevision: "rev"}, r.item.Foreman)
-	require.Equal(t, "open", string(r.item.Status))
+	require.NotEmpty(t, item)
+	require.Equal(t, Session{ExpertID: "foreman", AgentID: agents.ID{1}}, r.item.Foreman)
+	require.Equal(t, "pending", string(r.item.Status))
+	require.NotNil(t, r.item.StatusReason)
+	require.Equal(t, "foreman_startup_pending", string(*r.item.StatusReason))
 	delete(cfg, "demo")
 	retry, err := s.CreateWorkItem(ctx, req)
 	require.NoError(t, err)
@@ -140,7 +133,8 @@ func TestCreateWorkItemRecoversReservation(t *testing.T) {
 	req.RequestID = "another"
 	_, err = s.CreateWorkItem(ctx, req)
 	require.ErrorIs(t, err, apperr.ErrInvalid)
-	require.Equal(t, []string{"foreman/" + string(id), "foreman/" + string(id)}, r.allocations)
+	require.Empty(t, r.allocations)
+	require.Equal(t, []jobs.Args{jobs.StartForeman{ItemID: string(item)}}, r.queued)
 }
 
 func TestWorkItemClosureIsFinal(t *testing.T) {
@@ -290,7 +284,7 @@ func assertTransactionFailureCalls(t *testing.T, attempted, calls []string) {
 
 func TestCreateWorkItemStopsBeforeAllocationOnReservationFailure(t *testing.T) {
 	t.Parallel()
-	stages := []string{"begin", "catalogue", "actor", "create", "assign", "reserve sandbox", "commit"}
+	stages := []string{"begin", "catalogue", "actor", "create", "assign", "reserve sandbox", "queue", "commit"}
 	for i, stage := range stages {
 		t.Run(stage, func(t *testing.T) {
 			_, store, cfg := newItemService(t)
@@ -298,7 +292,10 @@ func TestCreateWorkItemStopsBeforeAllocationOnReservationFailure(t *testing.T) {
 			repo.SandboxTemplate = SandboxTemplateBinding{ID: uuid.UUID{1}, Name: "test-template"}
 			cfg["demo"] = repo
 			p := &transactionProbe{itemStore: store, t: t, failAt: stage, cause: errors.New("reservation failed"), selections: cfg}
-			s := NewService(Dependencies{Configuration: p, Transactions: p, Actors: p, Repository: p, Sandboxes: p, Client: store})
+			s := NewService(Dependencies{
+				Configuration: p, Transactions: p, Actors: p, Repository: p,
+				Sandboxes: p, Client: store, Queue: p, QueueForemanStartup: true,
+			})
 			ctx := actors.WithActor(t.Context(), actors.Actor{ID: "user", Name: "Alex", Issuer: "test"})
 			id, err := s.CreateWorkItem(ctx, CreateRequest{
 				RequestID: "request",
@@ -474,7 +471,8 @@ func TestCreateWorkItemRetryRejectsChangedFields(t *testing.T) {
 			require.ErrorIs(t, err, ErrCreationConflict)
 			require.Empty(t, retryID)
 			require.Equal(t, id, store.item.ID)
-			require.Equal(t, []string{"foreman/" + string(id)}, store.allocations)
+			require.Empty(t, store.allocations)
+			require.Equal(t, []jobs.Args{jobs.StartForeman{ItemID: string(id)}}, store.queued)
 		})
 	}
 }

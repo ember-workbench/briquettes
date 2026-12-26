@@ -23,6 +23,14 @@ type Dispatch struct {
 // Kind returns the durable queue identifier.
 func (Dispatch) Kind() string { return "dispatch_expert" }
 
+// StartForeman starts the conversation for one newly reserved item.
+type StartForeman struct {
+	ItemID string `json:"work_item_id"`
+}
+
+// Kind returns the durable queue identifier.
+func (StartForeman) Kind() string { return "start_foreman" }
+
 // CancelConversations stops outstanding conversations after closure.
 type CancelConversations struct{ ItemID string }
 

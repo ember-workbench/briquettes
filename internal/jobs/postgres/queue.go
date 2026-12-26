@@ -31,6 +31,7 @@ type Handlers struct {
 	PrepareSandbox             func(context.Context, string, time.Time) error
 	DeleteSandbox              func(context.Context, string) error
 	CancelConversations        func(context.Context, string) error
+	StartForeman               func(context.Context, string, bool) error
 }
 
 // Queue runs workers and inserts jobs on the caller's transaction.
@@ -91,6 +92,11 @@ func workers(app Handlers) *river.Workers {
 	if app.SyncRepositories != nil {
 		river.AddWorker(w, river.WorkFunc(func(ctx context.Context, _ *river.Job[jobs.SyncRepositories]) error {
 			return workerResult(app.SyncRepositories(ctx))
+		}))
+	}
+	if app.StartForeman != nil {
+		river.AddWorker(w, river.WorkFunc(func(ctx context.Context, j *river.Job[jobs.StartForeman]) error {
+			return workerResult(app.StartForeman(ctx, j.Args.ItemID, j.Attempt >= j.MaxAttempts))
 		}))
 	}
 	river.AddWorker(w, river.WorkFunc(func(ctx context.Context, j *river.Job[jobs.Dispatch]) error {

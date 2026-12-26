@@ -42,8 +42,6 @@ const itemQuery = `
 	JOIN work_item_sandboxes s ON s.work_item_id = w.id
 `
 
-const visibleItems = itemQuery + "WHERE f.session_id IS NOT NULL "
-
 func scanItem(row pgx.Row) (workitems.Detail, error) {
 	var w workitems.Detail
 	var status *string
@@ -65,7 +63,7 @@ func scanItem(row pgx.Row) (workitems.Detail, error) {
 	return w, nil
 }
 
-// GetWorkItem reads the work item once its foreman conversation is bound.
+// GetWorkItem reads the work item, including before its Foreman conversation is bound.
 func (db *Queries) GetWorkItem(ctx context.Context, id workitems.ID) (workitems.Detail, error) {
 	conn, err := pgxtx.Connection(ctx, db.pool)
 	if err != nil {
@@ -77,7 +75,7 @@ func (db *Queries) GetWorkItem(ctx context.Context, id workitems.ID) (workitems.
 	if err := db.authorizeMember(ctx, id); err != nil {
 		return workitems.Detail{}, postgres.Classify(err)
 	}
-	return scanItem(conn.QueryRow(ctx, visibleItems+"AND w.id = @id", pgx.StrictNamedArgs{"id": id}))
+	return scanItem(conn.QueryRow(ctx, itemQuery+"WHERE w.id = @id", pgx.StrictNamedArgs{"id": id}))
 }
 
 // FindWorkItems returns assigned work items, newest first.
@@ -86,7 +84,7 @@ func (db *Queries) FindWorkItems(ctx context.Context) ([]workitems.Detail, error
 	if err != nil {
 		return nil, postgres.Classify(err)
 	}
-	rows, err := conn.Query(ctx, visibleItems+"ORDER BY w.created_at DESC, w.id")
+	rows, err := conn.Query(ctx, itemQuery+"ORDER BY w.created_at DESC, w.id")
 	if err != nil {
 		return nil, postgres.Classify(err)
 	}
@@ -129,10 +127,10 @@ func (db *Queries) GetOpenForemanSession(ctx context.Context, id workitems.ID) (
 	}
 	var session string
 	err = conn.QueryRow(ctx, `
-		SELECT CASE WHEN w.closed_at IS NULL THEN e.session_id ELSE '' END
+		SELECT CASE WHEN w.status IN (@open, @pending) THEN e.session_id ELSE '' END
 		FROM work_items w JOIN work_item_experts e ON e.work_item_id = w.id
 		WHERE w.id = @item AND e.is_foreman AND e.session_id IS NOT NULL`,
-		pgx.StrictNamedArgs{"item": id}).Scan(&session)
+		pgx.StrictNamedArgs{"item": id, "open": workitems.StatusOpen, "pending": workitems.StatusPending}).Scan(&session)
 	return session, postgres.Classify(err)
 }
 

@@ -60,11 +60,12 @@ func (a *testApp) tools() mcpserver.Services {
 }
 
 type adapters struct {
-	sessions  workitems.Client
-	messaging delegations.Client
-	notices   conversations.DeliveryClient
-	runtime   sandboxes.Runtime
-	tools     sandboxes.Tools
+	queueForemanStartup bool
+	sessions            workitems.Client
+	messaging           delegations.Client
+	notices             conversations.DeliveryClient
+	runtime             sandboxes.Runtime
+	tools               sandboxes.Tools
 }
 
 func testAdapters(remote *kagent.Connections) adapters {
@@ -214,8 +215,9 @@ func newService(t *testing.T, pool *pgxpool.Pool, cfg *testConfiguration, client
 		Client: clients.runtime, Tools: clients.tools, Repository: store,
 	})
 	service := workitems.NewService(workitems.Dependencies{
-		Configuration: workitems.NewResolver(repositoryService, teamService, teamStore),
-		Transactions:  transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
+		QueueForemanStartup: clients.queueForemanStartup,
+		Configuration:       workitems.NewResolver(repositoryService, teamService, teamStore),
+		Transactions:        transactions, Queue: workers, Actors: actors, Sandboxes: boxes,
 		Client: clients.sessions, Repository: items,
 	})
 	delegates := delegations.NewService(delegations.Dependencies{
@@ -230,11 +232,19 @@ func newService(t *testing.T, pool *pgxpool.Pool, cfg *testConfiguration, client
 		Client: clients.runtime, Repository: store, Locks: locks, Repositories: lookup,
 	})
 	delivery := conversations.NewDelivery(conversations.DeliveryDependencies{Client: clients.notices, Assignments: workQueries, Experts: delegates, Sandboxes: boxes, Locks: locks})
+	var startForeman func(context.Context, string, bool) error
+	if clients.queueForemanStartup {
+		startForeman = func(context.Context, string, bool) error {
+			t.Error("The reservation test must leave the worker stopped.")
+			return nil
+		}
+	}
 	err := workers.Configure(jobdb.Handlers{
 		ProcessExpertResponseEvent: delegates.ProcessExpertResponseEvent,
 		Dispatch:                   delegates.Dispatch, NotifyForeman: delivery.NotifyForeman,
 		PrepareSandbox: worker.PrepareSandbox, DeleteSandbox: worker.DeleteSandbox,
 		CancelConversations: delivery.CancelConversations,
+		StartForeman:        startForeman,
 	}, sandboxes.WorkerTimeout)
 	require.NoError(t, err)
 	return &testApp{Config: repositoryService, Teams: teamService, RepoLookup: lookup, Transactions: transactions, Queue: workers, Repository: items, Delegations: delegationStore, Queries: workQueries, Service: service, Experts: delegates, Sandboxes: boxes, SandboxStore: store}, workers
