@@ -61,6 +61,8 @@ func catalogueManager(t *testing.T) (ctrl.Manager, client.Client) {
 		DownloadBinaryAssetsVersion: envtestVersion,
 		BinaryAssetsDirectory:       assets,
 	}
+	// Use loopback so the test API server can start without a default route.
+	env.ControlPlane.GetAPIServer().Configure().Set("advertise-address", "127.0.0.1")
 	cfg, err := env.Start()
 	// A CRD install failure can leave a running control plane.
 	if env.Config != nil {
