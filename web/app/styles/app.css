@@ -119,12 +119,18 @@ a svg {
 }
 button:focus-visible,
 a:focus-visible,
-textarea:focus-visible,
-input:focus-visible,
+textarea:focus-visible:not([data-slot='input-group-control']),
+input:focus-visible:not([data-slot='input-group-control']),
 summary:focus-visible,
 [tabindex='0']:focus-visible {
   outline: 2px solid #c5b9ff;
   outline-offset: 4px;
+}
+@media (forced-colors: active) {
+  [data-slot='input-group']:has([data-slot='input-group-control']:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
 }
 h1,
 h2,
@@ -2466,6 +2472,13 @@ svg {
 .directory-page [data-jn-page-header] {
   padding: calc(var(--page-navigation-height) + var(--page-navigation-gap)) 0 0;
   border: 0;
+}
+.work-detail-header[data-jn-page-header] {
+  display: block;
+  padding-top: 0;
+}
+.work-detail-header [data-jn-page-nav] {
+  margin-bottom: var(--page-navigation-gap);
 }
 .directory-page [data-jn-page-title] {
   font-size: 34px;

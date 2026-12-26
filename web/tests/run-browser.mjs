@@ -131,6 +131,19 @@ try {
     await page.reload();
     await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
   });
+  await test('work item links back to the work item list', async (page) => {
+    await installFixture(page);
+    await page.goto(origin + '/work-items/work-1');
+    const title = page.getByRole('heading', { name: 'Fix worker recovery', exact: true });
+    await title.waitFor();
+    const back = page.getByRole('link', { name: 'All work items', exact: true });
+    await back.waitFor();
+    const [backBox, titleBox] = await Promise.all([back.boundingBox(), title.boundingBox()]);
+    assert(backBox.y + backBox.height <= titleBox.y, 'the back link appears above the title');
+    await back.click();
+    await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/work-items');
+  });
   await test('leaving a deep-linked turn keeps the conversation and clears its focused read', async (page) => {
     const history = detail('owner-1');
     const archived = {
@@ -308,6 +321,45 @@ try {
     await page.getByRole('main').getByRole('link', { name: /Fix worker recovery/ }).click();
     await page.getByText('review-request-1', { exact: true }).waitFor();
     await page.getByText('No conversation recorded yet', { exact: true }).waitFor();
+  });
+  await test('Teams filters show totals while searching', async (page) => {
+    await installFixture(page);
+    const teams = [
+      { id: 'team-1', name: 'Delivery', archived: false },
+      { id: 'team-2', name: 'Platform', archived: false },
+      { id: 'team-3', name: 'Archive', archived: true },
+    ].map((team) => ({ ...team, description: '', feedback: [], members: [], repository_count: 0 }));
+    await page.route('**/api/teams', (route) => route.fulfill({ json: { teams } }));
+    await page.goto(origin + '/teams');
+    await page.getByRole('link', { name: 'Delivery', exact: true }).waitFor();
+    const active = page.getByRole('radio', { name: 'Active 2', exact: true });
+    const archived = page.getByRole('radio', { name: 'Archived 1', exact: true });
+    const search = page.getByRole('textbox', { name: 'Search teams' });
+    await search.fill('missing');
+    await page.getByRole('heading', { name: 'No teams found' }).waitFor();
+    await active.waitFor();
+    await archived.waitFor();
+    await search.fill('');
+    await archived.click();
+    await page.getByRole('link', { name: 'Archive', exact: true }).waitFor();
+  });
+  await test('directory search shows a single focus ring', async (page) => {
+    await installFixture(page);
+    await page.goto(origin + '/work-items');
+    const search = page.getByRole('textbox', { name: 'Search work items' });
+    await search.focus();
+    const { inputOutline, groupShadow } = await search.evaluate((input) => ({
+      inputOutline: getComputedStyle(input).outlineStyle,
+      groupShadow: getComputedStyle(input.closest('[data-slot="input-group"]')).boxShadow,
+    }));
+    assert.equal(inputOutline, 'none', 'the input has no separate outline');
+    assert.notEqual(groupShadow, 'none', 'the input group has a focus ring');
+
+    await page.emulateMedia({ forcedColors: 'active' });
+    const groupOutline = await search.evaluate(
+      (input) => getComputedStyle(input.closest('[data-slot="input-group"]')).outlineStyle,
+    );
+    assert.equal(groupOutline, 'solid', 'the input group keeps an outline in forced colors');
   });
   await test('status selector dismisses and records cancellation without moving', async (page) => {
     const fixture = await installFixture(page);

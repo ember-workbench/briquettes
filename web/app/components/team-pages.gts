@@ -71,8 +71,17 @@ export class TeamDirectory extends Component {
     this.query = this.reads.teams(this);
     this.agents = this.reads.agents(this);
   }
+  get teams() {
+    return this.query.data?.teams ?? [];
+  }
+  get activeCount() {
+    return this.teams.filter((team) => !team.archived).length;
+  }
+  get archivedCount() {
+    return this.teams.filter((team) => team.archived).length;
+  }
   get items() {
-    return (this.query.data?.teams ?? []).filter(
+    return this.teams.filter(
       (t) =>
         t.archived === (this.filter === 'archived') &&
         [t.name, t.description].join(' ').toLowerCase().includes(this.search.trim().toLowerCase()),
@@ -136,7 +145,8 @@ export class TeamDirectory extends Component {
             aria-label='Filter teams'
             as |g|
           >
-            <g.Item @value='active'>Active</g.Item><g.Item @value='archived'>Archived</g.Item>
+            <g.Item @value='active'>Active <span>{{this.activeCount}}</span></g.Item>
+            <g.Item @value='archived'>Archived <span>{{this.archivedCount}}</span></g.Item>
           </ToggleGroup>
           <DirectorySearch
             @name='team-search'

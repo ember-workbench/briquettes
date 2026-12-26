@@ -10,7 +10,7 @@ import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { array } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
-import { GitBranch, MessageSquare, Square, Check, Layers } from 'lucide';
+import { ArrowLeft, GitBranch, MessageSquare, Square, Check, Layers } from 'lucide';
 import type Reads from '../services/reads';
 import { api, ApiError } from '../api/client';
 import {
@@ -296,24 +296,32 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
       <Loading @label='Loading work item' />
     {{else if this.item}}
       <Page class='page directory-page work-detail' @name='work-item' as |page|>
-        <page.Header class='work-detail-heading'>
-          <page.Title>{{this.item.title}}</page.Title>
-          <div class='work-detail-actions'>
-            <LinkTo
-              class='button secondary'
-              @route='work-item.conversation'
-              @models={{array this.item.id this.item.foreman.session_id}}
-            >
-              <Icon @icon={{MessageSquare}} @size={{16}} />
-              Talk to foreman
+        <page.Header class='work-detail-header'>
+          <page.Nav>
+            <LinkTo class='agent-back' @route='work-items' {{asButton variant='ghost' size='sm'}}>
+              <Icon @icon={{ArrowLeft}} @size={{16}} />
+              All work items
             </LinkTo>
-            {{#if this.status}}
-              <WorkItemStatusControl
-                @title={{this.item.title}}
-                @status={{this.status}}
-                @submit={{this.submitClosure}}
-              />
-            {{/if}}
+          </page.Nav>
+          <div class='work-detail-heading'>
+            <page.Title>{{this.item.title}}</page.Title>
+            <div class='work-detail-actions'>
+              <LinkTo
+                class='button secondary'
+                @route='work-item.conversation'
+                @models={{array this.item.id this.item.foreman.session_id}}
+              >
+                <Icon @icon={{MessageSquare}} @size={{16}} />
+                Talk to foreman
+              </LinkTo>
+              {{#if this.status}}
+                <WorkItemStatusControl
+                  @title={{this.item.title}}
+                  @status={{this.status}}
+                  @submit={{this.submitClosure}}
+                />
+              {{/if}}
+            </div>
           </div>
         </page.Header>
         {{#if this.closureNotice}}
