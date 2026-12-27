@@ -288,10 +288,17 @@ conditions, enum values in form options and filters, and enum labels for display
 text. Keep API values, query data, and stored delivery records as strings.
 Convert to an enum member where the presentation or interaction code needs it.
 
+The browser suite writes its Playwright report to `web/test-results/playwright.json`.
+Skillsaw reads this report.
+In CI, download the report from the `playwright-results` artifact.
+
 To select a workspace browser test by name, use this command.
+It writes a separate report and keeps the full report for Skillsaw.
 
 ```sh
-BROWSER_TEST='name pattern' node web/tests/run-browser.mjs
+PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/playwright-focused.json \
+  npm --prefix web run test:browser -- run-browser.mjs \
+  --grep 'name pattern' --output test-results/playwright-focused
 ```
 
 For manual acceptance, use a test deployment. Check the features that your change

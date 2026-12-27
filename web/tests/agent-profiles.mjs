@@ -1,17 +1,13 @@
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { releaseHost } from './release-host.mjs';
-import { launchBrowser } from './browser-runtime.mjs';
+import { test } from './release-browser-test.mjs';
 import { installAgentFixture, agentProfile, AGENT_ID, ARCHIVED_ID } from './agent-fixture.mjs';
 
-const output = new URL('../test-results/agent-profiles/', import.meta.url);
-await mkdir(output, { recursive: true });
-const host = await releaseHost();
-let browser;
-const evidence = [];
-try {
-  browser = await launchBrowser();
+test('Agent profiles and directory', async ({ host, browser }) => {
+  const output = new URL('../test-results/agent-profiles/', import.meta.url);
+  await mkdir(output, { recursive: true });
+  const evidence = [];
   for (const width of [1920, 1440, 768, 390]) {
     const context = await browser.newContext({ viewport: { width, height: 1000 } });
     const page = await context.newPage();
@@ -401,7 +397,4 @@ try {
       2,
     ) + '\n',
   );
-} finally {
-  await browser?.close();
-  await host.stop();
-}
+});

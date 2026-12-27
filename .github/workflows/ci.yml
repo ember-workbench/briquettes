@@ -160,6 +160,13 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - run: npm test
+      - name: Upload Playwright results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results
+          path: web/test-results/
+          if-no-files-found: ignore
 
   image:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

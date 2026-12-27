@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
-import { releaseHost } from './release-host.mjs';
-import { launchBrowser } from './browser-runtime.mjs';
+import { test } from './release-browser-test.mjs';
 import { installFixture } from './workspace-fixture.mjs';
 import { agentProfile } from './agent-fixture.mjs';
 
@@ -29,11 +28,9 @@ const agents = [
   model: 'Example model',
 }));
 
-const output = new URL('../test-results/team-configuration/', import.meta.url);
-await mkdir(output, { recursive: true });
-const host = await releaseHost();
-const browser = await launchBrowser();
-try {
+test('Team configuration and repository assignments', async ({ host, browser }) => {
+  const output = new URL('../test-results/team-configuration/', import.meta.url);
+  await mkdir(output, { recursive: true });
   for (const width of [1440, 390]) {
     const context = await browser.newContext({
       viewport: { width, height: width === 390 ? 844 : 1000 },
@@ -274,7 +271,4 @@ try {
     await context.close();
   }
   console.log('PASS team configuration and repository assignments at 1440px and 390px');
-} finally {
-  await browser.close();
-  await host.stop();
-}
+});

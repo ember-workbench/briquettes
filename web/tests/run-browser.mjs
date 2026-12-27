@@ -1,22 +1,38 @@
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
 import { spawn } from 'node:child_process';
-import { releaseHost, ROOT } from './release-host.mjs';
+import { ROOT } from './release-host.mjs';
 import { once } from 'node:events';
 import { readdir, readFile } from 'node:fs/promises';
 import { relative, join } from 'node:path';
 
-import { launchBrowser } from './browser-runtime.mjs';
+import { test as browserTest } from './release-browser-test.mjs';
 import { waitForViteOrigin, stopViteServer } from './vite-test-server.mjs';
 import { installFixture, detail } from './workspace-fixture.mjs';
 
 const PROXY_STARTUP_TIMEOUT_MS = 30000;
 const PROXY_READ_TIMEOUT_MS = 5000;
-const host = await releaseHost();
-const { origin } = host;
-let browser;
-let failures = 0,
-  passed = 0;
+const PAGE_TIMEOUT_MS = 8000;
+const test = browserTest.extend({
+  page: async ({ page }, use) => {
+    const errors = [];
+    page.setDefaultTimeout(PAGE_TIMEOUT_MS);
+    page.on('pageerror', (error) => errors.push(error.message));
+    await use(page);
+    assert.deepEqual(errors, [], 'browser runtime errors');
+  },
+});
+
+test.use({
+  viewport: { width: 1440, height: 1000 },
+  locale: 'en-US',
+  timezoneId: 'UTC',
+});
+
+let origin;
+test.beforeAll(({ host }) => {
+  origin = host.origin;
+});
 function workItemStatus(page) {
   const open = page.getByRole('button', { name: 'Work item status: Open' });
   const status = page.getByTestId('work-item-status');
@@ -32,38 +48,8 @@ function workItemStatus(page) {
     },
   };
 }
-async function test(name, run) {
-  if (process.env.BROWSER_TEST && !new RegExp(process.env.BROWSER_TEST).test(name)) return;
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 1000 },
-    locale: 'en-US',
-    timezoneId: 'UTC',
-  });
-  const page = await context.newPage();
-  const errors = [];
-  page.setDefaultTimeout(8000);
-  page.on('pageerror', (error) => errors.push(error.message));
-  try {
-    await run(page);
-    assert.deepEqual(errors, [], 'browser runtime errors');
-    passed++;
-    console.log('PASS ' + name);
-  } catch (error) {
-    failures++;
-    console.error('FAIL ' + name + '\n' + error.stack);
-    await page
-      .screenshot({
-        path: ROOT + 'web/test-results/' + name.replaceAll(/[^a-z0-9]/gi, '-') + '.png',
-        fullPage: true,
-      })
-      .catch(() => {});
-  } finally {
-    await context.close();
-  }
-}
-try {
-  browser = await launchBrowser();
-  await test('Go-served release routes assets and cache policies', async (page) => {
+test.describe('Workspace', () => {
+  test('Go-served release routes assets and cache policies', async ({ page }) => {
     for (const path of [
       '/',
       '/work-items/new',
@@ -119,7 +105,7 @@ try {
     const html = await readFile(ROOT + 'web/dist/index.html', 'utf8');
     assert(!html.includes('/@embroider/'), 'virtual assets must be rewritten');
   });
-  await test('direct load root redirect reload and browser history', async (page) => {
+  test('direct load root redirect reload and browser history', async ({ page }) => {
     await installFixture(page);
     await page.goto(origin + '/');
     await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
@@ -131,7 +117,7 @@ try {
     await page.reload();
     await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
   });
-  await test('work item links back to the work item list', async (page) => {
+  test('work item links back to the work item list', async ({ page }) => {
     await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
     const title = page.getByRole('heading', { name: 'Fix worker recovery', exact: true });
@@ -144,7 +130,7 @@ try {
     await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
     assert.equal(new URL(page.url()).pathname, '/work-items');
   });
-  await test('leaving a deep-linked turn keeps the conversation and clears its focused read', async (page) => {
+  test('leaving a deep-linked turn keeps the conversation and clears its focused read', async ({ page }) => {
     const history = detail('owner-1');
     const archived = {
       ...history.tasks[0],
@@ -175,7 +161,7 @@ try {
     assert.equal(await composer.inputValue(), 'Draft for this conversation');
     await mountedComposer.dispose();
   });
-  await test('scoped lane links and read-only expert transcript', async (page) => {
+  test('scoped lane links and read-only expert transcript', async ({ page }) => {
     const fixture = await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
     await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
@@ -215,7 +201,7 @@ try {
     await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
     await page.getByRole('textbox', { name: 'Message the foreman' }).waitFor();
   });
-  await test('switching to a tool-heavy conversation stays on its latest turns', async (page) => {
+  test('switching to a tool-heavy conversation stays on its latest turns', async ({ page }) => {
     const incoming = { ...detail('expert-1'), name: 'Tool results' };
     incoming.tasks = Array.from({ length: 64 }, (_, turn) => ({
       id: 'tool-turn-' + turn,
@@ -253,7 +239,7 @@ try {
       `distance from latest turn: ${distances}`,
     );
   });
-  await test('tools raw output grouped byline and safe GFM', async (page) => {
+  test('tools raw output grouped byline and safe GFM', async ({ page }) => {
     await installFixture(page);
     await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const transcript = page.getByRole('region', { name: 'Conversation transcript' });
@@ -278,7 +264,7 @@ try {
       0,
     );
   });
-  await test('composer focus drafts navigation reload Enter Shift Enter and IME', async (page) => {
+  test('composer focus drafts navigation reload Enter Shift Enter and IME', async ({ page }) => {
     await installFixture(page);
     await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
@@ -305,7 +291,7 @@ try {
     await input.waitFor();
     assert((await input.inputValue()).startsWith('A newer draft'));
   });
-  await test('search filters counts and recorded pre-conversation request', async (page) => {
+  test('search filters counts and recorded pre-conversation request', async ({ page }) => {
     await installFixture(page);
     await page.goto(origin + '/work-items');
     await page.getByRole('heading', { name: 'Work in motion.', exact: true }).waitFor();
@@ -322,7 +308,7 @@ try {
     await page.getByText('review-request-1', { exact: true }).waitFor();
     await page.getByText('No conversation recorded yet', { exact: true }).waitFor();
   });
-  await test('Teams filters show totals while searching', async (page) => {
+  test('Teams filters show totals while searching', async ({ page }) => {
     await installFixture(page);
     const teams = [
       { id: 'team-1', name: 'Delivery', archived: false },
@@ -343,7 +329,7 @@ try {
     await archived.click();
     await page.getByRole('link', { name: 'Archive', exact: true }).waitFor();
   });
-  await test('directory search shows a single focus ring', async (page) => {
+  test('directory search shows a single focus ring', async ({ page }) => {
     await installFixture(page);
     await page.goto(origin + '/work-items');
     const search = page.getByRole('textbox', { name: 'Search work items' });
@@ -361,7 +347,7 @@ try {
     );
     assert.equal(groupOutline, 'solid', 'the input group keeps an outline in forced colors');
   });
-  await test('status selector dismisses and records cancellation without moving', async (page) => {
+  test('status selector dismisses and records cancellation without moving', async ({ page }) => {
     const fixture = await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
     const status = workItemStatus(page);
@@ -388,7 +374,7 @@ try {
     await page.reload();
     await status.result('Canceled').waitFor();
   });
-  await test('status selector records completion and displays the saved summary', async (page) => {
+  test('status selector records completion and displays the saved summary', async ({ page }) => {
     const fixture = await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
     const status = workItemStatus(page);
@@ -409,7 +395,7 @@ try {
     assert(fixture.calls.slice(complete + 1).some((call) => call.path === '/api/work-items/work-1'));
     assert(fixture.calls.slice(complete + 1).some((call) => call.path === '/api/work-items'));
   });
-  await test('status selector reads the saved outcome after a closure conflict', async (page) => {
+  test('status selector reads the saved outcome after a closure conflict', async ({ page }) => {
     const fixture = await installFixture(page, { completeStatus: 409 });
     await page.goto(origin + '/work-items/work-1');
     const status = workItemStatus(page);
@@ -425,7 +411,7 @@ try {
     assert(fixture.calls.slice(write + 1).some((call) => call.path === '/api/work-items/work-1'));
     assert(fixture.calls.slice(write + 1).some((call) => call.path === '/api/work-items'));
   });
-  await test('status selector reloads after a stale Workspace session', async (page) => {
+  test('status selector reloads after a stale Workspace session', async ({ page }) => {
     const fixture = await installFixture(page);
     await page.route('**/api/work-items/work-1/complete', (route) => route.fulfill({
       status: 409,
@@ -443,7 +429,7 @@ try {
     assert.equal(fixture.item.status, 'open');
     assert(!fixture.calls.some((call) => call.method === 'POST'));
   });
-  await test('status selector reflects Foreman completion on query refresh', async (page) => {
+  test('status selector reflects Foreman completion on query refresh', async ({ page }) => {
     const fixture = await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
     const status = workItemStatus(page);
@@ -456,7 +442,7 @@ try {
     assert.deepEqual(await status.box(), originBox);
     assert(!fixture.calls.some((call) => call.method === 'POST'));
   });
-  await test('mobile drawer team dismissal focus and overflow', async (page) => {
+  test('mobile drawer team dismissal focus and overflow', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await installFixture(page);
     await page.goto(origin + '/work-items/work-1/conversations/owner-1');
@@ -476,7 +462,7 @@ try {
     assert.equal(await page.getByRole('dialog').count(), 0);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   });
-  await test('workspace account signs out from the desktop sidebar and mobile drawer', async (page) => {
+  test('workspace account signs out from the desktop sidebar and mobile drawer', async ({ page }) => {
     await installFixture(page);
     const login = 'dev-user';
     const sessionDetails = {
@@ -539,7 +525,7 @@ try {
     await otherTab.waitForURL(origin + '/sign-in?returnTo=%2Fwork-items');
     assert.equal(signOutAttempts, 2);
   });
-  await test('Foreman title updates after the owning work item finishes loading', async (page) => {
+  test('Foreman title updates after the owning work item finishes loading', async ({ page }) => {
     await installFixture(page);
     let releaseItem;
     const itemGate = new Promise((resolve) => { releaseItem = resolve; });
@@ -555,7 +541,7 @@ try {
     }
     await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
   });
-  await test('Foreman title has a fallback when the owning work item is unavailable', async (page) => {
+  test('Foreman title has a fallback when the owning work item is unavailable', async ({ page }) => {
     await installFixture(page);
     await page.route('**/api/work-items/work-1', (route) =>
       route.fulfill({ status: 503, json: { message: 'Work item unavailable' } }),
@@ -565,7 +551,7 @@ try {
     await page.getByRole('region', { name: 'Conversation transcript' }).waitFor();
   });
   for (const status of ['open', 'failed']) {
-    await test(`Foreman startup shows ${status} without leaving work item detail`, async (page) => {
+    test(`Foreman startup shows ${status} without leaving work item detail`, async ({ page }) => {
       const fixture = await installFixture(page);
       await page.goto(origin + '/work-items/new');
       await page.getByRole('textbox', { name: 'Title', exact: true }).fill('First work item');
@@ -601,7 +587,7 @@ try {
       ).length, 0);
     });
   }
-  await test('definite rejection retry preserves message identity with blocked storage', async (page) => {
+  test('definite rejection retry preserves message identity with blocked storage', async ({ page }) => {
     await page.addInitScript(() => {
       Storage.prototype.setItem = () => {
         throw new DOMException('blocked', 'SecurityError');
@@ -626,7 +612,7 @@ try {
     assert.equal(sends[0].messageId, sends[1].messageId);
     assert.equal(await page.getByText('Retry without duplicate', { exact: true }).count(), 1);
   });
-  await test('uncertain delivery read-only recovery survives reload', async (page) => {
+  test('uncertain delivery read-only recovery survives reload', async ({ page }) => {
     const fixture = await installFixture(page, { sendStatus: 503 });
     await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
@@ -642,7 +628,7 @@ try {
     assert.equal(sends.length, 1);
     assert.equal(await page.getByText('Possibly accepted', { exact: true }).count(), 1);
   });
-  await test('accepted history omitting text retains optimistic content', async (page) => {
+  test('accepted history omitting text retains optimistic content', async ({ page }) => {
     await installFixture(page, { omitAcceptedText: true });
     await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
@@ -654,7 +640,7 @@ try {
     await page.reload();
     await page.getByText('Keep omitted text', { exact: true }).waitFor();
   });
-  await test('safe markdown links raw HTML fenced code and clipboard', async (page) => {
+  test('safe markdown links raw HTML fenced code and clipboard', async ({ page }) => {
     const conversation = detail('owner-1');
     conversation.tasks[0].entries = [
       {
@@ -678,7 +664,7 @@ try {
     await page.getByRole('button', { name: 'Copied', exact: true }).waitFor();
     assert((await page.evaluate(() => navigator.clipboard.readText())).includes('fmt.Println'));
   });
-  await test('correlated question answers continue original task after rejection', async (page) => {
+  test('correlated question answers continue original task after rejection', async ({ page }) => {
     const conversation = detail('owner-1');
     conversation.tasks[0].status = 'input_required';
     conversation.tasks[0].question = {
@@ -713,7 +699,7 @@ try {
       });
     }
   });
-  await test('stream identity rejection canonical recovery and route cleanup', async (page) => {
+  test('stream identity rejection canonical recovery and route cleanup', async ({ page }) => {
     const conversation = detail('owner-1');
     conversation.tasks[0].status = 'working';
     const fixture = await installFixture(page, {
@@ -749,7 +735,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     assert.equal(fixture.calls.filter((c) => c.path === '/api/a2a').length, before);
   });
-  await test('a focused turn shows streamed completion through stale workspace reads', async (page) => {
+  test('a focused turn shows streamed completion through stale workspace reads', async ({ page }) => {
     const conversation = detail('owner-1');
     conversation.tasks[0].status = 'working';
     let finish;
@@ -797,7 +783,7 @@ try {
     await turn.getByText('The final answer', { exact: true }).waitFor();
     assert.equal(await turn.getByText('Working', { exact: true }).count(), 0);
   });
-  await test('opaque history cursors scoped reads ten-window cap and refresh', async (page) => {
+  test('opaque history cursors scoped reads ten-window cap and refresh', async ({ page }) => {
     const fixture = await installFixture(page, {
       conversationPage(url) {
         const token = url.searchParams.get('page_token') || '';
@@ -849,7 +835,7 @@ try {
     assert.equal((await wrongScopeRead).status(), 404);
     await page.locator('#task-page-9').waitFor({ state: 'detached' });
   });
-  await test('initial following unread prompt jump and contained deep-link scroll', async (page) => {
+  test('initial following unread prompt jump and contained deep-link scroll', async ({ page }) => {
     const conversation = detail('owner-1');
     conversation.tasks = Array.from({ length: 14 }, (_, i) => ({
       id: 'long-' + i,
@@ -900,7 +886,7 @@ try {
     await page.locator('#task-long-3:focus').waitFor();
     assert.equal(await page.evaluate(() => window.scrollY), 0);
   });
-  await test('development proxy flushes POST SSE before request completion', async (page) => {
+  test('development proxy flushes POST SSE before request completion', async ({ page }) => {
     const dev = spawn(
       process.execPath,
       ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '0'],
@@ -938,7 +924,7 @@ try {
       await stopViteServer(dev, stopped);
     }
   });
-  await test('structural accessibility desktop phone drawer and cancellation', async (page) => {
+  test('structural accessibility desktop phone drawer and cancellation', async ({ page }) => {
     await installFixture(page);
     for (const path of [
       '/work-items/new',
@@ -972,7 +958,7 @@ try {
       [],
     );
   });
-  await test('work item creation retries with the same request ID', async (page) => {
+  test('work item creation retries with the same request ID', async ({ page }) => {
     const fixture = await installFixture(page, { blockCreate: true, createStatus: 503 });
     await page.goto(origin + '/work-items/new');
     await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Recover a work item');
@@ -995,7 +981,7 @@ try {
       0,
     );
   });
-  await test('edit recovery protects newer drafts and is consumed after retry', async (page) => {
+  test('edit recovery protects newer drafts and is consumed after retry', async ({ page }) => {
     const fixture = await installFixture(page, { sendStatus: 409 });
     await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     const input = page.getByRole('textbox', { name: 'Message the foreman' });
@@ -1046,7 +1032,7 @@ try {
     await input.waitFor();
     assert.equal(await input.inputValue(), '');
   });
-  await test('equal text stays distinct and ordinary continuation keeps task identity', async (page) => {
+  test('equal text stays distinct and ordinary continuation keeps task identity', async ({ page }) => {
     const conversation = detail('owner-1');
     conversation.tasks[0].status = 'input_required';
     const fixture = await installFixture(page, { conversation });
@@ -1069,7 +1055,7 @@ try {
     assert.notEqual(sends[0].messageId, sends[1].messageId);
     assert.equal(await page.getByText('Same text', { exact: true }).count(), 2);
   });
-  await test('closure pending blocks dismissal and failure refreshes saved status', async (page) => {
+  test('closure pending blocks dismissal and failure refreshes saved status', async ({ page }) => {
     const fixture = await installFixture(page, { blockCancel: true, cancelStatus: 503 });
     await page.goto(origin + '/work-items/work-1');
     await workItemStatus(page).select('Canceled');
@@ -1088,7 +1074,7 @@ try {
     await dialog.waitFor({ state: 'hidden' });
     await workItemStatus(page).result('Canceled').waitFor();
   });
-  await test('stream reconnect reads canonical history before resubscription', async (page) => {
+  test('stream reconnect reads canonical history before resubscription', async ({ page }) => {
     const conversation = detail('owner-1');
     conversation.tasks[0].status = 'working';
     let connections = 0;
@@ -1131,7 +1117,7 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     assert.equal(connections, 2);
   });
-  await test('responsive pane transitions overflow and reduced phone viewport', async (page) => {
+  test('responsive pane transitions overflow and reduced phone viewport', async ({ page }) => {
     await installFixture(page);
     await page.goto(origin + '/work-items/work-1/conversations/owner-1');
     await page.getByRole('heading', { name: 'Fix worker recovery', exact: true }).waitFor();
@@ -1162,7 +1148,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await input.inputValue(), 'Retained while resizing');
   });
-  await test('keyboard dialog focus remains trapped and returns to trigger', async (page) => {
+  test('keyboard dialog focus remains trapped and returns to trigger', async ({ page }) => {
     await installFixture(page);
     await page.goto(origin + '/work-items/work-1');
     const trigger = workItemStatus(page).open;
@@ -1191,7 +1177,7 @@ try {
     );
     assert(await trigger.evaluate((el) => el === document.activeElement));
   });
-  await test('a delegate named foreman stays read-only', async (page) => {
+  test('a delegate named foreman stays read-only', async ({ page }) => {
     const fixture = await installFixture(page);
     fixture.item.experts.foreman = fixture.item.experts.spec;
     delete fixture.item.experts.spec;
@@ -1202,7 +1188,7 @@ try {
     await page.getByRole('link', { name: 'Return to foreman' }).click();
     await page.getByRole('textbox', { name: 'Message the foreman' }).waitFor();
   });
-  await test('unfamiliar expert appears pending and gains a scoped conversation link', async (page) => {
+  test('unfamiliar expert appears pending and gains a scoped conversation link', async ({ page }) => {
     const fixture = await installFixture(page);
     const pending = fixture.item.experts.review;
     fixture.item.experts = {};
@@ -1261,7 +1247,7 @@ try {
     await team.getByRole('link', { name: /Release Engineer/ }).waitFor();
     assert.equal(await team.locator('.team-member').count(), 2);
   });
-  await test('sandbox absent empty lifecycle and public error remain distinct', async (page) => {
+  test('sandbox absent empty lifecycle and public error remain distinct', async ({ page }) => {
     const fixture = await installFixture(page);
     delete fixture.item.sandbox;
     await page.goto(origin + '/work-items/work-1');
@@ -1279,7 +1265,7 @@ try {
     await facts.getByText('Deleted', { exact: true }).waitFor();
   });
   for (const state of ['empty', 'loading', 'error'])
-    await test(state + ' state', async (page) => {
+    test(state + ' state', async ({ page }) => {
       await installFixture(page, { state });
       await page.goto(origin + '/work-items');
       await page
@@ -1294,9 +1280,4 @@ try {
         .first()
         .waitFor();
     });
-} finally {
-  await browser?.close();
-  await host.stop();
-}
-console.log(passed + ' passed; ' + failures + ' failed');
-if (failures) process.exitCode = 1;
+});

@@ -5,6 +5,10 @@
     "accent": "#7864c7",
     "accentDark": "#bcb0ff"
   },
+  "tests": {
+    "run": "npm --prefix web run build && npm --prefix web run test:browser",
+    "report": "web/test-results/playwright.json"
+  },
   "ladder": {
     "limits": {
       "lines": 200,
