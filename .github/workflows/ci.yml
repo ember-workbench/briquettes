@@ -48,9 +48,10 @@ jobs:
       - run: npm ci --include=dev
       - name: Install Lizard
         run: |
-          python3 -m venv "$RUNNER_TEMP/code-health"
-          "$RUNNER_TEMP/code-health/bin/python" -m pip install lizard==1.26.2
-          echo "$RUNNER_TEMP/code-health/bin" >> "$GITHUB_PATH"
+          venv_dir=$(mktemp -d)
+          python3 -m venv "$venv_dir"
+          "$venv_dir/bin/python" -m pip install lizard==1.26.2
+          echo "$venv_dir/bin" >> "$GITHUB_PATH"
       - run: node --test scripts/report-code-health.test.mjs
       - name: Report source score
         shell: bash
@@ -228,16 +229,20 @@ jobs:
         with:
           version: ${{ env.HELM_VERSION }}
       - name: Package the matching chart
+        id: package
         run: |
+          chart_dir=$(mktemp -d)
           helm lint --strict charts/briquettes -f charts/testdata/direct.yaml
           helm package charts/briquettes --version "$CHART_VERSION" \
-            --app-version "$CHART_VERSION" --destination "$RUNNER_TEMP/chart"
+            --app-version "$CHART_VERSION" --destination "$chart_dir"
+          printf 'archive=%s/briquettes-%s.tgz\n' "$chart_dir" "$CHART_VERSION" >> "$GITHUB_OUTPUT"
       - name: Publish chart to GitHub Container Registry
+        env:
+          CHART_ARCHIVE: ${{ steps.package.outputs.archive }}
         run: |
           printf '%s' "$GH_TOKEN" | helm registry login ghcr.io \
             --username "$GITHUB_ACTOR" --password-stdin
-          helm push "$RUNNER_TEMP/chart/briquettes-${CHART_VERSION}.tgz" \
-            oci://ghcr.io/ember-workbench/charts
+          helm push "$CHART_ARCHIVE" oci://ghcr.io/ember-workbench/charts
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

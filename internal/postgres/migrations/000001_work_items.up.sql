@@ -57,7 +57,7 @@ CREATE TABLE work_item_sandboxes (
     CHECK (clone_process_id IS NULL OR clone_started)
 );
 
--- Runner records delivery of the first message. The provider owns execution.
+-- Briquettes records delivery of the first message. The provider owns execution.
 CREATE TABLE delegations (
     id text PRIMARY KEY,
     work_item_id text NOT NULL,

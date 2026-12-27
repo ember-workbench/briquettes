@@ -7,7 +7,7 @@ CREATE TABLE prompt_libraries (
     archived_at timestamptz,
     UNIQUE (namespace, name)
 );
-COMMENT ON COLUMN prompt_libraries.id IS 'Runner UUID stable across backing ConfigMap replacement';
+COMMENT ON COLUMN prompt_libraries.id IS 'Briquettes UUID stable across backing ConfigMap replacement';
 
 CREATE TABLE prompt_entries (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -19,7 +19,7 @@ CREATE TABLE prompt_entries (
     archived_at timestamptz,
     UNIQUE (prompt_library_id, key)
 );
-COMMENT ON COLUMN prompt_entries.id IS 'Runner UUID stable across text edits and restoration';
+COMMENT ON COLUMN prompt_entries.id IS 'Briquettes UUID stable across text edits and restoration';
 
 ALTER TABLE agent_templates
     ADD COLUMN system_prompt text,

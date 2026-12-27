@@ -8,7 +8,7 @@ CREATE TABLE mcp_servers (
     archived_at timestamptz,
     UNIQUE (namespace, group_kind, name)
 );
-COMMENT ON COLUMN mcp_servers.id IS 'Runner UUID for a logical endpoint across discovery refreshes';
+COMMENT ON COLUMN mcp_servers.id IS 'Briquettes UUID for a logical endpoint across discovery refreshes';
 
 CREATE TABLE mcp_tools (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -20,7 +20,7 @@ CREATE TABLE mcp_tools (
     archived_at timestamptz,
     UNIQUE (mcp_server_id, name)
 );
-COMMENT ON COLUMN mcp_tools.id IS 'Runner UUID for a tool name on one endpoint';
+COMMENT ON COLUMN mcp_tools.id IS 'Briquettes UUID for a tool name on one endpoint';
 
 CREATE TABLE template_mcp_bindings (
     agent_template_id uuid NOT NULL REFERENCES agent_templates(id),
