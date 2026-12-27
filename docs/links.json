@@ -608,6 +608,23 @@
       "state": "done",
       "team": "Briquettes",
       "title": "Show work item startup status in the Workspace"
+    },
+    "prd/2026-12-27-use-warpdrive-for-workspace-data#WI-1": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "FR-2",
+        "FR-3"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Replace TanStack Query with WarpDrive"
     }
   },
   "pages": {
@@ -693,6 +710,13 @@
       "onePager": null,
       "path": "docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html",
       "title": "Start the Foreman conversation on creation",
+      "tracker": null
+    },
+    "prd/2026-12-27-use-warpdrive-for-workspace-data": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2026-12-27-use-warpdrive-for-workspace-data/index.html",
+      "title": "Use WarpDrive for Workspace data",
       "tracker": null
     }
   },
