@@ -247,6 +247,9 @@ jobs:
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [test, web]
+    concurrency:
+      group: release-tags
+      queue: max
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -256,24 +259,31 @@ jobs:
       image_version: ${{ steps.version.outputs.image_version }}
     env:
       GH_TOKEN: ${{ github.token }}
-      BUILD_NUMBER: ${{ github.run_number }}
     steps:
-      - name: Prepare release version
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag the exact source revision
         id: version
+        shell: bash
         run: |
-          version="v0.${BUILD_NUMBER}.0"
-          printf 'version=%s\nimage_version=%s\n' "$version" "${version#v}" >> "$GITHUB_OUTPUT"
-      - name: Tag the exact source revision before publishing the image
-        env:
-          RELEASE_TAG: ${{ steps.version.outputs.version }}
-        run: |
-          endpoint="repos/${GITHUB_REPOSITORY}"
-          if ! gh api --silent --method POST "${endpoint}/git/refs" \
-            -f "ref=refs/tags/${RELEASE_TAG}" -f "sha=${SOURCE_REVISION}"; then
-            published="$(gh api "${endpoint}/commits/${RELEASE_TAG}" --jq '.sha')"
-            if [[ "$published" != "$SOURCE_REVISION" ]]; then
-              echo "Release tag ${RELEASE_TAG} already points at another commit" >&2
-              exit 1
+          latest_release_tag() {
+            git tag --list 'v0.1.*' --sort=-version:refname "$@" |
+              awk '/^v0[.]1[.](0|[1-9][0-9]*)$/ && !found { print; found = 1 }'
+          }
+
+          version="$(latest_release_tag --points-at "$SOURCE_REVISION")"
+          if [[ -z "$version" ]]; then
+            latest="$(latest_release_tag)"
+            patch=0
+            if [[ -n "$latest" ]]; then
+              patch=$(( ${latest##*.} + 1 ))
             fi
+            version="v0.1.$patch"
+            gh api --silent --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f "ref=refs/tags/${version}" -f "sha=${SOURCE_REVISION}"
           fi
-          printf 'Source release: %s (%s)\n' "$RELEASE_TAG" "$SOURCE_REVISION" >> "$GITHUB_STEP_SUMMARY"
+          printf 'version=%s\nimage_version=%s\n' "$version" "${version#v}" >> "$GITHUB_OUTPUT"
+          printf 'Source release: %s (%s)\n' "$version" "$SOURCE_REVISION" >> "$GITHUB_STEP_SUMMARY"
