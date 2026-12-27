@@ -270,18 +270,19 @@ jobs:
         shell: bash
         run: |
           latest_release_tag() {
-            git tag --list 'v0.1.*' --sort=-version:refname "$@" |
-              awk '/^v0[.]1[.](0|[1-9][0-9]*)$/ && !found { print; found = 1 }'
+            git tag --list 'v0.*.0' --sort=-version:refname "$@" |
+              awk '/^v0[.][1-9][0-9]*[.]0$/ && !found { print; found = 1 }'
           }
 
           version="$(latest_release_tag --points-at "$SOURCE_REVISION")"
           if [[ -z "$version" ]]; then
             latest="$(latest_release_tag)"
-            patch=0
+            minor=1
             if [[ -n "$latest" ]]; then
-              patch=$(( ${latest##*.} + 1 ))
+              previous_minor="${latest#v0.}"
+              minor=$(( ${previous_minor%.0} + 1 ))
             fi
-            version="v0.1.$patch"
+            version="v0.$minor.0"
             gh api --silent --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
               -f "ref=refs/tags/${version}" -f "sha=${SOURCE_REVISION}"
           fi
