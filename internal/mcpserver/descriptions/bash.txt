@@ -1,14 +1,16 @@
-Execute a bash command inside the shared repository sandbox.
+Execute a Bash command in your work item's shared repository sandbox.
 
 - Working directory: /data/workspace/repository. All assigned experts share these files.
 - Each call starts a new shell; use cd inside a command or absolute paths.
+- For a command that can produce a large log, redirect stdout and stderr to a file. Use `go test ./... > test.log 2>&1` to save Go test output.
+- Use `grep` to inspect the saved log. Use `grep -n -m 3 -C 2 'ERROR' test.log` to get up to three matches with nearby lines.
 - Omit wait_seconds if you need the command result before you continue.
 - Commands that finish within the wait and output limits return readable output or a nonzero-exit error.
 - If a limit is reached first, the tool returns JSON with handle, status, output, stdout_offset, stderr_offset, and more_output when needed.
-- Follow a returned handle with br_sandbox_read_command until status is exited and more_output is false. Preserve the returned byte offsets to avoid repeating output. Unknown status means the guest no longer retains the result; it is not success.
+- Use br_sandbox_read_command to confirm that the command exited and check its exit code.
+- Read more output only when you need it. Use the returned byte offsets to continue. Unknown status means the guest no longer retains the result.
 - Returning from or cancelling a tool call does not cancel a command. Use br_sandbox_cancel_command explicitly.
 - Briquettes sets no execution deadline. The pinned guest still enforces its existing one-hour process watchdog; sandbox expiration or restart can interrupt commands sooner.
 - Preserve returned handles. Follow your commands through completion or confirmed cancellation before handing back an assignment; avoid edits while relevant tests/builds are running.
 - A start error or lost response may mean the command started without returning a recoverable handle. Report that uncertainty; never blindly repeat the start.
 - Ordinary background children receive TERM when their command shell exits. Deliberately detached jobs are not guaranteed cleanup.
-This tool operates on your work item's shared sandbox, not the agent's local filesystem.

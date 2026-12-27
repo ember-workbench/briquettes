@@ -4,6 +4,6 @@ Read or wait for a command started by br_sandbox_bash in your assigned shared sa
 - Supply the handle and the last returned stdout_offset and stderr_offset. Omit offsets to read from the start.
 - You can end an observation and read again with the same handle. The command continues.
 - Returns JSON with handle, status (running, exited, unknown), combined readable output, continuation byte offsets, more_output, and exit_code when known.
-- Each output page is capped at 64 KiB. Continue while more_output is true, even if status is exited. Guest output retention is bounded and may already contain a native truncation notice.
-- Check the exit code; running is not success. Unknown means the process was lost or pruned, not that it passed. A handle for another sandbox is rejected.
+- Each output page is capped at 64 KiB. If more_output is true, read another page only if you need its output. You can do this after the command exits. The guest can truncate retained output.
+- Check the exit code after the command exits. If status is unknown, the guest no longer retains the result. Use only handles from your assigned sandbox.
 - Finish or explicitly cancel your commands before handing back an assignment. Briquettes adds no execution deadline; the pinned guest's one-hour watchdog remains.

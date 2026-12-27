@@ -318,10 +318,12 @@ func TestSharedSandboxLocalToolsAndFirstDispatch(t *testing.T) {
 	require.NoError(t, err)
 	text, err = callTextTool(ctx, reviewer, "br_sandbox_read_file", map[string]any{"file_path": "full-read.txt", "limit": 10000})
 	require.NoError(t, err)
-	require.Greater(t, len(text), 65536)
-	require.Equal(t, 10000, strings.Count(text, "source line"))
-	require.Contains(t, text, " 10000|source line")
-	require.NotContains(t, text, "output truncated")
+	require.LessOrEqual(t, len(text), 32768)
+	nextOffset := strings.Count(text, "source line") + 1
+	require.Contains(t, text, fmt.Sprintf("[continue with offset=%d]", nextOffset))
+	text, err = callTextTool(ctx, reviewer, "br_sandbox_read_file", map[string]any{"file_path": "full-read.txt", "offset": nextOffset, "limit": 1})
+	require.NoError(t, err)
+	require.Equal(t, fmt.Sprintf("%6d|source line", nextOffset), text)
 
 	text, err = callTextTool(ctx, reviewer, "br_sandbox_bash", map[string]any{"command": "head -c 100000 /dev/zero | tr '\\0' x; printf done > finished"})
 	require.NoError(t, err)

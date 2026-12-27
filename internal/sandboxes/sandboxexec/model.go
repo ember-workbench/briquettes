@@ -39,6 +39,8 @@ const (
 	MaxEditFileBytes = 64 << 20
 	// DefaultReadLines bounds the default source-file page.
 	DefaultReadLines = 2000
+	// MaxReadPageBytes bounds one numbered source-file page and its continuation.
+	MaxReadPageBytes = 32 << 10
 	// MaxLineRunes bounds the displayed portion of one source line.
 	MaxLineRunes = 2000
 	// MaxLineBytes bounds the scanner buffer for source-file reads.

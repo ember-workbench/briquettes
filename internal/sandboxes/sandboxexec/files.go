@@ -8,9 +8,10 @@ import (
 	"strings"
 )
 
-// FormatRead returns a readable line range from the file-transfer stream.
-// It owns neither the reader nor its lifetime; callers cancel the transfer when
-// the requested range completes. Scanner buffers remain bounded.
+const readContinuation = "[continue with offset=%d]"
+
+// FormatRead returns a numbered page and includes the first unread offset when the page fills.
+// The caller owns the reader and cancels the transfer when this function returns.
 func FormatRead(ctx context.Context, in io.Reader, request ReadRequest) (string, error) {
 	scanner := bufio.NewScanner(in)
 	scanner.Buffer(nil, MaxLineBytes)
@@ -20,7 +21,6 @@ func FormatRead(ctx context.Context, in io.Reader, request ReadRequest) (string,
 		limit = DefaultReadLines
 	}
 	var out strings.Builder
-	count := 0
 	for number := 1; scanner.Scan(); number++ {
 		if err := ctx.Err(); err != nil {
 			return "", err
@@ -28,18 +28,20 @@ func FormatRead(ctx context.Context, in io.Reader, request ReadRequest) (string,
 		if number < start {
 			continue
 		}
-		runes := []rune(strings.ToValidUTF8(scanner.Text(), "�"))
-		line := string(runes[:min(len(runes), MaxLineRunes)])
-		if len(runes) > MaxLineRunes {
-			line += "..."
+		line := formatReadLine(number, scanner.Text())
+		last := number-start+1 == limit
+		// Reserve room for the continuation before adding a line.
+		var next string
+		if !last || request.Limit <= 0 {
+			next = fmt.Sprintf(readContinuation, number+1)
 		}
-		value := fmt.Sprintf("%6d|%s\n", number, line)
-		out.WriteString(value)
-		count++
-		if count == limit {
-			if request.Limit <= 0 {
-				fmt.Fprintf(&out, "[read limited to %d lines; continue with offset=%d]", limit, number+1)
-			}
+		if out.Len()+len(line)+len(next) > MaxReadPageBytes {
+			fmt.Fprintf(&out, readContinuation, number)
+			return out.String(), nil
+		}
+		out.WriteString(line)
+		if last {
+			out.WriteString(next)
 			return strings.TrimSuffix(out.String(), "\n"), nil
 		}
 	}
@@ -50,6 +52,14 @@ func FormatRead(ctx context.Context, in io.Reader, request ReadRequest) (string,
 		return "File is empty.", nil
 	}
 	return strings.TrimSuffix(out.String(), "\n"), nil
+}
+
+func formatReadLine(number int, source string) string {
+	runes := []rune(strings.ToValidUTF8(source, "�"))
+	if len(runes) > MaxLineRunes {
+		return fmt.Sprintf("%6d|%s...\n", number, string(runes[:MaxLineRunes]))
+	}
+	return fmt.Sprintf("%6d|%s\n", number, string(runes))
 }
 
 // ApplyEdit validates exact matching and bounded replacement expansion before
