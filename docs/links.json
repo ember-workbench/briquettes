@@ -529,7 +529,7 @@
       "reqs": [
         "FR-6"
       ],
-      "state": "todo",
+      "state": "done",
       "team": "Briquettes",
       "title": "Extend the stored work item status"
     },
@@ -548,7 +548,7 @@
         "FR-4",
         "FR-6"
       ],
-      "state": "todo",
+      "state": "done",
       "team": "Briquettes",
       "title": "Define the creation and status contract"
     },
@@ -567,7 +567,7 @@
         "FR-5",
         "FR-6"
       ],
-      "state": "todo",
+      "state": "done",
       "team": "Briquettes",
       "title": "Queue Foreman startup with work item creation"
     },
@@ -587,7 +587,7 @@
         "FR-6",
         "NFR-1"
       ],
-      "state": "todo",
+      "state": "done",
       "team": "Briquettes",
       "title": "Start the Foreman conversation in the worker"
     },
@@ -605,7 +605,7 @@
         "FR-4",
         "FR-6"
       ],
-      "state": "todo",
+      "state": "done",
       "team": "Briquettes",
       "title": "Show work item startup status in the Workspace"
     }

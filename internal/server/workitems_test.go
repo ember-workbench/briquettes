@@ -40,7 +40,7 @@ func TestWorkItemCollectionAndDetail(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, w.Code)
 }
 
-func TestCreateWorkItemReturnsLocationWithoutForemanContext(t *testing.T) {
+func TestCreateWorkItemReturnsReadableLocationWithoutForemanContext(t *testing.T) {
 	h, err := newFixture(&fakeService{create: func(ctx context.Context, r workitems.CreateRequest) (workitems.Detail, error) {
 		require.Equal(t, workitems.RequestID("request-1"), r.RequestID)
 		require.Equal(t, workitems.Creation{Repository: "demo", Title: "Investigate", Description: "Collect evidence"}, r.Creation)
@@ -60,6 +60,11 @@ func TestCreateWorkItemReturnsLocationWithoutForemanContext(t *testing.T) {
 	require.NotContains(t, w.Body.String(), `"session_id"`)
 	require.Contains(t, w.Body.String(), `"status":"pending"`)
 	require.Contains(t, w.Body.String(), `"status_reason":"foreman_startup_pending"`)
+
+	detail := httptest.NewRecorder()
+	h.ServeHTTP(detail, httptest.NewRequest(http.MethodGet, w.Header().Get("Location"), nil))
+	require.Equal(t, http.StatusOK, detail.Code, detail.Body.String())
+	require.JSONEq(t, w.Body.String(), detail.Body.String())
 }
 
 func TestWorkItemEmptyCollectionAndMCPMount(t *testing.T) {

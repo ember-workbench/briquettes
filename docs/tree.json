@@ -254,7 +254,8 @@
       "branch": "feat/foreman-startup-wi-1",
       "pr": 185,
       "prUrl": "previous pull request",
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-26",
       "parent": "prd/2026-12-26-start-foreman-on-work-item-creation#WI-1",
       "parentFrom": "flag",
       "rungs": []
@@ -264,7 +265,8 @@
       "branch": "feat/foreman-startup-wi-2",
       "pr": 186,
       "prUrl": "previous pull request",
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-26",
       "parent": "prd/2026-12-26-start-foreman-on-work-item-creation#WI-2",
       "parentFrom": "flag",
       "rungs": []
@@ -274,7 +276,8 @@
       "branch": "feat/foreman-startup-wi-3",
       "pr": 187,
       "prUrl": "previous pull request",
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-26",
       "parent": "prd/2026-12-26-start-foreman-on-work-item-creation#WI-3",
       "parentFrom": "flag",
       "rungs": []
@@ -284,7 +287,8 @@
       "branch": "feat/foreman-startup-wi-4",
       "pr": 188,
       "prUrl": "previous pull request",
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-26",
       "parent": "prd/2026-12-26-start-foreman-on-work-item-creation#WI-4",
       "parentFrom": "flag",
       "rungs": []
@@ -294,7 +298,8 @@
       "branch": "feat/foreman-startup-wi-5",
       "pr": 189,
       "prUrl": "previous pull request",
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-26",
       "parent": "prd/2026-12-26-start-foreman-on-work-item-creation#WI-5",
       "parentFrom": "flag",
       "rungs": []

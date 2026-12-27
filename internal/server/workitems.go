@@ -84,7 +84,7 @@ func (h *handlers) GetWorkItem(ctx context.Context, r briquettesapi.GetWorkItemR
 		return nil, err
 	}
 	item, err := h.options.Queries.GetWorkItem(ctx, id)
-	if errors.Is(err, apperr.ErrNotFound) || err == nil && item.Foreman.SessionID == "" {
+	if errors.Is(err, apperr.ErrNotFound) {
 		return briquettesapi.GetWorkItem404JSONResponse{Code: errorCodeNotFound, Message: workItemNotFoundMessage}, nil
 	}
 	if err != nil {
