@@ -257,7 +257,7 @@ func TestSandboxToolSchemasRejectInfrastructureSelectors(t *testing.T) {
 		"br_sandbox_edit_file":      {"file_path": "README.md", "old_string": "a", "new_string": "b", "sandbox_id": "other"},
 		"br_sandbox_list_files":     {"sandbox_id": "other"},
 		"br_sandbox_grep_file":      {"path": ".", "pattern": "a", "sandbox_id": "other"},
-		"br_sandbox_bash":           {"command": "true", "wait_seconds": 31},
+		"br_sandbox_bash":           {"command": "true", "wait_seconds": 271},
 		"br_sandbox_read_command":   {"handle": "x", "stdout_offset": -1},
 		"br_sandbox_cancel_command": {"handle": "x", "sandbox_id": "other"},
 	} {

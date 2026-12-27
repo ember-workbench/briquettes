@@ -11,9 +11,9 @@
     "wait_seconds": {
       "type": "integer",
       "minimum": 0,
-      "maximum": 30,
-      "default": 30,
-      "description": "Use zero to return immediately."
+      "maximum": 270,
+      "default": 270,
+      "description": "Omit this field to wait for completion up to the default limit. Use zero to return immediately."
     }
   },
   "required": [

@@ -12,6 +12,7 @@ func TestSandboxToolDefaultsMatchExecution(t *testing.T) {
 	for _, operation := range []string{sandboxexec.Bash, sandboxexec.ReadCommand} {
 		t.Run(operation, func(t *testing.T) {
 			wait := schemaProperty(t, operation, "wait_seconds")
+			require.EqualValues(t, 270, wait["maximum"])
 			require.EqualValues(t, sandboxexec.CommandWaitSeconds, wait["maximum"])
 			require.Equal(t, wait["maximum"], wait["default"])
 			require.EqualValues(t, 0, wait["minimum"])

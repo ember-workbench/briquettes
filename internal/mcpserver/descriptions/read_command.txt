@@ -1,5 +1,6 @@
-Read or briefly wait for a command started by br_sandbox_bash in your assigned shared sandbox.
+Read or wait for a command started by br_sandbox_bash in your assigned shared sandbox.
 
+- Omit wait_seconds if you need the command result before you continue.
 - Supply the handle and the last returned stdout_offset and stderr_offset. Omit offsets to read from the start.
 - You can end an observation and read again with the same handle. The command continues.
 - Returns JSON with handle, status (running, exited, unknown), combined readable output, continuation byte offsets, more_output, and exit_code when known.

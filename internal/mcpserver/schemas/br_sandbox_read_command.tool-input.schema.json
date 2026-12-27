@@ -5,7 +5,7 @@
     "handle": {"type": "string", "minLength": 1},
     "stdout_offset": {"type": "integer", "minimum": 0, "default": 0},
     "stderr_offset": {"type": "integer", "minimum": 0, "default": 0},
-    "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 30, "default": 30, "description": "Use zero to read available output immediately."}
+    "wait_seconds": {"type": "integer", "minimum": 0, "maximum": 270, "default": 270, "description": "Omit this field to wait for completion up to the default limit. Use zero to read available output immediately."}
   },
   "required": ["handle"],
   "additionalProperties": false

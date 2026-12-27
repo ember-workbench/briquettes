@@ -22,7 +22,7 @@ const (
 	// CancelCommand terminates a recorded command's process group.
 	CancelCommand = "cancel_command"
 	// CommandWaitSeconds bounds observation below the harness's MCP deadline.
-	CommandWaitSeconds = 30
+	CommandWaitSeconds = 270
 	// CommandRunning means the native command has not exited.
 	CommandRunning = "running"
 	// CommandExited means the native exit code is available.

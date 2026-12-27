@@ -2,7 +2,9 @@ Execute a bash command inside the shared repository sandbox.
 
 - Working directory: /data/workspace/repository. All assigned experts share these files.
 - Each call starts a new shell; use cd inside a command or absolute paths.
-- Fast commands return readable output or a nonzero-exit error. Longer or output-heavy commands return JSON with handle, status, output, stdout_offset, stderr_offset, and more_output when needed.
+- Omit wait_seconds if you need the command result before you continue.
+- Commands that finish within the wait and output limits return readable output or a nonzero-exit error.
+- If a limit is reached first, the tool returns JSON with handle, status, output, stdout_offset, stderr_offset, and more_output when needed.
 - Follow a returned handle with br_sandbox_read_command until status is exited and more_output is false. Preserve the returned byte offsets to avoid repeating output. Unknown status means the guest no longer retains the result; it is not success.
 - Returning from or cancelling a tool call does not cancel a command. Use br_sandbox_cancel_command explicitly.
 - Briquettes sets no execution deadline. The pinned guest still enforces its existing one-hour process watchdog; sandbox expiration or restart can interrupt commands sooner.
