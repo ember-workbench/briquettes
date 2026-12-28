@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Briquettes interaction study</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EBriquettes%20app%20icon%20study%3C%2Ftitle%3E%0A%20%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23202124%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M10%2030q0-5%205-8l13-8q5-3%2010%200l14%208q5%203%205%208v7q0%205-5%208l-14%208q-5%203-10%200l-13-8q-5-3-5-8Z%22%20fill%3D%22%238a8787%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M11%2027q0-3%204-5l13-8q5-3%2010%200l14%208q8%205%200%2010l-14%208q-5%203-10%200l-13-8q-4-2-4-5Z%22%20fill%3D%22%234e4c50%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m25%2031%2014-8%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m32%2049%2012-6%22%20stroke%3D%22%23f97e61%22%20stroke-width%3D%225.2%22%20stroke-linecap%3D%22round%22%2F%3E%0A%3C%2Fsvg%3E%0A" type="image/svg+xml"><style>
+body {
+  --main: #FFFFFF;
+  --navigation: #F2F1EE;
+  --panel: #F8F7F5;
+  --raised: #FFFFFF;
+  --ink: #212122;
+  --muted: #55545A;
+  --line: #D9D6D1;
+  --control: #817E84;
+  --ember: #9D362A;
+  --selected: #F6E7E0;
+  --primary: #292A2E;
+  --on-primary: #FFFFFF;
+  --info: #23577D;
+  --success: #245743;
+  --wait: #775620;
+  --error: #A12329;
+}
+body[data-theme="dark"] {
+  --main: #0B0B0D;
+  --navigation: #252629;
+  --panel: #18181B;
+  --raised: #252629;
+  --ink: #F4F4F5;
+  --muted: #A7A7B0;
+  --line: #37373C;
+  --control: #7A7B84;
+  --ember: #FFA28A;
+  --selected: #392724;
+  --primary: #EFEDEA;
+  --on-primary: #232326;
+  --info: #A3CEEE;
+  --success: #ADD8BC;
+  --wait: #EFD098;
+  --error: #FF9BA1;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--main);
+  color: var(--ink);
+  font: 14px/1.45 "DM Sans Variable", system-ui, -apple-system, sans-serif;
+  color-scheme: light;
+}
+body[data-theme="dark"], body[data-version="before"] { color-scheme: dark; }
+body[data-version="before"] {
+  --main: #101114; --navigation: #141518; --panel: #15161a; --raised: #1b1c21;
+  --ink: #ededef; --muted: #a3a4af; --line: #2a2b32; --control: #737581;
+  --ember: #bcb0ff; --selected: #2e2745; --primary: #bcb0ff; --on-primary: #18151f;
+  --info: #8fc9ef; --success: #b1d99b; --wait: #e7bd8c; --error: #ef9b9b;
+}
+h1, h2, h3, p { margin: 0; }
+h1, h2 { font-family: "Manrope Variable", system-ui, sans-serif; letter-spacing: -.03em; }
+h1 { font-size: clamp(1.5rem, 3vw, 2.35rem); line-height: 1.15; }
+h2 { font-size: 1rem; }
+p, small { max-width: 64ch; }
+button, select, input { font: inherit; }
+a { color: var(--ember); }
+:focus-visible { outline: 2px solid var(--ember); outline-offset: 3px; }
+button, select { color: var(--ink); }
+button, select, input, .primary, .tab {
+  border-radius: 7px;
+}
+button, select, input {
+  border: 1px solid var(--control);
+  background: var(--raised);
+}
+button, select { cursor: pointer; }
+button { padding: 5px 9px; }
+button svg { display: block; width: 17px; height: 17px; }
+button.icon { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; }
+.preview-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 10px clamp(12px, 3vw, 30px);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.preview-bar a { color: var(--muted); text-decoration: none; }
+.preview-bar a[aria-current] { color: var(--ink); font-weight: 750; }
+.preview-bar .source { margin-inline-start: auto; }
+button.icon, .modes button {background:transparent; border:0; color:var(--muted)}
+button.icon:hover,.modes button:hover {color:var(--ink);background:var(--panel)}
+button[data-choice][aria-pressed="true"] {background:var(--selected);color:var(--ember)}
+body[data-theme="light"] .sun,body[data-theme="dark"] .moon {display:none}
+.sidebar .brand > button {margin-left:auto}
+.appearance span {flex:1; padding:9px; background:var(--panel); border:1px solid var(--line);border-radius:8px}
+.sidebar .primary {text-align:left;background:var(--selected);color:var(--ink);padding:12px}
+.sidebar .side-foot {gap:12px}
+.message,.composer,.conversation-body > .waiting {max-width:880px;margin-inline:auto}
+.message {padding-block:18px;font-size:15px;line-height:1.85}
+.message p {max-width:none}
+.conversation-body > .waiting {background:var(--panel);border:none}
+.shell .sidebar {padding:24px 16px;gap:20px;overflow:auto}
+.shell .nav-items > span {padding:11px}
+.shell .bar {border:none}
+.shell .bar-title {font-weight:500;font-size:12px;color:var(--muted)}
+.shell .work-cards {grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px}
+.shell .work-card {min-height:224px;padding:20px}
+.shell .work-list {max-width:1280px;margin-inline:auto;width:100%}
+@media(min-width:1201px){.shell .work-list{padding:46px 48px}.shell .conversation{grid-template-columns:minmax(0,1fr) 288px}}
+@media(min-width:1700px){.shell .conversation{grid-template-columns:minmax(0,1fr) 320px}}
+
+.shell {
+  display: grid;
+  grid-template-columns: minmax(154px, 240px) minmax(0, 1fr);
+  min-height: calc(100dvh - 56px);
+}
+.sidebar {
+  background: var(--navigation);
+  border-inline-end: 1px solid var(--line);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 12px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  font-weight: 750;
+  font-size: 1rem;
+  letter-spacing: -.025em;
+}
+.brand img { width: 29px; height: 29px; flex: none; }
+.sidebar .primary { width: 100%; text-align: center; margin-block: 4px; }
+.primary {
+  display: inline-block;
+  background: var(--primary);
+  color: var(--on-primary);
+  border: 1px solid transparent;
+  padding: 7px 10px;
+  font-size: .84rem;
+  font-weight: 700;
+}
+.nav-items { display: grid; gap: 3px; }
+.nav-items > span { padding: 7px; border-inline-start: 3px solid transparent; border-radius: 5px; }
+.nav-items > span.selected { border-color: var(--ember); background: var(--selected); font-weight: 650; }
+.side-label { color: var(--muted); font-size: .79rem; margin: 5px 0 2px; }
+.recent { font-size: .82rem; padding-inline-start: 8px; }
+.side-foot { margin-top: auto; display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.appearance { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; color: var(--ink); font-size: .82rem; }
+
+.connection { font-size: .79rem; color: var(--muted); }
+.connection::before { content: "●"; color: var(--success); margin-inline-end: 5px; }
+.workspace { min-width: 0; display: flex; flex-direction: column; }
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  min-height: 50px;
+}
+.bar .brand { display: none; }
+.bar-title { font-weight: 700; overflow-wrap: anywhere; }
+.bar .right-toggle { margin-inline-start: auto; }
+.bar .left-toggle:not([hidden]), .bar .right-toggle:not([hidden]) { flex: none; }
+.page { padding: clamp(14px, 3vw, 34px); }
+.page p { margin-top: 5px; color: var(--muted); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 17px 0 10px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 3px; padding: 2px; border-radius: 7px; background: var(--navigation); }
+.tab { padding: 4px 7px; }
+.tab.selected { background: var(--raised); color: var(--ink); font-weight: 700; }
+.search { width: min(100%, 200px); padding: 5px 8px; }
+.work-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); gap: 9px; }
+.work-card { padding: 11px; border: 1px solid var(--line); background: var(--panel); border-radius: 9px; }
+.card-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; margin-bottom: 4px; }
+.card-meta small { color: var(--muted); }
+.status { font-size: .8rem; font-weight: 650; }
+.status-info { color: var(--info); }
+.status-success { color: var(--success); }
+.status-wait { color: var(--wait); }
+.status-error { color: var(--error); }
+.conversation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(175px, 265px);
+  flex: 1;
+}
+.conversation-body { padding: clamp(10px, 2vw, 34px); min-width: 0; }
+.conversation-body h1 { font-size: clamp(1.2rem, 2.6vw, 1.7rem); }
+.conversation-body > p { color: var(--muted); margin-top: 4px; }
+.message { padding: 9px 0; border-top: 1px solid var(--line); }
+.message:first-of-type { margin-top: 14px; }
+.message p { margin-top: 4px; }
+.conversation-body > .waiting {
+  padding: 8px 10px;
+  margin-block: 7px;
+  border: 1px solid var(--wait);
+  border-radius: 7px;
+  color: var(--wait);
+}
+.composer { padding: 10px; margin-top: 8px; border: 1px solid var(--control); border-radius: 8px; background: var(--raised); }
+.composer label { display: block; font-weight: 650; margin-bottom: 5px; }
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 2em;
+  resize: vertical;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ink);
+}
+.context {
+  padding: 14px;
+  border-inline-start: 1px solid var(--line);
+  background: var(--panel);
+}
+.context .context-details > p { margin: 4px 0 10px; color: var(--muted); }
+.context .agents { margin: 9px 0 0; padding: 8px 0 0; list-style: none; border-top: 1px solid var(--line); }
+.context .agents li { padding: 4px 0; }
+.context-details .drawer-close, .sidebar .drawer-close { display: none; }
+.sign-in-wrap { min-height: 321px; display: grid; place-items: center; padding: 18px 12px; background: var(--navigation); }
+.sign-in {
+  width: min(100%, 640px);
+  min-height: 260px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, .45fr);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.sign-in-content { padding: clamp(13px, 3vw, 28px); }
+.sign-in h1 { font-size: clamp(1.3rem, 3vw, 1.9rem); margin-top: 17px; }
+.sign-in p { margin: 6px 0 10px; color: var(--muted); }
+.sign-in small { display: block; margin-top: 8px; color: var(--muted); }
+.sign-in figure { display: grid; place-items: center; margin: 0; padding: 5px; }
+.sign-in figure svg { width: min(100%, 142px); height: auto; }
+.sign-in .ground { fill: var(--navigation); }
+.sign-in .briquette-face { fill: #514d50; stroke: #e4d9d2; stroke-width: 2.4; }
+.sign-in .briquette-edge { fill: #323034; }
+.sign-in .briquette-groove { stroke: #e4d9d2; stroke-width: 3.6; stroke-linecap: round; }
+.sign-in .briquette-ember { stroke: #f28168; stroke-width: 5; stroke-linecap: round; }
+.sign-in .photo { padding: 0; }
+.sign-in .photo img { width: 100%; height: 100%; object-fit: cover; }
+.sign-in .error { color: var(--error); border: 1px solid var(--error); padding: 7px; border-radius: 6px; }
+.icon-study { padding: 17px; min-height: 250px; }
+.icon-study > p { color: var(--muted); margin: 4px 0 9px; }
+.icon-samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 105px), 1fr));
+  gap: 6px;
+}
+.icon-samples figure {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 5px 7px;
+  margin: 0;
+  min-height: 103px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 7px;
+}
+.icon-samples img { display: block; }
+.icon-samples figcaption { text-align: center; font-size: .8rem; color: var(--muted); }
+@media (max-width: 1050px) {
+  .conversation { grid-template-columns: minmax(0, 1fr); }
+  .context { display: none; }
+  body[data-context-drawer="true"] .context {
+    display: block;
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(310px, 90vw);
+    z-index: 2;
+  }
+  .context-details .drawer-close { display: grid; float: right; }
+}
+@media (max-width: 760px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .sidebar { display: none; }
+  .bar .brand { display: flex; }
+  .bar .brand img { width: 23px; height: 23px; }
+  .bar .bar-title { display: none; }
+  body[data-nav-drawer="true"] .sidebar {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(280px, 90vw);
+    z-index: 2;
+  }
+  .sidebar .drawer-close { display: grid; margin-inline-start: auto; }
+}
+@media (max-width: 350px) {
+  .sign-in { grid-template-columns: minmax(0, 1fr); }
+  .sign-in figure svg { max-width: 80px; }
+  .sign-in .photo { display: none; }
+}
+
+.tool-list { margin: 9px 0; }
+.tool-group, .tool-item, .tool-block { border: 1px solid var(--line); border-radius: 7px; min-width: 0; }
+.tool-group { background: var(--panel); }
+.tool-group summary, .tool-item summary, .raw summary { cursor: pointer; padding: 6px 8px; }
+.tool-group > summary { font-weight: 700; }
+.tool-group-content { padding: 0 6px 6px; }
+.tool-item { margin-top: 4px; background: var(--raised); }
+.tool-item summary code { overflow-wrap: anywhere; }
+.tool-item .tool-body { padding: 1px 7px 7px; }
+.tool-block { margin-top: 6px; background: var(--main); }
+.tool-block header { display: flex; justify-content: space-between; align-items: center; padding: 4px 7px; }
+.tool-block button { padding: 2px 5px; font-size: .75rem; }
+.tool-block pre, .raw pre {
+  margin: 0;
+  padding: 7px 9px;
+  max-height: 10em;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  font: .8rem/1.5 ui-monospace, monospace;
+}
+.tool-format .key { color: var(--info); }
+.tool-format .string { color: var(--success); }
+body[data-version="before"] .brand .proposed-only,
+body:not([data-version="before"]) .current-only { display: none !important; }
+body[data-version="before"] .proposed-only { display: none !important; }
+body[data-view="work"] .conversation, body[data-view="work"] .context-toggle { display: none !important; }
+body[data-view="conversation"] .work-list { display: none; }
+body[data-view="work"] .bar {display:none}
+@media(max-width:760px){body[data-view="work"] .bar {display:flex}}
+body[data-view="conversation"] .bar {padding:19px 20px;gap:12px}
+.bar button.icon {width:32px;height:32px}
+@media(min-width:1051px){
+  body[data-view="conversation"] .bar {padding-left:36px}
+  body[data-view="conversation"] .conversation-body {padding-inline:36px}
+}
+@media(min-width:1051px) and (max-width:1200px){
+  .shell .conversation {grid-template-columns:minmax(0,1fr) 255px}
+}
+</style></head><body>
+
+<nav class="preview-bar" aria-label="Design preview">
+  <a href="palette.html"><strong>See the actual layout</strong></a>
+  <small>Interaction study · Simplified screens</small>
+  <a href="?view=work" data-sheet-link="work">Workspace</a>
+  <a href="?view=conversation" data-sheet-link="conversation">Conversation</a>
+  <a href="?view=sign-in" data-sheet-link="sign-in">Sign-in</a>
+  <a href="?view=icons" data-sheet-link="icons">App icons</a>
+  <div class="proposed-only modes" role="group" aria-label="Preview theme">
+    <button data-choice="system">System</button><button data-choice="light">Light</button><button data-choice="dark">Dark</button>
+  </div>
+  <a class="source" href="../index.html">PRD</a>
+</nav>
+<main>
+
+  <div class="shell" data-sheet="workspace">
+    <aside class="sidebar" id="navigation" aria-label="Workspace navigation">
+      <div class="brand"><span class="brand"><img class="proposed-only" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EBriquettes%20app%20icon%20study%3C%2Ftitle%3E%0A%20%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23202124%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M10%2030q0-5%205-8l13-8q5-3%2010%200l14%208q5%203%205%208v7q0%205-5%208l-14%208q-5%203-10%200l-13-8q-5-3-5-8Z%22%20fill%3D%22%238a8787%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M11%2027q0-3%204-5l13-8q5-3%2010%200l14%208q8%205%200%2010l-14%208q-5%203-10%200l-13-8q-4-2-4-5Z%22%20fill%3D%22%234e4c50%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m25%2031%2014-8%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m32%2049%2012-6%22%20stroke%3D%22%23f97e61%22%20stroke-width%3D%225.2%22%20stroke-linecap%3D%22round%22%2F%3E%0A%3C%2Fsvg%3E%0A" alt=""><img class="current-only" src="../../../../web/public/favicon.svg" alt="">Briquettes</span><button class="icon drawer-close" type="button" data-close="nav" aria-label="Close navigation"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+      <span class="primary">＋ New work item</span>
+      <nav class="nav-items" aria-label="Workspace">
+        <span class="selected" aria-current="page">Work items</span><span>Agents</span><span>Teams</span><span>Repositories</span>
+      </nav>
+      <div>
+        <p class="side-label">Recent work items</p>
+        <p class="recent">Add CSV export</p>
+        <p class="recent">Update invoice totals</p>
+      </div>
+      <footer class="side-foot">
+        <p class="connection">Connected to Briquettes</p>
+        <div class="appearance">
+          <span>Account</span>
+          <button class="icon proposed-only" data-choice="system" aria-label="Use system theme" title="Use system theme">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>
+          </button>
+          <button class="icon proposed-only" id="theme">
+            <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+            <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20.9 13A9 9 0 1 1 11 3a7 7 0 0 0 9.9 10Z"/></svg>
+          </button>
+        </div>
+      </footer>
+    </aside>
+    <div class="workspace">
+      <header class="bar">
+        <button class="icon left-toggle" type="button" hidden aria-label="Show navigation" aria-controls="navigation" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+        <span class="brand"><img class="proposed-only" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EBriquettes%20app%20icon%20study%3C%2Ftitle%3E%0A%20%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23202124%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M10%2030q0-5%205-8l13-8q5-3%2010%200l14%208q5%203%205%208v7q0%205-5%208l-14%208q-5%203-10%200l-13-8q-5-3-5-8Z%22%20fill%3D%22%238a8787%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M11%2027q0-3%204-5l13-8q5-3%2010%200l14%208q8%205%200%2010l-14%208q-5%203-10%200l-13-8q-4-2-4-5Z%22%20fill%3D%22%234e4c50%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m25%2031%2014-8%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m32%2049%2012-6%22%20stroke%3D%22%23f97e61%22%20stroke-width%3D%225.2%22%20stroke-linecap%3D%22round%22%2F%3E%0A%3C%2Fsvg%3E%0A" alt=""><img class="current-only" src="../../../../web/public/favicon.svg" alt="">Briquettes</span>
+        <span class="bar-title">Workspace</span>
+        <button class="icon right-toggle context-toggle" type="button" hidden aria-label="Show Team and work" aria-controls="context" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M22 21v-2a4 4 0 0 0-3-4M16 3a4 4 0 0 1 0 8"/></svg></button>
+      </header>
+      <section class="page work-list" aria-label="Work items">
+        <h1>Work in motion.</h1>
+        <p>Every work item. Every handoff. One place to follow it.</p>
+        <div class="toolbar">
+          <div class="tabs" aria-label="Work item filters"><span class="tab selected">Open 2</span><span class="tab">Completed 1</span><span class="tab">Canceled 0</span><span class="tab">All 3</span></div>
+          <input class="search" type="search" placeholder="Search work…" aria-label="Search work items">
+        </div>
+        <div class="work-cards">
+          <article class="work-card"><div class="card-meta"><small>reports</small><span class="status status-info">○ Open</span></div><h2>Add CSV export</h2><p>Include quantities and product names.</p></article>
+          <article class="work-card"><div class="card-meta"><small>orders</small><span class="status status-info">○ Open</span></div><h2>Update invoice totals</h2><p>Use confirmed line items in the total.</p></article>
+        </div>
+      </section>
+      <div class="conversation">
+        <section class="conversation-body" aria-label="Conversation">
+          <h1>Add CSV export</h1>
+          <p>Foreman · Live agent updates</p>
+          <article class="message"><h2>You</h2><p>Check the export before I send it to the warehouse.</p></article>
+          <article class="message">
+            <h2>Foreman</h2><p>I’ll compare the sample export with the expected columns.</p>
+            <div class="tool-list proposed-only">
+              <details class="tool-group">
+                <summary>2 tool entries</summary>
+                <div class="tool-group-content"><details class="tool-item" open>
+      <summary><code>br_sandbox_read_file</code></summary>
+      <div class="tool-body">
+        <section class="tool-block"><header><b>Arguments</b><button type="button" data-copy>Copy</button></header>
+          <pre class="tool-format" tabindex="0"><code><span class="key">path</span>  <span class="string">"reports/export.csv"</span></code></pre>
+        </section>
+        <section class="tool-block"><header><b>Result</b><button type="button" data-copy>Copy</button></header>
+          <pre tabindex="0"><code>product,quantity
+Maple shelf,2
+Oak bench,1</code></pre>
+        </section>
+        <details class="raw"><summary>Raw payload</summary><pre tabindex="0"><code>{
+  &quot;args&quot;: {
+    &quot;path&quot;: &quot;reports/export.csv&quot;
+  },
+  &quot;response&quot;: &quot;product,quantity\nMaple shelf,2\nOak bench,1&quot;
+}</code></pre></details>
+      </div>
+    </details><details class="tool-item">
+      <summary><code>br_sandbox_read_file</code></summary>
+      <div class="tool-body">
+        <section class="tool-block"><header><b>Arguments</b><button type="button" data-copy>Copy</button></header>
+          <pre class="tool-format" tabindex="0"><code><span class="key">path</span>  <span class="string">"reports/export.csv"</span></code></pre>
+        </section>
+        <section class="tool-block"><header><b>Result</b><button type="button" data-copy>Copy</button></header>
+          <pre tabindex="0"><code>product,expected_quantity
+Maple shelf,2
+Oak bench,1</code></pre>
+        </section>
+        <details class="raw"><summary>Raw payload</summary><pre tabindex="0"><code>{
+  &quot;args&quot;: {
+    &quot;path&quot;: &quot;reports/export.csv&quot;
+  },
+  &quot;response&quot;: &quot;product,expected_quantity\nMaple shelf,2\nOak bench,1&quot;
+}</code></pre></details>
+      </div>
+    </details></div>
+              </details>
+            </div>
+            <div class="tool-list current-only">
+              <details class="tool-item"><summary>Tool Activity - br_sandbox_read_file</summary><div class="tool-body">Export sample</div></details>
+              <details class="tool-item"><summary>Tool Activity - br_sandbox_read_file</summary><div class="tool-body">Expected columns</div></details>
+            </div>
+            <p>Product names and quantities match. Which order should the columns use?</p>
+          </article>
+          <p class="waiting"><strong>Needs your input.</strong> The foreman is waiting for your input.</p>
+          <div class="composer"><label for="reply">Reply to foreman</label><textarea id="reply" placeholder="Write a message…"></textarea></div>
+        </section>
+        <aside class="context" id="context" aria-label="Team and work">
+          <div class="context-details">
+            <button class="icon drawer-close" type="button" data-close="context" aria-label="Close Team and work"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+            <h2>Team and work</h2>
+            <p>reports / Add CSV export</p>
+            <span class="status status-info">○ Open</span>
+            <ul class="agents"><li><strong>Foreman</strong></li><li>Data expert</li><li>Test expert</li></ul>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <section class="sign-in-wrap" data-sheet="sign-in" hidden>
+    <div class="sign-in">
+      <div class="sign-in-content">
+        <span class="brand"><img class="proposed-only" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EBriquettes%20app%20icon%20study%3C%2Ftitle%3E%0A%20%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23202124%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M10%2030q0-5%205-8l13-8q5-3%2010%200l14%208q5%203%205%208v7q0%205-5%208l-14%208q-5%203-10%200l-13-8q-5-3-5-8Z%22%20fill%3D%22%238a8787%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M11%2027q0-3%204-5l13-8q5-3%2010%200l14%208q8%205%200%2010l-14%208q-5%203-10%200l-13-8q-4-2-4-5Z%22%20fill%3D%22%234e4c50%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m25%2031%2014-8%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m32%2049%2012-6%22%20stroke%3D%22%23f97e61%22%20stroke-width%3D%225.2%22%20stroke-linecap%3D%22round%22%2F%3E%0A%3C%2Fsvg%3E%0A" alt=""><img class="current-only" src="../../../../web/public/favicon.svg" alt="">Briquettes</span>
+        <h1>Sign in to Briquettes</h1>
+        <p>Use your GitHub account to access the shared workspace.</p>
+        <p class="error" role="alert" hidden>GitHub sign-in could not be completed. Try again.</p>
+        <span class="primary">Sign in with GitHub</span>
+        <small>Access requires membership in the workspace’s GitHub access team.</small>
+      </div>
+      <figure class="proposed-only"><svg viewBox="0 0 150 118" width="150" height="118" role="img" aria-labelledby="fuel-art-title">
+              <title id="fuel-art-title">Two pressed charcoal briquettes with a small ember</title>
+              <ellipse class="ground" cx="78" cy="85" rx="64" ry="20"/>
+              <path class="briquette-edge" d="M12 55q0-6 6-10l26-16q6-4 13 0l25 15q6 4 6 10v10q0 6-6 10L57 90q-7 4-13 0L18 74q-6-4-6-10Z"/>
+              <path class="briquette-face" d="M16 48 44 30q6-4 13 0l26 16q7 4 0 8L57 71q-7 4-13 0L16 53q-4-2 0-5Z"/>
+              <path class="briquette-groove" d="m39 54 19-12"/>
+              <path class="briquette-edge" d="M52 62q0-7 7-11l29-18q7-4 14 0l30 19q7 4 7 11v14q0 7-7 11l-29 18q-7 4-14 0L59 88q-7-4-7-11Z"/>
+              <path class="briquette-face" d="m56 56 32-21q7-4 14 0l31 19q7 4 0 9l-30 19q-7 4-14 0L56 62q-5-3 0-6Z"/>
+              <path class="briquette-groove" d="m82 64 23-14"/>
+              <path class="briquette-ember" d="m101 98 12-8"/>
+            </svg></figure>
+      <figure class="photo current-only"><img src="../../../../web/public/assets/sign-in-moonlit-ridge-1b25796d.jpg" alt="Moonlit ridge"></figure>
+    </div>
+  </section>
+
+  <section class="icon-study" data-sheet="icons" hidden>
+    <h1>Browser and installed app icons</h1>
+    <p>Preview at favicon and home-screen sizes.</p>
+    <div class="icon-samples proposed-only">
+      <figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EBriquettes%20app%20icon%20study%3C%2Ftitle%3E%0A%20%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23202124%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M10%2030q0-5%205-8l13-8q5-3%2010%200l14%208q5%203%205%208v7q0%205-5%208l-14%208q-5%203-10%200l-13-8q-5-3-5-8Z%22%20fill%3D%22%238a8787%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M11%2027q0-3%204-5l13-8q5-3%2010%200l14%208q8%205%200%2010l-14%208q-5%203-10%200l-13-8q-4-2-4-5Z%22%20fill%3D%22%234e4c50%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m25%2031%2014-8%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m32%2049%2012-6%22%20stroke%3D%22%23f97e61%22%20stroke-width%3D%225.2%22%20stroke-linecap%3D%22round%22%2F%3E%0A%3C%2Fsvg%3E%0A" width="16" height="16" alt=""><figcaption>Favicon<br>16 px</figcaption></figure>
+      <figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EBriquettes%20app%20icon%20study%3C%2Ftitle%3E%0A%20%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23202124%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M10%2030q0-5%205-8l13-8q5-3%2010%200l14%208q5%203%205%208v7q0%205-5%208l-14%208q-5%203-10%200l-13-8q-5-3-5-8Z%22%20fill%3D%22%238a8787%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M11%2027q0-3%204-5l13-8q5-3%2010%200l14%208q8%205%200%2010l-14%208q-5%203-10%200l-13-8q-4-2-4-5Z%22%20fill%3D%22%234e4c50%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m25%2031%2014-8%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m32%2049%2012-6%22%20stroke%3D%22%23f97e61%22%20stroke-width%3D%225.2%22%20stroke-linecap%3D%22round%22%2F%3E%0A%3C%2Fsvg%3E%0A" width="32" height="32" alt=""><figcaption>Favicon<br>32 px</figcaption></figure>
+      <figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EBriquettes%20app%20icon%20study%3C%2Ftitle%3E%0A%20%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23202124%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M10%2030q0-5%205-8l13-8q5-3%2010%200l14%208q5%203%205%208v7q0%205-5%208l-14%208q-5%203-10%200l-13-8q-5-3-5-8Z%22%20fill%3D%22%238a8787%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M11%2027q0-3%204-5l13-8q5-3%2010%200l14%208q8%205%200%2010l-14%208q-5%203-10%200l-13-8q-4-2-4-5Z%22%20fill%3D%22%234e4c50%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m25%2031%2014-8%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m32%2049%2012-6%22%20stroke%3D%22%23f97e61%22%20stroke-width%3D%225.2%22%20stroke-linecap%3D%22round%22%2F%3E%0A%3C%2Fsvg%3E%0A" width="64" height="64" alt=""><figcaption>Home screen<br>64 px preview</figcaption></figure>
+      <figure><div style="display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:#202124"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EBriquettes%20app%20icon%20study%3C%2Ftitle%3E%0A%20%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%23202124%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M10%2030q0-5%205-8l13-8q5-3%2010%200l14%208q5%203%205%208v7q0%205-5%208l-14%208q-5%203-10%200l-13-8q-5-3-5-8Z%22%20fill%3D%22%238a8787%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M11%2027q0-3%204-5l13-8q5-3%2010%200l14%208q8%205%200%2010l-14%208q-5%203-10%200l-13-8q-4-2-4-5Z%22%20fill%3D%22%234e4c50%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m25%2031%2014-8%22%20stroke%3D%22%23f2f0ec%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m32%2049%2012-6%22%20stroke%3D%22%23f97e61%22%20stroke-width%3D%225.2%22%20stroke-linecap%3D%22round%22%2F%3E%0A%3C%2Fsvg%3E%0A" width="49" height="49" alt=""></div><figcaption>Maskable preview</figcaption></figure>
+      <figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EBriquettes%20Workbench%20mark%20study%3C%2Ftitle%3E%0A%20%20%3Cdefs%3E%0A%20%20%20%20%3ClinearGradient%20id%3D%22tile%22%20x2%3D%22.88%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%3Cstop%20stop-color%3D%22%23c4543e%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23682318%22%2F%3E%0A%20%20%20%20%3C%2FlinearGradient%3E%0A%20%20%20%20%3ClinearGradient%20id%3D%22rim%22%20x2%3D%220%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%3Cstop%20stop-color%3D%22%23fff%22%20stop-opacity%3D%22.54%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%221%22%20stop-color%3D%22%231b1512%22%20stop-opacity%3D%22.55%22%2F%3E%0A%20%20%20%20%3C%2FlinearGradient%3E%0A%20%20%20%20%3ClinearGradient%20id%3D%22stone%22%20x2%3D%221%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%3Cstop%20stop-color%3D%22%23767271%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%221%22%20stop-color%3D%22%233b3738%22%2F%3E%0A%20%20%20%20%3C%2FlinearGradient%3E%0A%20%20%20%20%3ClinearGradient%20id%3D%22side%22%20x2%3D%22.8%22%20y2%3D%221%22%3E%0A%20%20%20%20%20%20%3Cstop%20stop-color%3D%22%23685d55%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23423632%22%2F%3E%0A%20%20%20%20%3C%2FlinearGradient%3E%0A%20%20%3C%2Fdefs%3E%0A%20%20%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22url%28%23tile%29%22%2F%3E%0A%20%20%3Crect%20x%3D%22.8%22%20y%3D%22.8%22%20width%3D%2262.4%22%20height%3D%2262.4%22%20rx%3D%2213.2%22%20fill%3D%22none%22%20stroke%3D%22url%28%23rim%29%22%20stroke-width%3D%221.6%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M11%2035q0-5%205-8l14-8q5-3%2010%200l14%209q5%203%205%208v5q0%205-5%208l-15%208q-5%203-10%200l-13-8q-5-3-5-8Z%22%20fill%3D%22%233b1915%22%20opacity%3D%22.58%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M10%2031q0-5%205-8l13-8q5-3%2010%200l14%208q5%203%205%208v7q0%205-5%208l-14%208q-5%203-10%200l-13-8q-5-3-5-8Z%22%20fill%3D%22url%28%23side%29%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M12%2027q0-3%204-5l12-7q5-3%2010%200l13%207q8%205%200%2010l-13%208q-5%203-10%200l-12-8q-4-2-4-5Z%22%20fill%3D%22url%28%23stone%29%22%20stroke%3D%22%23f6eadd%22%20stroke-width%3D%222.4%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m25%2031%2014-8%22%20stroke%3D%22%23ede1d8%22%20stroke-width%3D%223.6%22%20stroke-linecap%3D%22round%22%2F%3E%0A%20%20%3Cpath%20d%3D%22m34%2049%209-5%22%20stroke%3D%22%23fb9274%22%20stroke-width%3D%223.4%22%20stroke-linecap%3D%22round%22%2F%3E%0A%3C%2Fsvg%3E%0A" width="64" height="64" alt=""><figcaption>Workbench-style tile</figcaption></figure>
+    </div>
+    <div class="icon-samples current-only">
+      <figure><img src="../../../../web/public/favicon.svg" width="16" height="16" alt=""><figcaption>Favicon<br>16 px</figcaption></figure>
+      <figure><img src="../../../../web/public/favicon.svg" width="32" height="32" alt=""><figcaption>Favicon<br>32 px</figcaption></figure>
+      <figure><img src="../../../../web/public/icons/app-192.png" width="64" height="64" alt=""><figcaption>Home screen<br>64 px preview</figcaption></figure>
+      <figure><img src="../../../../web/public/icons/maskable-512.png" width="64" height="64" alt=""><figcaption>Maskable source</figcaption></figure>
+    </div>
+  </section>
+</main>
+<script>
+const query = new URLSearchParams(location.search);
+if (!location.search) location.replace('palette.html');
+const views = ['work', 'conversation', 'sign-in', 'icons'];
+const requested = query.get('view');
+const view = views.includes(requested) ? requested : 'work';
+const before = query.get('state') === 'before';
+const body = document.body;
+const deviceTheme = matchMedia('(prefers-color-scheme: dark)');
+const navDrawer = matchMedia('(max-width: 760px)');
+const contextDrawer = matchMedia('(max-width: 1050px)');
+const left = document.querySelector('.left-toggle');
+const right = document.querySelector('.right-toggle');
+let choice = ['light', 'dark'].includes(query.get('theme')) ? query.get('theme') : 'system';
+let drawer = '';
+
+body.dataset.version = before ? 'before' : 'after';
+body.dataset.view = view;
+if (view === 'conversation') document.querySelector('.bar-title').textContent = 'Work items   /   Foreman';
+for (const section of document.querySelectorAll('[data-sheet]')) {
+  section.hidden = section.dataset.sheet !== (view === 'conversation' || view === 'work' ? 'workspace' : view);
+}
+for (const link of document.querySelectorAll('[data-sheet-link]')) {
+  if (link.dataset.sheetLink === view) link.setAttribute('aria-current', 'page');
+}
+document.querySelector('.preview-bar').hidden = query.has('embed');
+document.querySelector('.error').hidden = !query.has('error');
+if (query.has('tools')) document.querySelector('.tool-group').open = true;
+
+function showTheme() {
+  body.dataset.theme = before || choice === 'dark' || (choice === 'system' && deviceTheme.matches) ? 'dark' : 'light';
+  const toggle = document.querySelector('#theme');
+  toggle.title = body.dataset.theme === 'dark' ? 'Use the light theme' : 'Use the dark theme';
+  toggle.setAttribute('aria-label', toggle.title);
+  for (const button of document.querySelectorAll('[data-choice]')) button.setAttribute('aria-pressed', button.dataset.choice === choice);
+  for (const link of document.querySelectorAll('[data-sheet-link]')) link.href = '?view=' + link.dataset.sheetLink + '&theme=' + choice;
+}
+function toggleLabel(button, label, expanded) {
+  button.setAttribute('aria-expanded', String(expanded));
+  button.setAttribute('aria-label', (expanded ? 'Hide ' : 'Show ') + label);
+  button.title = button.getAttribute('aria-label');
+}
+function showPanels() {
+  document.body.dataset.navDrawer = String(drawer === 'nav');
+  document.body.dataset.contextDrawer = String(drawer === 'context');
+  left.hidden = !navDrawer.matches;
+  right.hidden = !contextDrawer.matches;
+  toggleLabel(left, 'navigation', drawer === 'nav');
+  toggleLabel(right, 'Team and work', drawer === 'context');
+}
+function closeDrawer() {
+  const trigger = drawer === 'nav' ? left : right;
+  drawer = '';
+  showPanels();
+  trigger.focus();
+}
+function openDrawer(panel) {
+  if (drawer === panel) {
+    closeDrawer();
+    return;
+  }
+  drawer = panel;
+  showPanels();
+  document.querySelector('[data-close="' + panel + '"]').focus();
+}
+left.addEventListener('click', () => openDrawer('nav'));
+right.addEventListener('click', () => openDrawer('context'));
+for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', closeDrawer);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && drawer) closeDrawer();
+});
+for (const media of [navDrawer, contextDrawer]) media.addEventListener('change', () => {
+  const panelWasOpen = drawer !== '';
+  const trigger = drawer === 'nav' ? left : right;
+  drawer = '';
+  showPanels();
+  if (panelWasOpen && !trigger.hidden) trigger.focus();
+});
+document.querySelector('#theme').addEventListener('click', () => {
+  choice = body.dataset.theme === 'dark' ? 'light' : 'dark';
+  showTheme();
+});
+for (const control of document.querySelectorAll('[data-choice]')) control.addEventListener('click', () => {
+  choice = control.dataset.choice;
+  showTheme();
+});
+for (const button of document.querySelectorAll('[data-copy]')) button.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(button.closest('.tool-block').querySelector('pre').textContent);
+    button.textContent = 'Copied';
+  } catch {
+    button.closest('.tool-block').querySelector('pre').focus();
+  }
+});
+deviceTheme.addEventListener('change', showTheme);
+showTheme();
+showPanels();
+</script>
+</body></html>

@@ -29,6 +29,12 @@
     "idea/2026-12-26-start-foreman-on-work-item-creation": {
       "group": "features"
     },
+    "idea/2026-12-27-use-warpdrive-for-workspace-data": {
+      "group": "features"
+    },
+    "idea/2026-12-28-briquettes-workbench-identity": {
+      "group": "features"
+    },
     "adr/0001-port-the-web-workspace-to-ember": {
       "group": "decisions",
       "order": 1
@@ -249,6 +255,15 @@
   },
   "published": {},
   "artifacts": {
+    "polish/docs-briquettes-workbench-identity": {
+      "title": "docs/briquettes-workbench-identity",
+      "branch": "docs/briquettes-workbench-identity",
+      "pr": 2,
+      "state": "open",
+      "parent": "prd/2026-12-28-briquettes-workbench-identity#WI-7",
+      "parentFrom": "flag",
+      "rungs": []
+    },
     "polish/feat-foreman-startup-wi-1": {
       "title": "WI-1: Store the Foreman startup status",
       "branch": "feat/foreman-startup-wi-1",

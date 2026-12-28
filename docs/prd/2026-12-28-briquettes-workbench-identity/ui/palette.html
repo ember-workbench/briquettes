@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Briquettes · Workspace colour study</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111113;color:#f4f4f5;font:14px/1.45 system-ui,sans-serif}
+header,nav,footer,.modes,.links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,nav,footer{padding:10px clamp(12px,2vw,32px);border-bottom:1px solid #38383e}
+header{justify-content:space-between}
+strong{font-size:16px;letter-spacing:-.03em}
+a,button{color:#c6c5cb;text-decoration:none}
+button{font:inherit;background:transparent;border:none;cursor:pointer;padding:6px 10px;border-radius:6px}
+button:hover,a:hover{color:white;background:#2b2b30}
+:focus-visible{outline:2px solid #ffa28a;outline-offset:2px}
+button[aria-pressed=true]{background:#392724;color:#ffb6a3}
+.modes{padding:3px;background:#252629;border-radius:8px;gap:2px}
+.modes button[aria-pressed=true]{color:#212122;background:#f4f4f5}
+.links a{padding:5px}
+nav{gap:2px;padding-block:6px;font-size:13px}
+nav button{padding-inline:7px}
+main{display:flex;align-items:start;justify-content:center;gap:12px;padding:14px;background:#202124}
+figure{min-width:0;margin:0;max-width:1656px}
+figure a{display:block}
+figcaption{color:#cccdd2;font-size:13px;margin-bottom:6px}
+img{display:block;width:100%;height:auto;max-width:1656px;box-shadow:0 1px 6px #0004;cursor:zoom-in}
+footer{color:#b7b7bf;border:0;font-size:13px;justify-content:space-between}
+footer a{color:#ffb6a3}
+@media(max-width:850px){main{flex-direction:column;align-items:center}header{gap:10px}nav{max-height:128px;overflow:auto}}
+</style>
+<header>
+  <strong>Briquettes · Colour study</strong>
+  <div class="modes" role="group" aria-label="Compare screenshots">
+    <button data-mode="current">Current</button><button data-mode="dark">Dark</button><button data-mode="light">Light</button>
+  </div>
+  <button id="pair" aria-pressed="false">Side by side</button>
+  <div class="links"><a href="identity.html?view=conversation">Try theme and tools</a><a href="identity.html?view=sign-in">Sign-in</a><a href="identity.html?view=icons">Icons</a><a href="../index.html#ui">PRD</a></div>
+</header>
+<nav aria-label="Workspace screens"></nav>
+<main aria-live="polite"></main>
+<footer>
+  <span>These screenshots use the current app with sample data. The proposed themes include the new mark and theme buttons.</span>
+  <a id="full">Open full size</a>
+</footer>
+<script>
+const views = {
+  chat:'Conversation', questions:'Questions', answers:'Answers', 'phone-questions':'Phone questions',
+  work:'Work items', two:'1280 px grid', 'phone-work':'Phone grid', create:'New work item', detail:'Swim lanes',
+  agents:'Agents', profile:'Agent profile', teams:'Teams', team:'Team members', edit:'Edit team', repos:'Repositories'
+};
+const modes = {current:'Current',dark:'Dark',light:'Light'};
+const params = new URLSearchParams(location.search);
+let screenId = Object.hasOwn(views,params.get('screen')) ? params.get('screen') : 'chat';
+let mode = Object.hasOwn(modes,params.get('theme')) ? params.get('theme') : 'dark';
+let split = params.has('pair');
+const pair = document.querySelector('#pair');
+const main = document.querySelector('main');
+for (const [key,name] of Object.entries(views)) {
+  const button = document.createElement('button');
+  button.textContent = name;
+  button.dataset.screen = key;
+  button.onclick = () => {screenId=key;render()};
+  document.querySelector('nav').append(button);
+}
+pair.onclick = () => {split=!split;render()};
+for(const button of document.querySelectorAll('[data-mode]')){
+  button.onclick = () => {mode=button.dataset.mode;render()};
+}
+function render() {
+  for (const button of document.querySelectorAll('[data-screen]')) button.setAttribute('aria-pressed',button.dataset.screen===screenId);
+  for (const button of document.querySelectorAll('[data-mode]')) button.setAttribute('aria-pressed',button.dataset.mode===mode);
+  pair.setAttribute('aria-pressed',split);
+  const order=split ? (mode==='current'?['current','dark']:['current',mode]) : [mode];
+  main.replaceChildren();
+  for (const key of order) {
+    const figure=document.createElement('figure');
+    const caption=document.createElement('figcaption');
+    const link=document.createElement('a');
+    const img=new Image();
+    const size=screenId.startsWith('phone-')?'390 × 844':screenId==='two'?'1280 × 900':'1656 × 1024';
+    caption.textContent=views[screenId]+' · '+modes[key]+' · '+size;
+    img.alt=caption.textContent;
+    img.src='screens/'+screenId+'-'+key+'.png';
+    link.href=img.src;
+    if (key===mode) document.querySelector('#full').href=img.src;
+    link.append(img);
+    figure.append(caption,link);
+    main.append(figure);
+  }
+}
+render();
+</script>
+</html>

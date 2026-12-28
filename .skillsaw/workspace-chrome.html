@@ -1,20 +1,55 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="skillsaw-preview">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Briquettes</title>
+    <style>
+      html.skillsaw-preview:root {
+        color-scheme: light dark;
+        --bg: light-dark(#fff, #0b0b0d);
+        --sidebar: light-dark(#f2f1ee, #252629);
+        --panel: light-dark(#f8f7f5, #18181b);
+        --surface: light-dark(#fff, #252629);
+        --border: light-dark(#d9d6d1, #37373c);
+        --muted: light-dark(#55545a, #a7a7b0);
+        --accent: light-dark(#9d362a, #ffa28a);
+        --accent-strong: var(--accent);
+        --foreman: var(--accent);
+        --text: light-dark(#212122, #f4f4f5);
+        background: var(--bg);
+        color: var(--text);
+      }
+      .app-main .mobile-header { background: var(--sidebar); }
+      .brand .brand-mark { height: auto; background: none; border: 0; box-shadow: none; }
+      .sidebar .new-button {
+        color: var(--text);
+        border-color: color-mix(in srgb, var(--accent) 25%, var(--border));
+        background: color-mix(in srgb, var(--accent) 6%, var(--sidebar));
+      }
+      .sidebar .primary-nav a, .sidebar .recent-heading, .sidebar .sidebar-empty,
+      .sidebar .footer-mark, .sidebar .sidebar-footer { color: var(--muted); }
+      .sidebar .new-button:hover, .sidebar .primary-nav a:hover, .sidebar .primary-nav a.active {
+        background: light-dark(#f6e7e0, #392724);
+        color: var(--accent);
+      }
+    </style>
   </head>
   <body>
+    <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+      <symbol id="briquette" viewBox="0 0 64 64">
+        <rect width="64" height="64" rx="14" fill="#202124"/>
+        <path d="M10 30q0-5 5-8l13-8q5-3 10 0l14 8q5 3 5 8v7q0 5-5 8l-14 8q-5 3-10 0l-13-8q-5-3-5-8Z" fill="#a6a4a1"/>
+        <path d="M11 27q0-3 4-5l13-8q5-3 10 0l14 8q8 5 0 10l-14 8q-5 3-10 0l-13-8q-4-2-4-5Z" fill="#f2f0ec"/>
+        <path d="m25 31 14-8" stroke="#3d3c40" stroke-width="4.5" stroke-linecap="round"/>
+        <path d="m32 49 12-6" stroke="#b93c29" stroke-width="5.2" stroke-linecap="round"/>
+      </symbol>
+    </svg>
     <div class="app-shell">
       <a href="#main-content" class="skip-link">Skip to content</a>
       <aside class="sidebar">
         <a class="brand" aria-label="Briquettes home">
-          <span class="brand-mark" aria-hidden="true">
-            <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-            </svg>
-          </span>
+          <svg class="brand-mark" aria-hidden="true" viewBox="0 0 64 64"><use href="#briquette"/></svg>
           <span class="brand-second">Briquettes<span class="brand-period">.</span></span>
         </a>
         <a class="button new-button">New work item</a>
@@ -37,11 +72,7 @@
       <div class="app-main">
         <header class="mobile-header">
           <a class="brand" aria-label="Briquettes home">
-            <span class="brand-mark" aria-hidden="true">
-              <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-              </svg>
-            </span>
+            <svg class="brand-mark" aria-hidden="true" viewBox="0 0 64 64"><use href="#briquette"/></svg>
             <span class="brand-second">Briquettes<span class="brand-period">.</span></span>
           </a>
           <button class="icon-button" type="button" aria-label="Open navigation">
