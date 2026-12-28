@@ -1,8 +1,40 @@
 import assert from 'node:assert/strict';
 import AxeBuilder from '@axe-core/playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { expect } from 'playwright/test';
 import { test } from './release-browser-test.mjs';
 import { installAgentFixture, agentProfile, AGENT_ID, ARCHIVED_ID } from './agent-fixture.mjs';
+
+for (const [theme, selected] of [
+  ['light', 'rgb(246, 231, 224)'],
+  ['dark', 'rgb(57, 39, 36)'],
+]) {
+  test(`Agent avatars and selection have clean edges in ${theme}`, async ({ host, page }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    await installAgentFixture(page);
+    await page.goto(host.origin + '/agents');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+
+    const avatar = page.locator('.agent-card .agent-avatar').first();
+    await expect(avatar).toBeVisible();
+    assert.equal(await avatar.evaluate((element) => getComputedStyle(element, '::after').content), 'none');
+    await expect(avatar.locator('[data-slot="avatar-fallback"]')).toHaveCSS(
+      'background-color', 'rgba(0, 0, 0, 0)',
+    );
+
+    const navigation = page.getByRole('navigation', { name: 'Workspace', exact: true });
+    const activeFilter = page.getByRole('radio', { name: /^Active/, checked: true });
+    for (const control of [navigation.getByRole('link', { name: 'Agents', exact: true }), activeFilter]) {
+      await expect(control).toHaveCSS('background-color', selected);
+      await expect(control).toHaveCSS('box-shadow', 'none');
+    }
+    await page.screenshot({ path: testInfo.outputPath(`agents-${theme}.png`) });
+    await page.keyboard.press('Tab');
+    await activeFilter.focus();
+    await expect(activeFilter).toHaveCSS('outline-style', 'solid');
+  });
+}
 
 test('Agent profiles and directory', async ({ host, browser }) => {
   const output = new URL('../test-results/agent-profiles/', import.meta.url);
