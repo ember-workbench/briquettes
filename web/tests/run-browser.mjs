@@ -10,6 +10,7 @@ import { expect } from 'playwright/test';
 import { test as browserTest } from './release-browser-test.mjs';
 import { waitForViteOrigin, stopViteServer } from './vite-test-server.mjs';
 import { installFixture, detail } from './workspace-fixture.mjs';
+import { installAgentFixture, agentProfile, AGENT_ID } from './agent-fixture.mjs';
 
 const PROXY_STARTUP_TIMEOUT_MS = 30000;
 const PROXY_READ_TIMEOUT_MS = 5000;
@@ -90,6 +91,124 @@ function workItemStatus(page) {
   };
 }
 test.describe('Workspace', () => {
+  test('Workspace palettes keep colours readable and layout stable across routes', async ({ page }, testInfo) => {
+    await installAgentFixture(page);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const team = {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Delivery',
+      description: 'Ship the next release.',
+      foreman_id: AGENT_ID,
+      expert_ids: [],
+      members: [agentProfile.summary],
+      archived: false,
+      repository_count: 1,
+      feedback: [],
+    };
+    await page.route('**/api/teams', (route) => route.fulfill({ json: { teams: [team] } }));
+    await page.route('**/api/teams/' + team.id, (route) => route.fulfill({ json: team }));
+    const routes = [
+      ['work', '/work-items', 'Work in motion.'],
+      ['create', '/work-items/new', 'New work item'],
+      ['detail', '/work-items/work-1', 'Fix worker recovery'],
+      ['conversation', '/work-items/work-1/conversations/owner-1', 'Fix worker recovery'],
+      ['agents', '/agents', 'Agents.'],
+      ['profile', '/agents/' + AGENT_ID, 'Atlas Research'],
+      ['teams', '/teams', 'Teams.'],
+      ['team', '/teams/' + team.id, 'Delivery.'],
+      ['repositories', '/repositories', 'Repositories.'],
+    ];
+    const palettes = {
+      light: {
+        canvas: 'rgb(255, 255, 255)',
+        navigation: 'rgb(242, 241, 238)',
+        card: 'rgb(248, 247, 245)',
+        control: 'rgb(129, 126, 132)',
+        focus: 'rgb(157, 54, 42)',
+        open: 'rgb(35, 87, 125)',
+      },
+      dark: {
+        canvas: 'rgb(11, 11, 13)',
+        navigation: 'rgb(37, 38, 41)',
+        card: 'rgb(24, 24, 27)',
+        control: 'rgb(122, 123, 132)',
+        focus: 'rgb(255, 162, 138)',
+        open: 'rgb(163, 206, 238)',
+      },
+    };
+    const geometry = () =>
+      page.locator('main :is(h1, .directory-card)').evaluateAll((elements) =>
+        elements.map((element) => {
+          const { x, y, width, height } = element.getBoundingClientRect();
+          return [x, y, width, height];
+        }),
+      );
+    for (const [name, path, title] of routes) {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.goto(origin + path);
+      await page.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor();
+      if (['work', 'agents', 'teams'].includes(name)) {
+        await page.locator('.directory-card').first().waitFor();
+      }
+      await page.evaluate(() => document.fonts.ready);
+      const baseline = await geometry();
+      for (const [theme, colors] of Object.entries(palettes)) {
+        await page.emulateMedia({ colorScheme: theme });
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(page.locator('html')).toHaveCSS('background-color', colors.canvas);
+        await expect(page.locator('.sidebar')).toHaveCSS('background-color', colors.navigation);
+        assert.deepEqual(await geometry(), baseline, `${path} ${theme} dimensions and card count`);
+        if (name === 'work') {
+          await expect(page.locator('.work-card')).toHaveCSS('background-color', colors.card);
+          await expect(page.locator('.work-card .status-pill')).toHaveCSS('color', colors.open);
+        }
+        if (name === 'teams') {
+          await page.getByRole('button', { name: 'New team', exact: true }).click();
+          const dialog = page.getByRole('dialog');
+          const field = dialog.getByRole('textbox', { name: 'Name', exact: true });
+          await expect(field).toHaveCSS('border-color', colors.control);
+          await page.keyboard.press('Tab');
+          await field.focus();
+          await expect(field).toHaveCSS('border-color', colors.focus);
+          await page.keyboard.press('Escape');
+          await expect(dialog).toBeHidden();
+        }
+        const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+        assert.deepEqual(
+          violations.flatMap((violation) =>
+            violation.nodes.map(({ target, failureSummary }) => ({ target, failureSummary })),
+          ),
+          [],
+          `${path} ${theme} contrast`,
+        );
+        await page.screenshot({
+          path: testInfo.outputPath(`${name}-${theme}.png`),
+          animations: 'disabled',
+        });
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [theme, colors] of Object.entries(palettes)) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto(origin + '/work-items');
+      await expect(page.locator('.work-card')).toBeVisible();
+      await expect(page.locator('header.mobile-header')).toHaveCSS(
+        'background-color', colors.navigation,
+      );
+      const trigger = page.getByRole('button', { name: 'Open navigation' });
+      await trigger.click();
+      const drawer = page.getByRole('dialog', { name: 'Workspace navigation' });
+      await expect(drawer).toHaveCSS('background-color', colors.navigation);
+      await page.screenshot({
+        path: testInfo.outputPath(`phone-navigation-${theme}.png`),
+        animations: 'disabled',
+      });
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+  });
+
   test('appearance follows the system and saves explicit choices across entry pages', async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: 'light' });
     await installFixture(page);
@@ -807,6 +926,7 @@ test.describe('Workspace', () => {
     assert((await page.evaluate(() => navigator.clipboard.readText())).includes('fmt.Println'));
   });
   test('correlated question answers continue original task after rejection', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' });
     const conversation = detail('owner-1');
     conversation.tasks[0].status = 'input_required';
     conversation.tasks[0].question = {
@@ -821,6 +941,13 @@ test.describe('Workspace', () => {
     await page.getByRole('radio', { name: 'Retry', exact: true }).check();
     await page.getByRole('checkbox', { name: 'History', exact: true }).check();
     await page.getByRole('checkbox', { name: 'Identity', exact: true }).check();
+    await appearance(page).dark.click();
+    await expect(appearance(page).root).toHaveAttribute('data-theme', 'dark');
+    for (const [role, name] of [
+      ['radio', 'Retry'], ['checkbox', 'History'], ['checkbox', 'Identity'],
+    ]) {
+      await expect(page.getByRole(role, { name, exact: true })).toBeChecked();
+    }
     await page.getByRole('button', { name: 'Send answers', exact: true }).click();
     await page.getByRole('alert').waitFor();
     fixture.sendStatus = 200;
