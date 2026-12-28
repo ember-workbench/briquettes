@@ -1,8 +1,8 @@
 # Briquettes
 
-Briquettes is an Agentic Software Factory. It coordinates specialist work
-on a repository through a Foreman and a shared work item. The web workspace lets
-users start work, read conversations, and monitor progress.
+Briquettes is an Agentic Software Factory. A Foreman coordinates specialists
+who share a work item for a repository. Use the web workspace to start work,
+read conversations, and monitor progress.
 
 ## Requirements
 
