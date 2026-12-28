@@ -91,6 +91,37 @@ function workItemStatus(page) {
   };
 }
 test.describe('Workspace', () => {
+  test('production Work items keep the approved card counts in both themes', async ({ page }) => {
+    const { item } = await installFixture(page);
+    const items = [item, ...['Keep draft replies', 'Add a CSV export', 'Review build logs'].map(
+      (title, index) => ({ ...item, id: `work-${index + 2}`, title }),
+    )];
+    await page.route('**/api/work-items', (route) => route.fulfill({ json: { items } }));
+    await page.goto(origin + '/work-items');
+    const cards = page.locator('.work-card');
+    await expect(cards).toHaveCount(items.length);
+    await page.evaluate(() => document.fonts.ready);
+
+    const widths = [
+      [320, 1], [390, 1], [760, 2], [761, 1], [900, 1], [980, 2],
+      [1050, 2], [1180, 2], [1200, 2], [1280, 2], [1366, 2], [1440, 3], [1656, 3],
+    ];
+    for (const theme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(appearance(page).root).toHaveAttribute('data-theme', theme);
+      for (const [width, columns] of widths) {
+        await page.setViewportSize({ width, height: 1000 });
+        await expect.poll(() => cards.evaluateAll((elements) => {
+          const row = elements[0].getBoundingClientRect().top;
+          return elements.filter((element) => element.getBoundingClientRect().top === row).length;
+        }), { message: `${theme} at ${width}px` }).toBe(columns);
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    }
+    const titles = await cards.getByRole('heading').allTextContents();
+    assert.deepEqual(titles, items.map(({ title }) => title));
+  });
+
   test('Workspace palettes keep colours readable and layout stable across routes', async ({ page }, testInfo) => {
     await installAgentFixture(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
