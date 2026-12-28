@@ -653,7 +653,7 @@
         "FR-3",
         "NFR-1"
       ],
-      "state": "todo",
+      "state": "done",
       "team": "Briquettes",
       "title": "Resolve browser appearance"
     },

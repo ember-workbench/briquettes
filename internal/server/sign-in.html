@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script src="/appearance.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="/favicon.svg">
   <title>Sign in to Briquettes</title>
@@ -9,10 +10,13 @@
     :root {
       color-scheme: dark;
       font: 1rem system-ui, sans-serif;
-      background: #101114;
-      color: #ededef;
-      --muted: #b9b6c5;
-      --accent: #bcb0ff;
+      background: light-dark(#f8f7f4, #101114);
+      color: light-dark(#262421, #ededef);
+      --muted: light-dark(#56504b, #b9b6c5);
+      --accent: light-dark(#9d362a, #bcb0ff);
+      --action-text: light-dark(#fff, #18151f);
+      --action-hover: light-dark(#842d23, #d0c6ff);
+      --focus: light-dark(#9d362a, #ddd5ff);
     }
     *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; }
@@ -69,15 +73,15 @@
       justify-content: center;
       min-height: 3.25rem;
       padding: .75rem 1rem;
-      border: 1px solid #c9beff;
+      border: 1px solid var(--accent);
       border-radius: .6rem;
       background: var(--accent);
-      color: #18151f;
+      color: var(--action-text);
       text-decoration: none;
       font-weight: 700;
     }
-    .sign-in-link:hover { background: #d0c6ff; }
-    .sign-in-link:focus-visible { outline: 2px solid #ddd5ff; outline-offset: 4px; }
+    .sign-in-link:hover { background: var(--action-hover); }
+    .sign-in-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
     .access {
       margin: .75rem 0 0;
       color: var(--muted);
@@ -86,10 +90,10 @@
     .sign-in-error {
       margin: 0 0 1rem;
       padding: .75rem .875rem;
-      border: 1px solid #663f4c;
+      border: 1px solid light-dark(#ab5454, #663f4c);
       border-radius: .6rem;
-      background: #291f27;
-      color: #f3bac4;
+      background: light-dark(#fff0eb, #291f27);
+      color: light-dark(#7f2f28, #f3bac4);
       font-size: .875rem;
     }
     .art {

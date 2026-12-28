@@ -11,16 +11,32 @@ import (
 	"net/http/httptest"
 	"os"
 
+	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/webui"
+	"github.com/ember-workbench/briquettes/tests/fixtures/briquetteshttp"
 )
 
 const fixtureStreamPath = "/api/a2a"
+
+type unusedWorkItems struct {
+	server.Commands
+	server.Queries
+}
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	shutdown := make(chan struct{})
 	mux := http.NewServeMux()
 	mux.Handle("/", webui.New(os.DirFS("web/dist")))
+	work := unusedWorkItems{}
+	signIn, err := server.New(nil, server.Options{
+		Commands: work, Queries: work, Surface: server.BrowserSurface, Browser: briquetteshttp.Browser{},
+	})
+	if err != nil {
+		slog.Error("configure sign-in fixture", "error", err)
+		os.Exit(1)
+	}
+	mux.Handle("/sign-in", signIn)
 	mux.HandleFunc("POST "+fixtureStreamPath, func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
 			http.Error(w, "read fixture request", http.StatusBadRequest)
