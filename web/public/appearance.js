@@ -4,6 +4,7 @@
   const storageKey = 'briquettes.appearance';
   const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)');
   const root = document.documentElement;
+  const themeColor = document.querySelector('meta[name="theme-color"]');
   const subscribers = new Set();
 
   function savedChoice() {
@@ -28,6 +29,7 @@
     root.dataset.theme = theme;
     root.dataset.appearance = choice;
     root.style.colorScheme = theme;
+    if (themeColor) themeColor.content = getComputedStyle(root).getPropertyValue('--bg').trim();
     for (const notify of subscribers) notify();
   }
 

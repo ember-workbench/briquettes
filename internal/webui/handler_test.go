@@ -1,7 +1,10 @@
 package webui
 
 import (
+	"bytes"
 	"context"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +14,54 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestInstalledIconDimensionsAndMask(t *testing.T) {
+	const (
+		regularSize = 512
+		// The maskable safe zone has a radius of 40% of the icon size.
+		safeRadius = regularSize * 2.0 / 5
+	)
+	for _, icon := range []struct {
+		name string
+		size int
+	}{
+		{"app-192.png", 192},
+		{"app-512.png", regularSize},
+		{"maskable-512.png", regularSize},
+		{"apple-167.png", 167},
+		{"apple-180.png", 180},
+	} {
+		t.Run(icon.name, func(t *testing.T) {
+			raw, err := os.ReadFile("../../web/public/icons/" + icon.name)
+			require.NoError(t, err)
+			image, err := png.Decode(bytes.NewReader(raw))
+			require.NoError(t, err)
+			require.Equal(t, icon.size, image.Bounds().Dx())
+			require.Equal(t, icon.size, image.Bounds().Dy())
+			if icon.name != "maskable-512.png" {
+				return
+			}
+			ground := color.NRGBA{R: 0x20, G: 0x21, B: 0x24, A: 0xff}
+			foreground := 0
+			for y := range icon.size {
+				for x := range icon.size {
+					pixel := color.NRGBAModel.Convert(image.At(x, y)).(color.NRGBA)
+					if pixel.A != 0xff {
+						t.Fatalf("transparent pixel at (%d, %d)", x, y)
+					}
+					if pixel != ground {
+						foreground++
+						dx, dy := float64(x)+0.5-regularSize/2, float64(y)+0.5-regularSize/2
+						if dx*dx+dy*dy > safeRadius*safeRadius {
+							t.Fatalf("foreground outside the maskable safe zone at (%d, %d)", x, y)
+						}
+					}
+				}
+			}
+			require.Positive(t, foreground, "maskable icon must contain a glyph")
+		})
+	}
+}
 
 func TestWorkspaceShellIncludesEscapedUserLogin(t *testing.T) {
 	files := fstest.MapFS{"index.html": {Data: []byte("<html><head></head></html>")}}

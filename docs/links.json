@@ -709,7 +709,7 @@
       "reqs": [
         "FR-6"
       ],
-      "state": "todo",
+      "state": "done",
       "team": "Briquettes",
       "title": "Ship browser and installed app assets"
     },
