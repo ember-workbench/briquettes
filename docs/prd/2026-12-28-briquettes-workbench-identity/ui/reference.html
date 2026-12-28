@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pane hierarchy reference</title>
+<style>
+body {margin:0;padding:10px;background:#fff;color:#252629;font:13px system-ui,sans-serif}
+h1 {font-size:1rem;margin:0 0 7px} .pairs {display:grid;gap:6px}
+.ref {display:grid;grid-template-columns:1fr 2fr 1fr;border:1px solid #8b8b91;border-radius:6px;overflow:hidden}
+.ref span {padding:8px 4px;min-height:42px;overflow-wrap:anywhere}
+.light .nav {background:#f2f1ee} .light .content {background:#fff} .light .detail {background:#f8f7f5}
+.dark {color:#f4f4f5} .dark .nav {background:#252629} .dark .content {background:#0b0b0d} .dark .detail {background:#18181b}
+</style></head><body><h1>Pane hierarchy</h1><div class="pairs">
+<div class="ref light" aria-label="Light theme"><span class="nav">Navigation</span><span class="content">Main pane</span><span class="detail">Context</span></div>
+<div class="ref dark" aria-label="Dark theme"><span class="nav">Navigation</span><span class="content">Main pane</span><span class="detail">Context</span></div>
+</div></body></html>

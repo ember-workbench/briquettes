@@ -625,6 +625,130 @@
       "state": "todo",
       "team": "Briquettes",
       "title": "Replace TanStack Query with WarpDrive"
+    },
+    "prd/2026-12-28-briquettes-workbench-identity#WI-1": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-1"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Create the Briquettes mark"
+    },
+    "prd/2026-12-28-briquettes-workbench-identity#WI-2": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-3",
+        "NFR-1"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Resolve browser appearance"
+    },
+    "prd/2026-12-28-briquettes-workbench-identity#WI-3": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-1",
+        "WI-2"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-2",
+        "NFR-1"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Apply Workspace palettes"
+    },
+    "prd/2026-12-28-briquettes-workbench-identity#WI-5": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-1",
+        "WI-2"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-5",
+        "NFR-1"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Update the sign-in card"
+    },
+    "prd/2026-12-28-briquettes-workbench-identity#WI-6": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-1",
+        "WI-2"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-6"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Ship browser and installed app assets"
+    },
+    "prd/2026-12-28-briquettes-workbench-identity#WI-7": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-7"
+      ],
+      "state": "done",
+      "team": "Briquettes",
+      "title": "Align local Skillsaw pages"
+    },
+    "prd/2026-12-28-briquettes-workbench-identity#WI-8": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-3",
+        "WI-5",
+        "WI-6",
+        "WI-7"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "NFR-1",
+        "NFR-2",
+        "NFR-3"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Verify the production build"
     }
   },
   "pages": {
@@ -717,6 +841,13 @@
       "onePager": null,
       "path": "docs/prd/2026-12-27-use-warpdrive-for-workspace-data/index.html",
       "title": "Use WarpDrive for Workspace data",
+      "tracker": null
+    },
+    "prd/2026-12-28-briquettes-workbench-identity": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2026-12-28-briquettes-workbench-identity/index.html",
+      "title": "Briquettes visual identity",
       "tracker": null
     }
   },

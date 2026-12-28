@@ -29,6 +29,12 @@
     "idea/2026-12-26-start-foreman-on-work-item-creation": {
       "group": "features"
     },
+    "idea/2026-12-27-use-warpdrive-for-workspace-data": {
+      "group": "features"
+    },
+    "idea/2026-12-28-briquettes-workbench-identity": {
+      "group": "features"
+    },
     "adr/0001-port-the-web-workspace-to-ember": {
       "group": "decisions",
       "order": 1

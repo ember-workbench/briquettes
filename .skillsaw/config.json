@@ -1,9 +1,9 @@
 {
   "livery": {
     "name": "Briquettes",
-    "logo": "web/public/favicon.svg",
-    "accent": "#7864c7",
-    "accentDark": "#bcb0ff"
+    "logo": ".skillsaw/briquettes.svg",
+    "accent": "#9d362a",
+    "accentDark": "#ffa28a"
   },
   "tests": {
     "run": "npm --prefix web run build && npm --prefix web run test:browser",
