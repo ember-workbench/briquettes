@@ -18,7 +18,6 @@ import {
   Circle,
   LoaderCircle,
   X,
-  Moon,
   Copy,
   Search,
   ChevronRight,
@@ -26,6 +25,7 @@ import {
 } from 'lucide';
 import type { BadgeStatus } from '../status';
 import { readTimestamp } from '../api/timestamp';
+import briquettesMark from '../assets/briquettes.svg?no-inline';
 
 export { Icon, Button };
 export const eq = (a: unknown, b: unknown) => a === b;
@@ -163,7 +163,7 @@ export const Breadcrumb: TOC<{ Args: { route: string; section: string; title: st
 export const Brand: TOC<{ Element: HTMLAnchorElement }> = <template>
   <LinkTo class='brand' @route='work-items' aria-label='Briquettes home' ...attributes>
     <span class='brand-mark' aria-hidden='true'>
-      <Icon @icon={{Moon}} @size={{25}} @strokeWidth={{1.6}} fill='currentColor' />
+      <img src={{briquettesMark}} alt='' width='39' height='39' />
     </span>
     <span class='brand-second'>Briquettes<span class='brand-period'>.</span></span>
   </LinkTo>
