@@ -255,6 +255,15 @@
   },
   "published": {},
   "artifacts": {
+    "polish/docs-briquettes-workbench-identity": {
+      "title": "docs/briquettes-workbench-identity",
+      "branch": "docs/briquettes-workbench-identity",
+      "pr": 2,
+      "state": "open",
+      "parent": "prd/2026-12-28-briquettes-workbench-identity#WI-7",
+      "parentFrom": "flag",
+      "rungs": []
+    },
     "polish/feat-foreman-startup-wi-1": {
       "title": "WI-1: Store the Foreman startup status",
       "branch": "feat/foreman-startup-wi-1",
