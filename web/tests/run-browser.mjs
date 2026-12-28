@@ -11,6 +11,7 @@ import { test as browserTest } from './release-browser-test.mjs';
 import { waitForViteOrigin, stopViteServer } from './vite-test-server.mjs';
 import { installFixture, detail } from './workspace-fixture.mjs';
 import { installAgentFixture, agentProfile, AGENT_ID } from './agent-fixture.mjs';
+import { installSessionFixture, sessionUser } from './session-fixture.mjs';
 
 const PROXY_STARTUP_TIMEOUT_MS = 30000;
 const PROXY_READ_TIMEOUT_MS = 5000;
@@ -91,6 +92,37 @@ function workItemStatus(page) {
   };
 }
 test.describe('Workspace', () => {
+  test('production Work items keep the approved card counts in both themes', async ({ page }) => {
+    const { item } = await installFixture(page);
+    const items = [item, ...['Keep draft replies', 'Add a CSV export', 'Review build logs'].map(
+      (title, index) => ({ ...item, id: `work-${index + 2}`, title }),
+    )];
+    await page.route('**/api/work-items', (route) => route.fulfill({ json: { items } }));
+    await page.goto(origin + '/work-items');
+    const cards = page.locator('.work-card');
+    await expect(cards).toHaveCount(items.length);
+    await page.evaluate(() => document.fonts.ready);
+
+    const widths = [
+      [320, 1], [390, 1], [760, 2], [761, 1], [900, 1], [980, 2],
+      [1050, 2], [1180, 2], [1200, 2], [1280, 2], [1366, 2], [1440, 3], [1656, 3],
+    ];
+    for (const theme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(appearance(page).root).toHaveAttribute('data-theme', theme);
+      for (const [width, columns] of widths) {
+        await page.setViewportSize({ width, height: 1000 });
+        await expect.poll(() => cards.evaluateAll((elements) => {
+          const row = elements[0].getBoundingClientRect().top;
+          return elements.filter((element) => element.getBoundingClientRect().top === row).length;
+        }), { message: `${theme} at ${width}px` }).toBe(columns);
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    }
+    const titles = await cards.getByRole('heading').allTextContents();
+    assert.deepEqual(titles, items.map(({ title }) => title));
+  });
+
   test('Workspace palettes keep colours readable and layout stable across routes', async ({ page }, testInfo) => {
     await installAgentFixture(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -774,28 +806,12 @@ test.describe('Workspace', () => {
   });
   test('workspace account signs out from the desktop sidebar and mobile drawer', async ({ page }) => {
     await installFixture(page);
-    const login = 'dev-user';
-    const sessionDetails = {
-      id: '42',
-      name: login,
-      expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-    };
-    const shell = await readFile(ROOT + 'web/dist/index.html', 'utf8');
-    const serveShell = (route) =>
-      route.fulfill({
-        contentType: 'text/html',
-        body: shell.replace(
-          '</head>',
-          '<meta name="briquettes-user-id" content="42">' +
-            '<meta name="briquettes-user-login" content="dev-user"></head>',
-        ),
-      });
-    await page.route(origin + '/work-items', serveShell);
+    await installSessionFixture(page, origin, ['/work-items']);
     let signOutAttempts = 0;
     await page.route('**/api/auth/session', (route) => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: sessionDetails });
+      if (route.request().method() === 'GET') return route.fallback();
       assert.equal(route.request().method(), 'POST');
-      assert.equal(route.request().headers()['x-briquettes-user-id'], '42');
+      assert.equal(route.request().headers()['x-briquettes-user-id'], sessionUser.id);
       signOutAttempts++;
       return route.fulfill({ status: signOutAttempts === 1 ? 500 : 204 });
     });
@@ -803,7 +819,7 @@ test.describe('Workspace', () => {
     const account = page.getByRole('button', { name: 'Account', exact: true });
     const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
     await account.click();
-    await page.getByText('@' + login, { exact: true }).waitFor();
+    await page.getByText('@' + sessionUser.name, { exact: true }).waitFor();
     await signOut.and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Escape');
     await signOut.waitFor({ state: 'hidden' });
@@ -817,15 +833,14 @@ test.describe('Workspace', () => {
     await account.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Open navigation' }).click();
     const drawer = page.getByRole('dialog', { name: 'Workspace navigation' });
-    await drawer.getByText('@' + login, { exact: true }).waitFor();
+    await drawer.getByText('@' + sessionUser.name, { exact: true }).waitFor();
     const mobileSignOut = drawer.getByRole('button', { name: 'Sign out', exact: true });
     await mobileSignOut.waitFor();
     const bounds = await mobileSignOut.boundingBox();
     assert(bounds && bounds.y + bounds.height <= 568, 'sign out fits in the open drawer');
     const otherTab = await page.context().newPage();
     await installFixture(otherTab);
-    await otherTab.route(origin + '/work-items', serveShell);
-    await otherTab.route('**/api/auth/session', (route) => route.fulfill({ json: sessionDetails }));
+    await installSessionFixture(otherTab, origin, ['/work-items']);
     await Promise.all([
       otherTab.waitForResponse('**/api/auth/session'),
       otherTab.goto(origin + '/work-items'),

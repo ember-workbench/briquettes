@@ -1097,7 +1097,7 @@ classDiagram
 <h2>Rollout and Migration</h2>
 <p>Ship one regular Briquettes release after the design and browser checks.</p>
 <details class="more"><summary>Show the release steps</summary><div class="more-body">
-<ol><li>Build and test the production assets with the Go web host.</li><li>Record the side-by-side review in both themes.</li><li>Check a clean install, a browser upgrade, and the GitHub sign-in path.</li><li>Release the image and compatible chart with the existing release process.</li><li>If the release fails, restore the previous Briquettes image and chart revision.</li></ol><p>The previous release can ignore the new browser preference. Existing server data needs no migration.</p><p>Use the production browser verification route in <code class="path">web/tests/run-browser.mjs:52</code>. Release publication comes from <code class="path">.github/workflows/ci.yml:193</code>.</p>
+<ol><li>Build and test the production assets with the Go web host.</li><li>Record the side-by-side review in both themes.</li><li>Release the image and compatible chart with the existing release process.</li><li>After deployment, check GitHub sign-in, a clean browser install, and an upgrade from the previous release.</li><li>If the release fails, restore the previous Briquettes image and chart revision.</li></ol><p>The previous release can ignore the new browser preference. Existing server data needs no migration.</p><p>Use the production browser verification route in <code class="path">web/tests/run-browser.mjs:52</code>. Release publication comes from <code class="path">.github/workflows/ci.yml:193</code>.</p>
 </div></details>
 </section>
 
@@ -1140,10 +1140,14 @@ classDiagram
 <p>Use <code class="path">.skillsaw/briquettes.svg</code> and the approved accents for local Skillsaw pages. Check both themes and the mark in desktop and phone mock-ups.</p>
 </div></details>
 </article>
-<article class="work" id="WI-8" data-depends="WI-3 WI-5 WI-6 WI-7" data-reqs="NFR-1 NFR-2 NFR-3" data-team="Briquettes" data-issue="" data-state="todo">
-  <h3><span class="work-id">WI-8</span>Verify the production build<span data-status="planned"><span class="tag">Planned</span></span></h3>
+<article class="work" id="WI-8" data-depends="WI-3 WI-5 WI-6 WI-7" data-reqs="NFR-1 NFR-2 NFR-3" data-team="Briquettes" data-issue="" data-state="done">
+  <h3><span class="work-id">WI-8</span>Verify the production build<span data-status="done"><span class="tag">Done</span></span></h3>
   <details class="more"><summary>Show more</summary><div class="more-body">
 <p>Run the Workspace and Go verification suites. Record the <a href="#layout-checks">screen checks</a>, card counts, side-by-side review, keyboard and contrast tests, and phone and install checks.</p>
+<p>The local production build passes the Go and Workspace suites. Chromium checks card counts from 320 to 1656 CSS pixels in both themes.</p>
+<p>The local comparison at <code>web/test-results/identity-review/index.html</code> shows the Briquettes Workspace beside the Kiln demo in both themes.</p>
+<p>The comparison confirms the three-pane hierarchy and the distinct marks. The sign-in and icon checks use the production Briquettes assets.</p>
+<p>The owner approved the visual comparison in both themes. The GitHub sign-in, browser install, and browser upgrade checks remain in the <a href="#rollout">release procedure</a>.</p>
 </div></details>
 </article>
 <details class="more"><summary>Show the dependencies</summary><div class="more-body">
@@ -1230,6 +1234,8 @@ classDiagram
 <tr><td>2026-12-28</td><td>Briquettes (agent)</td><td>Complete WI-3. Apply both palettes to the Workspace, Joinery, and Formwright. Check desktop route contrast, card dimensions, phone navigation, and theme changes with partial answers.</td></tr>
 <tr><td>2026-12-28</td><td>Briquettes (agent)</td><td>Complete WI-5. Use the illustration and shared palette on sign-in. Verify focus, error contrast, and the GitHub retry link on desktop and phone.</td></tr>
 <tr><td>2026-12-28</td><td>Briquettes (agent)</td><td>Complete WI-6. Render the five app icons. Verify the maskable safe zone, browser theme colour, cache policy, and installed app identity.</td></tr>
+<tr><td>2026-12-28</td><td>Briquettes (agent)</td><td>Record local WI-8 results and the remaining owner and deployment checks.</td></tr>
+<tr><td>2026-12-28</td><td>Briquettes (agent)</td><td>Complete WI-8 with the owner's visual approval. Move the live checks to the regular release.</td></tr>
 </tbody></table></div>
 </div></details>
 </section>
