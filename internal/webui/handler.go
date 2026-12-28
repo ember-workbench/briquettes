@@ -53,17 +53,11 @@ func New(files fs.FS) http.Handler {
 			return
 		}
 		cleaned := path.Clean(r.URL.Path)
-		isAsset := strings.HasPrefix(cleaned, assetPrefix)
-		revalidated := cleaned == appearancePath || cleaned == faviconPath || cleaned == manifestPath || strings.HasPrefix(cleaned, iconPrefix)
-		if isAsset || revalidated {
+		if cachePolicy := assetPolicy(cleaned); cachePolicy != "" {
 			info, err := fs.Stat(files, strings.TrimPrefix(cleaned, "/"))
 			if err != nil || info.IsDir() {
 				http.NotFound(w, r)
 				return
-			}
-			cachePolicy := assetCachePolicy
-			if revalidated {
-				cachePolicy = revalidatedCache
 			}
 			w.Header().Set("Cache-Control", cachePolicy)
 			assets.ServeHTTP(w, r)
@@ -73,25 +67,44 @@ func New(files fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		body, err := fs.ReadFile(files, shellName)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if user, ok := r.Context().Value(browserSessionKey{}).(sessionMetadata); ok {
-			metadata := fmt.Sprintf(
-				`<meta name="briquettes-user-id" content="%d"><meta name="briquettes-user-login" content="%s"><meta name="briquettes-session-expiry" content="%d">`,
-				user.id, html.EscapeString(user.login), user.expires.UnixMilli(),
-			)
-			body = bytes.Replace(body, []byte(shellHeadTag), []byte(metadata+shellHeadTag), 1)
-		} else {
-			w.Header().Set("Cache-Control", shellCachePolicy)
-		}
-		if r.Method != http.MethodHead {
-			_, _ = w.Write(body)
-		}
+		serveShell(files, w, r)
 	})
+}
+
+func assetPolicy(cleaned string) string {
+	switch cleaned {
+	case appearancePath, faviconPath, manifestPath:
+		return revalidatedCache
+	}
+	switch {
+	case strings.HasPrefix(cleaned, iconPrefix):
+		return revalidatedCache
+	case strings.HasPrefix(cleaned, assetPrefix):
+		return assetCachePolicy
+	default:
+		return ""
+	}
+}
+
+func serveShell(files fs.FS, w http.ResponseWriter, r *http.Request) {
+	body, err := fs.ReadFile(files, shellName)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if user, ok := r.Context().Value(browserSessionKey{}).(sessionMetadata); ok {
+		metadata := fmt.Sprintf(
+			`<meta name="briquettes-user-id" content="%d"><meta name="briquettes-user-login" content="%s"><meta name="briquettes-session-expiry" content="%d">`,
+			user.id, html.EscapeString(user.login), user.expires.UnixMilli(),
+		)
+		body = bytes.Replace(body, []byte(shellHeadTag), []byte(metadata+shellHeadTag), 1)
+	} else {
+		w.Header().Set("Cache-Control", shellCachePolicy)
+	}
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
 }
 
 // IsWorkspacePath identifies application documents for both hosting and browser authentication.
