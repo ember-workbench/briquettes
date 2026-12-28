@@ -5,6 +5,7 @@ import { ROOT } from './release-host.mjs';
 import { once } from 'node:events';
 import { readdir, readFile } from 'node:fs/promises';
 import { relative, join } from 'node:path';
+import { expect } from 'playwright/test';
 
 import { test as browserTest } from './release-browser-test.mjs';
 import { waitForViteOrigin, stopViteServer } from './vite-test-server.mjs';
@@ -33,6 +34,15 @@ let origin;
 test.beforeAll(({ host }) => {
   origin = host.origin;
 });
+function appearance(page) {
+  return {
+    root: page.locator('html'),
+    control: page.getByRole('group', { name: 'Appearance' }),
+    dark: page.getByRole('button', { name: 'Use the dark theme', exact: true }),
+    light: page.getByRole('button', { name: 'Use the light theme', exact: true }),
+    system: page.getByRole('button', { name: 'Use system theme', exact: true }),
+  };
+}
 function workspaceBrand(page) {
   const link = page.getByRole('link', { name: 'Briquettes home', exact: true });
   const mark = link.locator('img');
@@ -80,6 +90,82 @@ function workItemStatus(page) {
   };
 }
 test.describe('Workspace', () => {
+  test('appearance follows the system and saves explicit choices across entry pages', async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await installFixture(page);
+    const theme = appearance(page);
+    await page.goto(origin + '/work-items');
+    await expect(theme.root).toHaveAttribute('data-theme', 'light');
+    await expect(theme.system).toHaveAttribute('aria-pressed', 'true');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(theme.root).toHaveAttribute('data-theme', 'dark');
+    await theme.light.focus();
+    await expect(theme.light).toHaveCSS('outline-style', 'solid');
+    await theme.control.screenshot({ path: testInfo.outputPath('appearance-desktop.png') });
+    await page.keyboard.press('Enter');
+    await expect(theme.root).toHaveAttribute('data-theme', 'light');
+    await expect(theme.dark).toBeFocused();
+    assert.equal(new URL(page.url()).pathname, '/work-items');
+
+    await page.goto(origin + '/sign-in?error=failed');
+    await expect(theme.root).toHaveAttribute('data-theme', 'light');
+    await expect(theme.root).toHaveCSS('color-scheme', 'light');
+    await expect(theme.root).toHaveCSS('background-color', 'rgb(248, 247, 244)');
+    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await page.goto(origin + '/work-items');
+    await expect(theme.root).toHaveAttribute('data-theme', 'light');
+    await theme.system.click();
+    await expect(theme.root).toHaveAttribute('data-theme', 'dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(theme.root).toHaveAttribute('data-theme', 'light');
+  });
+
+  test('appearance applies in the phone drawer when browser storage is blocked', async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'localStorage', {
+        get() { throw new DOMException('Storage is blocked', 'SecurityError'); },
+      });
+    });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await installFixture(page);
+    await page.goto(origin + '/work-items');
+    const theme = appearance(page);
+    await expect(theme.control).toBeHidden();
+    await page.getByRole('button', { name: 'Open navigation' }).click();
+    await expect(theme.control).toBeVisible();
+    await theme.dark.click();
+    await expect(theme.root).toHaveAttribute('data-theme', 'dark');
+    await expect(theme.system).toHaveAttribute('aria-pressed', 'false');
+    await theme.control.screenshot({ path: testInfo.outputPath('appearance-phone.png') });
+    await page.reload();
+    await expect(theme.root).toHaveAttribute('data-theme', 'light');
+  });
+
+  test('appearance resolves on both entry pages before the first rendered frame', async ({ page }) => {
+    await page.route('**/assets/*.js', (route) => route.abort());
+    await page.addInitScript(() => {
+      localStorage.setItem('briquettes.appearance', 'invalid');
+      const atBody = new MutationObserver(() => {
+        if (!document.body) return;
+        atBody.disconnect();
+        requestAnimationFrame(() => {
+          window.firstTheme = getComputedStyle(document.documentElement).colorScheme;
+        });
+      });
+      atBody.observe(document, { subtree: true, childList: true });
+    });
+    for (const theme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const path of ['/work-items', '/sign-in']) {
+        await page.goto(origin + path);
+        await page.waitForFunction((expected) => window.firstTheme === expected, theme);
+        await expect(appearance(page).root).toHaveAttribute('data-theme', theme);
+      }
+    }
+  });
+
   test('desktop and phone show the Briquettes mark', async ({ page }, testInfo) => {
     const design = new URL('../../.skillsaw/briquettes.svg', import.meta.url);
     const designURL = `data:image/svg+xml;base64,${await readFile(design, 'base64')}`;
@@ -148,6 +234,7 @@ test.describe('Workspace', () => {
       }
     }
     for (const path of [
+      '/appearance.js',
       '/favicon.svg',
       '/manifest.json',
       '/icons/apple-180.png',

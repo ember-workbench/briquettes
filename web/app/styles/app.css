@@ -408,13 +408,31 @@ svg {
 .connection-light.offline {
   background: #e7ac87;
 }
-.footer-mark {
-  margin-left: auto;
-  font-size: 0.6875rem;
-  border: 1px solid #37373f;
-  border-radius: 5px;
-  padding: 4px;
-  color: #b0a5bc;
+.appearance-control {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+.appearance-control button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+}
+.appearance-control button:hover,
+.appearance-control button[aria-pressed='true'] {
+  background: var(--surface);
+  border-color: var(--muted);
+}
+.appearance-control button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 .account-trigger,
 .account-action {

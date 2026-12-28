@@ -24,12 +24,13 @@ func TestWorkspaceShellIncludesEscapedUserLogin(t *testing.T) {
 	require.Contains(t, w.Body.String(), `<meta name="briquettes-session-expiry" content="123456789">`)
 }
 
-func TestWebIdentityAssets(t *testing.T) {
+func TestWebRevalidatedAssets(t *testing.T) {
 	handler := New(os.DirFS("../../web/public"))
 	for _, asset := range []struct {
 		path        string
 		contentType string
 	}{
+		{path: "/appearance.js", contentType: "javascript"},
 		{path: "/favicon.svg", contentType: "image/svg+xml"},
 		{path: "/manifest.json", contentType: "application/json"},
 		{path: "/icons/app-192.png", contentType: "image/png"},

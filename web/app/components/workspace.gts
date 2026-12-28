@@ -13,6 +13,7 @@ import { registerDestructor } from '@ember/destroyable';
 import { Menu, Layers, Plus, Bot, Users, GitBranch } from 'lucide';
 import type Reads from '../services/reads';
 import { Brand, Modal, Icon, eq } from './ui';
+import AppearanceControl from './appearance-control';
 import WorkspaceAccount from './workspace-account';
 import {
   browserAdapter,
@@ -109,7 +110,7 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
           'Briquettes unavailable'
           (if this.work.data 'Connected to Briquettes' 'Connecting to Briquettes')
         }}</span>
-      <span class='footer-mark'>BR</span>
+      <AppearanceControl />
     </div>
     {{yield}}
   </template>
