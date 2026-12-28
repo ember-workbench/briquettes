@@ -311,6 +311,28 @@ test.describe('Workspace', () => {
     }
   });
 
+  test('browser metadata follows appearance and keeps the installed app identity', async ({ page }) => {
+    await installFixture(page);
+    const response = await page.request.get(origin + '/manifest.json');
+    const manifest = await response.json();
+    assert.deepEqual([manifest.id, manifest.start_url, manifest.scope, manifest.display], ['/', '/', '/', 'standalone']);
+    assert.equal(manifest.theme_color, '#202124');
+    assert.equal(manifest.background_color, '#202124');
+    for (const path of ['/work-items', '/sign-in']) {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.goto(origin + path);
+      await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.json');
+      await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg');
+      for (const size of [167, 180]) {
+        await expect(page.locator(`link[rel="apple-touch-icon"][sizes="${size}x${size}"]`))
+          .toHaveAttribute('href', `/icons/apple-${size}.png`);
+      }
+      await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#ffffff');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0b0b0d');
+    }
+  });
+
   test('desktop and phone show the Briquettes mark', async ({ page }, testInfo) => {
     const design = new URL('../../.skillsaw/briquettes.svg', import.meta.url);
     const designURL = `data:image/svg+xml;base64,${await readFile(design, 'base64')}`;
@@ -349,6 +371,7 @@ test.describe('Workspace', () => {
     }
     for (const path of [
       '/assets/missing.js',
+      '/assets/sign-in-moonlit-ridge-1b25796d.jpg',
       '/icons/missing.png',
       '/manifest-missing.json',
       '/api/missing',
