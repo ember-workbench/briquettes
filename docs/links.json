@@ -746,7 +746,7 @@
         "NFR-2",
         "NFR-3"
       ],
-      "state": "started",
+      "state": "done",
       "team": "Briquettes",
       "title": "Verify the production build"
     }
