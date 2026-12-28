@@ -11,6 +11,7 @@ import { test as browserTest } from './release-browser-test.mjs';
 import { waitForViteOrigin, stopViteServer } from './vite-test-server.mjs';
 import { installFixture, detail } from './workspace-fixture.mjs';
 import { installAgentFixture, agentProfile, AGENT_ID } from './agent-fixture.mjs';
+import { installSessionFixture, sessionUser } from './session-fixture.mjs';
 
 const PROXY_STARTUP_TIMEOUT_MS = 30000;
 const PROXY_READ_TIMEOUT_MS = 5000;
@@ -805,28 +806,12 @@ test.describe('Workspace', () => {
   });
   test('workspace account signs out from the desktop sidebar and mobile drawer', async ({ page }) => {
     await installFixture(page);
-    const login = 'dev-user';
-    const sessionDetails = {
-      id: '42',
-      name: login,
-      expires_at: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
-    };
-    const shell = await readFile(ROOT + 'web/dist/index.html', 'utf8');
-    const serveShell = (route) =>
-      route.fulfill({
-        contentType: 'text/html',
-        body: shell.replace(
-          '</head>',
-          '<meta name="briquettes-user-id" content="42">' +
-            '<meta name="briquettes-user-login" content="dev-user"></head>',
-        ),
-      });
-    await page.route(origin + '/work-items', serveShell);
+    await installSessionFixture(page, origin, ['/work-items']);
     let signOutAttempts = 0;
     await page.route('**/api/auth/session', (route) => {
-      if (route.request().method() === 'GET') return route.fulfill({ json: sessionDetails });
+      if (route.request().method() === 'GET') return route.fallback();
       assert.equal(route.request().method(), 'POST');
-      assert.equal(route.request().headers()['x-briquettes-user-id'], '42');
+      assert.equal(route.request().headers()['x-briquettes-user-id'], sessionUser.id);
       signOutAttempts++;
       return route.fulfill({ status: signOutAttempts === 1 ? 500 : 204 });
     });
@@ -834,7 +819,7 @@ test.describe('Workspace', () => {
     const account = page.getByRole('button', { name: 'Account', exact: true });
     const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
     await account.click();
-    await page.getByText('@' + login, { exact: true }).waitFor();
+    await page.getByText('@' + sessionUser.name, { exact: true }).waitFor();
     await signOut.and(page.locator(':focus')).waitFor();
     await page.keyboard.press('Escape');
     await signOut.waitFor({ state: 'hidden' });
@@ -848,15 +833,14 @@ test.describe('Workspace', () => {
     await account.waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Open navigation' }).click();
     const drawer = page.getByRole('dialog', { name: 'Workspace navigation' });
-    await drawer.getByText('@' + login, { exact: true }).waitFor();
+    await drawer.getByText('@' + sessionUser.name, { exact: true }).waitFor();
     const mobileSignOut = drawer.getByRole('button', { name: 'Sign out', exact: true });
     await mobileSignOut.waitFor();
     const bounds = await mobileSignOut.boundingBox();
     assert(bounds && bounds.y + bounds.height <= 568, 'sign out fits in the open drawer');
     const otherTab = await page.context().newPage();
     await installFixture(otherTab);
-    await otherTab.route(origin + '/work-items', serveShell);
-    await otherTab.route('**/api/auth/session', (route) => route.fulfill({ json: sessionDetails }));
+    await installSessionFixture(otherTab, origin, ['/work-items']);
     await Promise.all([
       otherTab.waitForResponse('**/api/auth/session'),
       otherTab.goto(origin + '/work-items'),

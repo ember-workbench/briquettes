@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { expect } from 'playwright/test';
 import { test } from './release-browser-test.mjs';
 import { installAgentFixture, agentProfile, AGENT_ID, ARCHIVED_ID } from './agent-fixture.mjs';
+import { installSessionFixture } from './session-fixture.mjs';
 
 for (const [theme, selected] of [
   ['light', 'rgb(246, 231, 224)'],
@@ -13,6 +14,7 @@ for (const [theme, selected] of [
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
     await installAgentFixture(page);
+    await installSessionFixture(page, host.origin, ['/agents']);
     await page.goto(host.origin + '/agents');
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 
@@ -29,10 +31,16 @@ for (const [theme, selected] of [
       await expect(control).toHaveCSS('background-color', selected);
       await expect(control).toHaveCSS('box-shadow', 'none');
     }
+    const account = page.getByRole('button', { name: 'Account', exact: true });
+    await expect(account).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: testInfo.outputPath(`agents-${theme}.png`) });
     await page.keyboard.press('Tab');
     await activeFilter.focus();
     await expect(activeFilter).toHaveCSS('outline-style', 'solid');
+    await account.click();
+    const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+    await expect(signOut).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: testInfo.outputPath(`agents-account-${theme}.png`) });
   });
 }
 
@@ -50,8 +58,13 @@ test('Agent profiles and directory', async ({ host, browser }) => {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await installAgentFixture(page);
+    await installSessionFixture(page, host.origin, ['/work-items', '/agents/' + ARCHIVED_ID]);
     const capture = async (label) => {
       await page.evaluate(() => document.fonts.ready);
+      if (width > 760) {
+        const account = page.getByRole('button', { name: 'Account', exact: true });
+        await expect(account).toBeInViewport({ ratio: 1 });
+      }
       const appearances = await page
         .locator('.agent-avatar [data-slot="avatar-fallback"]')
         .evaluateAll((avatars) =>
