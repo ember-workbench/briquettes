@@ -1,6 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
   <title>Briquettes</title>
-  <rect width="512" height="512" fill="#0d1016"/>
-  <circle cx="256" cy="256" r="174" fill="#b3a3ff"/>
-  <circle cx="326" cy="214" r="165" fill="#0d1016"/>
+  <rect width="64" height="64" rx="14" fill="#202124"/>
+  <path d="M10 30q0-5 5-8l13-8q5-3 10 0l14 8q5 3 5 8v7q0 5-5 8l-14 8q-5 3-10 0l-13-8q-5-3-5-8Z" fill="#a6a4a1"/>
+  <path d="M11 27q0-3 4-5l13-8q5-3 10 0l14 8q8 5 0 10l-14 8q-5 3-10 0l-13-8q-4-2-4-5Z" fill="#f2f0ec"/>
+  <path d="m25 31 14-8" stroke="#3d3c40" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="m32 49 12-6" stroke="#b93c29" stroke-width="5.2" stroke-linecap="round"/>
 </svg>

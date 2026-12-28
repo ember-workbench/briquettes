@@ -229,7 +229,7 @@ test.describe('Workspace', () => {
     await page.goto(origin + '/sign-in?error=failed');
     await expect(theme.root).toHaveAttribute('data-theme', 'light');
     await expect(theme.root).toHaveCSS('color-scheme', 'light');
-    await expect(theme.root).toHaveCSS('background-color', 'rgb(248, 247, 244)');
+    await expect(theme.root).toHaveCSS('background-color', 'rgb(255, 255, 255)');
     await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
     await expect(page.getByRole('alert')).toBeVisible();
     await page.goto(origin + '/work-items');
@@ -281,6 +281,32 @@ test.describe('Workspace', () => {
         await page.goto(origin + path);
         await page.waitForFunction((expected) => window.firstTheme === expected, theme);
         await expect(appearance(page).root).toHaveAttribute('data-theme', theme);
+      }
+    }
+  });
+
+  test('illustrated sign-in keeps its GitHub action and error feedback in both themes', async ({ page }, testInfo) => {
+    for (const theme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const width of [1440, 320]) {
+        await page.setViewportSize({ width, height: width === 320 ? 568 : 1000 });
+        await page.goto(origin + '/sign-in?returnTo=%2Fwork-items%2Fwork-1');
+        await expect(page.getByRole('img', { name: 'Two pressed charcoal briquettes with a small ember' })).toBeVisible();
+        await expect(page.getByRole('alert')).toHaveCount(0);
+        const github = page.getByRole('link', { name: 'Sign in with GitHub', exact: true });
+        const destination = '/api/auth/github/login?returnTo=%2Fwork-items%2Fwork-1';
+        await expect(github).toHaveAttribute('href', destination);
+        await page.keyboard.press('Tab');
+        await expect(github).toBeFocused();
+        await expect(github).toHaveCSS('outline-style', 'solid');
+
+        await page.goto(origin + '/sign-in?error=failed&returnTo=%2Fwork-items%2Fwork-1');
+        await expect(page.getByRole('alert')).toHaveText('GitHub sign-in could not be completed. Try again.');
+        await expect(github).toHaveAttribute('href', destination);
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        const { violations } = await new AxeBuilder({ page }).analyze();
+        assert.deepEqual(violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) })), []);
+        await page.screenshot({ path: testInfo.outputPath(`sign-in-${theme}-${width}.png`) });
       }
     }
   });

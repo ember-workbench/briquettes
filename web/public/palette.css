@@ -1,0 +1,60 @@
+/* Workspace roles from the Ash and ember design. */
+:root,
+:root[data-theme='light'] {
+  --bg: #ffffff;
+  --sidebar: #f2f1ee;
+  --panel: #f8f7f5;
+  --surface: #ffffff;
+  --foreground: #212122;
+  --muted-foreground: #55545a;
+  --border: #d9d6d1;
+  --input: #817e84;
+  --ember: #9d362a;
+  --on-ember: #ffffff;
+  --selected: #f6e7e0;
+  --primary: #292a2e;
+  --primary-foreground: #ffffff;
+  --blue: #23577d;
+  --green: #245743;
+  --amber: #775620;
+  --destructive: #a12329;
+  --foreman: #65436e;
+  --teal: #23615a;
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #0b0b0d;
+  --sidebar: #252629;
+  --panel: #18181b;
+  --surface: #252629;
+  --foreground: #f4f4f5;
+  --muted-foreground: #a7a7b0;
+  --border: #37373c;
+  --input: #7a7b84;
+  --ember: #ffa28a;
+  --on-ember: #232326;
+  --selected: #392724;
+  --primary: #efedea;
+  --primary-foreground: #232326;
+  --blue: #a3ceee;
+  --green: #add8bc;
+  --amber: #efd098;
+  --destructive: #ff9ba1;
+  --foreman: #debee8;
+  --teal: #a8dacf;
+  color-scheme: dark;
+}
+
+:root {
+  --hover: color-mix(in srgb, var(--foreground) 7%, var(--surface));
+  --primary-hover: color-mix(in srgb, var(--primary) 90%, var(--primary-foreground));
+  --info-surface: color-mix(in srgb, var(--blue) 10%, var(--panel));
+  --success-surface: color-mix(in srgb, var(--green) 10%, var(--panel));
+  --waiting-surface: color-mix(in srgb, var(--amber) 10%, var(--panel));
+  --error-surface: color-mix(in srgb, var(--destructive) 10%, var(--panel));
+  --foreman-surface: color-mix(in srgb, var(--foreman) 12%, var(--panel));
+  --teal-surface: color-mix(in srgb, var(--teal) 12%, var(--panel));
+  background-color: var(--bg);
+  color: var(--foreground);
+}

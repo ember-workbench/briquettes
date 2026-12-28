@@ -2,152 +2,114 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <script src="/appearance.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/palette.css">
+  <script src="/appearance.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <title>Sign in to Briquettes</title>
   <style>
-    :root {
-      color-scheme: dark;
-      font: 1rem system-ui, sans-serif;
-      background: light-dark(#f8f7f4, #101114);
-      color: light-dark(#262421, #ededef);
-      --muted: light-dark(#56504b, #b9b6c5);
-      --accent: light-dark(#9d362a, #bcb0ff);
-      --action-text: light-dark(#fff, #18151f);
-      --action-hover: light-dark(#842d23, #d0c6ff);
-      --focus: light-dark(#9d362a, #ddd5ff);
-    }
+    :root { font: 1rem system-ui, sans-serif; }
     *, *::before, *::after { box-sizing: border-box; }
     body { margin: 0; }
     .sign-in {
       display: grid;
-      grid-template: "brand art" auto "entry art" 1fr / minmax(0, 44fr) minmax(0, 56fr);
-      column-gap: clamp(2rem, 4vw, 5rem);
+      place-items: center;
       min-height: 100svh;
-      padding: clamp(1rem, 2vw, 2rem);
-      padding-left: clamp(2rem, 5vw, 6rem);
+      padding: 1rem;
+    }
+    .sign-in-card {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 10rem);
+      align-items: center;
+      gap: clamp(1rem, 4vw, 2rem);
+      width: min(100%, 40rem);
+      padding: clamp(1rem, 4vw, 2rem);
+      border: 1px solid var(--border);
+      border-radius: .875rem;
+      background: var(--panel);
     }
     .brand {
-      grid-area: brand;
       display: flex;
       align-items: center;
-      gap: .75rem;
-      padding-block: .5rem;
+      gap: .65rem;
       font-size: 1.125rem;
       font-weight: 750;
       letter-spacing: -.04em;
     }
-    .brand img {
-      width: 2.5rem;
-      height: 2.5rem;
-      border: 1px solid #514560;
-      border-radius: .65rem;
-    }
-    .brand-period { color: var(--accent); }
-    .entry {
-      grid-area: entry;
-      align-self: center;
-      width: min(100%, 28rem);
-      margin-inline: auto;
-      padding-block: 3rem;
-    }
+    .brand-period { color: var(--ember); }
     h1 {
-      margin: 0;
-      font-size: clamp(2rem, 3.55vw, 3.6rem);
-      font-weight: 760;
-      line-height: 1.07;
-      letter-spacing: -.065em;
+      margin: 1rem 0 .5rem;
+      font-size: clamp(1.5rem, 4vw, 2rem);
+      line-height: 1.1;
+      letter-spacing: -.04em;
     }
-    h1 span { display: block; }
     p { line-height: 1.55; }
-    .intro {
-      max-width: 33ch;
-      margin: 1.1rem 0 1.75rem;
-      color: var(--muted);
-      font-size: clamp(1rem, 1.4vw, 1.125rem);
-    }
+    .intro { margin: 0 0 1rem; color: var(--muted-foreground); }
     .sign-in-link {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-height: 3.25rem;
-      padding: .75rem 1rem;
-      border: 1px solid var(--accent);
+      min-height: 2.75rem;
+      padding: .65rem .9rem;
       border-radius: .6rem;
-      background: var(--accent);
-      color: var(--action-text);
+      background: var(--primary);
+      color: var(--primary-foreground);
       text-decoration: none;
       font-weight: 700;
     }
-    .sign-in-link:hover { background: var(--action-hover); }
-    .sign-in-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+    .sign-in-link:hover { background: var(--primary-hover); }
+    .sign-in-link:focus-visible { outline: 2px solid var(--ember); outline-offset: 4px; }
     .access {
       margin: .75rem 0 0;
-      color: var(--muted);
+      color: var(--muted-foreground);
       font-size: .875rem;
     }
     .sign-in-error {
       margin: 0 0 1rem;
-      padding: .75rem .875rem;
-      border: 1px solid light-dark(#ab5454, #663f4c);
+      padding: .65rem .75rem;
+      border: 1px solid var(--destructive);
       border-radius: .6rem;
-      background: light-dark(#fff0eb, #291f27);
-      color: light-dark(#7f2f28, #f3bac4);
+      background: var(--error-surface);
+      color: var(--destructive);
       font-size: .875rem;
     }
-    .art {
-      position: relative;
-      grid-area: art;
-      overflow: hidden;
-      border: 1px solid #2a2b32;
-      border-radius: 1rem;
-      background: #202131;
-    }
-    .art img {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: center 44%;
-    }
-    @media (max-width: 760px) {
-      .sign-in {
-        grid-template: "brand" auto "art" auto "entry" 1fr / minmax(0, 1fr);
-        gap: 1.5rem;
-        width: min(100%, 34rem);
-        margin-inline: auto;
-        padding: 1rem clamp(1rem, 5vw, 1.5rem) 2rem;
-      }
-      .brand { padding-block: .25rem; }
-      .entry { align-self: start; padding: 0; }
-      h1 { font-size: clamp(2rem, 8vw, 2.6rem); letter-spacing: -.055em; }
-      .art { height: clamp(7rem, 22svh, 12rem); border-radius: .75rem; }
-      .art img { object-position: center 43%; }
-    }
-    @media (max-width: 760px) and (max-height: 560px) {
-      .sign-in { row-gap: 1rem; }
-      .art { height: 6rem; }
-      .intro { margin-block: .75rem 1rem; }
+    .illustration { justify-self: center; max-width: 100%; height: auto; }
+    .ground { fill: var(--sidebar); }
+    .briquette-face { fill: #514d50; stroke: #e4d9d2; stroke-width: 2.4; }
+    .briquette-edge { fill: #323034; }
+    .briquette-groove { stroke: #e4d9d2; stroke-width: 3.6; stroke-linecap: round; }
+    .briquette-ember { stroke: #f28168; stroke-width: 5; stroke-linecap: round; }
+    @media (max-width: 480px) {
+      .sign-in-card { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+      .illustration { grid-row: 1; width: 7rem; }
     }
   </style>
 </head>
 <body>
   <main class="sign-in">
-    <div class="brand">
-      <img src="/favicon.svg" width="40" height="40" alt="">
-      <span>briquettes<span class="brand-period">.</span></span>
-    </div>
-    <div class="art">
-      <img src="/assets/sign-in-moonlit-ridge-1b25796d.jpg" width="1086" height="1448" alt="">
-    </div>
-    <section class="entry" aria-labelledby="sign-in-title">
-      <h1 id="sign-in-title">Sign in to <span>Briquettes</span></h1>
-      <p class="intro">Use your GitHub account to access the shared workspace.</p>
-      {{if .Message}}<p class="sign-in-error" role="alert">{{.Message}}</p>{{end}}
-      <a class="sign-in-link" href="{{.URL}}">Sign in with GitHub</a>
-      <p class="access">Access requires membership in the workspace’s GitHub access team.</p>
+    <section class="sign-in-card" aria-labelledby="sign-in-title">
+      <div>
+        <div class="brand">
+          <img src="/favicon.svg" width="36" height="36" alt="">
+          <span>Briquettes<span class="brand-period">.</span></span>
+        </div>
+        <h1 id="sign-in-title">Sign in to Briquettes</h1>
+        <p class="intro">Use your GitHub account to access the shared workspace.</p>
+        {{if .Message}}<p class="sign-in-error" role="alert">{{.Message}}</p>{{end}}
+        <a class="sign-in-link" href="{{.URL}}">Sign in with GitHub</a>
+        <p class="access">Access requires membership in the workspace’s GitHub access team.</p>
+      </div>
+      <svg class="illustration" viewBox="0 0 150 118" width="150" height="118" role="img" aria-labelledby="fuel-art-title">
+      <title id="fuel-art-title">Two pressed charcoal briquettes with a small ember</title>
+      <ellipse class="ground" cx="78" cy="85" rx="64" ry="20"/>
+      <path class="briquette-edge" d="M12 55q0-6 6-10l26-16q6-4 13 0l25 15q6 4 6 10v10q0 6-6 10L57 90q-7 4-13 0L18 74q-6-4-6-10Z"/>
+      <path class="briquette-face" d="M16 48 44 30q6-4 13 0l26 16q7 4 0 8L57 71q-7 4-13 0L16 53q-4-2 0-5Z"/>
+      <path class="briquette-groove" d="m39 54 19-12"/>
+      <path class="briquette-edge" d="M52 62q0-7 7-11l29-18q7-4 14 0l30 19q7 4 7 11v14q0 7-7 11l-29 18q-7 4-14 0L59 88q-7-4-7-11Z"/>
+      <path class="briquette-face" d="m56 56 32-21q7-4 14 0l31 19q7 4 0 9l-30 19q-7 4-14 0L56 62q-5-3 0-6Z"/>
+      <path class="briquette-groove" d="m82 64 23-14"/>
+      <path class="briquette-ember" d="m101 98 12-8"/>
+      </svg>
     </section>
   </main>
 </body>
