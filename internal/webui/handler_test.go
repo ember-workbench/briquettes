@@ -31,6 +31,7 @@ func TestWebRevalidatedAssets(t *testing.T) {
 		contentType string
 	}{
 		{path: "/appearance.js", contentType: "javascript"},
+		{path: "/palette.css", contentType: "text/css"},
 		{path: "/favicon.svg", contentType: "image/svg+xml"},
 		{path: "/manifest.json", contentType: "application/json"},
 		{path: "/icons/app-192.png", contentType: "image/png"},

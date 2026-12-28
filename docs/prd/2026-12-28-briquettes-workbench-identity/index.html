@@ -795,7 +795,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
 <h2>Problem and Context</h2>
 <p>Workspace users who move between Briquettes and Kiln see two unrelated visual identities.</p>
 <details class="more"><summary>Show the evidence</summary><div class="more-body">
-<p>The Workspace still uses violet and a crescent moon. <code class="path">web/app/styles/app.css:33</code>. <code class="path">web/app/components/ui.gts:163</code>.</p><p>The sign-in page defines a separate dark palette and uses moonlit ridge art. <code class="path">internal/server/sign-in.html:9</code>. <code class="path">internal/server/sign-in.html:139</code>.</p>
+<p>The Workspace still uses violet and a crescent moon. <code class="path">web/app/styles/app.css:33</code>. <code class="path">web/app/components/ui.gts:163</code>.</p><p>The sign-in page defines a separate dark palette and uses moonlit ridge art. <code class="path">internal/server/sign-in.html:9</code>. <a href="ui/identity.html?view=sign-in&amp;state=before">Sign-in before the change</a>.</p>
 </div></details>
 </section>
 
@@ -886,7 +886,7 @@ flowchart LR
   Appearance --> SignIn[Sign in]:::changed
   Workspace --> Context[Conversation context]:::changed
 </script>
-<script type="application/json" class="uml-details">{"Browser": {"title": "Browser", "summary": "Supplies the system appearance.", "body": "Each browser origin has its own preference.", "reqs": ["FR-3"]}, "Workspace": {"title": "Workspace", "summary": "Shows the shared shell.", "body": "The shell applies the theme and keeps the existing navigation layout.", "reqs": ["FR-1", "FR-2"], "paths": ["web/app/components/workspace.gts:188"]}, "SignIn": {"title": "Sign-in page", "summary": "Uses the same theme as the Workspace.", "body": "The Go template uses the theme and the revised identity. GitHub sign-in keeps its existing destination.", "reqs": ["FR-3", "FR-5"], "paths": ["internal/server/sign-in.html:133"]}, "Context": {"title": "Conversation context", "summary": "Shows Team and work.", "body": "Apply the theme to the inline context and the existing narrow dialog.", "reqs": ["FR-2"], "paths": ["web/app/components/conversation-controls.gts:54"]}, "Appearance": {"title": "Appearance", "summary": "Resolves System, Light, or Dark.", "body": "Both entry pages read the same browser preference. A missing or invalid value uses System.", "reqs": ["FR-3"]}}</script>
+<script type="application/json" class="uml-details">{"Browser": {"title": "Browser", "summary": "Supplies the system appearance.", "body": "Each browser origin has its own preference.", "reqs": ["FR-3"]}, "Workspace": {"title": "Workspace", "summary": "Shows the shared shell.", "body": "The shell applies the theme and keeps the existing navigation layout.", "reqs": ["FR-1", "FR-2"], "paths": ["web/app/components/workspace.gts:188"]}, "SignIn": {"title": "Sign-in page", "summary": "Uses the same theme as the Workspace.", "body": "The Go template uses the theme and the revised identity. GitHub sign-in keeps its existing destination.", "reqs": ["FR-3", "FR-5"], "paths": ["internal/server/sign-in.html:90"]}, "Context": {"title": "Conversation context", "summary": "Shows Team and work.", "body": "Apply the theme to the inline context and the existing narrow dialog.", "reqs": ["FR-2"], "paths": ["web/app/components/conversation-controls.gts:54"]}, "Appearance": {"title": "Appearance", "summary": "Resolves System, Light, or Dark.", "body": "Both entry pages read the same browser preference. A missing or invalid value uses System.", "reqs": ["FR-3"]}}</script>
 </figure>
 </div></details>
 </section>
@@ -1122,8 +1122,8 @@ classDiagram
 <p>Map the Briquettes palette roles to the Workspace, Joinery, and Formwright. Apply the <a href="#layout-checks">screen checks</a> to every route. Keep existing dimensions and card counts.</p>
 </div></details>
 </article>
-<article class="work" id="WI-5" data-depends="WI-1 WI-2" data-reqs="FR-5 NFR-1" data-team="Briquettes" data-issue="" data-state="todo">
-  <h3><span class="work-id">WI-5</span>Update the sign-in card<span data-status="planned"><span class="tag">Planned</span></span></h3>
+<article class="work" id="WI-5" data-depends="WI-1 WI-2" data-reqs="FR-5 NFR-1" data-team="Briquettes" data-issue="" data-state="done">
+  <h3><span class="work-id">WI-5</span>Update the sign-in card<span data-status="done"><span class="tag">Done</span></span></h3>
   <details class="more"><summary>Show more</summary><div class="more-body">
 <p>Use the approved illustration and common appearance in the Go sign-in template. Verify the error alert and GitHub link.</p>
 </div></details>
@@ -1228,6 +1228,7 @@ classDiagram
 <tr><td>2026-12-28</td><td>Briquettes (agent)</td><td>Complete WI-1 on the Workbench identity branch. Verify the approved mark in the desktop sidebar and phone header.</td></tr>
 <tr><td>2026-12-28</td><td>Briquettes (agent)</td><td>Complete WI-2. Resolve the browser choice before either entry page renders. Verify keyboard operation, saved choices, and the fallback when storage fails. Apply the Workspace palettes in WI-3.</td></tr>
 <tr><td>2026-12-28</td><td>Briquettes (agent)</td><td>Complete WI-3. Apply both palettes to the Workspace, Joinery, and Formwright. Check desktop route contrast, card dimensions, phone navigation, and theme changes with partial answers.</td></tr>
+<tr><td>2026-12-28</td><td>Briquettes (agent)</td><td>Complete WI-5. Use the illustration and shared palette on sign-in. Verify focus, error contrast, and the GitHub retry link on desktop and phone.</td></tr>
 </tbody></table></div>
 </div></details>
 </section>

@@ -18,6 +18,7 @@ const (
 	DefaultDirectory = "web/dist"
 	shellName        = "index.html"
 	appearancePath   = "/appearance.js"
+	palettePath      = "/palette.css"
 	faviconPath      = "/favicon.svg"
 	manifestPath     = "/manifest.json"
 	iconPrefix       = "/icons/"
@@ -73,7 +74,7 @@ func New(files fs.FS) http.Handler {
 
 func assetPolicy(cleaned string) string {
 	switch cleaned {
-	case appearancePath, faviconPath, manifestPath:
+	case appearancePath, palettePath, faviconPath, manifestPath:
 		return revalidatedCache
 	}
 	switch {
