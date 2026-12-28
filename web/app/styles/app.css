@@ -227,13 +227,13 @@ svg {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #d5caff;
   width: 39px;
   height: 43px;
-  border: 1px solid #494054;
-  background: linear-gradient(145deg, #332946, #1c1b23);
-  border-radius: 12px;
-  box-shadow: 0 2px 12px #0002;
+}
+.brand-mark img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .brand > span:last-child {
   font-family: 'Manrope Variable', sans-serif;
@@ -2008,10 +2008,6 @@ svg {
   .mobile-header .brand-mark {
     height: 31px;
     width: 31px;
-    border-radius: 8px;
-  }
-  .mobile-header .brand-mark svg {
-    width: 20px;
   }
   .mobile-header .brand > span:last-child {
     font-size: 14px;

@@ -33,6 +33,37 @@ let origin;
 test.beforeAll(({ host }) => {
   origin = host.origin;
 });
+function workspaceBrand(page) {
+  const link = page.getByRole('link', { name: 'Briquettes home', exact: true });
+  const mark = link.locator('img');
+  return {
+    link,
+    async compareMark(designURL) {
+      await mark.waitFor();
+      assert.equal(await mark.getAttribute('alt'), '');
+      return mark.evaluate(async (image, url) => {
+        const design = new Image();
+        design.src = url;
+        await Promise.all([image.decode(), design.decode()]);
+
+        const { width, height } = image;
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d', { willReadFrequently: true });
+        const pixels = (source) => {
+          context.clearRect(0, 0, width, height);
+          context.drawImage(source, 0, 0, width, height);
+          return new Uint32Array(context.getImageData(0, 0, width, height).data.buffer);
+        };
+        const expected = pixels(design);
+        const actual = pixels(image);
+        const different = actual.reduce((count, pixel, i) => count + Number(pixel !== expected[i]), 0);
+        return different / actual.length;
+      }, designURL);
+    },
+  };
+}
 function workItemStatus(page) {
   const open = page.getByRole('button', { name: 'Work item status: Open' });
   const status = page.getByTestId('work-item-status');
@@ -49,6 +80,30 @@ function workItemStatus(page) {
   };
 }
 test.describe('Workspace', () => {
+  test('desktop and phone show the Briquettes mark', async ({ page }, testInfo) => {
+    const design = new URL('../../.skillsaw/briquettes.svg', import.meta.url);
+    const designURL = `data:image/svg+xml;base64,${await readFile(design, 'base64')}`;
+    await installFixture(page);
+    for (const [name, width, height] of [
+      ['desktop', 1440, 1000],
+      ['phone', 390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(origin + '/work-items');
+      const { link, compareMark } = workspaceBrand(page);
+      await link.waitFor();
+      assert.match(await link.innerText(), /Briquettes/);
+      assert.equal(await link.getAttribute('href'), '/work-items');
+      const ratio = await compareMark(designURL);
+      await testInfo.attach(`design-match: Briquettes mark on ${name}`, {
+        body: JSON.stringify({ ref: '.skillsaw/briquettes.svg', ratio, pass: ratio === 0, threshold: 0 }),
+        contentType: 'application/json',
+      });
+      assert.equal(ratio, 0, 'the Workspace mark matches the approved design');
+      await page.evaluate(() => document.fonts.ready);
+      await link.screenshot({ path: testInfo.outputPath(`brand-${name}.png`) });
+    }
+  });
   test('Go-served release routes assets and cache policies', async ({ page }) => {
     for (const path of [
       '/',
