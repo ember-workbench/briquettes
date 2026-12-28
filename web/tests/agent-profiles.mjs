@@ -9,7 +9,10 @@ test('Agent profiles and directory', async ({ host, browser }) => {
   await mkdir(output, { recursive: true });
   const evidence = [];
   for (const width of [1920, 1440, 768, 390]) {
-    const context = await browser.newContext({ viewport: { width, height: 1000 } });
+    const context = await browser.newContext({
+      viewport: { width, height: 1000 },
+      colorScheme: 'light',
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
     const errors = [];
@@ -80,7 +83,7 @@ test('Agent profiles and directory', async ({ host, browser }) => {
       });
       assert.equal(
         await tab.evaluate((element) => getComputedStyle(element).backgroundColor),
-        'rgb(37, 33, 55)',
+        'rgb(246, 231, 224)',
         `${name} stays highlighted after focus leaves`,
       );
       assert.ok(
