@@ -2,6 +2,7 @@
   "extends": "@ember/app-tsconfig",
   "include": [
     "app",
+    "ssr.mts",
     "types",
     "tests/test-helper.ts"
   ],

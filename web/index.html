@@ -23,7 +23,9 @@
     <script src="/@embroider/virtual/vendor.js"></script>
     <script type="module">
       import Application from './app/app';
-      Application.create({ rootElement: '#root' });
+      const root = document.getElementById('root');
+      root.replaceChildren();
+      Application.create({ rootElement: root });
     </script>
   </body>
 </html>

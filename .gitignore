@@ -5,6 +5,7 @@ bin/
 output/
 web/node_modules/
 web/dist/
+web/dist-ssr/
 web/test-results/
 web/tmp/
 .scratch/**/evidence/**/*.png

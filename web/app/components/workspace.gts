@@ -150,6 +150,7 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   };
   private navigated = () => {
     this.menu = false;
+    if (typeof document === 'undefined') return;
     const route = this.router.currentRouteName;
     document.title =
       (route === 'teams' || route === 'team'

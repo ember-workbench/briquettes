@@ -1,5 +1,9 @@
-import EmberRouter from '@embroider/router';
-export default class Router extends EmberRouter {
+import EmberRouter from '@ember/routing/router';
+import EmbroiderRouter from '@embroider/router';
+
+const WorkspaceRouter = typeof window === 'undefined' ? EmberRouter : EmbroiderRouter;
+
+export default class Router extends WorkspaceRouter {
   location = 'history';
   rootURL = '/';
 }

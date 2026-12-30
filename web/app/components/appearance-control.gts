@@ -19,11 +19,11 @@ declare global {
 }
 
 export default class AppearanceControl extends Component {
-  @tracked state = window.briquettesAppearance?.state;
+  @tracked state = globalThis.window?.briquettesAppearance?.state;
 
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);
-    const appearance = window.briquettesAppearance;
+    const appearance = globalThis.window?.briquettesAppearance;
     if (!appearance) return;
     const unsubscribe = appearance.subscribe(() => {
       this.state = appearance.state;

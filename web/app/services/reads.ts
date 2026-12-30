@@ -164,7 +164,7 @@ class History<T extends { next_page_token?: string; refresh_page_token?: string 
 export default class Reads extends Service {
   private readonly client = new QueryClient({
     defaultOptions: {
-      queries: { staleTime: 1500, refetchOnWindowFocus: true },
+      queries: { enabled: typeof window !== 'undefined', staleTime: 1500, refetchOnWindowFocus: true },
       mutations: { retry: false },
     },
   });
