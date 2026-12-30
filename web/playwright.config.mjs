@@ -8,7 +8,12 @@ const TEST_TIMEOUT_MS = 120000;
 
 export default defineConfig({
   testDir: './tests',
-  testMatch: ['**/run-browser.mjs', '**/agent-profiles.mjs', '**/team-configuration.mjs'],
+  testMatch: [
+    '**/run-browser.mjs',
+    '**/agent-profiles.mjs',
+    '**/team-configuration.mjs',
+    '**/veneer-browser.mjs',
+  ],
   outputDir: './test-results/playwright',
   workers: 1,
   timeout: TEST_TIMEOUT_MS,

@@ -2,9 +2,10 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 export const ROOT = new URL('../../', import.meta.url).pathname;
-export async function releaseHost() {
+export async function releaseHost({ veneerURL = '' } = {}) {
   const host = spawn('go', ['run', './web/tests/host'], {
     cwd: ROOT,
+    env: { ...process.env, BRIQUETTES_TEST_VENEER_URL: veneerURL },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   const lines = createInterface({ input: host.stdout });

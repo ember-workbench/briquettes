@@ -16,7 +16,10 @@ import (
 	"github.com/ember-workbench/briquettes/tests/fixtures/briquetteshttp"
 )
 
-const fixtureStreamPath = "/api/a2a"
+const (
+	fixtureStreamPath = "/api/a2a"
+	fixtureVeneerURL  = "BRIQUETTES_TEST_VENEER_URL"
+)
 
 type unusedWorkItems struct {
 	server.Commands
@@ -27,16 +30,32 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	shutdown := make(chan struct{})
 	mux := http.NewServeMux()
-	mux.Handle("/", webui.New(os.DirFS("web/dist")))
+	files := os.DirFS(webui.DefaultDirectory)
+	endpoint := os.Getenv(fixtureVeneerURL)
+	var workspace http.Handler
+	if endpoint != "" {
+		var err error
+		workspace, err = webui.NewVeneer(files, endpoint)
+		if err != nil {
+			slog.Error("configure fixture renderer", "error", err)
+			os.Exit(1)
+		}
+	}
 	work := unusedWorkItems{}
-	signIn, err := server.New(nil, server.Options{
+	browser, err := server.New(nil, server.Options{
 		Commands: work, Queries: work, Surface: server.BrowserSurface, Browser: briquetteshttp.Browser{},
+		UI: workspace,
 	})
 	if err != nil {
-		slog.Error("configure sign-in fixture", "error", err)
+		slog.Error("configure browser fixture", "error", err)
 		os.Exit(1)
 	}
-	mux.Handle("/sign-in", signIn)
+	if workspace == nil {
+		mux.Handle("/", webui.New(files))
+		mux.Handle("/sign-in", browser)
+	} else {
+		mux.Handle("/", browser)
+	}
 	mux.HandleFunc("POST "+fixtureStreamPath, func(w http.ResponseWriter, r *http.Request) {
 		if _, err := io.Copy(io.Discard, r.Body); err != nil {
 			http.Error(w, "read fixture request", http.StatusBadRequest)
