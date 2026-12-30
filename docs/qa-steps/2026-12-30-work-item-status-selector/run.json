@@ -1,0 +1,22 @@
+{
+  "ranAt": "2026-12-30T20:44:22.568Z",
+  "commit": "3dbc6a4",
+  "tests": {
+    "web/tests/run-browser.mjs#status selector dismisses and records cancellation without moving": {
+      "status": "pass",
+      "ms": 465
+    },
+    "web/tests/run-browser.mjs#status selector records completion and displays the saved summary": {
+      "status": "pass",
+      "ms": 366
+    },
+    "web/tests/run-browser.mjs#status selector reads the saved outcome after a closure conflict": {
+      "status": "pass",
+      "ms": 313
+    },
+    "web/tests/run-browser.mjs#status selector reloads after a stale Workspace session": {
+      "status": "pass",
+      "ms": 345
+    }
+  }
+}
