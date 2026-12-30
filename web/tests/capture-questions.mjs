@@ -4,8 +4,9 @@ import { launchBrowser } from './browser-runtime.mjs';
 import { detail, installFixture } from './workspace-fixture.mjs';
 
 const label = process.argv[2];
-if (!['before-reuse', 'after-reuse'].includes(label))
+if (!['before-reuse', 'after-reuse'].includes(label)) {
   throw new Error('Pass before-reuse or after-reuse');
+}
 const directory = ROOT + 'web/test-results/questions/' + label;
 await mkdir(directory, { recursive: true });
 const host = await releaseHost();
@@ -31,7 +32,9 @@ try {
     await page.getByRole('radio', { name: 'Retry', exact: true }).check();
     await page.getByRole('checkbox', { name: 'History', exact: true }).check();
     // Compare the same pane position after interaction scrolls a control into view.
-    await page.locator('.question-form').evaluate((form) => { form.scrollTop = 0; });
+    await page.locator('.question-form').evaluate((form) => {
+      form.scrollTop = 0;
+    });
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({
       path: directory + '/question-' + viewport.width + '.png',

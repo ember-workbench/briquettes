@@ -29,12 +29,17 @@ export function waitForViteOrigin(server, { timeoutMs }) {
       server.off('close', exited);
       lines.off('line', address);
       lines.close();
-      if (error) reject(error);
-      else resolve(origin);
+      if (error) {
+        reject(error);
+      } else {
+        resolve(origin);
+      }
     };
     const address = (line) => {
       const match = stripVTControlCharacters(line).match(/http:\/\/127\.0\.0\.1:\d+\//);
-      if (match) finish(null, match[0]);
+      if (match) {
+        finish(null, match[0]);
+      }
     };
     const exited = (code, signal) => finish(failure(`exited (code=${code}, signal=${signal})`));
     const failed = (error) => finish(failure('failed to start: ' + error.message, error));

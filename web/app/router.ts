@@ -1,10 +1,6 @@
 import EmberRouter from '@ember/routing/router';
-import EmbroiderRouter from '@embroider/router';
-import { isBrowser } from './runtime';
 
-const WorkspaceRouter = isBrowser ? EmbroiderRouter : EmberRouter;
-
-export default class Router extends WorkspaceRouter {
+export default class Router extends EmberRouter {
   location = 'history';
   rootURL = '/';
 }

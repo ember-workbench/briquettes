@@ -123,7 +123,7 @@ test.describe('Workspace', () => {
     assert.deepEqual(titles, items.map(({ title }) => title));
   });
 
-  test('Workspace palettes keep colours readable and layout stable across routes', async ({ page }, testInfo) => {
+  async function paletteRoutes(page) {
     await installAgentFixture(page);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const team = {
@@ -139,7 +139,7 @@ test.describe('Workspace', () => {
     };
     await page.route('**/api/teams', (route) => route.fulfill({ json: { teams: [team] } }));
     await page.route('**/api/teams/' + team.id, (route) => route.fulfill({ json: team }));
-    const routes = [
+    return [
       ['work', '/work-items', 'Work in motion.'],
       ['create', '/work-items/new', 'New work item'],
       ['detail', '/work-items/work-1', 'Fix worker recovery'],
@@ -150,24 +150,63 @@ test.describe('Workspace', () => {
       ['team', '/teams/' + team.id, 'Delivery.'],
       ['repositories', '/repositories', 'Repositories.'],
     ];
-    const palettes = {
-      light: {
-        canvas: 'rgb(255, 255, 255)',
-        navigation: 'rgb(242, 241, 238)',
-        card: 'rgb(248, 247, 245)',
-        control: 'rgb(129, 126, 132)',
-        focus: 'rgb(157, 54, 42)',
-        open: 'rgb(35, 87, 125)',
-      },
-      dark: {
-        canvas: 'rgb(11, 11, 13)',
-        navigation: 'rgb(37, 38, 41)',
-        card: 'rgb(24, 24, 27)',
-        control: 'rgb(122, 123, 132)',
-        focus: 'rgb(255, 162, 138)',
-        open: 'rgb(163, 206, 238)',
-      },
-    };
+  }
+
+  const palettes = {
+    light: {
+      canvas: 'rgb(255, 255, 255)',
+      navigation: 'rgb(242, 241, 238)',
+      card: 'rgb(248, 247, 245)',
+      control: 'rgb(129, 126, 132)',
+      focus: 'rgb(157, 54, 42)',
+      open: 'rgb(35, 87, 125)',
+    },
+    dark: {
+      canvas: 'rgb(11, 11, 13)',
+      navigation: 'rgb(37, 38, 41)',
+      card: 'rgb(24, 24, 27)',
+      control: 'rgb(122, 123, 132)',
+      focus: 'rgb(255, 162, 138)',
+      open: 'rgb(163, 206, 238)',
+    },
+  };
+
+  async function checkMobilePalettes(page, testInfo) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const [theme, colors] of Object.entries(palettes)) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto(origin + '/work-items');
+      await expect(page.locator('.work-card')).toBeVisible();
+      await expect(page.locator('header.mobile-header')).toHaveCSS(
+        'background-color', colors.navigation,
+      );
+      const trigger = page.getByRole('button', { name: 'Open navigation' });
+      await trigger.click();
+      const drawer = page.getByRole('dialog', { name: 'Workspace navigation' });
+      await expect(drawer).toHaveCSS('background-color', colors.navigation);
+      await page.screenshot({
+        path: testInfo.outputPath(`phone-navigation-${theme}.png`),
+        animations: 'disabled',
+      });
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+  }
+
+  async function checkContrast(page, path, theme) {
+    const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+    assert.deepEqual(
+      violations.flatMap((violation) =>
+        violation.nodes.map(({ target, failureSummary }) => ({ target, failureSummary })),
+      ),
+      [],
+      `${path} ${theme} contrast`,
+    );
+  }
+
+  test('Workspace palettes keep colours readable and layout stable across routes', async ({ page }, testInfo) => {
+    const routes = await paletteRoutes(page);
     const geometry = () =>
       page.locator('main :is(h1, .directory-card)').evaluateAll((elements) =>
         elements.map((element) => {
@@ -205,40 +244,14 @@ test.describe('Workspace', () => {
           await page.keyboard.press('Escape');
           await expect(dialog).toBeHidden();
         }
-        const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
-        assert.deepEqual(
-          violations.flatMap((violation) =>
-            violation.nodes.map(({ target, failureSummary }) => ({ target, failureSummary })),
-          ),
-          [],
-          `${path} ${theme} contrast`,
-        );
+        await checkContrast(page, path, theme);
         await page.screenshot({
           path: testInfo.outputPath(`${name}-${theme}.png`),
           animations: 'disabled',
         });
       }
     }
-    await page.setViewportSize({ width: 390, height: 844 });
-    for (const [theme, colors] of Object.entries(palettes)) {
-      await page.emulateMedia({ colorScheme: theme });
-      await page.goto(origin + '/work-items');
-      await expect(page.locator('.work-card')).toBeVisible();
-      await expect(page.locator('header.mobile-header')).toHaveCSS(
-        'background-color', colors.navigation,
-      );
-      const trigger = page.getByRole('button', { name: 'Open navigation' });
-      await trigger.click();
-      const drawer = page.getByRole('dialog', { name: 'Workspace navigation' });
-      await expect(drawer).toHaveCSS('background-color', colors.navigation);
-      await page.screenshot({
-        path: testInfo.outputPath(`phone-navigation-${theme}.png`),
-        animations: 'disabled',
-      });
-      await page.keyboard.press('Escape');
-      await expect(trigger).toBeFocused();
-      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    }
+    await checkMobilePalettes(page, testInfo);
   });
 
   test('appearance follows the system and saves explicit choices across entry pages', async ({ page }, testInfo) => {
@@ -299,7 +312,9 @@ test.describe('Workspace', () => {
     await page.addInitScript(() => {
       localStorage.setItem('briquettes.appearance', 'invalid');
       const atBody = new MutationObserver(() => {
-        if (!document.body) return;
+        if (!document.body) {
+          return;
+        }
         atBody.disconnect();
         requestAnimationFrame(() => {
           window.firstTheme = getComputedStyle(document.documentElement).colorScheme;
@@ -389,27 +404,7 @@ test.describe('Workspace', () => {
       await link.screenshot({ path: testInfo.outputPath(`brand-${name}.png`) });
     }
   });
-  test('Go-served release routes assets and cache policies', async ({ page }) => {
-    for (const path of [
-      '/',
-      '/work-items/new',
-      '/work-items/work-1/conversations/owner-1',
-      '/work-items',
-      '/work-items/work-1',
-    ]) {
-      const response = await page.request.get(origin + path);
-      assert.equal(response.status(), 200, path);
-      assert.equal(response.headers()['cache-control'], 'no-cache');
-    }
-    for (const path of [
-      '/assets/missing.js',
-      '/assets/sign-in-moonlit-ridge-1b25796d.jpg',
-      '/icons/missing.png',
-      '/manifest-missing.json',
-      '/api/missing',
-    ]) {
-      assert.equal((await page.request.get(origin + path)).status(), 404, path);
-    }
+  async function checkReleaseAssets(page) {
     const files = (
       await readdir(ROOT + 'web/dist/assets', { recursive: true, withFileTypes: true })
     )
@@ -433,17 +428,35 @@ test.describe('Workspace', () => {
         }
       }
     }
+  }
+
+  test('Go-served release routes assets and cache policies', async ({ page }) => {
     for (const path of [
+      '/',
       '/appearance.js',
       '/favicon.svg',
       '/manifest.json',
       '/icons/apple-180.png',
       '/icons/apple-167.png',
+      '/work-items/new',
+      '/work-items/work-1/conversations/owner-1',
+      '/work-items',
+      '/work-items/work-1',
     ]) {
       const response = await page.request.get(origin + path);
       assert.equal(response.status(), 200, path);
       assert.equal(response.headers()['cache-control'], 'no-cache');
     }
+    for (const path of [
+      '/assets/missing.js',
+      '/assets/sign-in-moonlit-ridge-1b25796d.jpg',
+      '/icons/missing.png',
+      '/manifest-missing.json',
+      '/api/missing',
+    ]) {
+      assert.equal((await page.request.get(origin + path)).status(), 404, path);
+    }
+    await checkReleaseAssets(page);
     const html = await readFile(ROOT + 'web/dist/index.html', 'utf8');
     assert(!html.includes('/@embroider/'), 'virtual assets must be rewritten');
   });
@@ -809,7 +822,9 @@ test.describe('Workspace', () => {
     await installSessionFixture(page, origin, ['/work-items']);
     let signOutAttempts = 0;
     await page.route('**/api/auth/session', (route) => {
-      if (route.request().method() === 'GET') return route.fallback();
+      if (route.request().method() === 'GET') {
+        return route.fallback();
+      }
       assert.equal(route.request().method(), 'POST');
       assert.equal(route.request().headers()['x-briquettes-user-id'], sessionUser.id);
       signOutAttempts++;
@@ -1219,7 +1234,7 @@ test.describe('Workspace', () => {
     await page.locator('#task-long-3:focus').waitFor();
     assert.equal(await page.evaluate(() => window.scrollY), 0);
   });
-  test('development proxy flushes POST SSE before request completion', async ({ page }) => {
+  test('development proxy flushes POST SSE before request completion', async () => {
     const dev = spawn(
       process.execPath,
       ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '0'],
@@ -1415,7 +1430,9 @@ test.describe('Workspace', () => {
       conversation,
       onSubscribe(control) {
         connections++;
-        if (connections === 2) control.conversations.get('owner-1').tasks[0].status = 'completed';
+        if (connections === 2) {
+          control.conversations.get('owner-1').tasks[0].status = 'completed';
+        }
         return {
           task: {
             id: 'message-1',
@@ -1597,7 +1614,7 @@ test.describe('Workspace', () => {
     await page.reload();
     await facts.getByText('Deleted', { exact: true }).waitFor();
   });
-  for (const state of ['empty', 'loading', 'error'])
+  for (const state of ['empty', 'loading', 'error']) {
     test(state + ' state', async ({ page }) => {
       await installFixture(page, { state });
       await page.goto(origin + '/work-items');
@@ -1613,4 +1630,5 @@ test.describe('Workspace', () => {
         .first()
         .waitFor();
     });
+  }
 });

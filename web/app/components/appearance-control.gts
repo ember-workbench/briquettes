@@ -24,7 +24,9 @@ export default class AppearanceControl extends Component {
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);
     const appearance = globalThis.window?.briquettesAppearance;
-    if (!appearance) return;
+    if (!appearance) {
+      return;
+    }
     const unsubscribe = appearance.subscribe(() => {
       this.state = appearance.state;
     });

@@ -1,14 +1,13 @@
 import Component from '@glimmer/component';
 import { tracked } from '@glimmer/tracking';
 import { service } from '@ember/service';
-import { on } from '@ember/modifier';
 import { array } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import Page from '@ember-joinery/ember/components/page';
 import Card from '@ember-joinery/ember/components/card';
 import Avatar from '@ember-joinery/ember/components/avatar';
 import ToggleGroup from '@ember-joinery/ember/components/toggle-group';
-import { ChevronRight, Info, AlertTriangle } from 'lucide';
+import { Info, AlertTriangle } from 'lucide';
 import { profileAppearance } from './agent-profile';
 import {
   ProfileCapabilities,
@@ -66,20 +65,25 @@ export class AgentDirectory extends Component {
     this.search = value;
   };
   chooseFilter = (value: string) => {
-    if (value) this.archived = value === 'archived';
+    if (value) {
+      this.archived = value === 'archived';
+    }
   };
   get filter() {
     return this.archived ? 'archived' : 'active';
   }
+  get agents() {
+    return this.query.data?.agents ?? [];
+  }
   get activeCount() {
-    return (this.query.data?.agents ?? []).filter((a) => !a.archived).length;
+    return this.agents.filter((a) => !a.archived).length;
   }
   get archivedCount() {
-    return (this.query.data?.agents ?? []).filter((a) => a.archived).length;
+    return this.agents.filter((a) => a.archived).length;
   }
   get items() {
     const search = this.search.trim().toLowerCase();
-    return (this.query.data?.agents ?? [])
+    return this.agents
       .map((s) => ({
         ...s,
         appearance: profileAppearance(s.id, s.name),

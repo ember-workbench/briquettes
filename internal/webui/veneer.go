@@ -40,9 +40,12 @@ func (transport veneerTransport) RoundTrip(request *http.Request) (*http.Respons
 	return response, nil
 }
 
+// PageLoader returns the authorized data for a Workspace path.
+type PageLoader func(context.Context, string) (veneer.Props, error)
+
 // NewVeneer loads page props after session validation and renders eligible Workspace documents.
 // The caller owns browser authentication and the filesystem with the matched browser assets.
-func NewVeneer(files fs.FS, endpoint string, load func(context.Context, string) (veneer.Props, error)) (http.Handler, error) {
+func NewVeneer(files fs.FS, endpoint string, load PageLoader) (http.Handler, error) {
 	assets, err := readVeneerAssets(files)
 	if err != nil {
 		return nil, err
@@ -64,7 +67,7 @@ func NewVeneer(files fs.FS, endpoint string, load func(context.Context, string) 
 type workspaceRenderer struct {
 	files  fs.FS
 	client *veneer.Client
-	load   func(context.Context, string) (veneer.Props, error)
+	load   PageLoader
 }
 
 func (renderer workspaceRenderer) serve(w http.ResponseWriter, r *http.Request) {
@@ -164,36 +167,55 @@ func readVeneerAssets(files fs.FS) (veneer.Assets, error) {
 		return veneer.Assets{}, fmt.Errorf("parse Workspace shell: %w", err)
 	}
 
-	var head, body strings.Builder
-	foundRoot := false
+	var assets veneer.Assets
 	for node := range document.Descendants() {
 		switch node.DataAtom {
 		case atom.Head:
-			for child := range node.ChildNodes() {
-				// Veneer writes the charset and viewport in its document template.
-				if child.DataAtom == atom.Meta && (hasHTMLAttr(child, "charset", "") || hasHTMLAttr(child, "name", "viewport")) {
-					continue
-				}
-				if err := html.Render(&head, child); err != nil {
-					return veneer.Assets{}, fmt.Errorf("read Workspace head: %w", err)
-				}
+			assets.Head, err = renderHeadAssets(node)
+			if err != nil {
+				return veneer.Assets{}, err
 			}
 		case atom.Body:
-			for child := range node.ChildNodes() {
-				if hasHTMLAttr(child, "id", workspaceRootID) {
-					foundRoot = true
-					continue
-				}
-				if err := html.Render(&body, child); err != nil {
-					return veneer.Assets{}, fmt.Errorf("read Workspace body: %w", err)
-				}
+			assets.Body, err = renderBodyAssets(node)
+			if err != nil {
+				return veneer.Assets{}, err
 			}
+			return assets, nil
+		}
+	}
+	return veneer.Assets{}, fmt.Errorf("Workspace shell lacks the %q root", workspaceRootID)
+}
+
+func renderHeadAssets(head *html.Node) (string, error) {
+	var assets strings.Builder
+	for child := range head.ChildNodes() {
+		// Veneer writes the charset and viewport in its document template.
+		if child.DataAtom == atom.Meta && (hasHTMLAttr(child, "charset", "") || hasHTMLAttr(child, "name", "viewport")) {
+			continue
+		}
+		if err := html.Render(&assets, child); err != nil {
+			return "", fmt.Errorf("read Workspace head: %w", err)
+		}
+	}
+	return assets.String(), nil
+}
+
+func renderBodyAssets(body *html.Node) (string, error) {
+	var assets strings.Builder
+	foundRoot := false
+	for child := range body.ChildNodes() {
+		if hasHTMLAttr(child, "id", workspaceRootID) {
+			foundRoot = true
+			continue
+		}
+		if err := html.Render(&assets, child); err != nil {
+			return "", fmt.Errorf("read Workspace body: %w", err)
 		}
 	}
 	if !foundRoot {
-		return veneer.Assets{}, fmt.Errorf("Workspace shell lacks the %q root", workspaceRootID)
+		return "", fmt.Errorf("Workspace shell lacks the %q root", workspaceRootID)
 	}
-	return veneer.Assets{Head: head.String(), Body: body.String()}, nil
+	return assets.String(), nil
 }
 
 func hasHTMLAttr(node *html.Node, name, value string) bool {

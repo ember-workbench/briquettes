@@ -107,14 +107,20 @@ export default class WorkItemStatusControl extends Component<{
   }
   toggle = (event: MouseEvent) => {
     this.expanded = !this.expanded;
-    if (this.expanded) (event.currentTarget as HTMLButtonElement).focus();
+    if (this.expanded) {
+      (event.currentTarget as HTMLButtonElement).focus();
+    }
   };
   closeOnBlur = (event: FocusEvent) => {
     const control = event.currentTarget as HTMLElement;
-    if (!control.contains(event.relatedTarget as Node | null)) this.expanded = false;
+    if (!control.contains(event.relatedTarget as Node | null)) {
+      this.expanded = false;
+    }
   };
   closeOnEscape = (event: KeyboardEvent) => {
-    if (!this.expanded || event.key !== 'Escape') return;
+    if (!this.expanded || event.key !== 'Escape') {
+      return;
+    }
     event.preventDefault();
     (event.currentTarget as HTMLElement).querySelector('button')?.focus();
     this.expanded = false;
@@ -125,19 +131,25 @@ export default class WorkItemStatusControl extends Component<{
       ?.querySelector('button')
       ?.focus();
     this.expanded = false;
-    if (outcome === this.args.status) return;
+    if (outcome === this.args.status) {
+      return;
+    }
     this.summary = '';
     this.outcome = outcome;
   };
   change = (open: boolean) => {
-    if (!open && !this.pending) this.outcome = undefined;
+    if (!open && !this.pending) {
+      this.outcome = undefined;
+    }
   };
   dismiss = () => this.change(false);
   update = (event: Event) => {
     this.summary = (event.currentTarget as HTMLTextAreaElement).value;
   };
   confirm = async () => {
-    if (!this.outcome || this.pending || !this.canChange) return;
+    if (!this.outcome || this.pending || !this.canChange) {
+      return;
+    }
     this.pending = true;
     try {
       await this.args.submit(this.outcome, this.summary);

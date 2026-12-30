@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { client } from './generated/client.gen';
-import { authenticatedFetch, watchSessionExpiry, workspaceAdapter } from './session';
+import { pinSession, authenticatedFetch, watchSessionExpiry, workspaceAdapter } from './session';
 
 const origin = 'https://briquettes.example';
 
@@ -20,12 +20,15 @@ function browser(initialExpiry = Date.now() + 1000) {
     'document',
     Object.assign(new EventTarget(), {
       visibilityState: 'visible',
-      querySelector: (selector: string) => ({
-        content: selector.includes('briquettes-session-expiry') ? String(initialExpiry) : '42',
-      }),
+      head: {
+        querySelector: (selector: string) => ({
+          content: selector.includes('briquettes-session-expiry') ? String(initialExpiry) : '42',
+        }),
+      },
     }),
   );
   vi.stubGlobal('window', Object.assign(new EventTarget(), { location }));
+  pinSession(document);
   client.setConfig({ baseUrl: origin });
   return { assign, reload };
 }
@@ -78,13 +81,45 @@ it('checks the current deadline before signing out at an outdated shell expiry',
 
 it('uses the rendered session once and checks the server again on refresh', async () => {
   browser();
-  vi.stubGlobal('document', Object.assign(document, { getElementById: () => ({}) }));
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
   vi.stubGlobal('fetch', fetch);
-  const adapter = workspaceAdapter();
+  const adapter = workspaceAdapter(true);
   expect(await adapter.state()).toEqual({ status: 'signed-in', user: { id: '42', name: '42' } });
   expect(fetch).not.toHaveBeenCalled();
   expect(await adapter.state()).toEqual({ status: 'signed-out' });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { hasPageState: false, remaining: 60_000 },
+  { hasPageState: true, remaining: 0 },
+])(
+  'checks the server without fresh page credentials ($hasPageState, $remaining)',
+  async ({ hasPageState, remaining }) => {
+    browser(Date.now() + remaining);
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    vi.stubGlobal('fetch', fetch);
+    expect(await workspaceAdapter(hasPageState).state()).toEqual({ status: 'signed-out' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('checks the rendered session when a page is restored and stops after cleanup', async () => {
+  browser();
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+  vi.stubGlobal('fetch', fetch);
+  const restore = () =>
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  const stop = watchSessionExpiry(true);
+  try {
+    window.dispatchEvent(new Event('pageshow'));
+    expect(fetch).not.toHaveBeenCalled();
+    restore();
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  } finally {
+    stop();
+  }
+  restore();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
@@ -102,6 +137,7 @@ it('binds requests to the rendered user and redirects on 401 without replaying a
 
 it('reloads a stale account tab without replacing its pinned user', async () => {
   const { reload, assign } = browser();
+  const lookup = vi.spyOn(document.head, 'querySelector');
   const fetch = vi.fn().mockResolvedValue(
     new Response(null, {
       status: 409,
@@ -110,6 +146,7 @@ it('reloads a stale account tab without replacing its pinned user', async () => 
   );
   vi.stubGlobal('fetch', fetch);
   await authenticatedFetch('/api/work-items');
+  expect(lookup).not.toHaveBeenCalled();
   expect(reload).toHaveBeenCalledTimes(1);
   expect(assign).not.toHaveBeenCalled();
   expect(new Headers(fetch.mock.calls[0][1].headers).get('X-Briquettes-User-ID')).toBe('42');

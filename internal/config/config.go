@@ -36,24 +36,16 @@ const (
 // It accepts an optional root path and rejects paths, credentials, queries and fragments.
 func HTTPSOrigin(raw string) (string, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != httpsScheme || u.Hostname() == "" || u.User != nil ||
-		u.ForceQuery || u.RawQuery != "" || strings.Contains(raw, "#") || (u.Path != "" && u.Path != "/") {
+	if err != nil || !isHTTPSOrigin(u) || strings.Contains(raw, "#") {
 		return "", errors.New("expected an HTTPS origin")
 	}
-	host := strings.ToLower(u.Hostname())
-	if strings.Contains(host, ":") {
-		address, err := netip.ParseAddr(host)
-		if err != nil || !address.Is6() || address.Zone() != "" {
-			return "", errors.New("invalid IPv6 host")
-		}
-		host = address.String()
+	host, err := originHost(u.Hostname())
+	if err != nil {
+		return "", err
 	}
-	port := uint64(defaultHTTPSPort)
-	if value := u.Port(); value != "" {
-		port, err = strconv.ParseUint(value, 10, 16)
-		if err != nil || port == 0 {
-			return "", errors.New("invalid HTTPS origin port")
-		}
+	port, err := originPort(u.Port())
+	if err != nil {
+		return "", err
 	}
 	if port != defaultHTTPSPort {
 		host = net.JoinHostPort(host, strconv.FormatUint(port, 10))
@@ -61,4 +53,32 @@ func HTTPSOrigin(raw string) (string, error) {
 		host = "[" + host + "]"
 	}
 	return httpsScheme + "://" + host, nil
+}
+
+func isHTTPSOrigin(u *url.URL) bool {
+	return u.Scheme == httpsScheme && u.Hostname() != "" && u.User == nil &&
+		!u.ForceQuery && u.RawQuery == "" && (u.Path == "" || u.Path == "/")
+}
+
+func originHost(name string) (string, error) {
+	host := strings.ToLower(name)
+	if !strings.Contains(host, ":") {
+		return host, nil
+	}
+	address, err := netip.ParseAddr(host)
+	if err != nil || !address.Is6() || address.Zone() != "" {
+		return "", errors.New("invalid IPv6 host")
+	}
+	return address.String(), nil
+}
+
+func originPort(value string) (uint64, error) {
+	if value == "" {
+		return defaultHTTPSPort, nil
+	}
+	port, err := strconv.ParseUint(value, 10, 16)
+	if err != nil || port == 0 {
+		return 0, errors.New("invalid HTTPS origin port")
+	}
+	return port, nil
 }
