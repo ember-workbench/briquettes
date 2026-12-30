@@ -259,7 +259,8 @@
       "title": "docs/briquettes-workbench-identity",
       "branch": "docs/briquettes-workbench-identity",
       "pr": 2,
-      "state": "open",
+      "state": "merged",
+      "closed": "2026-12-28",
       "parent": "prd/2026-12-28-briquettes-workbench-identity#WI-7",
       "parentFrom": "flag",
       "rungs": []
@@ -269,9 +270,10 @@
       "branch": "docs/veneer-adoption-plan",
       "pr": 10,
       "prUrl": "https://github.com/ember-workbench/briquettes/pull/10",
+      "state": "merged",
+      "closed": "2026-12-30",
       "parent": "idea/2026-12-30-adopt-veneer",
       "parentFrom": "flag",
-      "state": "open",
       "rungs": [
         {
           "round": 1,
@@ -349,9 +351,10 @@
       "branch": "feat/veneer-go-adapter",
       "pr": 12,
       "prUrl": "https://github.com/ember-workbench/briquettes/pull/12",
+      "state": "merged",
+      "closed": "2026-12-30",
       "parent": "prd/2026-12-30-adopt-veneer#WI-2",
       "parentFrom": "flag",
-      "state": "open",
       "rungs": [
         {
           "round": 1,
@@ -391,9 +394,10 @@
       "branch": "feat/veneer-render-entry",
       "pr": 11,
       "prUrl": "https://github.com/ember-workbench/briquettes/pull/11",
+      "state": "merged",
+      "closed": "2026-12-30",
       "parent": "prd/2026-12-30-adopt-veneer#WI-1",
       "parentFrom": "flag",
-      "state": "open",
       "rungs": [
         {
           "round": 1,
@@ -425,9 +429,10 @@
       "branch": "feat/veneer-sidecar-deployment",
       "pr": 13,
       "prUrl": "https://github.com/ember-workbench/briquettes/pull/13",
+      "state": "merged",
+      "closed": "2026-12-30",
       "parent": "prd/2026-12-30-adopt-veneer#WI-3",
       "parentFrom": "flag",
-      "state": "open",
       "rungs": [
         {
           "round": 1,
@@ -619,9 +624,10 @@
       "branch": "test/veneer-browser-flow",
       "pr": 14,
       "prUrl": "https://github.com/ember-workbench/briquettes/pull/14",
+      "state": "merged",
+      "closed": "2026-12-30",
       "parent": "prd/2026-12-30-adopt-veneer#WI-4",
       "parentFrom": "flag",
-      "state": "open",
       "rungs": [
         {
           "round": 1,

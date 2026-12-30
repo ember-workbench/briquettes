@@ -1,11 +1,147 @@
 {
-  "issues": {},
+  "issues": {
+    "ember-workbench/briquettes#11": [
+      "prd/2026-12-30-adopt-veneer#WI-1"
+    ],
+    "ember-workbench/briquettes#12": [
+      "prd/2026-12-30-adopt-veneer#WI-2"
+    ],
+    "ember-workbench/briquettes#13": [
+      "prd/2026-12-30-adopt-veneer#WI-3"
+    ],
+    "ember-workbench/briquettes#14": [
+      "prd/2026-12-30-adopt-veneer#WI-4"
+    ],
+    "ember-workbench/briquettes#2": [
+      "prd/2026-12-28-briquettes-workbench-identity#WI-7"
+    ],
+    "ember-workbench/briquettes#3": [
+      "prd/2026-12-28-briquettes-workbench-identity#WI-1"
+    ],
+    "ember-workbench/briquettes#4": [
+      "prd/2026-12-28-briquettes-workbench-identity#WI-2"
+    ],
+    "ember-workbench/briquettes#5": [
+      "prd/2026-12-28-briquettes-workbench-identity#WI-3"
+    ],
+    "ember-workbench/briquettes#6": [
+      "prd/2026-12-28-briquettes-workbench-identity#WI-5"
+    ],
+    "ember-workbench/briquettes#7": [
+      "prd/2026-12-28-briquettes-workbench-identity#WI-6"
+    ],
+    "ember-workbench/briquettes#8": [
+      "prd/2026-12-28-briquettes-workbench-identity#WI-8"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1003": [
+      "prd/2026-12-24-improve-code-health#WI-2"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1007": [
+      "prd/2026-12-24-improve-code-health#WI-3"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1011": [
+      "prd/2026-12-24-improve-code-health#WI-4"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1019": [
+      "prd/2026-12-24-improve-code-health#WI-5"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1023": [
+      "prd/2026-12-24-improve-code-health#WI-6"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1027": [
+      "prd/2026-12-24-improve-code-health#WI-7"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1031": [
+      "prd/2026-12-24-improve-code-health#WI-8"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1035": [
+      "prd/2026-12-24-improve-code-health#WI-9"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1039": [
+      "prd/2026-12-24-improve-code-health#WI-10"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1043": [
+      "prd/2026-12-24-improve-code-health#WI-11"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1047": [
+      "prd/2026-12-24-improve-code-health#WI-12"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1051": [
+      "prd/2026-12-24-improve-code-health#WI-13"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1055": [
+      "prd/2026-12-24-improve-code-health#WI-14"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1062": [
+      "prd/2026-12-24-improve-code-health#WI-15"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1066": [
+      "prd/2026-12-24-improve-code-health#WI-16"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1070": [
+      "prd/2026-12-24-improve-code-health#WI-17"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1074": [
+      "prd/2026-12-24-improve-code-health#WI-18"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1078": [
+      "prd/2026-12-24-improve-code-health#WI-19"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1082": [
+      "prd/2026-12-24-improve-code-health#WI-20"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1086": [
+      "prd/2026-12-24-improve-code-health#WI-21"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1090": [
+      "prd/2026-12-24-improve-code-health#WI-22"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1094": [
+      "prd/2026-12-24-improve-code-health#WI-23"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1098": [
+      "prd/2026-12-24-improve-code-health#WI-24"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L999": [
+      "prd/2026-12-24-improve-code-health#WI-1"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-work-item-status-selector/index.html#L1239": [
+      "prd/2026-12-24-work-item-status-selector#WI-1"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-work-item-status-selector/index.html#L1245": [
+      "prd/2026-12-24-work-item-status-selector#WI-2"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-work-item-status-selector/index.html#L1251": [
+      "prd/2026-12-24-work-item-status-selector#WI-3"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-work-item-status-selector/index.html#L1257": [
+      "prd/2026-12-24-work-item-status-selector#WI-4"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-work-item-status-selector/index.html#L1264": [
+      "prd/2026-12-24-work-item-status-selector#WI-5"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html#L1139": [
+      "prd/2026-12-26-start-foreman-on-work-item-creation#WI-1"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html#L1140": [
+      "prd/2026-12-26-start-foreman-on-work-item-creation#WI-2"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html#L1141": [
+      "prd/2026-12-26-start-foreman-on-work-item-creation#WI-3"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html#L1142": [
+      "prd/2026-12-26-start-foreman-on-work-item-creation#WI-4"
+    ],
+    "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html#L1143": [
+      "prd/2026-12-26-start-foreman-on-work-item-creation#WI-5"
+    ]
+  },
   "items": {
     "prd/2026-12-24-improve-code-health#WI-1": {
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L999",
       "max": null,
       "median": 0,
       "min": null,
@@ -23,7 +159,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1039",
       "max": null,
       "median": 0,
       "min": null,
@@ -41,7 +177,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1043",
       "max": null,
       "median": 0,
       "min": null,
@@ -59,7 +195,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1047",
       "max": null,
       "median": 0,
       "min": null,
@@ -77,7 +213,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1051",
       "max": null,
       "median": 0,
       "min": null,
@@ -95,7 +231,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1055",
       "max": null,
       "median": 0,
       "min": null,
@@ -112,7 +248,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1062",
       "max": null,
       "median": 0,
       "min": null,
@@ -130,7 +266,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1066",
       "max": null,
       "median": 0,
       "min": null,
@@ -148,7 +284,7 @@
       "depends": [
         "WI-9"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1070",
       "max": null,
       "median": 0,
       "min": null,
@@ -166,7 +302,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1074",
       "max": null,
       "median": 0,
       "min": null,
@@ -184,7 +320,7 @@
       "depends": [
         "WI-7"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1078",
       "max": null,
       "median": 0,
       "min": null,
@@ -200,7 +336,7 @@
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1003",
       "max": null,
       "median": 0,
       "min": null,
@@ -218,7 +354,7 @@
       "depends": [
         "WI-11"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1082",
       "max": null,
       "median": 0,
       "min": null,
@@ -236,7 +372,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1086",
       "max": null,
       "median": 0,
       "min": null,
@@ -254,7 +390,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1090",
       "max": null,
       "median": 0,
       "min": null,
@@ -272,7 +408,7 @@
       "depends": [
         "WI-11"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1094",
       "max": null,
       "median": 0,
       "min": null,
@@ -290,7 +426,7 @@
       "depends": [
         "WI-13"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1098",
       "max": null,
       "median": 0,
       "min": null,
@@ -306,7 +442,7 @@
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1007",
       "max": null,
       "median": 0,
       "min": null,
@@ -322,7 +458,7 @@
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1011",
       "max": null,
       "median": 0,
       "min": null,
@@ -340,7 +476,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1019",
       "max": null,
       "median": 0,
       "min": null,
@@ -358,7 +494,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1023",
       "max": null,
       "median": 0,
       "min": null,
@@ -376,7 +512,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1027",
       "max": null,
       "median": 0,
       "min": null,
@@ -394,7 +530,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1031",
       "max": null,
       "median": 0,
       "min": null,
@@ -412,7 +548,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-improve-code-health/index.html#L1035",
       "max": null,
       "median": 0,
       "min": null,
@@ -428,7 +564,7 @@
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-work-item-status-selector/index.html#L1239",
       "max": null,
       "median": 2,
       "min": null,
@@ -445,7 +581,7 @@
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-work-item-status-selector/index.html#L1245",
       "max": null,
       "median": 1,
       "min": null,
@@ -464,7 +600,7 @@
       "depends": [
         "WI-2"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-work-item-status-selector/index.html#L1251",
       "max": null,
       "median": 2,
       "min": null,
@@ -484,7 +620,7 @@
         "WI-1",
         "WI-3"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-work-item-status-selector/index.html#L1257",
       "max": null,
       "median": 2,
       "min": null,
@@ -507,7 +643,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-24-work-item-status-selector/index.html#L1264",
       "max": null,
       "median": 1,
       "min": null,
@@ -522,7 +658,7 @@
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html#L1139",
       "max": null,
       "median": 0,
       "min": null,
@@ -539,7 +675,7 @@
       "depends": [
         "WI-1"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html#L1140",
       "max": null,
       "median": 0,
       "min": null,
@@ -558,7 +694,7 @@
       "depends": [
         "WI-2"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html#L1141",
       "max": null,
       "median": 0,
       "min": null,
@@ -577,7 +713,7 @@
       "depends": [
         "WI-3"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html#L1142",
       "max": null,
       "median": 0,
       "min": null,
@@ -597,7 +733,7 @@
       "depends": [
         "WI-4"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/blob/v0.4.0/docs/prd/2026-12-26-start-foreman-on-work-item-creation/index.html#L1143",
       "max": null,
       "median": 0,
       "min": null,
@@ -630,7 +766,7 @@
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/3",
       "max": null,
       "median": 0,
       "min": null,
@@ -645,7 +781,7 @@
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/4",
       "max": null,
       "median": 0,
       "min": null,
@@ -664,7 +800,7 @@
         "WI-1",
         "WI-2"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/5",
       "max": null,
       "median": 0,
       "min": null,
@@ -683,7 +819,7 @@
         "WI-1",
         "WI-2"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/6",
       "max": null,
       "median": 0,
       "min": null,
@@ -702,7 +838,7 @@
         "WI-1",
         "WI-2"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/7",
       "max": null,
       "median": 0,
       "min": null,
@@ -717,7 +853,7 @@
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/2",
       "max": null,
       "median": 0,
       "min": null,
@@ -737,7 +873,7 @@
         "WI-6",
         "WI-7"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/8",
       "max": null,
       "median": 0,
       "min": null,
@@ -754,7 +890,7 @@
       "adrs": [],
       "decisions": [],
       "depends": [],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/11",
       "max": null,
       "median": 0,
       "min": null,
@@ -763,7 +899,7 @@
         "FR-2",
         "FR-4"
       ],
-      "state": "review",
+      "state": "done",
       "team": "Briquettes",
       "title": "Build the Workspace render entry"
     },
@@ -773,7 +909,7 @@
       "depends": [
         "WI-1"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/12",
       "max": null,
       "median": 0,
       "min": null,
@@ -784,7 +920,7 @@
         "NFR-1",
         "NFR-2"
       ],
-      "state": "review",
+      "state": "done",
       "team": "Briquettes",
       "title": "Connect Veneer to the Go web host"
     },
@@ -794,7 +930,7 @@
       "depends": [
         "WI-2"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/13",
       "max": null,
       "median": 0,
       "min": null,
@@ -802,7 +938,7 @@
         "FR-1",
         "NFR-1"
       ],
-      "state": "review",
+      "state": "done",
       "team": "Briquettes",
       "title": "Package the Node sidecar for deployment"
     },
@@ -813,7 +949,7 @@
         "WI-2",
         "WI-3"
       ],
-      "issue": null,
+      "issue": "https://github.com/ember-workbench/briquettes/pull/14",
       "max": null,
       "median": 0,
       "min": null,
@@ -825,7 +961,7 @@
         "NFR-1",
         "NFR-2"
       ],
-      "state": "review",
+      "state": "done",
       "team": "Briquettes",
       "title": "Prove the Workspace render flow in a browser"
     }
@@ -894,6 +1030,13 @@
       "title": "Retain sandbox template identity",
       "tracker": null
     },
+    "one-pager/2026-12-30-adopt-veneer": {
+      "kind": "one-pager",
+      "onePager": null,
+      "path": "docs/one-pagers/2026-12-30-adopt-veneer/index.html",
+      "title": "🪵 veneer for the workspace",
+      "tracker": null
+    },
     "prd/2026-12-24-improve-code-health": {
       "kind": "prd",
       "onePager": null,
@@ -931,7 +1074,7 @@
     },
     "prd/2026-12-30-adopt-veneer": {
       "kind": "prd",
-      "onePager": null,
+      "onePager": "one-pager/2026-12-30-adopt-veneer",
       "path": "docs/prd/2026-12-30-adopt-veneer/index.html",
       "title": "Veneer for the Workspace",
       "tracker": null

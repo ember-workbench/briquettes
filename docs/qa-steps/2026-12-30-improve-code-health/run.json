@@ -1,0 +1,10 @@
+{
+  "ranAt": "2026-12-30T20:44:22.568Z",
+  "commit": "3dbc6a4",
+  "tests": {
+    "web/tests/run-browser.mjs#direct load root redirect reload and browser history": {
+      "status": "pass",
+      "ms": 271
+    }
+  }
+}

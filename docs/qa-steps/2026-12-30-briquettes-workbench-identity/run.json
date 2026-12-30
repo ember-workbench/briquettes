@@ -1,0 +1,22 @@
+{
+  "ranAt": "2026-12-30T20:44:22.568Z",
+  "commit": "3dbc6a4",
+  "tests": {
+    "web/tests/run-browser.mjs#desktop and phone show the Briquettes mark": {
+      "status": "pass",
+      "ms": 385
+    },
+    "web/tests/run-browser.mjs#appearance follows the system and saves explicit choices across entry pages": {
+      "status": "pass",
+      "ms": 373
+    },
+    "web/tests/run-browser.mjs#illustrated sign-in keeps its GitHub action and error feedback in both themes": {
+      "status": "pass",
+      "ms": 691
+    },
+    "web/tests/run-browser.mjs#browser metadata follows appearance and keeps the installed app identity": {
+      "status": "pass",
+      "ms": 263
+    }
+  }
+}
