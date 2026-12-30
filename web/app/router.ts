@@ -1,7 +1,8 @@
 import EmberRouter from '@ember/routing/router';
 import EmbroiderRouter from '@embroider/router';
+import { isBrowser } from './runtime';
 
-const WorkspaceRouter = typeof window === 'undefined' ? EmberRouter : EmbroiderRouter;
+const WorkspaceRouter = isBrowser ? EmbroiderRouter : EmberRouter;
 
 export default class Router extends WorkspaceRouter {
   location = 'history';

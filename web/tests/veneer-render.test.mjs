@@ -20,5 +20,17 @@ test('the Ember render entry returns Workspace pages without browser API request
     assert.ok(result.body.match(/<h1[^>]*>(.*?)<\/h1>/s)?.[1]?.startsWith(heading), url);
     assert.match(result.body, /href="\/work-items\/new"/);
   }
+
+  const url = '/agents';
+  const populated = await render({
+    url,
+    headers: {},
+    props: {
+      agents: { agents: [{ id: 'fixture-agent', name: 'Field Research', readiness: 'ready', archived: false }] },
+    },
+  });
+  assert.match(populated.body, />Field Research<\/a>/);
+  const empty = await render({ url, headers: {}, props: { agents: { agents: [] } } });
+  assert.doesNotMatch(empty.body, /Field Research/);
   assert.equal(requests.mock.callCount(), 0, 'the server render does not call the browser API');
 });

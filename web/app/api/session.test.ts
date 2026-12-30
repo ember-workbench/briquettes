@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { client } from './generated/client.gen';
-import { authenticatedFetch, watchSessionExpiry } from './session';
+import { authenticatedFetch, watchSessionExpiry, workspaceAdapter } from './session';
 
 const origin = 'https://briquettes.example';
 
@@ -74,6 +74,18 @@ it('checks the current deadline before signing out at an outdated shell expiry',
   } finally {
     stop();
   }
+});
+
+it('uses the rendered session once and checks the server again on refresh', async () => {
+  browser();
+  vi.stubGlobal('document', Object.assign(document, { getElementById: () => ({}) }));
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+  vi.stubGlobal('fetch', fetch);
+  const adapter = workspaceAdapter();
+  expect(await adapter.state()).toEqual({ status: 'signed-in', user: { id: '42', name: '42' } });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(await adapter.state()).toEqual({ status: 'signed-out' });
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it('binds requests to the rendered user and redirects on 401 without replaying a command', async () => {

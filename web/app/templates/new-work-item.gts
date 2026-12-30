@@ -1,3 +1,3 @@
-import { NewWorkItem } from '../components/conversation-pages';
+import NewWorkItem from '../components/new-work-item';
 
 <template><NewWorkItem /></template>

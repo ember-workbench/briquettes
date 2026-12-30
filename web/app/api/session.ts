@@ -1,5 +1,6 @@
 import { authFetch } from '@ember-joinery/auth/auth-fetch';
 import { cookieAdapter } from '@ember-joinery/auth/cookie';
+import type { SessionState } from '@ember-joinery/auth/adapter';
 import { client } from './generated/client.gen';
 import { getBrowserSession } from './generated/sdk.gen';
 
@@ -53,6 +54,24 @@ export const browserAdapter = cookieAdapter({
   signOut: SESSION_PATH,
   fetch: briquettesFetch,
 });
+
+/** Start a rendered Workspace with the identity Go already verified for that document. */
+export function workspaceAdapter() {
+  const id = userID();
+  const expiry = Number(metadata('briquettes-session-expiry'));
+  if (!id || !Number.isFinite(expiry) || expiry <= Date.now() || !document.getElementById('veneer-state')) {
+    return browserAdapter;
+  }
+  let initial: SessionState | undefined = { status: 'signed-in', user: { id, name: userLogin() ?? id } };
+  return {
+    ...browserAdapter,
+    async state() {
+      const state = initial;
+      initial = undefined;
+      return state ?? browserAdapter.state();
+    },
+  };
+}
 
 export async function resumeSignIn(): Promise<void> {
   const location = globalThis.location;
@@ -112,13 +131,16 @@ export function watchSessionExpiry(): () => void {
   const revalidateVisible = () => {
     if (document.visibilityState === 'visible') void revalidate();
   };
+  const revalidateRestoredPage = (event: PageTransitionEvent) => {
+    if (event.persisted || !document.getElementById('veneer-state')) revalidateVisible();
+  };
   schedule(expires - Date.now());
   document.addEventListener('visibilitychange', revalidateVisible);
-  window.addEventListener('pageshow', revalidateVisible);
+  window.addEventListener('pageshow', revalidateRestoredPage);
   return () => {
     disposed = true;
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', revalidateVisible);
-    window.removeEventListener('pageshow', revalidateVisible);
+    window.removeEventListener('pageshow', revalidateRestoredPage);
   };
 }

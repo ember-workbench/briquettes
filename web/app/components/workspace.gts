@@ -1,6 +1,7 @@
 import Component from '@glimmer/component';
 import type Owner from '@ember/owner';
 import { WorkStatus } from '../status';
+import { isBrowser } from '../runtime';
 import { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
@@ -16,12 +17,12 @@ import { Brand, Modal, Icon, eq } from './ui';
 import AppearanceControl from './appearance-control';
 import WorkspaceAccount from './workspace-account';
 import {
-  browserAdapter,
   resumeSignIn,
   showSignIn,
   userID,
   userLogin,
   watchSessionExpiry,
+  workspaceAdapter,
 } from '../api/session';
 
 type NavigationArgs = { onNavigate?: () => void };
@@ -150,7 +151,7 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   };
   private navigated = () => {
     this.menu = false;
-    if (typeof document === 'undefined') return;
+    if (!isBrowser) return;
     const route = this.router.currentRouteName;
     document.title =
       (route === 'teams' || route === 'team'
@@ -167,7 +168,7 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   };
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);
-    if (userID()) this.auth.configure(browserAdapter);
+    if (userID()) this.auth.configure(workspaceAdapter());
     this.router.on('routeDidChange', this.navigated);
     registerDestructor(this, () => this.router.off('routeDidChange', this.navigated));
     registerDestructor(this, watchSessionExpiry());

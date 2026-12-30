@@ -1,7 +1,9 @@
 import { tracked } from '@glimmer/tracking';
 import { registerDestructor, associateDestroyableChild, isDestroying } from '@ember/destroyable';
 import { cancel, scheduleOnce } from '@ember/runloop';
+import { getOwner } from '@ember/owner';
 import Service from '@ember/service';
+import type { VeneerRequest } from '@veneer-ts/ssr/ember';
 import {
   QueryClient,
   QueryObserver,
@@ -12,6 +14,7 @@ import {
 } from '@tanstack/query-core';
 import { api, ApiError, type ConversationDetail, type TaskView } from '../api/client';
 import { TaskStatus } from '../status';
+import { isBrowser } from '../runtime';
 
 const REFRESH_INTERVAL = 8000;
 const MAX_HISTORY_PAGES = 10;
@@ -19,13 +22,39 @@ const CONVERSATION_QUERY = 'conversation';
 const TASK_QUERY = 'task';
 const keys = {
   work: ['work'] as const,
+  agents: ['agents'] as const,
+  teams: ['teams'] as const,
+  repositories: ['repositories'] as const,
+  sandboxTemplates: ['sandbox-templates'] as const,
   conversation: (id: string, workItemID = '') =>
     workItemID ? [CONVERSATION_QUERY, id, workItemID] : [CONVERSATION_QUERY, id],
   item: (id: string) => ['item', id],
   tasks: (id: string) => [TASK_QUERY, id] as const,
 };
+const workspaceReadKeys = {
+  work: keys.work,
+  agents: keys.agents,
+  teams: keys.teams,
+  repositories: keys.repositories,
+  sandboxTemplates: keys.sandboxTemplates,
+};
 const retryRead = (count: number, error: Error) =>
   count < 1 && (!(error instanceof ApiError) || error.status >= 500);
+
+function workspaceProps(service: Service): VeneerRequest['props'] | undefined {
+  if (!isBrowser) {
+    return (getOwner(service)?.lookup('veneer:request') as VeneerRequest | undefined)?.props;
+  }
+  const state = document.getElementById('veneer-state')?.textContent;
+  if (state) {
+    try {
+      return (JSON.parse(state) as VeneerRequest | null)?.props;
+    } catch {
+      // The browser can load its data when no valid page state is available.
+    }
+  }
+  return undefined;
+}
 
 /** Keep the final task view when another read still reports a nonterminal state. */
 export function retainTerminalTask(previous: TaskView | undefined, incoming: TaskView) {
@@ -164,7 +193,7 @@ class History<T extends { next_page_token?: string; refresh_page_token?: string 
 export default class Reads extends Service {
   private readonly client = new QueryClient({
     defaultOptions: {
-      queries: { enabled: typeof window !== 'undefined', staleTime: 1500, refetchOnWindowFocus: true },
+      queries: { enabled: isBrowser, staleTime: 1500, refetchOnWindowFocus: true },
       mutations: { retry: false },
     },
   });
@@ -178,37 +207,37 @@ export default class Reads extends Service {
       dataChanged,
     );
   }
-  teams(owner: object) {
-    return new Read(owner, this.client, { queryKey: ['teams'], queryFn: () => api.teams() });
+  teams(owner: object, dataChanged?: () => void) {
+    return new Read(owner, this.client, { queryKey: keys.teams, queryFn: () => api.teams() }, dataChanged);
   }
   team(owner: object, id: string) {
     return new Read(owner, this.client, { queryKey: ['team', id], queryFn: () => api.team(id) });
   }
   async refreshConfiguration() {
     await Promise.all([
-      this.client.invalidateQueries({ queryKey: ['teams'] }),
+      this.client.invalidateQueries({ queryKey: keys.teams }),
       this.client.invalidateQueries({ queryKey: ['team'] }),
-      this.client.invalidateQueries({ queryKey: ['repositories'] }),
-      this.client.invalidateQueries({ queryKey: ['sandbox-templates'] }),
+      this.client.invalidateQueries({ queryKey: keys.repositories }),
+      this.client.invalidateQueries({ queryKey: keys.sandboxTemplates }),
     ]);
   }
-  repositories(owner: object) {
+  repositories(owner: object, dataChanged?: () => void) {
     return new Read(owner, this.client, {
-      queryKey: ['repositories'],
+      queryKey: keys.repositories,
       queryFn: () => api.repositories(),
       refetchInterval: REFRESH_INTERVAL,
-    });
+    }, dataChanged);
   }
   sandboxTemplates(owner: object) {
     return new Read(owner, this.client, {
-      queryKey: ['sandbox-templates'],
+      queryKey: keys.sandboxTemplates,
       queryFn: () => api.sandboxTemplates(),
       refetchInterval: REFRESH_INTERVAL,
     });
   }
   agents(owner: object) {
     return new Read(owner, this.client, {
-      queryKey: ['agents'],
+      queryKey: keys.agents,
       queryFn: ({ signal }) => api.agents(signal),
     });
   }
@@ -309,6 +338,10 @@ export default class Reads extends Service {
 
   constructor(...args: ConstructorParameters<typeof Service>) {
     super(...args);
+    const props = workspaceProps(this);
+    for (const [name, key] of Object.entries(workspaceReadKeys)) {
+      if (props?.[name] !== undefined) this.client.setQueryData(key, props[name]);
+    }
     this.client.setQueryDefaults([CONVERSATION_QUERY], {
       structuralSharing: (previous, incoming) =>
         shareConversationHistory(
