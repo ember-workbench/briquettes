@@ -749,6 +749,85 @@
       "state": "done",
       "team": "Briquettes",
       "title": "Verify the production build"
+    },
+    "prd/2026-12-30-adopt-veneer#WI-1": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "FR-2",
+        "FR-4"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Build the Workspace render entry"
+    },
+    "prd/2026-12-30-adopt-veneer#WI-2": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-1"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-2",
+        "FR-3",
+        "FR-4",
+        "NFR-1",
+        "NFR-2"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Connect Veneer to the Go web host"
+    },
+    "prd/2026-12-30-adopt-veneer#WI-3": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-2"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "NFR-1"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Package the Node sidecar for deployment"
+    },
+    "prd/2026-12-30-adopt-veneer#WI-4": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-2",
+        "WI-3"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-1",
+        "FR-2",
+        "FR-3",
+        "FR-4",
+        "NFR-1",
+        "NFR-2"
+      ],
+      "state": "todo",
+      "team": "Briquettes",
+      "title": "Prove the Workspace render flow in a browser"
     }
   },
   "pages": {
@@ -848,6 +927,13 @@
       "onePager": null,
       "path": "docs/prd/2026-12-28-briquettes-workbench-identity/index.html",
       "title": "Briquettes visual identity",
+      "tracker": null
+    },
+    "prd/2026-12-30-adopt-veneer": {
+      "kind": "prd",
+      "onePager": null,
+      "path": "docs/prd/2026-12-30-adopt-veneer/index.html",
+      "title": "Veneer for the Workspace",
       "tracker": null
     }
   },
