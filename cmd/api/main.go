@@ -68,6 +68,7 @@ const (
 	envMachineListen      = "BRIQUETTES_MACHINE_LISTEN_ADDRESS"
 	envKagent             = "KAGENT_URL"
 	envWebhookBase        = "BRIQUETTES_WEBHOOK_BASE_URL"
+	envVeneerURL          = "VENEER_URL"
 )
 
 func main() {
@@ -129,6 +130,10 @@ func runAPI(ctx context.Context, url string) error {
 	}
 	defer connections.Close()
 	deps := apiDependencies{pool: pool, namespace: namespace, actors: actors, connections: connections, webhooks: machine.webhooks}
+	return deps.serve(ctx, browser, machine)
+}
+
+func (deps apiDependencies) serve(ctx context.Context, browser *github.Service, machine machineAccess) error {
 	services, err := configureAPIServices(ctx, deps)
 	if err != nil {
 		return err
@@ -137,7 +142,7 @@ func runAPI(ctx context.Context, url string) error {
 		return err
 	}
 	defer stopWorkers(ctx, services.workers)
-	browserServer, machineServer, err := apiServers(deps, services, browser, machine)
+	browserServer, machineServer, err := services.servers(deps, browser, machine)
 	if err != nil {
 		return err
 	}
@@ -239,22 +244,27 @@ func configureAPIServices(ctx context.Context, deps apiDependencies) (apiService
 		Client: runtime, Repository: sandboxStore, Locks: locks, Repositories: githubRepos,
 	})
 	delivery := conversations.NewDelivery(conversations.DeliveryDependencies{Client: notices, Assignments: workQueries, Experts: delegates, Sandboxes: boxes, Locks: locks})
-	if err := workers.Configure(jobdb.Handlers{
+	services := apiServices{
+		workers: workers, queries: workQueries, catalog: repositoryService, teams: teamService,
+		workItems: workService, delegates: delegates, sandboxes: boxes, reader: reader,
+	}
+	if err := services.configureWorkers(syncer, sandboxWorker, delivery); err != nil {
+		return apiServices{}, err
+	}
+	return services, nil
+}
+
+func (services apiServices) configureWorkers(syncer *repositories.Synchronizer, sandboxWorker *sandboxes.Worker, delivery *conversations.Delivery) error {
+	return services.workers.Configure(jobdb.Handlers{
 		SyncRepositories:           syncer.Sync,
-		ProcessExpertResponseEvent: delegates.ProcessExpertResponseEvent,
-		Dispatch:                   delegates.Dispatch,
+		ProcessExpertResponseEvent: services.delegates.ProcessExpertResponseEvent,
+		Dispatch:                   services.delegates.Dispatch,
 		NotifyForeman:              delivery.NotifyForeman,
 		PrepareSandbox:             sandboxWorker.PrepareSandbox,
 		DeleteSandbox:              sandboxWorker.DeleteSandbox,
 		CancelConversations:        delivery.CancelConversations,
-		StartForeman:               workService.StartForeman,
-	}, sandboxes.WorkerTimeout); err != nil {
-		return apiServices{}, err
-	}
-	return apiServices{
-		workers: workers, queries: workQueries, catalog: repositoryService, teams: teamService,
-		workItems: workService, delegates: delegates, sandboxes: boxes, reader: reader,
-	}, nil
+		StartForeman:               services.workItems.StartForeman,
+	}, sandboxes.WorkerTimeout)
 }
 
 func stopWorkers(ctx context.Context, workers *jobdb.Queue) {
@@ -265,7 +275,7 @@ func stopWorkers(ctx context.Context, workers *jobdb.Queue) {
 	}
 }
 
-func apiServers(deps apiDependencies, services apiServices, browser *github.Service, access machineAccess) (*http.Server, *http.Server, error) {
+func (services apiServices) servers(deps apiDependencies, browser *github.Service, access machineAccess) (*http.Server, *http.Server, error) {
 	chats := conversations.NewService(services.reader, services.queries)
 	agent := server.NewAgentHandler(chatadapter.NewTaskGateway(deps.connections.A2A(), chats))
 	browserHandler, err := server.New(
@@ -273,11 +283,8 @@ func apiServers(deps apiDependencies, services apiServices, browser *github.Serv
 		server.Options{
 			Catalog: services.catalog, Teams: services.teams, Commands: services.workItems, Queries: services.queries,
 			AgentProfiles: agentdb.NewQueries(deps.pool), SandboxTemplates: agentdb.NewQueries(deps.pool), Namespace: deps.namespace,
-			Agent:         agent,
-			Conversations: chats,
-			UI:            webui.New(os.DirFS(webui.DefaultDirectory)),
-			Browser:       browser,
-			Surface:       server.BrowserSurface,
+			Agent: agent, Conversations: chats, Browser: browser, Surface: server.BrowserSurface,
+			WorkspaceFiles: os.DirFS(webui.DefaultDirectory), VeneerEndpoint: os.Getenv(envVeneerURL),
 		},
 	)
 	if err != nil {

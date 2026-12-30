@@ -47,6 +47,12 @@ func WithSession(ctx context.Context, id int64, login string, expires time.Time)
 // Missing assets and non-UI paths return 404; no directory listings are exposed.
 // The caller retains ownership of files and the surrounding API routing.
 func New(files fs.FS) http.Handler {
+	return newHandler(files, func(w http.ResponseWriter, r *http.Request) {
+		serveShell(files, w, r)
+	})
+}
+
+func newHandler(files fs.FS, document http.HandlerFunc) http.Handler {
 	assets := http.FileServerFS(files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -68,7 +74,7 @@ func New(files fs.FS) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		serveShell(files, w, r)
+		document(w, r)
 	})
 }
 
@@ -95,17 +101,21 @@ func serveShell(files fs.FS, w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if user, ok := r.Context().Value(browserSessionKey{}).(sessionMetadata); ok {
-		metadata := fmt.Sprintf(
-			`<meta name="briquettes-user-id" content="%d"><meta name="briquettes-user-login" content="%s"><meta name="briquettes-session-expiry" content="%d">`,
-			user.id, html.EscapeString(user.login), user.expires.UnixMilli(),
-		)
-		body = bytes.Replace(body, []byte(shellHeadTag), []byte(metadata+shellHeadTag), 1)
+		body = withSessionMetadata(body, user)
 	} else {
 		w.Header().Set("Cache-Control", shellCachePolicy)
 	}
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(body)
 	}
+}
+
+func withSessionMetadata(body []byte, user sessionMetadata) []byte {
+	metadata := fmt.Sprintf(
+		`<meta name="briquettes-user-id" content="%d"><meta name="briquettes-user-login" content="%s"><meta name="briquettes-session-expiry" content="%d">`,
+		user.id, html.EscapeString(user.login), user.expires.UnixMilli(),
+	)
+	return bytes.Replace(body, []byte(shellHeadTag), []byte(metadata+shellHeadTag), 1)
 }
 
 // IsWorkspacePath identifies application documents for both hosting and browser authentication.

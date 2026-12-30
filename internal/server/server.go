@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 
 	"github.com/getkin/kin-openapi/openapi3filter"
@@ -100,6 +101,8 @@ type Options struct {
 	Agent            http.Handler
 	Conversations    Conversations
 	UI               http.Handler
+	WorkspaceFiles   fs.FS
+	VeneerEndpoint   string
 	Browser          BrowserAuthentication
 	Callback         CallbackVerifier
 	Surface          Surface
@@ -132,6 +135,13 @@ func New(mcpHandler http.Handler, options Options) (http.Handler, error) {
 		return nil, err
 	}
 	h := &handlers{options: options}
+	if options.Surface == BrowserSurface && options.WorkspaceFiles != nil {
+		ui, err := h.workspaceHandler(options.WorkspaceFiles, options.VeneerEndpoint)
+		if err != nil {
+			return nil, err
+		}
+		h.options.UI = ui
+	}
 	strict := briquettesapi.NewStrictHandlerWithOptions(h, nil, briquettesapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  writeRequestError,
 		ResponseErrorHandlerFunc: writeResponseError,

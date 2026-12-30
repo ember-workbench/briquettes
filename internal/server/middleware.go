@@ -34,46 +34,55 @@ func requestLogging(next http.Handler) http.Handler {
 
 func limitRequestBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
 		if strings.HasPrefix(r.URL.Path, apiPrefix) && r.Header.Get(headerContentType) == "" && r.Body != nil {
 			r.Header.Set(headerContentType, jsonContentType)
 		}
-		limit := int64(bodyLimit)
-		if r.Method == http.MethodPost && r.URL.Path == agentPath {
-			limit = messageBodyLimit
-		}
-		if r.Method == http.MethodPost && r.URL.Path == workItemsPath {
-			limit = creationBodyLimit
-		}
-		if r.URL.Path == mcpPath {
-			limit = mcpBodyLimit
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, limit)
-		if r.URL.Path == agentPath && r.Method == http.MethodPost {
-			// Consume the complete bounded envelope so trailing whitespace/data cannot
-			// evade the budget when the generated decoder stops after its first value.
-			body, err := io.ReadAll(r.Body)
-			closeErr := r.Body.Close()
-			if err != nil {
-				var tooLarge *http.MaxBytesError
-				if errors.As(err, &tooLarge) {
-					w.WriteHeader(http.StatusRequestEntityTooLarge)
-					return
-				}
-				writeAgentError(w, agentParseErrorCode, "Could not read JSON-RPC request.")
-				return
-			}
-			if closeErr != nil {
-				slog.WarnContext(ctx, "close agent request body", logging.Error, closeErr)
-			}
-			if !json.Valid(body) {
-				writeAgentError(w, agentParseErrorCode, "Invalid JSON-RPC request.")
-				return
-			}
-			r.Body = io.NopCloser(bytes.NewReader(body))
+		r.Body = http.MaxBytesReader(w, r.Body, requestBodyLimit(r))
+		if r.Method == http.MethodPost && r.URL.Path == agentPath && !readAgentEnvelope(w, r) {
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func requestBodyLimit(r *http.Request) int64 {
+	if r.URL.Path == mcpPath {
+		return mcpBodyLimit
+	}
+	if r.Method == http.MethodPost {
+		switch r.URL.Path {
+		case agentPath:
+			return messageBodyLimit
+		case workItemsPath:
+			return creationBodyLimit
+		}
+	}
+	return bodyLimit
+}
+
+func readAgentEnvelope(w http.ResponseWriter, r *http.Request) bool {
+	// Consume the complete bounded envelope so trailing whitespace/data cannot
+	// evade the budget when the generated decoder stops after its first value.
+	body, err := io.ReadAll(r.Body)
+	closeErr := r.Body.Close()
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return false
+		}
+		writeAgentError(w, agentParseErrorCode, "Could not read JSON-RPC request.")
+		return false
+	}
+	if closeErr != nil {
+		slog.WarnContext(r.Context(), "close agent request body", logging.Error, closeErr)
+	}
+	if !json.Valid(body) {
+		writeAgentError(w, agentParseErrorCode, "Invalid JSON-RPC request.")
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	return true
 }
 
 func publicPage(next http.Handler) http.Handler {
@@ -113,15 +122,7 @@ func (h *handlers) browserSession(next http.Handler) http.Handler {
 			reject(err)
 			return
 		}
-		mutating := r.Method != http.MethodGet && r.Method != http.MethodHead
-		if mutating && !sameOrigin {
-			writeError(w, http.StatusForbidden, forbiddenCode, "Request origin is not allowed.")
-			return
-		}
-		if expected := r.Header.Values(userIDHeader); (mutating || len(expected) != 0) &&
-			(len(expected) != 1 || expected[0] != strconv.FormatInt(credential.UserID, 10)) {
-			w.Header().Set(sessionChangedHeader, "true")
-			writeError(w, http.StatusConflict, sessionChangedCode, "The signed-in user changed. Reload the workspace.")
+		if !validSessionRequest(w, r, sameOrigin, credential.UserID) {
 			return
 		}
 		// Inspecting or ending the session must not keep it alive. Every other
@@ -140,6 +141,21 @@ func (h *handlers) browserSession(next http.Handler) http.Handler {
 		defer cancel()
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func validSessionRequest(w http.ResponseWriter, r *http.Request, sameOrigin bool, userID int64) bool {
+	mutating := r.Method != http.MethodGet && r.Method != http.MethodHead
+	if mutating && !sameOrigin {
+		writeError(w, http.StatusForbidden, forbiddenCode, "Request origin is not allowed.")
+		return false
+	}
+	if expected := r.Header.Values(userIDHeader); (mutating || len(expected) != 0) &&
+		(len(expected) != 1 || expected[0] != strconv.FormatInt(userID, 10)) {
+		w.Header().Set(sessionChangedHeader, "true")
+		writeError(w, http.StatusConflict, sessionChangedCode, "The signed-in user changed. Reload the workspace.")
+		return false
+	}
+	return true
 }
 
 type webhookKey struct{}
