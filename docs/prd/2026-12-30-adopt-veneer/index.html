@@ -842,7 +842,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
     <p>Use the published Go module at v0.2.0. Build the Node renderer and the browser assets from the same application revision. <a href="https://github.com/ember-workbench/veneer/blob/go/v0.2.0/go/README.md">Go adapter guide</a></p>
     <p>Assess the work item, Conversation, Agent, team, and repository routes in the Ember router. Check the root redirect and missing routes as part of routing verification. <code class="path">web/app/router.ts:6</code> <code class="path">web/app/routes/index.ts:6</code></p>
     <p>A route fits when the server can render useful content with data the User may see. Keep the same links, controls, and access rules.</p>
-    <p>Start with the current Ember version, 7.5.0. The tagged Veneer rehydration shim supports Ember 7.4.x. Verify normal browser boot with the current version. <code class="path">web/package.json:50</code> <a href="https://github.com/ember-workbench/veneer/blob/go/v0.2.0/packages/ember/README.md#the-pin-of-the-rehydration-shim">Veneer rehydration compatibility</a></p>
+    <p>Use Ember 7.4.2 with Veneer 0.1.0. Ember reuses the HTML and page data from the server. If the renderer is unavailable, Ember builds the page in the browser. <code class="path">web/package.json:50</code> <a href="https://github.com/ember-workbench/veneer/blob/go/v0.2.0/packages/ember/README.md#the-pin-of-the-rehydration-shim">Veneer rehydration compatibility</a></p>
     <figure class="uml" id="fig-render-flow" data-title="Workspace document request" data-default="proposed">
       <script type="text/x-mermaid" data-state="current">
         flowchart LR
@@ -921,7 +921,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
     <details class="more"><summary>Show more</summary><div class="more-body"><ul class="ac">
       <li><b>Given</b> an eligible Workspace document request with an absent or expired session<br><b>When</b> Go checks access<br><b>Then</b> Go uses the existing sign-in behavior before any sidecar call<br></li>
       <li><b>Given</b> a signed-in document request<br><b>When</b> Go sends a render request<br><b>Then</b> only data that the User may see goes into the page props<br><b>And</b> browser session cookies and credentials stay in Go<br><b>And</b> shared caches cannot store the personalized response<br></li>
-      <li><b>Given</b> either deployment<br><b>When</b> it exposes Briquettes to the browser<br><b>Then</b> the sidecar render interface stays on the private deployment network<br><b>And</b> the Compose call uses the sidecar token required by the adapter for non-loopback addresses<br></li>
+      <li><b>Given</b> either deployment<br><b>When</b> it exposes Briquettes to the browser<br><b>Then</b> the sidecar render interface stays on the private deployment network<br><b>And</b> Go uses the sidecar token required by the adapter for non-loopback addresses<br></li>
     </ul></div></details>
   </article>
 
@@ -955,7 +955,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
   <details class="more"><summary>Show the rules</summary><div class="more-body"><ul>
     <li>Apply the existing session check before the render or browser fallback. <code class="path">internal/server/middleware.go:129</code></li>
     <li>Send only the route and the page props the User can see. Keep session tokens outside the render state.</li>
-    <li>Keep Node in the Helm Pod or on the private Compose network. Publish the browser port from Go.</li>
+    <li>Run Node in a separate Helm Deployment behind a private Service, or on the private Compose network. Publish the browser port from Go so it stays reachable when Node stops.</li>
     <li>Keep personalized HTML out of shared caches.</li>
   </ul></div></details>
 </section>
@@ -978,7 +978,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
   <article class="work" id="WI-1" data-depends="" data-reqs="FR-1 FR-2 FR-4" data-team="Briquettes" data-issue="" data-state="todo">
     <h3><span class="work-id">WI-1</span>Build the Workspace render entry</h3>
     <details class="more"><summary>Show more</summary><div class="more-body">
-      <p>Pin the Veneer packages that match the Go adapter. Produce the Node render module and the browser assets from the same Ember app. Assess route fit and verify that the supported pages render and boot with Ember 7.5.0.</p>
+      <p>Pin the Veneer packages that match the Go adapter. Produce the Node render module and the browser assets from the same Ember app. Assess route fit and verify that the supported pages render and rehydrate with Ember 7.4.2.</p>
       <p><a href="../../../web/package.json">Ember dependencies</a> · <a href="../../../web/vite.config.mts">Vite build</a> · <a href="../../../web/app/router.ts">Workspace routes</a></p>
     </div></details>
   </article>
@@ -1002,7 +1002,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
   <article class="work" id="WI-4" data-depends="WI-2 WI-3" data-reqs="FR-1 FR-2 FR-3 FR-4 NFR-1 NFR-2" data-team="Briquettes" data-issue="" data-state="todo">
     <h3><span class="work-id">WI-4</span>Prove the Workspace render flow in a browser</h3>
     <details class="more"><summary>Show more</summary><div class="more-body">
-      <p>Use the Go render path, a real Node sidecar, and the built Ember app. Verify the initial HTML and a normal page action on at least one eligible route. Verify the same route during a sidecar outage.</p>
+      <p>Use the Go render path, a real Node sidecar, and the built Ember app. Verify the initial content on each eligible route. Check that Ember keeps the controls that the server rendered. Check that Ember uses the initial data without repeating the reads. Verify a page action during a sidecar outage. Capture screenshots of the same Workspace page with Veneer on and with no renderer configured.</p>
       <p><a href="../../../web/tests/host/main.go">Browser test host</a> · <a href="../../../web/tests/run-browser.mjs">Browser suite</a></p>
     </div></details>
   </article>
@@ -1048,7 +1048,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
       <tr><td>What should the release preserve and what shows success?</td><td>Preserve the existing screens, user flows, REST and A2A contracts, and database schema. Verify at least one route end to end.</td><td><a href="../../ideas/2026-12-30-adopt-veneer/index.html">Accepted idea</a></td></tr>
       <tr><td>What availability behavior does the adapter provide?</td><td>The adapter provides browser-only fallback for an unavailable render, uses a two-second default timeout, and keeps refusals and cancellations as errors.</td><td><a href="https://github.com/ember-workbench/veneer/blob/go/v0.2.0/go/README.md#configuration-and-errors">Veneer Go v0.2.0</a></td></tr>
       <tr><td>How does Go authorize Workspace documents today?</td><td>Go authorizes the browser request before it calls the document handler.</td><td>Code: <a href="../../../internal/server/middleware.go#L129"><code>internal/server/middleware.go:129</code></a></td></tr>
-      <tr><td>Which Ember version does implementation start with?</td><td>Start with Ember 7.5.0, the current app version. Verify normal browser boot because the tagged rehydration shim supports Ember 7.4.x.</td><td>Assumption from <a href="../../../web/package.json#L50"><code>web/package.json:50</code></a> and the <a href="https://github.com/ember-workbench/veneer/blob/go/v0.2.0/packages/ember/README.md#the-pin-of-the-rehydration-shim">tagged Veneer documentation</a>.</td></tr>
+      <tr><td>Which Ember version supports DOM rehydration?</td><td>Use Ember 7.4.2 with Veneer 0.1.0.</td><td>See <a href="../../../web/package.json#L50"><code>web/package.json:50</code></a> and the <a href="https://github.com/ember-workbench/veneer/blob/go/v0.2.0/packages/ember/README.md#the-pin-of-the-rehydration-shim">tagged Veneer documentation</a>.</td></tr>
       <tr><td>How will implementation record route fit?</td><td>Check the route groups against the PRD criteria. Record which routes use Veneer and exercise at least one route in the browser.</td><td>Assumption from the route scope and proof in the accepted idea.</td></tr>
     </tbody>
   </table></div></div></details>
@@ -1064,6 +1064,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
       <tr><td class="num">2026-12-30</td><td>Kenneth Buck (agent)</td><td>Require an OpenAPI definition and generated routing for each new Briquettes HTTP route.</td></tr>
       <tr><td class="num">2026-12-30</td><td>Kenneth Buck (agent)</td><td>Record the owner's approval.</td></tr>
       <tr><td class="num">2026-12-30</td><td>Kenneth Buck (agent)</td><td>Record in-repository work tracking and add implementation links to the four work items.</td></tr>
+      <tr><td class="num">2026-12-30</td><td>Kenneth Buck (agent)</td><td>Use Ember 7.4.2 for DOM rehydration. Verify that Ember keeps the controls on all five pages.</td></tr>
     </tbody>
   </table></div></div></details>
 </section>
