@@ -1,7 +1,9 @@
 package webui
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -108,6 +110,33 @@ func TestVeneerWorkspaceTimesOut(t *testing.T) {
 	}
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `<div id="root"></div>`) {
 		t.Errorf("timeout did not return the browser document: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestVeneerWorkspaceFallsBackOnLargeRender(t *testing.T) {
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"status":200,"head":"","body":"`)
+		_, _ = io.WriteString(w, strings.Repeat("x", (2<<20)+1))
+		_, _ = io.WriteString(w, `","headers":{},"state":{"url":"/work-items","props":{}}}`)
+	}))
+	defer sidecar.Close()
+
+	response := httptest.NewRecorder()
+	veneerTestHost(t, sidecar.URL).ServeHTTP(response, veneerTestRequest(http.MethodGet, "/work-items"))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `<div id="root"></div>`) {
+		t.Fatalf("large render did not use the browser fallback: %d with %d bytes", response.Code, response.Body.Len())
+	}
+}
+
+func TestVeneerWorkspaceReportsExpiredRequestDeadline(t *testing.T) {
+	request := veneerTestRequest(http.MethodGet, "/work-items")
+	ctx, cancel := context.WithDeadline(request.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+
+	response := httptest.NewRecorder()
+	veneerTestHost(t, "http://127.0.0.1:4300").ServeHTTP(response, request.WithContext(ctx))
+	if response.Code != http.StatusGatewayTimeout {
+		t.Fatalf("expired request deadline returned %d, want 504", response.Code)
 	}
 }
 

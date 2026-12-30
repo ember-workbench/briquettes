@@ -2,11 +2,13 @@ package webui
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ember-workbench/veneer/go/veneer"
 	"golang.org/x/net/html"
@@ -16,7 +18,25 @@ import (
 const (
 	workspaceRootID  = "root"
 	privatePageCache = "private, no-store"
+	maxVeneerBody    = 2 << 20
+	veneerIdleTime   = 90 * time.Second
 )
+
+var veneerHTTPClient = &http.Client{Transport: veneerTransport{&http.Transport{
+	ForceAttemptHTTP2: true,
+	IdleConnTimeout:   veneerIdleTime,
+}}}
+
+type veneerTransport struct{ *http.Transport }
+
+func (transport veneerTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	response, err := transport.Transport.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+	response.Body = http.MaxBytesReader(nil, response.Body, maxVeneerBody)
+	return response, nil
+}
 
 // NewVeneer serves authenticated eligible Workspace documents through the Veneer sidecar.
 // The caller owns browser authentication and the filesystem with the matched browser assets.
@@ -27,6 +47,7 @@ func NewVeneer(files fs.FS, endpoint string) (http.Handler, error) {
 	}
 	client, err := veneer.NewClient(veneer.Config{
 		SidecarURL: endpoint,
+		HTTPClient: veneerHTTPClient,
 		Assets:     assets,
 		Lang:       "en",
 		RootID:     workspaceRootID,
@@ -46,7 +67,11 @@ func NewVeneer(files fs.FS, endpoint string) (http.Handler, error) {
 		renderRequest.Header = http.Header{"Accept-Language": r.Header.Values("Accept-Language")}
 		result, err := client.Page(renderRequest, nil)
 		if err != nil {
-			if r.Context().Err() != nil {
+			switch r.Context().Err() {
+			case context.Canceled:
+				return
+			case context.DeadlineExceeded:
+				http.Error(w, "The Workspace request expired.", http.StatusGatewayTimeout)
 				return
 			}
 			slog.WarnContext(r.Context(), "Workspace render failed", "error", err)
