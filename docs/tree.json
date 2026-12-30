@@ -344,6 +344,48 @@
       "parentFrom": "flag",
       "rungs": []
     },
+    "polish/feat-veneer-go-adapter": {
+      "title": "feat(webui): connect the Veneer Go adapter",
+      "branch": "feat/veneer-go-adapter",
+      "pr": 12,
+      "prUrl": "https://github.com/ember-workbench/briquettes/pull/12",
+      "parent": "prd/2026-12-30-adopt-veneer#WI-2",
+      "parentFrom": "flag",
+      "state": "open",
+      "rungs": [
+        {
+          "round": 1,
+          "rounds": 5,
+          "date": "2026-12-30",
+          "author": "Kenneth Buck (agent)",
+          "url": "quality/2026-12-30-feat-veneer-go-adapter",
+          "head": "aa48312",
+          "health": [
+            null,
+            null
+          ],
+          "open": {},
+          "findings": [
+            {
+              "pass": "Security review",
+              "severity": "Important",
+              "file": "internal/webui/veneer.go",
+              "line": 37,
+              "state": "fixed",
+              "finding": "The adapter reads the full response from the renderer before it checks the content."
+            },
+            {
+              "pass": "Code review",
+              "severity": "Important",
+              "file": "internal/webui/veneer.go",
+              "line": 73,
+              "state": "fixed",
+              "finding": "When the request deadline expires, Go can send an empty HTTP 200 response."
+            }
+          ]
+        }
+      ]
+    },
     "polish/feat-veneer-render-entry": {
       "title": "feat(web): build the Veneer Workspace render entry",
       "branch": "feat/veneer-render-entry",
