@@ -964,6 +964,26 @@
       "state": "done",
       "team": "Briquettes",
       "title": "Prove the Workspace render flow in a browser"
+    },
+    "prd/2026-12-30-adopt-veneer#WI-5": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-4"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-2",
+        "FR-3",
+        "NFR-1",
+        "NFR-2"
+      ],
+      "state": "review",
+      "team": "Briquettes",
+      "title": "Render Workspace detail pages"
     }
   },
   "pages": {

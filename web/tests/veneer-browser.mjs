@@ -7,7 +7,10 @@ import { render } from '../dist-ssr/ssr.mjs';
 import { test as releaseTest } from './release-browser-test.mjs';
 import { releaseHost } from './release-host.mjs';
 import { WorkFilterHarness } from './work-filter.harness.ts';
-import { installFixture } from './workspace-fixture.mjs';
+import { detail, installFixture } from './workspace-fixture.mjs';
+
+const conversationPath = '/work-items/work-1/conversations/owner-1';
+const latestTurnText = 'The server includes the conversation transcript.';
 
 function stopSidecar(sidecar) {
   return new Promise((resolve, reject) => {
@@ -61,7 +64,7 @@ const test = releaseTest.extend({
 
   workspace: async ({ page }, use) => {
     page.setDefaultTimeout(8000);
-    const { item, calls } = await installFixture(page);
+    const { item, calls } = await installFixture(page, { conversationPage: olderHistory });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await page.addInitScript(rememberServerNodes);
@@ -218,3 +221,64 @@ test('Workspace controls work without Veneer', async ({ workspace }, testInfo) =
     await host.stop();
   }
 });
+
+test('Workspace detail links render their content and reuse it in Ember', async ({
+  workspace,
+  sidecar,
+}) => {
+  const host = await releaseHost({ veneerURL: `http://127.0.0.1:${sidecar.address().port}` });
+  try {
+    await checkDetailLinks(host.origin, workspace);
+  } finally {
+    await host.stop();
+  }
+});
+
+function detailLinks() {
+  return [
+    ['/work-items/work-1', latestTurnText],
+    [`${conversationPath}/turns/older-turn`, 'The server includes the selected older turn.'],
+    ['/agents/33333333-3333-4333-8333-333333333333', 'Atlas Research'],
+    ['/teams/11111111-1111-4111-8111-111111111111', 'Delivery team configuration'],
+    [conversationPath, latestTurnText],
+  ];
+}
+
+async function checkDetailLinks(origin, { page, calls }) {
+  for (const [path, text] of detailLinks()) {
+    calls.length = 0;
+    const result = await page.goto(origin + path);
+    const html = markup(await result.text());
+    expect(result.status(), path).toBe(200);
+    expect(html, path).toContain(text);
+    expect(result.headers()['cache-control'], path).toBe('private, no-store');
+    const content = page.getByRole('main').getByText(text, { exact: true }).first();
+    await expect(content).toBeVisible();
+    await expectServerNode(content);
+    expect(calls, path).toEqual([]);
+    if (path === conversationPath) {
+      await checkConversationHistory(page, calls, html);
+    }
+  }
+}
+
+function olderHistory(url) {
+  const older = detail('owner-1');
+  if (url.searchParams.get('page_token') === 'older-page') {
+    older.tasks[0].id = 'next-page-turn';
+  }
+  return older;
+}
+
+async function checkConversationHistory(page, calls, html) {
+  expect(html).toContain('href="https://example.com/reference"');
+  expect(html).not.toContain('href="javascript:');
+  expect(html).not.toContain('next-page-turn');
+  await page.getByRole('button', { name: 'Load more turns', exact: true }).click();
+  await expect(page.locator('#task-next-page-turn')).toBeAttached();
+  expect(calls).toEqual([
+    { path: `/api${conversationPath}`, search: '?page_token=older-page', method: 'GET', body: null },
+  ]);
+  await expect(page.getByText(latestTurnText, { exact: true })).toBeVisible();
+  await expectServerNode(page.getByRole('region', { name: 'Conversation transcript' }));
+}

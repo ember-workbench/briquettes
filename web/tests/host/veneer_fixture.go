@@ -6,6 +6,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ember-workbench/briquettes/internal/agents"
+	"github.com/ember-workbench/briquettes/internal/apperr"
+	"github.com/ember-workbench/briquettes/internal/conversations"
 	"github.com/ember-workbench/briquettes/internal/repositories"
 	"github.com/ember-workbench/briquettes/internal/server"
 	"github.com/ember-workbench/briquettes/internal/teams"
@@ -31,6 +33,48 @@ func (fixtureWorkItems) FindWorkItems(context.Context) ([]workitems.Detail, erro
 	}}, nil
 }
 
+func (fixtureWorkItems) GetWorkItem(ctx context.Context, id workitems.ID) (workitems.Detail, error) {
+	items, _ := (fixtureWorkItems{}).FindWorkItems(ctx)
+	if string(id) != items[0].ID {
+		return workitems.Detail{}, apperr.ErrNotFound
+	}
+	item := items[0]
+	item.Foreman = workitems.ForemanView{ExpertID: "lead", SessionID: "owner-1"}
+	return item, nil
+}
+
+type fixtureConversations struct{ server.Conversations }
+
+func (fixtureConversations) Get(_ context.Context, id conversations.ContextID, token string, item workitems.ID) (conversations.Detail, error) {
+	if id != "owner-1" || item != "work-1" || token != "" {
+		return conversations.Detail{}, apperr.ErrNotFound
+	}
+	turn := fixtureTurn(string(id), "recent-turn", "The server includes the conversation transcript.")
+	turn.Entries = append([]conversations.Entry{{
+		ID: "markdown", Kind: conversations.EntryMessage, Role: conversations.SpeakerAgent,
+		Text: "[Reference](https://example.com/reference) [Unsafe link](javascript:void(0))",
+	}}, turn.Entries...)
+	return conversations.Detail{
+		ID: string(id), Name: "Worker recovery", ExpertID: "lead", WorkItemID: string(item), IsForeman: true,
+		NextPageToken: "older-page",
+		Tasks:         []conversations.TaskView{turn},
+	}, nil
+}
+
+func (fixtureConversations) GetTaskView(_ context.Context, id conversations.ContextID, task string, item workitems.ID) (conversations.TaskView, error) {
+	if id != "owner-1" || task != "older-turn" || item != "work-1" {
+		return conversations.TaskView{}, apperr.ErrNotFound
+	}
+	return fixtureTurn(string(id), task, "The server includes the selected older turn."), nil
+}
+
+func fixtureTurn(contextID, id, text string) conversations.TaskView {
+	return conversations.TaskView{
+		ID: id, ContextID: contextID, Status: conversations.StatusCompleted,
+		Entries: []conversations.Entry{{ID: id + "-agent", Kind: conversations.EntryMessage, Role: conversations.SpeakerAgent, Text: text}},
+	}
+}
+
 type fixtureRepositories struct{ server.Catalog }
 
 func (fixtureRepositories) List(context.Context) ([]repositories.Repository, error) {
@@ -44,14 +88,31 @@ func (fixtureRepositories) List(context.Context) ([]repositories.Repository, err
 type fixtureTeams struct{ server.Teams }
 
 func (fixtureTeams) List(context.Context) ([]teams.Detail, error) {
-	delivery := teams.Team{ID: teamID, Name: "Delivery", Foreman: agentID, Version: 1}
+	delivery := teams.Team{ID: teamID, Name: "Delivery", Description: "Delivery team configuration", Foreman: agentID, Version: 1}
 	return []teams.Detail{{Team: delivery}}, nil
+}
+
+func (f fixtureTeams) Get(ctx context.Context, id uuid.UUID) (teams.Detail, error) {
+	if id != teamID {
+		return teams.Detail{}, apperr.ErrNotFound
+	}
+	items, _ := f.List(ctx)
+	return items[0], nil
 }
 
 type fixtureAgents struct{ server.AgentProfiles }
 
 func (fixtureAgents) ListAgents(context.Context, string, bool) ([]agents.Summary, error) {
 	return []agents.Summary{{ID: agentID, Name: "Atlas Research", Readiness: agents.Ready}}, nil
+}
+
+func (fixtureAgents) GetAgent(_ context.Context, _ string, id agents.ID) (agents.Profile, error) {
+	if id != agentID {
+		return agents.Profile{}, apperr.ErrNotFound
+	}
+	return agents.Profile{
+		Summary: agents.Summary{ID: id, Name: "Atlas Research", Readiness: agents.Ready},
+	}, nil
 }
 
 func (fixtureAgents) ListSandboxTemplates(context.Context, string) ([]agents.SandboxTemplateSummary, error) {

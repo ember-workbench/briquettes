@@ -76,7 +76,7 @@ func (renderer workspaceRenderer) serve(w http.ResponseWriter, r *http.Request) 
 	case signedIn && r.URL.Path == "/":
 		w.Header().Set("Cache-Control", privatePageCache)
 		http.Redirect(w, r, workItemsPath, http.StatusFound)
-	case signedIn && veneerPath(r.URL.Path):
+	case signedIn:
 		renderer.render(w, r, user)
 	default:
 		serveShell(renderer.files, w, r)
@@ -144,15 +144,6 @@ func writeVeneerPage(w http.ResponseWriter, r *http.Request, result *veneer.Resu
 	}
 	if err := result.WriteResponse(w); err != nil {
 		slog.WarnContext(r.Context(), "write rendered Workspace document", "error", err)
-	}
-}
-
-func veneerPath(path string) bool {
-	switch path {
-	case workItemsPath, workItemsPath + "/new", agentsPath, "/teams", "/repositories":
-		return true
-	default:
-		return false
 	}
 }
 

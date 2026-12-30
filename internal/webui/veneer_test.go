@@ -51,7 +51,7 @@ func TestVeneerWorkspaceDocument(t *testing.T) {
 	if redirect.Code != http.StatusFound || redirect.Header().Get("Location") != "/work-items" {
 		t.Fatalf("root returned %d with location %q", redirect.Code, redirect.Header().Get("Location"))
 	}
-	for _, path := range []string{"/work-items/example", "/api/work-items", "/assets/missing.js"} {
+	for _, path := range []string{"/unrelated", "/api/work-items", "/assets/missing.js"} {
 		host.ServeHTTP(httptest.NewRecorder(), veneerTestRequest(http.MethodGet, path))
 	}
 	host.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/work-items", nil))

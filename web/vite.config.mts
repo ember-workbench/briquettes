@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [classicEmberSupport(), ember(), babel({ babelHelpers: 'runtime', extensions })],
   ssr: {
     noExternal: true,
-    external: ['simple-dom', '@simple-dom/serializer', '@simple-dom/void-map'],
+    external: ['simple-dom', '@simple-dom/serializer', '@simple-dom/void-map', 'isomorphic-dompurify'],
   },
   server: { proxy: { '/api': process.env.BRIQUETTES_API_ORIGIN ?? 'http://127.0.0.1:8000' } },
 });

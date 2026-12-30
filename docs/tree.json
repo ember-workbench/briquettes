@@ -541,6 +541,16 @@
       "parentFrom": "flag",
       "rungs": []
     },
+    "polish/fix-workspace-detail-ssr": {
+      "title": "fix(workspace): render and hydrate signed-in detail pages",
+      "branch": "fix/workspace-detail-ssr",
+      "pr": 21,
+      "prUrl": "https://github.com/ember-workbench/briquettes/pull/21",
+      "state": "open",
+      "parent": "prd/2026-12-30-adopt-veneer#WI-5",
+      "parentFrom": "flag",
+      "rungs": []
+    },
     "polish/refactor-code-health-2026-12-24-api-startup": {
       "title": "Split API startup",
       "branch": "refactor/code-health-2026-12-24-api-startup",
