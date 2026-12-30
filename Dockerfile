@@ -5,6 +5,16 @@ RUN npm ci
 COPY web ./
 RUN npm run build
 
+FROM frontend AS veneer-build
+RUN npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+
+FROM node:24.23.0-bookworm-slim AS veneer
+WORKDIR /app
+COPY --from=veneer-build /src/web/node_modules ./node_modules
+COPY --from=veneer-build /src/web/dist-ssr ./dist-ssr
+USER 1000:1000
+ENTRYPOINT ["node", "/app/node_modules/@veneer-ts/ssr/dist/cli.js", "/app/dist-ssr/ssr.mjs"]
+
 FROM golang:1.27.5-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./

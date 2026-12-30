@@ -289,7 +289,7 @@ func TestChartWorkloadConfiguration(t *testing.T) {
 	}
 	require.Contains(t, container["env"], databaseEnv)
 	initContainers := spec["initContainers"].([]any)
-	require.Len(t, initContainers, 1)
+	require.Len(t, initContainers, 2)
 	migrate := initContainers[0].(map[string]any)
 	require.Equal(t, "migrate", migrate["name"])
 	require.Equal(t, []any{"migrate"}, migrate["args"])
@@ -298,6 +298,13 @@ func TestChartWorkloadConfiguration(t *testing.T) {
 	for _, field := range []string{"image", "imagePullPolicy", "securityContext", "resources"} {
 		require.Equal(t, container[field], migrate[field], field)
 	}
+	veneer := initContainers[1].(map[string]any)
+	require.Equal(t, "veneer", veneer["name"])
+	require.Equal(t, container["image"].(string)+"-veneer", veneer["image"])
+	require.Equal(t, "Always", veneer["restartPolicy"])
+	require.NotContains(t, veneer, "readinessProbe")
+	require.NotContains(t, veneer, "ports")
+	require.Contains(t, container["env"], map[string]any{"name": "VENEER_URL", "value": "http://127.0.0.1:4300"})
 	require.Contains(t, container["env"], map[string]any{"name": "EXAMPLE_SETTING", "value": "enabled"})
 	require.Len(t, container["envFrom"], 1)
 	require.Len(t, spec["volumes"], 2)

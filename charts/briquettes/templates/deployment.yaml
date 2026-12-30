@@ -4,6 +4,7 @@
 {{- end -}}
 {{- $browserOrigin := trimSuffix ":443" (lower .Values.briquettes.authentication.browserOrigin) -}}
 {{- $machineOrigin := trimSuffix ":443" (lower .Values.briquettes.origin) -}}
+{{- $veneerURL := "http://127.0.0.1:4300" -}}
 {{- if eq $browserOrigin $machineOrigin -}}
 {{- fail "briquettes.origin and briquettes.authentication.browserOrigin must be distinct HTTPS origins" -}}
 {{- end -}}
@@ -59,6 +60,22 @@ spec:
           volumeMounts:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+        - name: veneer
+          image: {{ printf "%s:%s-veneer" .Values.briquettes.image.repository (.Values.briquettes.image.tag | default .Chart.AppVersion) | quote }}
+          imagePullPolicy: {{ .Values.briquettes.image.pullPolicy }}
+          restartPolicy: Always
+          args: ["--allow-no-token"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          livenessProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - {{ printf "fetch('%s/health', {signal: AbortSignal.timeout(1000)}).then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })" $veneerURL | quote }}
+            timeoutSeconds: 2
       containers:
         - name: briquettes
           {{- include "br.briquettesContainer" . | nindent 10 }}
@@ -68,6 +85,8 @@ spec:
             - name: machine
               containerPort: {{ .Values.service.machinePort }}
           env:
+            - name: VENEER_URL
+              value: {{ $veneerURL | quote }}
             - name: BRIQUETTES_NAMESPACE
               valueFrom:
                 fieldRef:

@@ -7,6 +7,7 @@ registration. See [values.yaml](values.yaml) for settings and defaults.
 
 Provide these prerequisites before installation:
 
+- A Kubernetes cluster that supports restartable sidecar containers.
 - kagent and Substrate installations compatible with [Chart.yaml](Chart.yaml).
 - A dedicated PostgreSQL database and accessible snapshot storage.
 - The Kubernetes namespace and referenced Secrets. kagent must watch that namespace.
@@ -22,6 +23,13 @@ Use the [Flux example](../../examples/flux/briquettes.yaml) to configure a relea
 
 Briquettes discovers repositories from the GitHub App installation. Create Agent teams in the Workspace.
 Open Repositories to assign a team and a discovered sandbox template to each repository that needs new work.
+
+## Workspace renderer
+
+The Deployment runs the Veneer sidecar on the Pod loopback address.
+The sidecar image uses the Briquettes image tag with a `-veneer` suffix.
+Use both images from the same release when you set a custom tag.
+Go uses the browser result if the sidecar is unavailable.
 
 ## Database
 

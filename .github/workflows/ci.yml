@@ -209,6 +209,23 @@ jobs:
             org.opencontainers.image.revision=${{ env.SOURCE_REVISION }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Build and publish the Veneer sidecar
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: veneer
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE_REPOSITORY }}:sha-${{ env.SOURCE_REVISION }}-veneer
+            ${{ env.IMAGE_REPOSITORY }}:${{ needs.release.outputs.version }}-veneer
+            ${{ env.IMAGE_REPOSITORY }}:${{ needs.release.outputs.image_version }}-veneer
+            ${{ env.IMAGE_REPOSITORY }}:latest-veneer
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.SOURCE_REVISION }}
+          cache-from: type=gha,scope=veneer
+          cache-to: type=gha,scope=veneer,mode=max
 
   chart:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
