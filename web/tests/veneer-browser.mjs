@@ -144,6 +144,51 @@ async function checkBrowserList(origin, workspace) {
   await checkFilter(workspace);
 }
 
+function observeRenders(sidecar) {
+  const messages = [];
+  sidecar.on('request', (incoming) => {
+    if (incoming.url !== '/render') {
+      return;
+    }
+    const chunks = [];
+    incoming.on('data', (chunk) => chunks.push(chunk));
+    incoming.on('end', () => {
+      messages.push({ headers: incoming.headers, body: Buffer.concat(chunks).toString() });
+    });
+  });
+  return messages;
+}
+
+test('Go sends language preferences to Veneer without browser credentials', async ({
+  request,
+  sidecar,
+}) => {
+  const host = await releaseHost({ veneerURL: `http://127.0.0.1:${sidecar.address().port}` });
+  const messages = observeRenders(sidecar);
+  try {
+    const response = await request.get(host.origin + '/work-items', {
+      headers: {
+        'Accept-Language': 'fr-CA',
+        Authorization: 'Bearer fixture-browser-token',
+        Cookie: 'session=fixture-browser-cookie',
+      },
+    });
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toBe('private, no-store');
+    expect(messages).toHaveLength(1);
+    expect(JSON.parse(messages[0].body).headers).toEqual({ 'accept-language': 'fr-CA' });
+    expect(JSON.stringify(messages).includes('fixture-browser-')).toBe(false);
+  } finally {
+    await host.stop();
+  }
+});
+
+test('Veneer reports readiness on the private health endpoint', async ({ request, sidecar }) => {
+  const response = await request.get(`http://127.0.0.1:${sidecar.address().port}/health`);
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toBe('ok');
+});
+
 test('Workspace rehydrates and stays interactive during a sidecar outage', async ({
   workspace,
   sidecar,
