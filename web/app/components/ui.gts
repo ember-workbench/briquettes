@@ -6,7 +6,7 @@ import { on } from '@ember/modifier';
 import { htmlSafe } from '@ember/template';
 import { LinkTo } from '@ember/routing';
 import { Marked } from 'marked';
-import DOMPurify from 'dompurify';
+import DOMPurify from 'isomorphic-dompurify';
 import Icon from '@ember-joinery/ember/components/icon';
 import Button, { asButton } from '@ember-joinery/ember/components/button';
 import Badge from '@ember-joinery/ember/components/badge';
