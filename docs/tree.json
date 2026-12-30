@@ -613,6 +613,16 @@
           "findings": []
         }
       ]
+    },
+    "polish/test-veneer-browser-flow": {
+      "title": "test(web): verify Veneer rendering and browser fallback",
+      "branch": "test/veneer-browser-flow",
+      "pr": 14,
+      "prUrl": "https://github.com/ember-workbench/briquettes/pull/14",
+      "state": "open",
+      "parent": "prd/2026-12-30-adopt-veneer#WI-4",
+      "parentFrom": "flag",
+      "rungs": []
     }
   }
 }
