@@ -68,6 +68,7 @@ const (
 	envMachineListen      = "BRIQUETTES_MACHINE_LISTEN_ADDRESS"
 	envKagent             = "KAGENT_URL"
 	envWebhookBase        = "BRIQUETTES_WEBHOOK_BASE_URL"
+	envVeneerURL          = "VENEER_URL"
 )
 
 func main() {
@@ -266,6 +267,15 @@ func stopWorkers(ctx context.Context, workers *jobdb.Queue) {
 }
 
 func apiServers(deps apiDependencies, services apiServices, browser *github.Service, access machineAccess) (*http.Server, *http.Server, error) {
+	workspaceFiles := os.DirFS(webui.DefaultDirectory)
+	workspace := webui.New(workspaceFiles)
+	if endpoint := os.Getenv(envVeneerURL); endpoint != "" {
+		renderer, err := webui.NewVeneer(workspaceFiles, endpoint)
+		if err != nil {
+			return nil, nil, err
+		}
+		workspace = renderer
+	}
 	chats := conversations.NewService(services.reader, services.queries)
 	agent := server.NewAgentHandler(chatadapter.NewTaskGateway(deps.connections.A2A(), chats))
 	browserHandler, err := server.New(
@@ -275,7 +285,7 @@ func apiServers(deps apiDependencies, services apiServices, browser *github.Serv
 			AgentProfiles: agentdb.NewQueries(deps.pool), SandboxTemplates: agentdb.NewQueries(deps.pool), Namespace: deps.namespace,
 			Agent:         agent,
 			Conversations: chats,
-			UI:            webui.New(os.DirFS(webui.DefaultDirectory)),
+			UI:            workspace,
 			Browser:       browser,
 			Surface:       server.BrowserSurface,
 		},
