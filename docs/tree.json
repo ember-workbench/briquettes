@@ -344,6 +344,40 @@
       "parentFrom": "flag",
       "rungs": []
     },
+    "polish/feat-veneer-render-entry": {
+      "title": "feat(web): build the Veneer Workspace render entry",
+      "branch": "feat/veneer-render-entry",
+      "pr": 11,
+      "prUrl": "https://github.com/ember-workbench/briquettes/pull/11",
+      "parent": "prd/2026-12-30-adopt-veneer#WI-1",
+      "parentFrom": "flag",
+      "state": "open",
+      "rungs": [
+        {
+          "round": 1,
+          "rounds": 5,
+          "date": "2026-12-30",
+          "author": "Kenneth Buck (agent)",
+          "url": "quality/2026-12-30-feat-veneer-render-entry",
+          "head": "9fb509f",
+          "health": [
+            null,
+            null
+          ],
+          "open": {},
+          "findings": [
+            {
+              "pass": "Code review",
+              "severity": "Important",
+              "file": "web/app/components/conversation-pages.gts",
+              "line": 72,
+              "state": "fixed",
+              "finding": "The new work item page starts browser API requests during the Node render."
+            }
+          ]
+        }
+      ]
+    },
     "polish/feat-work-item-closure-contract": {
       "title": "feat/work-item-closure-contract",
       "branch": "feat/work-item-closure-contract",
