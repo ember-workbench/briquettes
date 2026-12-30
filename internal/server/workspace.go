@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"path"
 
 	"github.com/ember-workbench/veneer/go/veneer"
 
@@ -25,7 +26,9 @@ type workspaceRead struct {
 }
 
 type workspaceReads struct {
+	host    *handlers
 	sidebar workspaceRead
+	agents  workspaceRead
 	pages   map[string][]workspaceRead
 }
 
@@ -38,7 +41,9 @@ func (h *handlers) workspaceReads() workspaceReads {
 	repos := pageRead("repositories", h.ListRepositories, briquettesapi.ListRepositoriesRequestObject{})
 	templates := pageRead("sandboxTemplates", h.ListSandboxTemplates, briquettesapi.ListSandboxTemplatesRequestObject{})
 	return workspaceReads{
+		host:    h,
 		sidebar: work,
+		agents:  agents,
 		pages: map[string][]workspaceRead{
 			"/work-items/new": {repos, teams},
 			"/agents":         {agents},
@@ -55,14 +60,31 @@ func pageRead[Request, Response any](key string, read func(context.Context, Requ
 	}}
 }
 
-func (reads workspaceReads) load(ctx context.Context, path string) (veneer.Props, error) {
+func (reads workspaceReads) load(ctx context.Context, urlPath string) (veneer.Props, error) {
+	detail, page, err := reads.page(path.Clean(urlPath))
+	if err != nil {
+		return nil, err
+	}
 	data := make(veneer.Props)
-	for _, read := range append([]workspaceRead{reads.sidebar}, reads.pages[path]...) {
+	if detail.ID != "" {
+		data["detailRoute"] = detail
+	}
+	for _, read := range append([]workspaceRead{reads.sidebar}, page...) {
 		value, err := read.get(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", read.key, err)
 		}
 		data[read.key] = value
 	}
+	if item, ok := data["item"].(briquettesapi.GetWorkItem200JSONResponse); ok && detail.ContextID == "" {
+		data["laneConversations"] = reads.host.workspaceLanes(ctx, item)
+	}
 	return data, nil
+}
+
+func (reads workspaceReads) page(path string) (workspaceDetailRoute, []workspaceRead, error) {
+	if page, ok := reads.pages[path]; ok {
+		return workspaceDetailRoute{}, page, nil
+	}
+	return reads.detail(path)
 }

@@ -31,6 +31,7 @@ func main() {
 	options := server.Options{
 		Commands: work, Queries: work, Surface: server.BrowserSurface, Browser: briquetteshttp.Browser{},
 		Catalog: fixtureRepositories{}, Teams: fixtureTeams{}, AgentProfiles: fixtureAgents{}, SandboxTemplates: fixtureAgents{},
+		Conversations: fixtureConversations{},
 	}
 	if signedInFixture {
 		options.WorkspaceFiles = files

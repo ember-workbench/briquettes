@@ -842,8 +842,8 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
     <p>Use the published Go module at v0.2.0. Build the Node renderer and the browser assets from the same application revision. <a href="https://github.com/ember-workbench/veneer/blob/go/v0.2.0/go/README.md">Go adapter guide</a></p>
     <p>Assess the work item, Conversation, Agent, team, and repository routes in the Ember router. Check the root redirect and missing routes as part of routing verification. <code class="path">web/app/router.ts:7</code> <code class="path">web/app/routes/index.ts:6</code></p>
     <p>A route fits when the server can render useful content with data the User may see. Keep the same links, controls, and access rules.</p>
-    <p>Server rendering covers the Work items list, the New work item page, and the Agent, team, and repository catalogue pages.</p>
-    <p>Detail and Conversation pages use browser rendering because they need API data to show page content. <code class="path">internal/webui/veneer.go:150</code></p>
+    <p>Release 0.4.0 renders the Work items list, the New work item page, and the Agent, team, and repository catalogue pages.</p>
+    <p><a href="#WI-5">WI-5</a> adds server rendering for Work item, Conversation, turn, Agent, and team detail pages.</p>
     <p>Use Ember 7.4.2 with Veneer 0.1.0. Ember reuses the HTML and page data from the server. If the renderer is unavailable, Ember builds the page in the browser. <code class="path">web/package.json:56</code> <a href="https://github.com/ember-workbench/veneer/blob/go/v0.2.0/packages/ember/README.md#the-pin-of-the-rehydration-shim">Veneer rehydration compatibility</a></p>
     <figure class="uml" id="fig-render-flow" data-title="Workspace document request" data-default="proposed">
       <script type="text/x-mermaid" data-state="current">
@@ -1043,7 +1043,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
 
 <section id="work-items">
   <h2>Work Items</h2>
-  <p>Track this work in the four PRD items below. Start with <a href="#WI-1">WI-1</a> and follow the dependencies.</p>
+  <p>Track this work in the items below. Start with <a href="#WI-1">WI-1</a> and follow the dependencies.</p>
 
   <article class="work" id="WI-1" data-depends="" data-reqs="FR-1 FR-2 FR-4" data-team="Briquettes" data-issue="https://github.com/ember-workbench/briquettes/pull/11" data-state="done">
     <h3><span class="work-id">WI-1</span>Build the Workspace render entry</h3>
@@ -1075,6 +1075,17 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
     <details class="more"><summary>Show more</summary><div class="more-body">
       <p>Use the Go render path, a real Node sidecar, and the built Ember app. Verify the initial content on each eligible route. Check that Ember keeps the controls that the server rendered. Check that Ember uses the initial data without repeating the reads. Verify a page action during a sidecar outage. Capture screenshots of the same Workspace page with Veneer on and with no renderer configured.</p>
       <p><a href="../../../web/tests/host/main.go">Browser test host</a> · <a href="../../../web/tests/veneer-browser.mjs">Browser scenario</a></p>
+    </div></details>
+  </article>
+
+  <article class="work" id="WI-5" data-depends="WI-4" data-reqs="FR-2 FR-3 NFR-1 NFR-2" data-team="Briquettes" data-state="review">
+    <h3><span class="work-id">WI-5</span>Render Workspace detail pages</h3>
+    <details class="more"><summary>Show more</summary><div class="more-body">
+      <p>Include authorized content in the first response for each signed-in detail page. Verify that Ember keeps the server HTML and uses the initial data.</p>
+      <p>Load the first history page for the Conversation and each visible Work item lane. Also load the turn in the URL when specified. Load older pages on demand. Start live updates in the browser.</p>
+      <p>Keep the session check, browser fallback, and current page controls. Use the same Markdown sanitizer on the server and in the browser.</p>
+      <p>The <a href="../../../web/patches/@ember-joinery+primitives+2.3.0.patch">Joinery patch</a> passes scroll state directly during hydration. Remove it when Joinery supports that render path.</p>
+      <p><a href="../../../web/tests/veneer-browser.mjs">Detail page verification</a></p>
     </div></details>
   </article>
 

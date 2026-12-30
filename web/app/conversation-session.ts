@@ -82,7 +82,9 @@ export default class ConversationSession {
   }
 
   private scheduleSync = () => {
-    this.scheduledSync = scheduleOnce('actions', this, this.sync);
+    if (!this.reads.isServer) {
+      this.scheduledSync = scheduleOnce('afterRender', this, this.sync);
+    }
   };
 
   private sync() {

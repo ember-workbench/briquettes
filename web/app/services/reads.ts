@@ -18,6 +18,7 @@ const REFRESH_INTERVAL = 8000;
 const MAX_HISTORY_PAGES = 10;
 const CONVERSATION_QUERY = 'conversation';
 const TASK_QUERY = 'task';
+type DetailRoute = { id: string; contextId?: string; taskId?: string };
 const workspaceReadKeys = {
   work: ['work'] as const,
   agents: ['agents'] as const,
@@ -27,10 +28,13 @@ const workspaceReadKeys = {
 };
 const keys = {
   ...workspaceReadKeys,
+  agent: (id: string) => ['agent', id] as const,
+  team: (id: string) => ['team', id] as const,
   conversation: (id: string, workItemID = '') =>
     workItemID ? [CONVERSATION_QUERY, id, workItemID] : [CONVERSATION_QUERY, id],
   item: (id: string) => ['item', id],
   tasks: (id: string) => [TASK_QUERY, id] as const,
+  task: (id: string, task: string, workItemID: string) => [TASK_QUERY, id, task, workItemID] as const,
 };
 const retryRead = (count: number, error: Error) =>
   count < 1 && (!(error instanceof ApiError) || error.status >= 500);
@@ -178,10 +182,13 @@ class History<T extends { next_page_token?: string; refresh_page_token?: string 
 export default class Reads extends Service {
   @service declare veneer: VeneerService;
   private readonly client: QueryClient;
+  get isServer() {
+    return this.veneer.isServer;
+  }
   private createClient() {
     return new QueryClient({
       defaultOptions: {
-        queries: { enabled: !this.veneer.isServer, staleTime: 1500, refetchOnWindowFocus: true },
+        queries: { enabled: !this.isServer, staleTime: 1500, refetchOnWindowFocus: true },
         mutations: { retry: false },
       },
     });
@@ -200,7 +207,7 @@ export default class Reads extends Service {
     return new Read(owner, this.client, { queryKey: keys.teams, queryFn: () => api.teams() });
   }
   team(owner: object, id: string) {
-    return new Read(owner, this.client, { queryKey: ['team', id], queryFn: () => api.team(id) });
+    return new Read(owner, this.client, { queryKey: keys.team(id), queryFn: () => api.team(id) });
   }
   async refreshConfiguration() {
     await Promise.all([
@@ -232,7 +239,7 @@ export default class Reads extends Service {
   }
   agent(owner: object, id: string) {
     return new Read(owner, this.client, {
-      queryKey: ['agent', id],
+      queryKey: keys.agent(id),
       queryFn: ({ signal }) => api.agent(id, signal),
     });
   }
@@ -247,7 +254,7 @@ export default class Reads extends Service {
     return new Read(owner, this.client, {
       queryKey: keys.item(id),
       queryFn: ({ signal }) => api.item(id, signal),
-      enabled: !this.veneer.isServer && !!id,
+      enabled: !this.isServer && !!id,
       refetchInterval: REFRESH_INTERVAL,
     });
   }
@@ -256,7 +263,7 @@ export default class Reads extends Service {
       owner,
       this.client,
       {
-        queryKey: [...keys.tasks(id), task, workItemID],
+        queryKey: keys.task(id, task, workItemID),
         queryFn: ({ signal }) => api.taskView(workItemID, id, task, signal),
         refetchInterval: REFRESH_INTERVAL,
       },
@@ -273,7 +280,7 @@ export default class Reads extends Service {
 
   recordTaskAcceptance(task: TaskView, workItemID: string, { cacheDetail = false } = {}) {
     if (cacheDetail) {
-      this.client.setQueryData([...keys.tasks(task.context_id), task.id, workItemID], task);
+      this.client.setQueryData(keys.task(task.context_id, task.id, workItemID), task);
     }
     this.client.setQueryData<InfiniteData<ConversationDetail>>(
       keys.conversation(task.context_id, workItemID),
@@ -332,10 +339,45 @@ export default class Reads extends Service {
 
   private seedInitialPage() {
     for (const [name, key] of Object.entries(workspaceReadKeys)) {
-      const data = this.veneer.take(name);
-      if (data !== undefined) {
-        this.client.setQueryData(key, data);
-      }
+      this.seedRead(name, key);
+    }
+    const detail = this.veneer.take<DetailRoute>('detailRoute');
+    if (detail) {
+      this.seedDetailPage(detail);
+    }
+  }
+
+  private seedDetailPage({ id, contextId, taskId }: DetailRoute) {
+    this.seedRead('item', keys.item(id));
+    this.seedRead('team', keys.team(id));
+    this.seedRead('agent', keys.agent(id));
+    const lanes = this.veneer.take<Record<string, ConversationDetail>>('laneConversations') ?? {};
+    for (const [context, page] of Object.entries(lanes)) {
+      this.seedConversation(id, context, page);
+    }
+    if (!contextId) {
+      return;
+    }
+    const conversation = this.veneer.take<ConversationDetail>('conversation');
+    if (conversation) {
+      this.seedConversation(id, contextId, conversation);
+    }
+    if (taskId) {
+      this.seedRead('task', keys.task(contextId, taskId, id));
+    }
+  }
+
+  private seedConversation(workItemID: string, contextId: string, page: ConversationDetail) {
+    this.client.setQueryData<InfiniteData<ConversationDetail>>(
+      keys.conversation(contextId, workItemID),
+      { pages: [page], pageParams: [''] },
+    );
+  }
+
+  private seedRead(name: string, key: readonly string[]) {
+    const data = this.veneer.take(name);
+    if (data !== undefined && data !== null) {
+      this.client.setQueryData(key, data);
     }
   }
 
