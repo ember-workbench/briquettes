@@ -1,18 +1,14 @@
 import Component from '@glimmer/component';
 import { service } from '@ember/service';
 import { array } from '@ember/helper';
-import { LinkTo } from '@ember/routing';
 import RouterService from '@ember/routing/router-service';
-import { tracked } from '@glimmer/tracking';
-import { on } from '@ember/modifier';
 import { isDestroying } from '@ember/destroyable';
-import { Form, pojoAdapter, type ErrorMap, type SaveContext } from '@ember-formwright/ember';
 import type ConversationSession from '../conversation-session';
 import type Reads from '../services/reads';
 import DeliveryService, { type Delivery } from '../services/delivery';
 import { api, ApiError, type ConversationDetail } from '../api/client';
 import type { components } from '../api/schema';
-import { Breadcrumb, Loading, Failure, time as formatTime, eq } from './ui';
+import { Loading, Failure, eq } from './ui';
 import {
   ConversationContext,
   ConversationHeader,
@@ -21,168 +17,10 @@ import {
 } from './conversation-controls';
 import Transcript from './transcript';
 import { agentAppearance } from '../agent-appearance';
-import { ConnectionState, RepositoryAvailability, TaskStatus } from '../status';
+import { ConnectionState, TaskStatus } from '../status';
 import { findUserEntry } from '../transcript-entry';
 import { foremanContext } from './work-item-team';
 
-const WORK_TITLE_LIMIT = 16 * 1024;
-const WORK_DESCRIPTION_LIMIT = 1024 * 1024;
-type WorkDraft = { repository: string | null; title: string; description: string };
-type RepositoryOption = components['schemas']['RepositoryOption'];
-type TeamOption = components['schemas']['Team'];
-const repositoryProblem = (repository: RepositoryOption, teams: TeamOption[]) => {
-  const availability = RepositoryAvailability.forRepository(repository);
-  if (availability !== RepositoryAvailability.Available) return availability.label;
-  if (!repository.team_id) return 'Assign an Agent team';
-  const team = teams.find((t) => t.id === repository.team_id);
-  if (!team || team.archived || team.feedback.some((f) => f.error))
-    return 'Agent team needs attention';
-  if (!repository.sandbox_template) return 'Assign a sandbox template';
-  if (repository.sandbox_template.archived) return 'Select a new sandbox template';
-  return '';
-};
-
-export class NewWorkItem extends Component {
-  @service declare router: RouterService;
-  @service declare reads: Reads;
-  @tracked repositories?: RepositoryOption[];
-  @tracked teams: TeamOption[] = [];
-  @tracked draft: WorkDraft = { repository: null, title: '', description: '' };
-  @tracked error = '';
-  readonly titleLimit = WORK_TITLE_LIMIT;
-  readonly descriptionLimit = WORK_DESCRIPTION_LIMIT;
-  readonly adapter = {
-    ...pojoAdapter,
-    errorsFor: (_draft: WorkDraft, path: string) => (path === '' && this.error ? [this.error] : []),
-  };
-  get repositoryOptions() {
-    return (this.repositories ?? []).map((repository) => {
-      const problem = repositoryProblem(repository, this.teams);
-      const team = repository.team_name ? ` — ${repository.team_name}` : '';
-      return {
-        id: repository.id,
-        label: repository.name + team + (problem ? ` (${problem})` : ''),
-        disabled: !!problem,
-      };
-    });
-  }
-
-  constructor(...args: ConstructorParameters<typeof Component>) {
-    super(...args);
-    void this.loadRepositories();
-  }
-
-  loadRepositories = async () => {
-    this.error = '';
-    try {
-      const [repositories, teams] = await Promise.all([api.repositories(), api.teams()]);
-      this.teams = teams.teams;
-      this.repositories = repositories.repositories;
-      const eligible = this.repositoryOptions.filter((r) => !r.disabled);
-      if (eligible.length === 1) this.draft = { ...this.draft, repository: eligible[0]!.id };
-    } catch {
-      this.error = 'Repositories could not be loaded.';
-    }
-  };
-
-  validate = (draft: WorkDraft): ErrorMap<WorkDraft> => {
-    const errors: ErrorMap<WorkDraft> = {};
-    const encoder = new TextEncoder();
-    if (!draft.repository) errors.repository = ['Select a repository.'];
-    else if (!this.repositoryOptions.some((r) => r.id === draft.repository && !r.disabled))
-      errors.repository = ['Select an eligible repository.'];
-    if (!draft.title.trim()) errors.title = ['Enter a title.'];
-    else if (encoder.encode(draft.title).length > WORK_TITLE_LIMIT)
-      errors.title = ['The title is too long.'];
-    if (!draft.description.trim()) errors.description = ['Enter a description.'];
-    else if (encoder.encode(draft.description).length > WORK_DESCRIPTION_LIMIT)
-      errors.description = ['The description is too long.'];
-    return errors;
-  };
-  clearError = () => {
-    this.error = '';
-  };
-  failed = (error: unknown) => {
-    this.error =
-      error instanceof Error ? error.message : 'Work item creation could not be confirmed.';
-  };
-  create = async ({ repository, title, description }: WorkDraft, save: SaveContext) => {
-    if (!repository) return;
-    this.clearError();
-    const item = await api.createWork({
-      request_id: save.idempotencyKey,
-      repository,
-      title,
-      description,
-    });
-    void this.reads.refreshWorkItem(item.id);
-    if (!this.isDestroying) await this.router.replaceWith('work-item.index', item.id);
-  };
-
-  <template>
-    <div class='conversation-workspace'>
-      <section class='conversation-main' aria-label='New work item workspace'>
-        <header class='workspace-header'>
-          <Breadcrumb @section='Work items' @route='work-items' @title='New work item' />
-        </header>
-        <div class='new-work-item-body'>
-          <Form
-            class='work-creation-form'
-            @name='new-work-item'
-            @model={{this.draft}}
-            @adapter={{this.adapter}}
-            @validator={{this.validate}}
-            @onSubmit={{this.create}}
-            @failedSubmit={{this.failed}}
-            @onChange={{this.clearError}}
-            @resetOnDestroy={{false}}
-            as |f|
-          >
-            <h1>New work item</h1>
-            <f.Errors class='form-errors' role='alert' />
-            {{#if this.repositories}}
-              {{#unless this.repositories.length}}<p>No repositories found.
-                  <LinkTo @route='repositories'>Open Repositories</LinkTo>.</p>{{/unless}}
-              <f.Field
-                @for='repository'
-                @control='select'
-                @label='Repository'
-                @options={{this.repositoryOptions}}
-                @storeKey={{true}}
-                @placeholder='Choose a repository'
-                @required={{true}}
-              />
-              <f.Field
-                @for='title'
-                @label='Title'
-                @required={{true}}
-                @maxLength={{this.titleLimit}}
-              />
-              <f.Field
-                @for='description'
-                @control='textarea'
-                @label='Description'
-                @required={{true}}
-                @maxLength={{this.descriptionLimit}}
-              />
-              <button class='button primary' type='submit' disabled={{f.state.isSubmitting}}>
-                {{if f.state.isSubmitting 'Creating work item…' 'Create work item'}}
-              </button>
-            {{else if this.error}}
-              <button
-                class='button secondary'
-                type='button'
-                {{on 'click' this.loadRepositories}}
-              >Retry</button>
-            {{else}}
-              <Loading @label='Loading repositories' />
-            {{/if}}
-          </Form>
-        </div>
-      </section>
-    </div>
-  </template>
-}
 export class ConversationPage extends Component<{
   Args: { session: ConversationSession };
 }> {
@@ -197,8 +35,9 @@ export class ConversationPage extends Component<{
   }
   get detail(): ConversationDetail | undefined {
     const error = this.query.error;
-    if (error instanceof ApiError && (error.status === 403 || error.status === 404))
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
       return undefined;
+    }
     return (
       this.query.data?.pages[0] ??
       (this.session.local.length
@@ -267,8 +106,9 @@ export class ConversationPage extends Component<{
     if (
       !delivery ||
       this.session.canonicalTasks.some((t) => findUserEntry(t.entries, delivery.messageID))
-    )
+    ) {
       return undefined;
+    }
     return recovery;
   }
   openContext = () => {
@@ -305,7 +145,9 @@ export class ConversationPage extends Component<{
   answer = async (value: components['schemas']['QuestionAnswer']) => {
     const session = this.session;
     const waiting = this.waiting;
-    if (!waiting?.question) return;
+    if (!waiting?.question) {
+      return;
+    }
     const text = waiting.question.questions
       .map((question, index) => question.text + ': ' + value.answers[index]!.join(', '))
       .join('\n');
@@ -316,7 +158,9 @@ export class ConversationPage extends Component<{
       answer: value,
     });
     this.reads.recordTaskAcceptance(task, session.workItemID, { cacheDetail: true });
-    if (!isDestroying(session)) await this.openConversation(session);
+    if (!isDestroying(session)) {
+      await this.openConversation(session);
+    }
     void this.reads.refreshConversation(session.id);
   };
   <template>

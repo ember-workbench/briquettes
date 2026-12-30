@@ -24,7 +24,9 @@ export class ProfileRuntime extends Component<{
   }
 
   get modelName() {
-    if (this.summary.model) return this.summary.model;
+    if (this.summary.model) {
+      return this.summary.model;
+    }
     return this.args.profile.configuration_available
       ? 'No primary model configured'
       : 'Model details unavailable';

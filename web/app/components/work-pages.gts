@@ -7,7 +7,6 @@ import ToggleGroup from '@ember-joinery/ember/components/toggle-group';
 import { asButton } from '@ember-joinery/ember/components/button';
 import { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
-import { on } from '@ember/modifier';
 import { array } from '@ember/helper';
 import { LinkTo } from '@ember/routing';
 import { GitBranch, MessageSquare, Square, Check, Layers } from 'lucide';
@@ -171,7 +170,9 @@ export class WorkPage extends Component {
       });
   }
   filterBy = (value: string) => {
-    if (value) this.filter = WORK_FILTERS.find((status) => status?.value === value);
+    if (value) {
+      this.filter = WORK_FILTERS.find((status) => status?.value === value);
+    }
   };
   searchFor = (value: string) => {
     this.search = value;
@@ -248,6 +249,13 @@ export class WorkPage extends Component {
     </Page>
   </template>
 }
+function closureFailure(error: unknown) {
+  if (error instanceof ApiError && error.status < 500) {
+    return 'Briquettes did not accept the request. Check the saved status before you try again.';
+  }
+  return 'Could not confirm the request. Check the saved status before you try again.';
+}
+
 export class WorkDetail extends Component<{ Args: { id: string } }> {
   @service declare reads: Reads;
   readonly query;
@@ -275,22 +283,28 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
   get waitingForOutcome() {
     return this.acknowledged && canCancelWork(this.status);
   }
+  private canSubmitClosure(outcome: WorkStatus) {
+    return (
+      canCancelWork(this.status) &&
+      (outcome !== WorkStatus.Completed || this.status === WorkStatus.Open)
+    );
+  }
   submitClosure = async (outcome: WorkStatus, summary: string) => {
     const item = this.item;
-    if (!item || !canCancelWork(this.status)) return;
-    if (outcome === WorkStatus.Completed && this.status !== WorkStatus.Open) return;
+    if (!item || !this.canSubmitClosure(outcome)) {
+      return;
+    }
     this.closureNotice = '';
     this.acknowledged = false;
     const closeItem = outcome === WorkStatus.Completed ? api.complete : api.cancel;
     try {
       await closeItem(item.id, summary);
-      if (!this.isDestroying) this.acknowledged = true;
+      if (!this.isDestroying) {
+        this.acknowledged = true;
+      }
     } catch (error) {
       if (!this.isDestroying) {
-        this.closureNotice =
-          error instanceof ApiError && error.status < 500
-            ? 'Briquettes did not accept the request. Check the saved status before you try again.'
-            : 'Could not confirm the request. Check the saved status before you try again.';
+        this.closureNotice = closureFailure(error);
       }
     } finally {
       await this.reads.refreshWorkItem(item.id);

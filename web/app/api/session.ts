@@ -1,5 +1,6 @@
 import { authFetch } from '@ember-joinery/auth/auth-fetch';
 import { cookieAdapter } from '@ember-joinery/auth/cookie';
+import type { AuthAdapter, AuthUser } from '@ember-joinery/auth/adapter';
 import { client } from './generated/client.gen';
 import { getBrowserSession } from './generated/sdk.gen';
 
@@ -11,17 +12,26 @@ const RETRY_DELAY = 5000;
 const USER_ID_HEADER = 'X-Briquettes-User-ID';
 const SESSION_CHANGED_HEADER = 'X-Briquettes-Session-Changed';
 
-function metadata(name: string): string | undefined {
-  return globalThis.document?.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content;
+let identity: { id?: string; login?: string; expires: number } = { expires: 0 };
+
+/** Pin the shell identity before Ember issues the first request. */
+export function pinSession(document: Document) {
+  const metadata = (name: string) =>
+    document.head.querySelector<HTMLMetaElement>(`meta[name="${name}"]`)?.content;
+  const expires = Number(metadata('briquettes-session-expiry'));
+  identity = {
+    id: metadata('briquettes-user-id'),
+    login: metadata('briquettes-user-login'),
+    expires: Number.isFinite(expires) ? expires : 0,
+  };
 }
 
-// Keep the identity of the rendered workspace pinned until the page reloads.
-export function userID(): string | undefined {
-  return metadata('briquettes-user-id');
+export function userID() {
+  return identity.id;
 }
 
-export function userLogin(): string | undefined {
-  return metadata('briquettes-user-login');
+export function userLogin() {
+  return identity.login;
 }
 
 export function userStorageKey(key: string): string {
@@ -41,9 +51,13 @@ const briquettesFetch: typeof fetch = async (input, init) => {
     init?.headers ?? (input instanceof Request ? input.headers : undefined),
   );
   const id = userID();
-  if (id) headers.set(USER_ID_HEADER, id);
+  if (id) {
+    headers.set(USER_ID_HEADER, id);
+  }
   const response = await globalThis.fetch(input, { ...init, headers });
-  if (response.headers.get(SESSION_CHANGED_HEADER) === 'true') location.reload();
+  if (response.headers.get(SESSION_CHANGED_HEADER) === 'true') {
+    location.reload();
+  }
   return response;
 };
 
@@ -54,9 +68,38 @@ export const browserAdapter = cookieAdapter({
   fetch: briquettesFetch,
 });
 
+function renderedUser(): AuthUser | undefined {
+  const id = userID();
+  if (!id || identity.expires <= Date.now()) {
+    return undefined;
+  }
+  return { id, name: userLogin() ?? id };
+}
+
+/** Use the session already verified for this document on the first check. */
+export function workspaceAdapter(hasPageState: boolean): AuthAdapter {
+  let initialUser = hasPageState ? renderedUser() : undefined;
+  if (!initialUser) {
+    return browserAdapter;
+  }
+  return {
+    ...browserAdapter,
+    async state() {
+      if (!initialUser) {
+        return browserAdapter.state();
+      }
+      const user = initialUser;
+      initialUser = undefined;
+      return { status: 'signed-in', user };
+    },
+  };
+}
+
 export async function resumeSignIn(): Promise<void> {
   const location = globalThis.location;
-  if (!location || location.pathname === SIGN_IN || !userID()) return;
+  if (!location || location.pathname === SIGN_IN || !userID()) {
+    return;
+  }
   await browserAdapter.signIn({ returnTo: location.pathname + location.search });
 }
 
@@ -76,24 +119,31 @@ export const authenticatedFetch: typeof fetch = (input, init) =>
 client.setConfig({ fetch: authenticatedFetch });
 
 /** Recheck the server's sliding deadline without extending an idle session. */
-export function watchSessionExpiry(): () => void {
-  const expires = Number(metadata('briquettes-session-expiry'));
-  if (!Number.isFinite(expires) || expires <= 0) return () => {};
+export function watchSessionExpiry(hasPageState = false): () => void {
+  const expires = identity.expires;
+  if (expires <= 0) {
+    return () => {};
+  }
   let timer: ReturnType<typeof setTimeout>;
   let checking = false;
   let disposed = false;
   const schedule = (remaining: number) => {
     clearTimeout(timer);
-    if (!disposed)
+    if (!disposed) {
       timer = setTimeout(revalidate, Math.min(Math.max(remaining, RECHECK_DELAY), MAX_TIMEOUT));
+    }
   };
   const revalidate = async () => {
-    if (checking || disposed) return;
+    if (checking || disposed) {
+      return;
+    }
     checking = true;
     clearTimeout(timer);
     try {
       const { data, response } = await getBrowserSession();
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       const deadline = Date.parse(data?.expires_at ?? '');
       if (!response?.ok || !Number.isFinite(deadline)) {
         schedule(RETRY_DELAY);
@@ -110,15 +160,22 @@ export function watchSessionExpiry(): () => void {
     }
   };
   const revalidateVisible = () => {
-    if (document.visibilityState === 'visible') void revalidate();
+    if (document.visibilityState === 'visible') {
+      void revalidate();
+    }
+  };
+  const revalidateRestoredPage = (event: PageTransitionEvent) => {
+    if (event.persisted || !hasPageState) {
+      revalidateVisible();
+    }
   };
   schedule(expires - Date.now());
   document.addEventListener('visibilitychange', revalidateVisible);
-  window.addEventListener('pageshow', revalidateVisible);
+  window.addEventListener('pageshow', revalidateRestoredPage);
   return () => {
     disposed = true;
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', revalidateVisible);
-    window.removeEventListener('pageshow', revalidateVisible);
+    window.removeEventListener('pageshow', revalidateRestoredPage);
   };
 }

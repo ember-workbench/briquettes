@@ -71,9 +71,15 @@ try {
       const page = await browser.newPage({ viewport: { width, height } });
       await installFixture(page, { state });
       await page.goto(base + '/work-items');
-      if (state === 'empty') await page.getByText('A clear factory floor').waitFor();
-      if (state === 'error') await page.getByRole('alert').waitFor();
-      if (state === 'loading') await page.getByText('Loading work items…').waitFor();
+      if (state === 'empty') {
+        await page.getByText('A clear factory floor').waitFor();
+      }
+      if (state === 'error') {
+        await page.getByRole('alert').waitFor();
+      }
+      if (state === 'loading') {
+        await page.getByText('Loading work items…').waitFor();
+      }
       await page.evaluate(() => document.fonts.ready);
       const file = state + '-' + width + 'x' + height + '.png';
       await page.screenshot({

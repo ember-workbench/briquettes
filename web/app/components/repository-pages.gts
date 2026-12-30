@@ -248,7 +248,9 @@ export class RepositoryDirectory extends Component<{ Args: { team: string } }> {
       );
   }
   assign = async (repository: Repository, field: 'team' | 'template', event: Event) => {
-    if (this.saving) return;
+    if (this.saving) {
+      return;
+    }
     const select = event.target as HTMLSelectElement;
     const assignment = {
       team: repository.team_id ?? null,

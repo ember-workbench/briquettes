@@ -32,7 +32,9 @@ export const eq = (a: unknown, b: unknown) => a === b;
 export const or = (...values: unknown[]) => values.some(Boolean);
 export const time = (value?: string) => {
   const timestamp = readTimestamp(value);
-  if (!timestamp) return '';
+  if (!timestamp) {
+    return '';
+  }
   return new Intl.DateTimeFormat(undefined, {
     month: 'short',
     day: 'numeric',
@@ -191,14 +193,18 @@ export class CopyText extends Component<CopyTextSignature> {
   copy = async () => {
     try {
       await navigator.clipboard.writeText(this.args.text);
-      if (this.isDestroying) return;
+      if (this.isDestroying) {
+        return;
+      }
       this.copied = true;
       clearTimeout(this.timer);
       this.timer = setTimeout(() => {
         this.copied = false;
       }, 1800);
     } catch {
-      if (!this.isDestroying) this.copied = false;
+      if (!this.isDestroying) {
+        this.copied = false;
+      }
     }
   };
   <template>

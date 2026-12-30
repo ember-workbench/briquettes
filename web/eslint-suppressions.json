@@ -1,0 +1,67 @@
+{
+  "app/api/agent.ts": {
+    "curly": {
+      "count": 6
+    }
+  },
+  "app/api/client.ts": {
+    "curly": {
+      "count": 4
+    }
+  },
+  "app/api/events.ts": {
+    "curly": {
+      "count": 8
+    }
+  },
+  "app/api/tasks.ts": {
+    "curly": {
+      "count": 18
+    }
+  },
+  "app/components/question-form.rendering-test.gts": {
+    "curly": {
+      "count": 1
+    }
+  },
+  "app/components/swim-lanes.gts": {
+    "curly": {
+      "count": 1
+    }
+  },
+  "app/components/transcript.gts": {
+    "curly": {
+      "count": 6
+    }
+  },
+  "app/components/work-item-team.ts": {
+    "curly": {
+      "count": 4
+    }
+  },
+  "tests/agent-fixture.mjs": {
+    "curly": {
+      "count": 6
+    }
+  },
+  "tests/agent-profiles.mjs": {
+    "curly": {
+      "count": 2
+    }
+  },
+  "tests/agent-visuals.mjs": {
+    "curly": {
+      "count": 5
+    }
+  },
+  "tests/team-configuration.mjs": {
+    "curly": {
+      "count": 1
+    }
+  },
+  "tests/workspace-fixture.mjs": {
+    "curly": {
+      "count": 19
+    }
+  }
+}

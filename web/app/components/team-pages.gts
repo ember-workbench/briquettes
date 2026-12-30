@@ -8,7 +8,7 @@ import Page from '@ember-joinery/ember/components/page';
 import Card from '@ember-joinery/ember/components/card';
 import Avatar from '@ember-joinery/ember/components/avatar';
 import ToggleGroup from '@ember-joinery/ember/components/toggle-group';
-import { ChevronRight, Plus } from 'lucide';
+import { Plus } from 'lucide';
 import { api, ApiError } from '../api/client';
 import type { components } from '../api/schema';
 import type Reads from '../services/reads';
@@ -97,7 +97,9 @@ export class TeamDirectory extends Component {
     this.search = value;
   };
   chooseFilter = (value: string) => {
-    if (value) this.filter = value;
+    if (value) {
+      this.filter = value;
+    }
   };
   change = (open: boolean) => {
     this.open = open;
@@ -118,7 +120,9 @@ export class TeamDirectory extends Component {
     this.error = message(error);
   };
   create = async (draft: TeamDraft) => {
-    if (!draft.foreman_id) return;
+    if (!draft.foreman_id) {
+      return;
+    }
     this.clearError();
     const team = await api.createTeam({ ...draft, foreman_id: draft.foreman_id });
     this.change(false);
@@ -306,11 +310,15 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
     this.search = v;
   };
   change = (open: boolean) => {
-    if (!open) this.dialog = '';
+    if (!open) {
+      this.dialog = '';
+    }
   };
   edit = () => {
     const team = this.team;
-    if (!team) return;
+    if (!team) {
+      return;
+    }
     this.detailsDraft = { name: team.name, description: team.description };
     this.dialog = 'edit';
     this.error = '';
@@ -332,7 +340,9 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
   };
   save = async (changes: Partial<Configuration>) => {
     const team = this.team;
-    if (!team || this.saving) return;
+    if (!team || this.saving) {
+      return;
+    }
     this.saving = true;
     this.saved = false;
     this.error = '';
@@ -370,25 +380,33 @@ export class TeamEditor extends Component<{ Args: { id: string } }> {
   };
   saveDetails = async (draft: TeamDetailsDraft) => {
     await this.save(draft);
-    if (this.error) throw new Error(this.error);
+    if (this.error) {
+      throw new Error(this.error);
+    }
   };
   selectAgent = (id: string) => {
     const team = this.team;
-    if (!team) return;
-    if (this.dialog === 'add') void this.save({ expert_ids: [...team.expert_ids, id] });
-    else if (this.replaceID === team.foreman_id) void this.save({ foreman_id: id });
-    else
+    if (!team) {
+      return;
+    }
+    if (this.dialog === 'add') {
+      void this.save({ expert_ids: [...team.expert_ids, id] });
+    } else if (this.replaceID === team.foreman_id) {
+      void this.save({ foreman_id: id });
+    } else {
       void this.save({
         expert_ids: team.expert_ids.map((old) => (old === this.replaceID ? id : old)),
       });
+    }
   };
   makeForeman = (id: string) => {
     const team = this.team;
-    if (team)
+    if (team) {
       void this.save({
         foreman_id: id,
         expert_ids: [team.foreman_id, ...team.expert_ids.filter((e) => e !== id)],
       });
+    }
   };
   remove = async (id: string) => {
     const team = this.team;

@@ -10,7 +10,9 @@
   function savedChoice() {
     try {
       const value = window.localStorage.getItem(storageKey);
-      if (value === Appearance.Light || value === Appearance.Dark) return value;
+      if (value === Appearance.Light || value === Appearance.Dark) {
+        return value;
+      }
     } catch {
       // The browser can block access to storage.
     }
@@ -20,7 +22,9 @@
   let choice = savedChoice();
 
   function resolvedTheme() {
-    if (choice !== Appearance.System) return choice;
+    if (choice !== Appearance.System) {
+      return choice;
+    }
     return systemDark?.matches ? Appearance.Dark : Appearance.Light;
   }
 
@@ -29,8 +33,12 @@
     root.dataset.theme = theme;
     root.dataset.appearance = choice;
     root.style.colorScheme = theme;
-    if (themeColor) themeColor.content = getComputedStyle(root).getPropertyValue('--bg').trim();
-    for (const notify of subscribers) notify();
+    if (themeColor) {
+      themeColor.content = getComputedStyle(root).getPropertyValue('--bg').trim();
+    }
+    for (const notify of subscribers) {
+      notify();
+    }
   }
 
   function select(value) {
@@ -63,7 +71,9 @@
   });
 
   systemDark?.addEventListener?.('change', () => {
-    if (choice === Appearance.System) apply();
+    if (choice === Appearance.System) {
+      apply();
+    }
   });
   apply();
 })();
