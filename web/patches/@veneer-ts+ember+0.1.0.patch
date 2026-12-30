@@ -1,0 +1,11 @@
+diff --git a/node_modules/@veneer-ts/ember/package.json b/node_modules/@veneer-ts/ember/package.json
+--- a/node_modules/@veneer-ts/ember/package.json
++++ b/node_modules/@veneer-ts/ember/package.json
+@@ -23,6 +23,7 @@
+   "type": "module",
+   "types": "./dist/index.d.ts",
+   "exports": {
++    "./app/*": "./app/*",
+     ".": {
+       "types": "./dist/index.d.ts",
+       "default": "./dist/index.js"

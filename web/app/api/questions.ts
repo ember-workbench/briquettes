@@ -17,8 +17,13 @@ type QuestionRequest = { type: string; id: string; questions: ProviderQuestion[]
 type QuestionView = Pick<components['schemas']['TaskView'], 'question' | 'input_unsupported'>;
 
 function isQuestion(question: ProviderQuestion | null) {
-  if (!question || typeof question.question !== 'string' || typeof question.multiple !== 'boolean')
+  if (
+    !question ||
+    typeof question.question !== 'string' ||
+    typeof question.multiple !== 'boolean'
+  ) {
     return false;
+  }
   const { choices } = question;
   return (
     choices === undefined || (Array.isArray(choices) && choices.every((c) => typeof c === 'string'))
@@ -26,9 +31,12 @@ function isQuestion(question: ProviderQuestion | null) {
 }
 
 function isQuestionRequest(payload: Partial<QuestionRequest>): payload is QuestionRequest {
-  if (payload.type !== QuestionPayloadType.Request.value || typeof payload.id !== 'string')
+  if (payload.type !== QuestionPayloadType.Request.value || typeof payload.id !== 'string') {
     return false;
-  if (encoder.encode(payload.id).length > MAX_QUESTION_ID_BYTES) return false;
+  }
+  if (encoder.encode(payload.id).length > MAX_QUESTION_ID_BYTES) {
+    return false;
+  }
 
   const { questions } = payload;
   return (
@@ -43,8 +51,12 @@ function isQuestionRequest(payload: Partial<QuestionRequest>): payload is Questi
 /** Project a supported request, or mark the supplied input action as unsupported. */
 export function questionView(metadata?: Record<string, unknown>): QuestionView {
   const payload = metadata?.[HITL] as Partial<QuestionRequest> | undefined;
-  if (!payload) return {};
-  if (!isQuestionRequest(payload)) return { input_unsupported: true };
+  if (!payload) {
+    return {};
+  }
+  if (!isQuestionRequest(payload)) {
+    return { input_unsupported: true };
+  }
   return {
     question: {
       id: payload.id,

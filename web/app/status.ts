@@ -64,7 +64,9 @@ export class WorkStartupReason extends Enum {
 }
 
 export function canCancelWork(status?: WorkStatus) {
-  return status === WorkStatus.Open || status === WorkStatus.Pending || status === WorkStatus.Failed;
+  return (
+    status === WorkStatus.Open || status === WorkStatus.Pending || status === WorkStatus.Failed
+  );
 }
 
 export class SandboxStatus extends BadgeStatus {
@@ -132,7 +134,9 @@ export class RepositoryAvailability extends BadgeStatus {
   static readonly Archived = RepositoryAvailability.of('archived', Circle, 'Archived');
 
   static forRepository(repository: { available: boolean; archived: boolean }) {
-    if (!repository.available) return RepositoryAvailability.Unavailable;
+    if (!repository.available) {
+      return RepositoryAvailability.Unavailable;
+    }
     return repository.archived ? RepositoryAvailability.Archived : RepositoryAvailability.Available;
   }
 }

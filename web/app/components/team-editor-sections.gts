@@ -272,7 +272,9 @@ export class TeamEditorMembers extends Component<{
   };
 }> {
   focusAfterMembershipChange = modifier((element: HTMLButtonElement, [request]: [number]) => {
-    if (request && !element.disabled) element.focus();
+    if (request && !element.disabled) {
+      element.focus();
+    }
   });
 
   <template>

@@ -1,9 +1,8 @@
 import { tracked } from '@glimmer/tracking';
 import { registerDestructor, associateDestroyableChild, isDestroying } from '@ember/destroyable';
 import { cancel, scheduleOnce } from '@ember/runloop';
-import { getOwner } from '@ember/owner';
-import Service from '@ember/service';
-import type { VeneerRequest } from '@veneer-ts/ssr/ember';
+import type { VeneerService } from '@veneer-ts/ember';
+import Service, { service } from '@ember/service';
 import {
   QueryClient,
   QueryObserver,
@@ -14,47 +13,27 @@ import {
 } from '@tanstack/query-core';
 import { api, ApiError, type ConversationDetail, type TaskView } from '../api/client';
 import { TaskStatus } from '../status';
-import { isBrowser } from '../runtime';
 
 const REFRESH_INTERVAL = 8000;
 const MAX_HISTORY_PAGES = 10;
 const CONVERSATION_QUERY = 'conversation';
 const TASK_QUERY = 'task';
-const keys = {
+const workspaceReadKeys = {
   work: ['work'] as const,
   agents: ['agents'] as const,
   teams: ['teams'] as const,
   repositories: ['repositories'] as const,
   sandboxTemplates: ['sandbox-templates'] as const,
+};
+const keys = {
+  ...workspaceReadKeys,
   conversation: (id: string, workItemID = '') =>
     workItemID ? [CONVERSATION_QUERY, id, workItemID] : [CONVERSATION_QUERY, id],
   item: (id: string) => ['item', id],
   tasks: (id: string) => [TASK_QUERY, id] as const,
 };
-const workspaceReadKeys = {
-  work: keys.work,
-  agents: keys.agents,
-  teams: keys.teams,
-  repositories: keys.repositories,
-  sandboxTemplates: keys.sandboxTemplates,
-};
 const retryRead = (count: number, error: Error) =>
   count < 1 && (!(error instanceof ApiError) || error.status >= 500);
-
-function workspaceProps(service: Service): VeneerRequest['props'] | undefined {
-  if (!isBrowser) {
-    return (getOwner(service)?.lookup('veneer:request') as VeneerRequest | undefined)?.props;
-  }
-  const state = document.getElementById('veneer-state')?.textContent;
-  if (state) {
-    try {
-      return (JSON.parse(state) as VeneerRequest | null)?.props;
-    } catch {
-      // The browser can load its data when no valid page state is available.
-    }
-  }
-  return undefined;
-}
 
 /** Keep the final task view when another read still reports a nonterminal state. */
 export function retainTerminalTask(previous: TaskView | undefined, incoming: TaskView) {
@@ -75,9 +54,13 @@ function shareConversationHistory(
 ) {
   const finished = new Map<string, TaskView>();
   for (const task of loadedTasks(previous?.pages)) {
-    if (TaskStatus.valueFor(task.status)?.terminal) finished.set(task.id, task);
+    if (TaskStatus.valueFor(task.status)?.terminal) {
+      finished.set(task.id, task);
+    }
   }
-  if (!finished.size) return replaceEqualDeep(previous, incoming);
+  if (!finished.size) {
+    return replaceEqualDeep(previous, incoming);
+  }
   const retain = (task: TaskView) => retainTerminalTask(finished.get(task.id), task);
   return replaceEqualDeep(previous, {
     ...incoming,
@@ -95,7 +78,9 @@ function observeQuery<Result>(
   update: (result: Result) => void,
 ) {
   const sync = () => {
-    if (!isDestroying(owner)) update(observer.getCurrentResult());
+    if (!isDestroying(owner)) {
+      update(observer.getCurrentResult());
+    }
   };
   let pending: ReturnType<typeof scheduleOnce> | undefined;
   const unsubscribe = observer.subscribe(() => {
@@ -191,12 +176,16 @@ class History<T extends { next_page_token?: string; refresh_page_token?: string 
   fetchNextPage = () => this.observer.fetchNextPage();
 }
 export default class Reads extends Service {
-  private readonly client = new QueryClient({
-    defaultOptions: {
-      queries: { enabled: isBrowser, staleTime: 1500, refetchOnWindowFocus: true },
-      mutations: { retry: false },
-    },
-  });
+  @service declare veneer: VeneerService;
+  private readonly client: QueryClient;
+  private createClient() {
+    return new QueryClient({
+      defaultOptions: {
+        queries: { enabled: !this.veneer.isServer, staleTime: 1500, refetchOnWindowFocus: true },
+        mutations: { retry: false },
+      },
+    });
+  }
   conversation(owner: object, id: string, workItemID: string, dataChanged?: () => void) {
     return new History<ConversationDetail>(
       owner,
@@ -207,8 +196,8 @@ export default class Reads extends Service {
       dataChanged,
     );
   }
-  teams(owner: object, dataChanged?: () => void) {
-    return new Read(owner, this.client, { queryKey: keys.teams, queryFn: () => api.teams() }, dataChanged);
+  teams(owner: object) {
+    return new Read(owner, this.client, { queryKey: keys.teams, queryFn: () => api.teams() });
   }
   team(owner: object, id: string) {
     return new Read(owner, this.client, { queryKey: ['team', id], queryFn: () => api.team(id) });
@@ -221,12 +210,12 @@ export default class Reads extends Service {
       this.client.invalidateQueries({ queryKey: keys.sandboxTemplates }),
     ]);
   }
-  repositories(owner: object, dataChanged?: () => void) {
+  repositories(owner: object) {
     return new Read(owner, this.client, {
       queryKey: keys.repositories,
       queryFn: () => api.repositories(),
       refetchInterval: REFRESH_INTERVAL,
-    }, dataChanged);
+    });
   }
   sandboxTemplates(owner: object) {
     return new Read(owner, this.client, {
@@ -258,7 +247,7 @@ export default class Reads extends Service {
     return new Read(owner, this.client, {
       queryKey: keys.item(id),
       queryFn: ({ signal }) => api.item(id, signal),
-      enabled: !!id,
+      enabled: !this.veneer.isServer && !!id,
       refetchInterval: REFRESH_INTERVAL,
     });
   }
@@ -283,13 +272,16 @@ export default class Reads extends Service {
   }
 
   recordTaskAcceptance(task: TaskView, workItemID: string, { cacheDetail = false } = {}) {
-    if (cacheDetail)
+    if (cacheDetail) {
       this.client.setQueryData([...keys.tasks(task.context_id), task.id, workItemID], task);
+    }
     this.client.setQueryData<InfiniteData<ConversationDetail>>(
       keys.conversation(task.context_id, workItemID),
       (history) => {
         const latest = history?.pages[0];
-        if (!history || !latest) return history;
+        if (!history || !latest) {
+          return history;
+        }
         const tasks = [...latest.tasks.filter((previous) => previous.id !== task.id), task];
         return { ...history, pages: [{ ...latest, tasks }, ...history.pages.slice(1)] };
       },
@@ -306,7 +298,9 @@ export default class Reads extends Service {
     this.client.setQueriesData<InfiniteData<ConversationDetail>>(
       { queryKey: keys.conversation(task.context_id) },
       (history) => {
-        if (!history) return history;
+        if (!history) {
+          return history;
+        }
         return {
           ...history,
           pages: history.pages.map((page, index) => {
@@ -336,12 +330,18 @@ export default class Reads extends Service {
     ]);
   }
 
+  private seedInitialPage() {
+    for (const [name, key] of Object.entries(workspaceReadKeys)) {
+      const data = this.veneer.take(name);
+      if (data !== undefined) {
+        this.client.setQueryData(key, data);
+      }
+    }
+  }
+
   constructor(...args: ConstructorParameters<typeof Service>) {
     super(...args);
-    const props = workspaceProps(this);
-    for (const [name, key] of Object.entries(workspaceReadKeys)) {
-      if (props?.[name] !== undefined) this.client.setQueryData(key, props[name]);
-    }
+    this.client = this.createClient();
     this.client.setQueryDefaults([CONVERSATION_QUERY], {
       structuralSharing: (previous, incoming) =>
         shareConversationHistory(
@@ -356,6 +356,7 @@ export default class Reads extends Service {
           retainTerminalTask(previous as TaskView | undefined, incoming as TaskView),
         ),
     });
+    this.seedInitialPage();
     this.client.mount();
     registerDestructor(this, () => {
       this.client.unmount();
@@ -365,8 +366,12 @@ export default class Reads extends Service {
 }
 export function loadedTasks(pages: ConversationDetail[] = []): TaskView[] {
   const found = new Map<string, TaskView>();
-  for (const page of pages)
-    for (const task of [...page.tasks, ...(page.active_tasks ?? [])])
-      if (!found.has(task.id)) found.set(task.id, task);
+  for (const page of pages) {
+    for (const task of [...page.tasks, ...(page.active_tasks ?? [])]) {
+      if (!found.has(task.id)) {
+        found.set(task.id, task);
+      }
+    }
+  }
   return [...found.values()];
 }

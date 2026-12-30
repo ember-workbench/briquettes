@@ -34,7 +34,9 @@ function recovered(): Delivery[] {
     const values: unknown = JSON.parse(
       sessionStorage.getItem(userStorageKey(RECOVERY_KEY)) ?? '[]',
     );
-    if (!Array.isArray(values)) return [];
+    if (!Array.isArray(values)) {
+      return [];
+    }
     return values.flatMap((v) => {
       const state = typeof v?.state === 'string' ? DeliveryState.valueFor(v.state) : undefined;
       if (
@@ -42,7 +44,8 @@ function recovered(): Delivery[] {
         typeof v.messageID !== 'string' ||
         typeof v.contextID !== 'string' ||
         typeof v.text !== 'string' ||
-        typeof v.workItemID !== 'string' || !v.workItemID ||
+        typeof v.workItemID !== 'string' ||
+        !v.workItemID ||
         typeof v.createdAt !== 'string' ||
         (v.explanation && typeof v.explanation !== 'string')
       ) {
@@ -64,7 +67,9 @@ function recovered(): Delivery[] {
 
 function retainUserEntry(task: TaskView, entry?: TranscriptEntry): TaskView {
   // A later bounded excerpt can omit an entry already observed for this message.
-  if (!entry || task.entries.some((current) => current.id === entry.id)) return task;
+  if (!entry || task.entries.some((current) => current.id === entry.id)) {
+    return task;
+  }
   return { ...task, entries: [entry, ...task.entries] };
 }
 
@@ -74,7 +79,9 @@ export default class DeliveryService extends Service {
   @tracked inFlight = false;
   private setDeliveries(update: (previous: Delivery[]) => Delivery[]) {
     const next = update(this.deliveries);
-    if (next === this.deliveries) return;
+    if (next === this.deliveries) {
+      return;
+    }
     this.deliveries = next;
     try {
       sessionStorage.setItem(
@@ -92,13 +99,17 @@ export default class DeliveryService extends Service {
   private update(messageID: string, patch: Partial<Delivery>) {
     this.setDeliveries((previous) =>
       previous.map((d) => {
-        if (d.messageID !== messageID) return d;
+        if (d.messageID !== messageID) {
+          return d;
+        }
         const canonical = findUserEntry(d.task?.entries, messageID);
         const next = { ...d, ...patch };
         if (canonical) {
           next.state = DeliveryState.Sent;
           next.explanation = undefined;
-          if (next.task) next.task = retainUserEntry(next.task, canonical);
+          if (next.task) {
+            next.task = retainUserEntry(next.task, canonical);
+          }
         }
         return next;
       }),
@@ -127,7 +138,9 @@ export default class DeliveryService extends Service {
   }
 
   private async dispatch(delivery: Delivery) {
-    if (this.inFlight) return;
+    if (this.inFlight) {
+      return;
+    }
     this.inFlight = true;
 
     this.update(delivery.messageID, {
@@ -162,22 +175,32 @@ export default class DeliveryService extends Service {
       text,
       createdAt: new Date().toISOString(),
       state: this.inFlight ? DeliveryState.NotSent : DeliveryState.Sending,
-      explanation: this.inFlight ? 'Another message is being sent. Retry to send this message.' : undefined,
+      explanation: this.inFlight
+        ? 'Another message is being sent. Retry to send this message.'
+        : undefined,
     };
     this.setDeliveries((previous) => [...previous, delivery]);
-    if (!this.inFlight) await this.dispatch(delivery);
+    if (!this.inFlight) {
+      await this.dispatch(delivery);
+    }
   }
   observe = (contextID: string, tasks: TaskView[]) => {
     this.setDeliveries((previous) => {
       let changed = false;
       const next = previous.map((d) => {
-        if (d.contextID !== contextID) return d;
+        if (d.contextID !== contextID) {
+          return d;
+        }
         const canonical = tasks.find((m) => findUserEntry(m.entries, d.messageID));
         const task = canonical ?? tasks.find((m) => m.id === d.task?.id);
-        if (!task) return d;
+        if (!task) {
+          return d;
+        }
         const state = canonical ? DeliveryState.Sent : d.state;
         const snapshot = retainUserEntry(task, findUserEntry(d.task?.entries, d.messageID));
-        if (state === d.state && JSON.stringify(snapshot) === JSON.stringify(d.task)) return d;
+        if (state === d.state && JSON.stringify(snapshot) === JSON.stringify(d.task)) {
+          return d;
+        }
         changed = true;
         return { ...d, state, task: snapshot, explanation: canonical ? undefined : d.explanation };
       });
@@ -195,7 +218,9 @@ export default class DeliveryService extends Service {
 
   async retry(delivery: Delivery) {
     const current = this.retryable(delivery.contextID, delivery.messageID);
-    if (current) await this.dispatch(current);
+    if (current) {
+      await this.dispatch(current);
+    }
   }
 }
 

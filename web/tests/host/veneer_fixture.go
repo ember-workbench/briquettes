@@ -44,7 +44,8 @@ func (fixtureRepositories) List(context.Context) ([]repositories.Repository, err
 type fixtureTeams struct{ server.Teams }
 
 func (fixtureTeams) List(context.Context) ([]teams.Detail, error) {
-	return []teams.Detail{{Team: teams.Team{ID: teamID, Name: "Delivery", Foreman: agentID, Version: 1}}}, nil
+	delivery := teams.Team{ID: teamID, Name: "Delivery", Foreman: agentID, Version: 1}
+	return []teams.Detail{{Team: delivery}}, nil
 }
 
 type fixtureAgents struct{ server.AgentProfiles }

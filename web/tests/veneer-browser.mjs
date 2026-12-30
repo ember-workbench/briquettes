@@ -1,10 +1,12 @@
 import { once } from 'node:events';
 import { createSidecar } from '@veneer-ts/ssr';
+import { pw } from '@harnessed-ts/playwright';
 import { expect } from 'playwright/test';
 
 import { render } from '../dist-ssr/ssr.mjs';
-import { test } from './release-browser-test.mjs';
+import { test as releaseTest } from './release-browser-test.mjs';
 import { releaseHost } from './release-host.mjs';
+import { WorkFilterHarness } from './work-filter.harness.ts';
 import { installFixture } from './workspace-fixture.mjs';
 
 function stopSidecar(sidecar) {
@@ -20,8 +22,17 @@ async function captureWorkspace(page, testInfo, name) {
   await testInfo.attach(name, { path, contentType: 'image/png' });
 }
 
+async function expectServerNode(locator) {
+  expect(
+    await locator.evaluate((element) => window.serverNodes.has(element)),
+    String(locator),
+  ).toBe(true);
+}
+
 function markup(html) {
-  return html.split('<script type="application/json" id="veneer-state">', 1)[0];
+  return html
+    .replace(/<!--%[^%]*%-->/g, '')
+    .split('<script type="application/json" id="veneer-state">', 1)[0];
 }
 
 const initialReads = new Set([
@@ -33,78 +44,132 @@ const initialReads = new Set([
   '/api/sandbox-templates',
 ]);
 
-test('Workspace controls work with Veneer, during a sidecar outage, and without Veneer', async ({ page }, testInfo) => {
-  page.setDefaultTimeout(8000);
-  const sidecar = createSidecar({ render });
-  const ready = once(sidecar, 'listening');
-  sidecar.listen(0, '127.0.0.1');
-  await ready;
+const test = releaseTest.extend({
+  sidecar: async ({}, use) => {
+    const sidecar = createSidecar({ render });
+    const ready = once(sidecar, 'listening');
+    sidecar.listen(0, '127.0.0.1');
+    await ready;
+    try {
+      await use(sidecar);
+    } finally {
+      if (sidecar.listening) {
+        await stopSidecar(sidecar);
+      }
+    }
+  },
 
-  let host;
-  let browserOnlyHost;
-  try {
-    host = await releaseHost({ veneerURL: `http://127.0.0.1:${sidecar.address().port}` });
+  workspace: async ({ page }, use) => {
+    page.setDefaultTimeout(8000);
     const { item, calls } = await installFixture(page);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-
-    const rendered = await page.goto(host.origin + '/');
-    expect(rendered.status()).toBe(200);
-    expect(new URL(rendered.url()).pathname).toBe('/work-items');
-    expect(rendered.headers()['cache-control']).toBe('private, no-store');
-    const html = markup(await rendered.text());
-    expect(html).toMatch(/<h1[^>]*>Work in motion/);
-    expect(html).toMatch(/class="[^"]*work-card[^"]*"[\s\S]*Fix worker recovery/);
-
+    await page.addInitScript(rememberServerNodes);
     const card = page.locator('.work-card').filter({ hasText: item.title });
-    await expect(card).toBeVisible();
-    await expect(page.locator('#root .app-shell')).toHaveCount(1);
-    await page.getByRole('radio', { name: /^Completed\b/ }).click();
-    await expect(card).toHaveCount(0);
-    await page.getByRole('radio', { name: /^Open\b/ }).click();
-    await expect(card).toBeVisible();
-    await captureWorkspace(page, testInfo, 'with-veneer');
-    expect(calls.filter((call) => initialReads.has(call.path))).toEqual([]);
-
-    const pages = [
-      ['/work-items/new', /<option[^>]*selected[^>]*>briquettes — Delivery<\/option>/, page.getByRole('button', { name: 'Create work item' })],
-      ['/agents', />Atlas Research<\/a>/, page.getByRole('link', { name: 'Atlas Research', exact: true })],
-      ['/teams', />Delivery<\/a>/, page.getByRole('link', { name: 'Delivery', exact: true })],
-      ['/repositories', /Agent team for briquettes/, page.getByText('briquettes', { exact: true })],
-    ];
-    for (const [path, content, control] of pages) {
-      const result = await page.goto(host.origin + path);
-      expect(result.status(), path).toBe(200);
-      expect(markup(await result.text()), path).toMatch(content);
-      await expect(control).toBeVisible();
-    }
-    expect(calls.filter((call) => initialReads.has(call.path))).toEqual([]);
-
-    await stopSidecar(sidecar);
-    const fallback = await page.goto(host.origin + '/work-items');
-    expect(fallback.status()).toBe(200);
-    expect(await fallback.text()).toContain('<div id="root"></div>');
-    await expect(card).toBeVisible();
-    await expect(page.locator('#root .app-shell')).toHaveCount(1);
-    await page.getByRole('radio', { name: /^Completed\b/ }).click();
-    await expect(card).toHaveCount(0);
-    expect(calls.filter((call) => initialReads.has(call.path))).toEqual([]);
-
-    browserOnlyHost = await releaseHost({ veneerURL: '' });
-    const browserOnly = await page.goto(browserOnlyHost.origin + '/work-items');
-    expect(browserOnly.status()).toBe(200);
-    expect(await browserOnly.text()).toContain('<div id="root"></div>');
-    await expect(card).toBeVisible();
-    await expect(page.locator('#root .app-shell')).toHaveCount(1);
-    await captureWorkspace(page, testInfo, 'without-veneer');
-    await page.getByRole('radio', { name: /^Completed\b/ }).click();
-    await expect(card).toHaveCount(0);
+    await use({ page, card, calls, filter: new WorkFilterHarness(pw(page)) });
     expect(errors).toEqual([]);
-  } finally {
-    try {
-      await Promise.all([host?.stop(), browserOnlyHost?.stop()]);
-    } finally {
-      if (sidecar.listening) await stopSidecar(sidecar);
+  },
+});
+
+function rememberServerNodes() {
+  document.addEventListener('readystatechange', () => {
+    if (document.readyState === 'interactive') {
+      window.serverNodes = new WeakSet(document.querySelectorAll('#root *'));
     }
+  });
+}
+
+function expectNoInitialReads(calls) {
+  expect(calls.filter((call) => initialReads.has(call.path))).toEqual([]);
+}
+
+async function checkFilter({ page, card, filter }) {
+  await expect(card).toBeVisible();
+  await expect(page.locator('#root .app-shell')).toHaveCount(1);
+  await filter.showCompleted();
+  await expect(card).toHaveCount(0);
+  await filter.showOpen();
+  await expect(card).toBeVisible();
+}
+
+async function checkRenderedList(origin, workspace) {
+  const { page } = workspace;
+  const rendered = await page.goto(origin + '/');
+  expect(rendered.status()).toBe(200);
+  expect(new URL(rendered.url()).pathname).toBe('/work-items');
+  expect(rendered.headers()['cache-control']).toBe('private, no-store');
+  const html = markup(await rendered.text());
+  expect(html).toMatch(/<h1[^>]*>Work in motion/);
+  expect(html).toMatch(/class="[^"]*work-card[^"]*".*Fix worker recovery/s);
+  await checkFilter(workspace);
+  await expectServerNode(page.locator('#root .app-shell'));
+  await expectServerNode(page.getByRole('radio', { name: /^Completed\b/ }));
+  await expect(page).toHaveTitle('Work items · Briquettes');
+}
+
+function cataloguePages(page) {
+  return [
+    [
+      '/work-items/new',
+      /<option[^>]*selected[^>]*>briquettes — Delivery<\/option>/,
+      page.getByRole('button', { name: 'Create work item' }),
+    ],
+    [
+      '/agents',
+      />Atlas Research<\/a>/,
+      page.getByRole('link', { name: 'Atlas Research', exact: true }),
+    ],
+    ['/teams', />Delivery<\/a>/, page.getByRole('link', { name: 'Delivery', exact: true })],
+    ['/repositories', /Agent team for briquettes/, page.getByText('briquettes', { exact: true })],
+  ];
+}
+
+async function checkRenderedPages(origin, page) {
+  for (const [path, content, control] of cataloguePages(page)) {
+    const result = await page.goto(origin + path);
+    expect(result.status(), path).toBe(200);
+    expect(markup(await result.text()), path).toMatch(content);
+    await expect(control).toBeVisible();
+    await expectServerNode(control);
+    if (path === '/work-items/new') {
+      await expectServerNode(page.getByRole('textbox', { name: 'Title', exact: true }));
+    }
+  }
+}
+
+async function checkBrowserList(origin, workspace) {
+  const response = await workspace.page.goto(origin + '/work-items');
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain('<div id="root"></div>');
+  await checkFilter(workspace);
+}
+
+test('Workspace rehydrates and stays interactive during a sidecar outage', async ({
+  workspace,
+  sidecar,
+}, testInfo) => {
+  const veneerURL = `http://127.0.0.1:${sidecar.address().port}`;
+  const host = await releaseHost({ veneerURL });
+  try {
+    await checkRenderedList(host.origin, workspace);
+    await captureWorkspace(workspace.page, testInfo, 'with-veneer');
+    expectNoInitialReads(workspace.calls);
+    await checkRenderedPages(host.origin, workspace.page);
+    expectNoInitialReads(workspace.calls);
+    await stopSidecar(sidecar);
+    await checkBrowserList(host.origin, workspace);
+    expectNoInitialReads(workspace.calls);
+  } finally {
+    await host.stop();
+  }
+});
+
+test('Workspace controls work without Veneer', async ({ workspace }, testInfo) => {
+  const host = await releaseHost({ veneerURL: '' });
+  try {
+    await checkBrowserList(host.origin, workspace);
+    await captureWorkspace(workspace.page, testInfo, 'without-veneer');
+  } finally {
+    await host.stop();
   }
 });

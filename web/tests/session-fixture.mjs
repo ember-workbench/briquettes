@@ -14,7 +14,9 @@ export async function installSessionFixture(page, origin, entryPaths) {
     await page.route(origin + path, serveShell);
   }
   await page.route('**/api/auth/session', (route) => {
-    if (route.request().method() !== 'GET') return route.fallback();
+    if (route.request().method() !== 'GET') {
+      return route.fallback();
+    }
     return route.fulfill({
       json: {
         ...sessionUser,

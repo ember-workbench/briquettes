@@ -28,7 +28,9 @@ it('decodes split UTF-8 CRLF multiline SSE and releases the reader', async () =>
   let canceled = false;
   const body = new ReadableStream({
     start(controller) {
-      for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+      for (const byte of bytes) {
+        controller.enqueue(Uint8Array.of(byte));
+      }
     },
     cancel() {
       canceled = true;

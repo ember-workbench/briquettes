@@ -7,9 +7,16 @@ import { parseArgs } from 'node:util';
 
 const skillsawVersion = '0.25.0';
 const lizardVersion = '1.26.2';
-const minimumScore = 85;
+const minimumScore = 86;
 const skillsaw = fileURLToPath(new URL('../node_modules/.bin/skillsaw', import.meta.url));
 const skillsawPackage = new URL('../node_modules/@skillsaw/cli/package.json', import.meta.url);
+
+function isSource(path) {
+  if (/\.gen\.go$|\.d\.ts$|^web\/app\/api\/(generated\/|schema\.ts$)/.test(path)) {
+    return false;
+  }
+  return /\.(go|js|jsx|ts|tsx|mjs|cjs|gts|gjs)$/.test(path);
+}
 
 function productFiles(revision) {
   const tracked = execFileSync('git', [
@@ -20,11 +27,7 @@ function productFiles(revision) {
     if (/(^|\/)(tests?|specs?|__tests__|cypress|e2e)\/|(^|\/)test_[^/]*$|[._-](test|spec)\.[^/.]+$/.test(path)) {
       return false;
     }
-    if (path.startsWith('web/app/')) {
-      return /\.(ts|tsx|js|jsx|mjs|cjs|gts|gjs)$/.test(path)
-        && !/\.d\.ts$|^web\/app\/api\/(generated\/|schema\.ts$)/.test(path);
-    }
-    return path.endsWith('.go') && !path.endsWith('.gen.go');
+    return isSource(path) && (path.startsWith('web/app/') || path.endsWith('.go'));
   });
 }
 
@@ -55,15 +58,19 @@ function createSnapshot(directory, revision, files) {
   }
 }
 
-function measure(directory, reportPath, files) {
+function readMeasurement(directory, reportPath) {
   // Write the JSON to a file so the CLI can finish writing large reports.
   const output = openSync(reportPath, 'w');
   try {
     const result = spawnSync(skillsaw, ['quality', 'measure', '--base', 'HEAD', '--json'], {
       cwd: directory, stdio: ['ignore', output, 'inherit'],
     });
-    if (result.error) throw result.error;
-    if (result.status !== 0) throw new Error(`Skillsaw failed (${result.signal ?? result.status}).`);
+    if (result.error) {
+      throw result.error;
+    }
+    if (result.status !== 0) {
+      throw new Error(`Skillsaw failed (${result.signal ?? result.status}).`);
+    }
   } finally {
     closeSync(output);
   }
@@ -72,6 +79,11 @@ function measure(directory, reportPath, files) {
   if (report.warnings.length) {
     throw new Error(`Skillsaw measurement warnings: ${report.warnings.join(' ')}`);
   }
+  return report;
+}
+
+function measure(directory, reportPath, files) {
+  const report = readMeasurement(directory, reportPath);
   const measured = new Set(report.files
     .filter(file => file.test === false && Number.isInteger(file.head?.loc))
     .map(file => file.path));
@@ -93,43 +105,82 @@ export function checkMinimum(rows) {
   }
 }
 
+function changedScores(snapshot, revision, base) {
+  const paths = execFileSync('git', [
+    'diff', '--name-only', '-z', '--diff-filter=ACMRT', '--end-of-options', `${base}...${revision}`, '--',
+    'api', 'charts', 'cmd', 'internal', 'pkg', 'scripts', 'tests', 'web',
+  ], { encoding: 'utf8' }).split('\0');
+  const files = paths.filter(isSource);
+  if (!files.length) {
+    return [];
+  }
+  const directory = join(snapshot, 'Changed');
+  createSnapshot(directory, revision, files);
+  const report = readMeasurement(directory, join(snapshot, 'Changed.json'));
+  const results = new Map(report.files.map(file => [file.path, file]));
+  return files.flatMap(label => {
+    const file = results.get(label);
+    if (file?.head?.functions === 0) {
+      return [];
+    }
+    const score = file?.health.after;
+    if (!Number.isInteger(score) || score < 0 || score > 100) {
+      throw new Error(`Missing Skillsaw score for ${label}.`);
+    }
+    return [{ label, score, files: 1 }];
+  });
+}
+
 function main() {
   const { values, positionals } = parseArgs({
-    options: { enforce: { type: 'boolean' } },
+    options: { enforce: { type: 'boolean' }, base: { type: 'string' } },
     allowPositionals: true,
   });
   checkToolVersions();
   const revision = execFileSync('git', [
     'rev-parse', '--verify', '--end-of-options', `${positionals[0] ?? 'HEAD'}^{commit}`,
   ], { encoding: 'utf8' }).trim();
-  const files = productFiles(revision);
-  const goFiles = files.filter(file => !file.startsWith('web/app/'));
-  const webFiles = files.filter(file => file.startsWith('web/app/'));
   const snapshot = mkdtempSync(join(tmpdir(), 'code-health-'));
   try {
-    const rows = [
-      ['Combined', files],
-      ['Go', goFiles],
-      ['Web', webFiles],
-    ].map(([label, selected]) => {
-      const directory = join(snapshot, label);
-      createSnapshot(directory, revision, selected);
-      const score = measure(directory, join(snapshot, `${label}.json`), selected);
-      return { label, score, files: selected.length };
-    });
-    console.log([
-      '## Code health', '',
-      `Commit: \`${revision}\``,
-      `Tools: Skillsaw ${skillsawVersion}, Lizard ${lizardVersion}`,
-      values.enforce ? `Mode: enforce minimum ${minimumScore}` : 'Mode: report only', '',
-      '| Source | Score | Files |',
-      '| --- | ---: | ---: |',
-      ...rows.map(({ label, score, files }) => `| ${label} | ${score} | ${files} |`),
-    ].join('\n'));
-    if (values.enforce) checkMinimum(rows);
+    const rows = productScores(snapshot, revision);
+    if (values.base) {
+      rows.push(...changedScores(snapshot, revision, values.base));
+    }
+    printReport(revision, rows, values.enforce);
+    if (values.enforce) {
+      checkMinimum(rows);
+    }
   } finally {
     rmSync(snapshot, { recursive: true, force: true });
   }
+}
+
+function productScores(snapshot, revision) {
+  const files = productFiles(revision);
+  const goFiles = files.filter(file => !file.startsWith('web/app/'));
+  const webFiles = files.filter(file => file.startsWith('web/app/'));
+  return [
+    ['Combined', files],
+    ['Go', goFiles],
+    ['Web', webFiles],
+  ].map(([label, selected]) => {
+    const directory = join(snapshot, label);
+    createSnapshot(directory, revision, selected);
+    const score = measure(directory, join(snapshot, `${label}.json`), selected);
+    return { label, score, files: selected.length };
+  });
+}
+
+function printReport(revision, rows, enforce) {
+  console.log([
+    '## Code health', '',
+    `Commit: \`${revision}\``,
+    `Tools: Skillsaw ${skillsawVersion}, Lizard ${lizardVersion}`,
+    enforce ? `Mode: enforce minimum ${minimumScore}` : 'Mode: report only', '',
+    '| Source | Score | Files |',
+    '| --- | ---: | ---: |',
+    ...rows.map(({ label, score, files }) => `| ${label} | ${score} | ${files} |`),
+  ].join('\n'));
 }
 
 if (import.meta.main) {

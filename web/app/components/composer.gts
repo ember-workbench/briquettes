@@ -36,16 +36,20 @@ export default class Composer extends Component<{
       [focus, recovery]: [boolean | undefined, { messageID: string; text: string } | undefined],
     ) => {
       const pending = schedule('afterRender', () => {
-        if (this.isDestroying) return;
+        if (this.isDestroying) {
+          return;
+        }
         const shouldFocus = focus !== false;
-        if (shouldFocus && !this.shouldFocus) element.focus({ preventScroll: true });
+        if (shouldFocus && !this.shouldFocus) {
+          element.focus({ preventScroll: true });
+        }
         this.shouldFocus = shouldFocus;
         if (recovery && recovery !== this.lastRecovery) {
           this.lastRecovery = recovery;
-          if (this.text)
+          if (this.text) {
             this.notice =
               'A newer draft is already open. Copy the message above to keep both drafts.';
-          else {
+          } else {
             this.update(recovery.text);
             this.args.recovered?.();
             this.notice = '';
@@ -67,7 +71,9 @@ export default class Composer extends Component<{
   change = (event: Event) => this.update((event.target as HTMLTextAreaElement).value);
   submit = async (event?: Event) => {
     event?.preventDefault();
-    if (!this.text.trim() || this.sending || this.args.disabled) return;
+    if (!this.text.trim() || this.sending || this.args.disabled) {
+      return;
+    }
     this.sending = true;
     this.notice = '';
     const submitted = this.text;
@@ -75,7 +81,9 @@ export default class Composer extends Component<{
     try {
       await this.args.send(submitted);
     } finally {
-      if (!this.isDestroying) this.sending = false;
+      if (!this.isDestroying) {
+        this.sending = false;
+      }
     }
   };
   keydown = (event: KeyboardEvent) => {
