@@ -1,4 +1,5 @@
 import Component from '@glimmer/component';
+import type { TOC } from '@ember/component/template-only';
 import { fn, hash } from '@ember/helper';
 import { on } from '@ember/modifier';
 import { modifier } from 'ember-modifier';
@@ -132,7 +133,7 @@ export class TeamDetailsForm extends Component<{
   </template>
 }
 
-export class TeamAgentPicker extends Component<{
+export const TeamAgentPicker: TOC<{
   Args: {
     error: string;
     search: string;
@@ -144,69 +145,67 @@ export class TeamAgentPicker extends Component<{
     saving: boolean;
     select: (id: string) => void;
   };
-}> {
-  <template>
-    {{#if @error}}<FormError @message={{@error}} />{{/if}}
-    <div class='team-picker'>
-      <DirectorySearch
-        @name='agent-picker'
-        @label='Search Agents'
-        @placeholder='Search Agents…'
-        @value={{@search}}
-        @onValueChange={{@onSearch}}
-      />
-      <div class='team-picker-results'>
-        {{#if @loading}}
-          <Loading @label='Loading Agents' />
-        {{else if @failed}}
-          <Failure @retry={{@retry}} />
-        {{else}}
-          {{#each @candidates key='id' as |agent|}}
-            {{#let (teamAgentAppearance agent) as |a|}}
-              <button
-                type='button'
-                class='team-agent-option'
-                disabled={{@saving}}
-                aria-labelledby='agent-option-{{agent.id}}'
-                aria-describedby='agent-option-status-{{agent.id}} agent-option-details-{{agent.id}} agent-option-runtime-{{agent.id}}'
-                {{on 'click' (fn @select agent.id)}}
-              >
-                <Avatar
-                  @size='lg'
-                  class='agent-avatar avatar-{{a.color}}'
-                  aria-hidden='true'
-                  as |avatar|
-                ><avatar.Fallback>{{a.initial}}</avatar.Fallback></Avatar>
-                <span class='team-agent-option-content'>
-                  <span class='team-agent-option-heading'>
-                    <strong id='agent-option-{{agent.id}}'>{{a.label}}</strong>
-                    <span id='agent-option-status-{{agent.id}}'><StatusPill
-                        @value={{agent.readiness}}
-                        @label={{teamAgentStatus agent}}
-                      /></span>
-                  </span>
-                  <span
-                    class='team-agent-option-description'
-                    id='agent-option-details-{{agent.id}}'
-                  >{{agent.description}}</span>
-                  <span class='team-agent-option-runtime' id='agent-option-runtime-{{agent.id}}'>
-                    <span><span class='team-agent-option-label'>Harness</span>
-                      {{agent.harness}}</span>
-                    <span><span class='team-agent-option-label'>Model</span>
-                      {{agent.model}}</span>
-                  </span>
+}> = <template>
+  {{#if @error}}<FormError @message={{@error}} />{{/if}}
+  <div class='team-picker'>
+    <DirectorySearch
+      @name='agent-picker'
+      @label='Search Agents'
+      @placeholder='Search Agents…'
+      @value={{@search}}
+      @onValueChange={{@onSearch}}
+    />
+    <div class='team-picker-results'>
+      {{#if @loading}}
+        <Loading @label='Loading Agents' />
+      {{else if @failed}}
+        <Failure @retry={{@retry}} />
+      {{else}}
+        {{#each @candidates key='id' as |agent|}}
+          {{#let (teamAgentAppearance agent) as |a|}}
+            <button
+              type='button'
+              class='team-agent-option'
+              disabled={{@saving}}
+              aria-labelledby='agent-option-{{agent.id}}'
+              aria-describedby='agent-option-status-{{agent.id}} agent-option-details-{{agent.id}} agent-option-runtime-{{agent.id}}'
+              {{on 'click' (fn @select agent.id)}}
+            >
+              <Avatar
+                @size='lg'
+                class='agent-avatar avatar-{{a.color}}'
+                aria-hidden='true'
+                as |avatar|
+              ><avatar.Fallback>{{a.initial}}</avatar.Fallback></Avatar>
+              <span class='team-agent-option-content'>
+                <span class='team-agent-option-heading'>
+                  <strong id='agent-option-{{agent.id}}'>{{a.label}}</strong>
+                  <span id='agent-option-status-{{agent.id}}'><StatusPill
+                      @value={{agent.readiness}}
+                      @label={{teamAgentStatus agent}}
+                    /></span>
                 </span>
-                <Icon @icon={{ChevronRight}} @size={{16}} class='team-agent-option-arrow' />
-              </button>
-            {{/let}}
-          {{else}}<p class='team-picker-empty' role='status'>No Agents found.</p>{{/each}}
-        {{/if}}
-      </div>
+                <span
+                  class='team-agent-option-description'
+                  id='agent-option-details-{{agent.id}}'
+                >{{agent.description}}</span>
+                <span class='team-agent-option-runtime' id='agent-option-runtime-{{agent.id}}'>
+                  <span><span class='team-agent-option-label'>Harness</span>
+                    {{agent.harness}}</span>
+                  <span><span class='team-agent-option-label'>Model</span>
+                    {{agent.model}}</span>
+                </span>
+              </span>
+              <Icon @icon={{ChevronRight}} @size={{16}} class='team-agent-option-arrow' />
+            </button>
+          {{/let}}
+        {{else}}<p class='team-picker-empty' role='status'>No Agents found.</p>{{/each}}
+      {{/if}}
     </div>
-  </template>
-}
+  </div>
+</template>;
 
-export class TeamEditorActions extends Component<{
+export const TeamEditorActions: TOC<{
   Args: {
     archived: boolean;
     saving: boolean;
@@ -214,50 +213,46 @@ export class TeamEditorActions extends Component<{
     edit: () => void;
     archive: () => void;
   };
-}> {
-  <template>
-    <div class='team-controls'>
-      {{#if @archived}}<button
-          type='button'
-          class='button secondary'
-          disabled={{@saving}}
-          {{on 'click' @restore}}
-        >Restore</button>
-      {{else}}<button
-          type='button'
-          class='button secondary'
-          disabled={{@saving}}
-          {{on 'click' @edit}}
-        >Edit details</button>
-        <button
-          type='button'
-          class='button secondary'
-          disabled={{@saving}}
-          {{on 'click' @archive}}
-        >Archive</button>
-      {{/if}}
-    </div>
-  </template>
-}
+}> = <template>
+  <div class='team-controls'>
+    {{#if @archived}}<button
+        type='button'
+        class='button secondary'
+        disabled={{@saving}}
+        {{on 'click' @restore}}
+      >Restore</button>
+    {{else}}<button
+        type='button'
+        class='button secondary'
+        disabled={{@saving}}
+        {{on 'click' @edit}}
+      >Edit details</button>
+      <button
+        type='button'
+        class='button secondary'
+        disabled={{@saving}}
+        {{on 'click' @archive}}
+      >Archive</button>
+    {{/if}}
+  </div>
+</template>;
 
-export class TeamEditorSummary extends Component<{
+export const TeamEditorSummary: TOC<{
   Args: {
     team: Team;
     error: string;
   };
-}> {
-  <template>
-    <div class='team-stats'>{{@team.expert_ids.length}}
-      Experts
-      <LinkTo @route='repositories' @query={{hash team=@team.id}}>{{@team.repository_count}}
-        repositories ›</LinkTo>
-    </div>
-    {{#each @team.feedback as |feedback|}}<p
-        class={{if feedback.error 'team-error' 'team-warning'}}
-      >{{feedback.message}}</p>{{/each}}
-    {{#if @error}}<FormError @message={{@error}} />{{/if}}
-  </template>
-}
+}> = <template>
+  <div class='team-stats'>{{@team.expert_ids.length}}
+    Experts
+    <LinkTo @route='repositories' @query={{hash team=@team.id}}>{{@team.repository_count}}
+      repositories ›</LinkTo>
+  </div>
+  {{#each @team.feedback as |feedback|}}<p
+      class={{if feedback.error 'team-error' 'team-warning'}}
+    >{{feedback.message}}</p>{{/each}}
+  {{#if @error}}<FormError @message={{@error}} />{{/if}}
+</template>;
 
 export class TeamEditorMembers extends Component<{
   Args: {
@@ -305,21 +300,19 @@ export class TeamEditorMembers extends Component<{
   </template>
 }
 
-export class TeamArchiveConfirmation extends Component<{
+export const TeamArchiveConfirmation: TOC<{
   Args: {
     error: string;
     saving: boolean;
     confirm: () => void;
   };
-}> {
-  <template>
-    {{#if @error}}<FormError @message={{@error}} />{{/if}}
-    <p>Remove all repository assignments before you archive this team.</p>
-    <button
-      class='button secondary'
-      type='button'
-      disabled={{@saving}}
-      {{on 'click' @confirm}}
-    >Archive team</button>
-  </template>
-}
+}> = <template>
+  {{#if @error}}<FormError @message={{@error}} />{{/if}}
+  <p>Remove all repository assignments before you archive this team.</p>
+  <button
+    class='button secondary'
+    type='button'
+    disabled={{@saving}}
+    {{on 'click' @confirm}}
+  >Archive team</button>
+</template>;

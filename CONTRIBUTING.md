@@ -40,8 +40,8 @@ Skillsaw 0.25.0 does not score `.mts` files or files without functions.
 4. Run `npm ci --prefix web` to install the web dependencies.
 5. Run `npm --prefix web run lint` to check the web source and tests.
 
-ESLint checks for missing braces and unused imports, variables, and parameters.
-The [baseline](web/eslint-suppressions.json) records existing brace errors by file.
+The [ESLint configuration](web/eslint.config.mjs) enables the recommended Ember rules.
+The [baseline](web/eslint-suppressions.json) tracks suppressions for brace errors by file.
 CI rejects an increase in any count.
 After you correct an existing error, run `npm --prefix web run lint -- --prune-suppressions`.
 Include the smaller baseline in the same change.

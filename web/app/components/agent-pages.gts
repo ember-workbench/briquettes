@@ -1,4 +1,5 @@
 import Component from '@glimmer/component';
+import type { TOC } from '@ember/component/template-only';
 import { tracked } from '@glimmer/tracking';
 import { service } from '@ember/service';
 import { array } from '@ember/helper';
@@ -273,10 +274,8 @@ class ProfileRead extends Component<{ Args: { id: string } }> {
     {{else if this.query.data}}<ProfileDocument @profile={{this.query.data}} />{{/if}}
   </template>
 }
-export class AgentProfile extends Component<{ Args: { id: string } }> {
-  <template>
-    <div class='page agent-page'>
-      {{#each (array @id) key='@identity' as |id|}}<ProfileRead @id={{id}} />{{/each}}
-    </div>
-  </template>
-}
+export const AgentProfile: TOC<{ Args: { id: string } }> = <template>
+  <div class='page agent-page'>
+    {{#each (array @id) key='@identity' as |id|}}<ProfileRead @id={{id}} />{{/each}}
+  </div>
+</template>;

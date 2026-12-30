@@ -1,4 +1,5 @@
 import Component from '@glimmer/component';
+import type { TOC } from '@ember/component/template-only';
 import type Owner from '@ember/owner';
 import { service } from '@ember/service';
 import { on } from '@ember/modifier';
@@ -16,52 +17,93 @@ type LaneArgs = {
   workItemID: string;
 };
 
-class RecordedLaneRequests extends Component<{
+const RecordedLaneRequests: TOC<{
   Args: {
     member: WorkItemTeamMember;
   };
-}> {
-  <template>
-    {{#each @member.requests key='delegation_id' as |request|}}
-      <div class='request-card recorded-request'>
-        <span class='status'>Request recorded</span>
-        <code>{{request.delegation_id}}</code>
-        <p>{{if @member.id 'No agent message visible yet' 'No conversation recorded yet'}}</p>
-      </div>
-    {{/each}}
-  </template>
-}
+}> = <template>
+  {{#each @member.requests key='delegation_id' as |request|}}
+    <div class='request-card recorded-request'>
+      <span class='status'>Request recorded</span>
+      <code>{{request.delegation_id}}</code>
+      <p>{{if @member.id 'No agent message visible yet' 'No conversation recorded yet'}}</p>
+    </div>
+  {{/each}}
+</template>;
 
-class LaneTurnCard extends Component<{
+const LaneTurnCard: TOC<{
   Args: {
     card: Lane['cards'][number];
     workItemID: string;
     memberID: WorkItemTeamMember['id'];
   };
-}> {
-  <template>
-    <LinkTo
-      class='request-card'
-      @route='work-item.conversation.turn'
-      @models={{array @workItemID @memberID @card.id}}
-    >
-      <div class='request-card-heading'>
-        <Status @value={{taskStatus @card.status}} />
-        <Icon @icon={{MessageSquare}} @size={{14}} />
+}> = <template>
+  <LinkTo
+    class='request-card'
+    @route='work-item.conversation.turn'
+    @models={{array @workItemID @memberID @card.id}}
+  >
+    <div class='request-card-heading'>
+      <Status @value={{taskStatus @card.status}} />
+      <Icon @icon={{MessageSquare}} @size={{14}} />
+    </div>
+    <strong>{{@card.prompt}}</strong>
+    {{#if @card.response}}
+      <p>{{@card.response}}</p>
+    {{/if}}
+    {{#if @card.created_at}}
+      <time class='request-card-time' datetime={{@card.created_at}}>
+        {{formatTime @card.created_at}}
+      </time>
+    {{/if}}
+    <span class='request-card-link'>Inspect conversation</span>
+  </LinkTo>
+</template>;
+
+const LaneActivity: TOC<{
+  Args: LaneArgs & {
+    cards: Lane['cards'];
+    recorded: Lane['recorded'];
+    query: Lane['query'];
+  };
+}> = <template>
+  <div class='lane-track'>
+    {{#if @recorded}}
+      <RecordedLaneRequests @member={{@member}} />
+    {{else if @query}}
+      {{#if @query.isError}}
+        <div class='lane-empty'>
+          <span>Status unavailable</span>
+          <button class='text-button' {{on 'click' @query.refetch}}>Retry</button>
+        </div>
+      {{else if @query.isPending}}
+        <div class='lane-empty'>Loading activity…</div>
+      {{else}}
+        {{#each @cards key='id' as |card|}}
+          <LaneTurnCard @card={{card}} @workItemID={{@workItemID}} @memberID={{@member.id}} />
+        {{else}}
+          <div class='lane-empty'>
+            No requests yet
+          </div>
+        {{/each}}
+      {{/if}}
+    {{else}}
+      <div class='lane-empty'>
+        <span class='lane-empty-line'></span>
+        No conversation yet
       </div>
-      <strong>{{@card.prompt}}</strong>
-      {{#if @card.response}}
-        <p>{{@card.response}}</p>
-      {{/if}}
-      {{#if @card.created_at}}
-        <time class='request-card-time' datetime={{@card.created_at}}>
-          {{formatTime @card.created_at}}
-        </time>
-      {{/if}}
-      <span class='request-card-link'>Inspect conversation</span>
-    </LinkTo>
-  </template>
-}
+    {{/if}}
+    {{#if @query.hasNextPage}}
+      <button
+        class='button secondary'
+        disabled={{@query.isFetchingNextPage}}
+        {{on 'click' @query.fetchNextPage}}
+      >
+        Load more turns
+      </button>
+    {{/if}}
+  </div>
+</template>;
 
 class Lane extends Component<{ Args: LaneArgs }> {
   @service declare reads: Reads;
@@ -79,7 +121,9 @@ class Lane extends Component<{ Args: LaneArgs }> {
     return loadedTasks(this.query?.data?.pages);
   }
   get summary() {
-    if (!this.args.member.id) return 'Pending';
+    if (!this.args.member.id) {
+      return 'Pending';
+    }
     const count = this.tasks.length;
     return count ? count + ' loaded ' + (count === 1 ? 'turn' : 'turns') : 'Connected';
   }
@@ -121,42 +165,13 @@ class Lane extends Component<{ Args: LaneArgs }> {
           <span role='status'>{{if @member.startup @member.startup this.summary}}</span>
         </div>
       </div>
-      <div class='lane-track'>
-        {{#if this.recorded}}
-          <RecordedLaneRequests @member={{@member}} />
-        {{else if this.query}}
-          {{#if this.query.isError}}
-            <div class='lane-empty'>
-              <span>Status unavailable</span>
-              <button class='text-button' {{on 'click' this.query.refetch}}>Retry</button>
-            </div>
-          {{else if this.query.isPending}}
-            <div class='lane-empty'>Loading activity…</div>
-          {{else}}
-            {{#each this.cards key='id' as |card|}}
-              <LaneTurnCard @card={{card}} @workItemID={{@workItemID}} @memberID={{@member.id}} />
-            {{else}}
-              <div class='lane-empty'>
-                No requests yet
-              </div>
-            {{/each}}
-          {{/if}}
-        {{else}}
-          <div class='lane-empty'>
-            <span class='lane-empty-line'></span>
-            No conversation yet
-          </div>
-        {{/if}}
-        {{#if this.query.hasNextPage}}
-          <button
-            class='button secondary'
-            disabled={{this.query.isFetchingNextPage}}
-            {{on 'click' this.query.fetchNextPage}}
-          >
-            Load more turns
-          </button>
-        {{/if}}
-      </div>
+      <LaneActivity
+        @member={{@member}}
+        @workItemID={{@workItemID}}
+        @cards={{this.cards}}
+        @recorded={{this.recorded}}
+        @query={{this.query}}
+      />
     </div>
   </template>
 }
