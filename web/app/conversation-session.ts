@@ -40,8 +40,12 @@ export default class ConversationSession {
 
   /** Updates the focused turn as the child route enters, changes models, or exits. */
   selectTask(id?: string) {
-    if (id === this.selectedTask) return;
-    if (this.selected) destroy(this.selected);
+    if (id === this.selectedTask) {
+      return;
+    }
+    if (this.selected) {
+      destroy(this.selected);
+    }
     this.selectedTask = id;
     this.selected = id
       ? this.reads.task(this, this.id, id, this.workItemID, this.scheduleSync)
@@ -54,14 +58,19 @@ export default class ConversationSession {
     const selected = this.selected?.data;
     if (selected) {
       const index = tasks.findIndex((task) => task.id === selected.id);
-      if (index < 0) tasks.push(selected);
-      else tasks[index] = retainTerminalTask(tasks[index], selected);
+      if (index < 0) {
+        tasks.push(selected);
+      } else {
+        tasks[index] = retainTerminalTask(tasks[index], selected);
+      }
     }
     return tasks;
   }
 
   @cached get local() {
-    return this.delivery.deliveries.filter((delivery) => delivery.contextID === this.id && delivery.workItemID === this.workItemID);
+    return this.delivery.deliveries.filter(
+      (delivery) => delivery.contextID === this.id && delivery.workItemID === this.workItemID,
+    );
   }
 
   @cached get tasks() {
@@ -78,7 +87,9 @@ export default class ConversationSession {
 
   private sync() {
     this.scheduledSync = undefined;
-    if (isDestroying(this)) return;
+    if (isDestroying(this)) {
+      return;
+    }
 
     this.delivery.observe(this.id, this.canonicalTasks);
     const running = this.tasks
@@ -88,10 +99,13 @@ export default class ConversationSession {
     if (
       running.length === this.runningTaskIDs.length &&
       running.every((id, index) => id === this.runningTaskIDs[index])
-    )
+    ) {
       return;
+    }
 
-    if (this.observation) destroy(this.observation);
+    if (this.observation) {
+      destroy(this.observation);
+    }
     this.runningTaskIDs = running;
     this.observation = running.length
       ? new TaskObservation(this, this.reads, this.id, running)

@@ -199,3 +199,15 @@ func veneerTestRequest(method, path string) *http.Request {
 	request.Header.Set("Cookie", "session=example")
 	return request.WithContext(WithSession(request.Context(), 42, "a&b", time.Unix(1_800_000_000, 0)))
 }
+
+func TestVeneerRequiresWorkspaceRoot(t *testing.T) {
+	for _, shell := range []string{
+		"<body><main></main></body>",
+		"<frameset></frameset>",
+	} {
+		files := fstest.MapFS{"index.html": {Data: []byte(shell)}}
+		if _, err := readVeneerAssets(files); err == nil {
+			t.Errorf("accepted shell without a Workspace root: %s", shell)
+		}
+	}
+}

@@ -32,7 +32,9 @@ try {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => {
-      if (message.type() === 'error') console.error(message.text());
+      if (message.type() === 'error') {
+        console.error(message.text());
+      }
     });
     await page.goto(origin + 'tests/index.html', { timeout: TEST_TIMEOUT_MS });
     await page.waitForFunction(() => window.emberTestResults, null, { timeout: TEST_TIMEOUT_MS });

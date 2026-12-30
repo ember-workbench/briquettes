@@ -1,7 +1,8 @@
 import Component from '@glimmer/component';
 import type Owner from '@ember/owner';
 import { WorkStatus } from '../status';
-import { isBrowser } from '../runtime';
+import type { ComponentLike } from '@glint/template';
+import { Head as VeneerHead, type HeadSignature, type VeneerService } from '@veneer-ts/ember';
 import { service } from '@ember/service';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
@@ -25,7 +26,25 @@ import {
   workspaceAdapter,
 } from '../api/session';
 
+// Veneer exposes the signature separately from its custom component manager.
+const Head = VeneerHead as unknown as ComponentLike<HeadSignature>;
+
+const sectionTitles: Record<string, string> = {
+  team: 'Teams',
+  teams: 'Teams',
+  repositories: 'Repositories',
+  agent: 'Agents',
+  agents: 'Agents',
+  'work-items': 'Work items',
+  'work-item.index': 'Work items',
+  'new-work-item': 'New work item',
+};
+
 type NavigationArgs = { onNavigate?: () => void };
+
+const watchBrowserSession = modifier((_, [hasPageState]: [boolean]) =>
+  watchSessionExpiry(hasPageState),
+);
 
 class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { default: [] } }> {
   @service declare reads: Reads;
@@ -118,6 +137,10 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
 }
 export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   @service declare router: RouterService;
+  @service declare veneer: VeneerService;
+  get hasPageState() {
+    return this.veneer.url !== undefined;
+  }
   readonly auth = session(this);
   get signedIn() {
     return this.auth.isSignedIn || (this.auth.state.status === 'unknown' && Boolean(userID()));
@@ -126,12 +149,16 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
     return this.auth.user?.name ?? userLogin();
   }
   redirectWhenSignedOut = modifier((_, [status, signingOut]: [SessionState['status'], boolean]) => {
-    if (status === 'signed-out' && !signingOut) void resumeSignIn();
+    if (status === 'signed-out' && !signingOut) {
+      void resumeSignIn();
+    }
   });
   @tracked signingOut = false;
   @tracked logoutError = '';
   logout = async () => {
-    if (this.signingOut) return;
+    if (this.signingOut) {
+      return;
+    }
     this.signingOut = true;
     this.logoutError = '';
     try {
@@ -149,35 +176,23 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
   change = (open: boolean) => {
     this.menu = open;
   };
-  private navigated = () => {
-    this.menu = false;
-    if (!isBrowser) return;
-    const route = this.router.currentRouteName;
-    document.title =
-      (route === 'teams' || route === 'team'
-        ? 'Teams'
-        : route === 'repositories'
-          ? 'Repositories'
-          : route === 'agents' || route === 'agent'
-            ? 'Agents'
-            : route === 'work-items' || route === 'work-item.index'
-              ? 'Work items'
-              : route === 'new-work-item'
-                ? 'New work item'
-                : 'Conversations') + ' · Briquettes';
-  };
+  get title() {
+    const section = sectionTitles[this.router.currentRouteName ?? ''] ?? 'Conversations';
+    return `${section} · Briquettes`;
+  }
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);
-    if (userID()) this.auth.configure(workspaceAdapter());
-    this.router.on('routeDidChange', this.navigated);
-    registerDestructor(this, () => this.router.off('routeDidChange', this.navigated));
-    registerDestructor(this, watchSessionExpiry());
-    this.navigated();
+    if (userID()) {
+      this.auth.configure(workspaceAdapter(this.hasPageState));
+    }
+    this.router.on('routeDidChange', this.close);
+    registerDestructor(this, () => this.router.off('routeDidChange', this.close));
   }
   close = () => {
     this.menu = false;
   };
   <template>
+    <Head @title={{this.title}} />
     {{#let
       (component
         WorkspaceAccount
@@ -188,7 +203,11 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
       )
       as |Account|
     }}
-      <div class='app-shell' {{this.redirectWhenSignedOut this.auth.state.status this.signingOut}}>
+      <div
+        class='app-shell'
+        {{watchBrowserSession this.hasPageState}}
+        {{this.redirectWhenSignedOut this.auth.state.status this.signingOut}}
+      >
         <a href='#main-content' class='skip-link'>Skip to content</a>
         <aside class='sidebar'>
           <NavigationContent>
