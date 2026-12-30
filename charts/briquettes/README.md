@@ -7,7 +7,6 @@ registration. See [values.yaml](values.yaml) for settings and defaults.
 
 Provide these prerequisites before installation:
 
-- A Kubernetes cluster that supports restartable sidecar containers.
 - kagent and Substrate installations compatible with [Chart.yaml](Chart.yaml).
 - A dedicated PostgreSQL database and accessible snapshot storage.
 - The Kubernetes namespace and referenced Secrets. kagent must watch that namespace.
@@ -26,10 +25,13 @@ Open Repositories to assign a team and a discovered sandbox template to each rep
 
 ## Workspace renderer
 
-The Deployment runs the Veneer sidecar on the Pod loopback address.
-The sidecar image uses the Briquettes image tag with a `-veneer` suffix.
-Use both images from the same release when you set a custom tag.
-Go uses the browser result if the sidecar is unavailable.
+The chart runs the Veneer renderer in a separate Deployment with a private
+Service. The Service selects renderer Pods for the configured Briquettes image
+tag. The renderer image uses that tag with a `-veneer` suffix. Set a release
+or commit tag when you override the chart default.
+
+The chart creates a Secret with the shared renderer token and reuses it on
+upgrade. Go serves the browser fallback when the renderer is unavailable.
 
 ## Database
 

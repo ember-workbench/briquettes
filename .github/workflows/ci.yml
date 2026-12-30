@@ -220,7 +220,6 @@ jobs:
             ${{ env.IMAGE_REPOSITORY }}:sha-${{ env.SOURCE_REVISION }}-veneer
             ${{ env.IMAGE_REPOSITORY }}:${{ needs.release.outputs.version }}-veneer
             ${{ env.IMAGE_REPOSITORY }}:${{ needs.release.outputs.image_version }}-veneer
-            ${{ env.IMAGE_REPOSITORY }}:latest-veneer
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ env.SOURCE_REVISION }}

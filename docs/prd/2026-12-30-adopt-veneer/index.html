@@ -921,7 +921,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
     <details class="more"><summary>Show more</summary><div class="more-body"><ul class="ac">
       <li><b>Given</b> an eligible Workspace document request with an absent or expired session<br><b>When</b> Go checks access<br><b>Then</b> Go uses the existing sign-in behavior before any sidecar call<br></li>
       <li><b>Given</b> a signed-in document request<br><b>When</b> Go sends a render request<br><b>Then</b> only data that the User may see goes into the page props<br><b>And</b> browser session cookies and credentials stay in Go<br><b>And</b> shared caches cannot store the personalized response<br></li>
-      <li><b>Given</b> either deployment<br><b>When</b> it exposes Briquettes to the browser<br><b>Then</b> the sidecar render interface stays on the private deployment network<br><b>And</b> the Compose call uses the sidecar token required by the adapter for non-loopback addresses<br></li>
+      <li><b>Given</b> either deployment<br><b>When</b> it exposes Briquettes to the browser<br><b>Then</b> the sidecar render interface stays on the private deployment network<br><b>And</b> Go uses the sidecar token required by the adapter for non-loopback addresses<br></li>
     </ul></div></details>
   </article>
 
@@ -955,7 +955,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
   <details class="more"><summary>Show the rules</summary><div class="more-body"><ul>
     <li>Apply the existing session check before the render or browser fallback. <code class="path">internal/server/middleware.go:129</code></li>
     <li>Send only the route and the page props the User can see. Keep session tokens outside the render state.</li>
-    <li>Keep Node in the Helm Pod or on the private Compose network. Publish the browser port from Go.</li>
+    <li>Run Node in a separate Helm Deployment behind a private Service, or on the private Compose network. Publish the browser port from Go so it stays reachable when Node stops.</li>
     <li>Keep personalized HTML out of shared caches.</li>
   </ul></div></details>
 </section>
@@ -995,7 +995,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
     <h3><span class="work-id">WI-3</span>Package the Node sidecar for deployment</h3>
     <details class="more"><summary>Show more</summary><div class="more-body">
       <p>Package the Node render build with the release. Wire the private renderer in Helm and Compose. Verify each environment with the matched Go host and assets.</p>
-      <p><a href="../../../Dockerfile">Image build</a> · <a href="../../../charts/briquettes/templates/deployment.yaml">Helm Deployment</a> · <a href="../../../compose.yaml">Local Compose</a></p>
+      <p><a href="../../../Dockerfile">Image build</a> · <a href="../../../charts/briquettes/templates/veneer.yaml">Helm renderer</a> · <a href="../../../compose.yaml">Local Compose</a></p>
     </div></details>
   </article>
 

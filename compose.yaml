@@ -30,7 +30,7 @@ services:
     restart: on-failure
     environment:
       VENEER_HOST: "0.0.0.0"
-      VENEER_SIDECAR_TOKEN: ${BRIQUETTES_VENEER_TOKEN:?Set the private Veneer sidecar token}
+      VENEER_SIDECAR_TOKEN: ${BRIQUETTES_VENEER_TOKEN:-}
 
   briquettes:
     build: .
@@ -44,7 +44,7 @@ services:
     environment:
       BRIQUETTES_DATABASE_URL: *database
       VENEER_URL: http://veneer:4300
-      VENEER_TOKEN: ${BRIQUETTES_VENEER_TOKEN:?Set the private Veneer sidecar token}
+      VENEER_TOKEN: ${BRIQUETTES_VENEER_TOKEN:-}
       KAGENT_URL: ${KAGENT_URL:?Set KAGENT_URL to your kagent gateway}
       BRIQUETTES_WEBHOOK_BASE_URL: ${BRIQUETTES_WEBHOOK_BASE_URL:?Set BRIQUETTES_WEBHOOK_BASE_URL to a Briquettes origin reachable from kagent}
       BRIQUETTES_BROWSER_ORIGIN: ${BRIQUETTES_BROWSER_ORIGIN:?Set the browser HTTPS origin}
