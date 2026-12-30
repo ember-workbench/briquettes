@@ -264,6 +264,31 @@
       "parentFrom": "flag",
       "rungs": []
     },
+    "polish/docs-veneer-adoption-plan": {
+      "title": "docs: record the Veneer adoption plan",
+      "branch": "docs/veneer-adoption-plan",
+      "pr": 10,
+      "prUrl": "https://github.com/ember-workbench/briquettes/pull/10",
+      "parent": "idea/2026-12-30-adopt-veneer",
+      "parentFrom": "flag",
+      "state": "open",
+      "rungs": [
+        {
+          "round": 1,
+          "rounds": 5,
+          "date": "2026-12-30",
+          "author": "Kenneth Buck (agent)",
+          "url": "quality/2026-12-30-docs-veneer-adoption-plan",
+          "head": "4590cf6",
+          "health": [
+            null,
+            null
+          ],
+          "open": {},
+          "findings": []
+        }
+      ]
+    },
     "polish/feat-foreman-startup-wi-1": {
       "title": "WI-1: Store the Foreman startup status",
       "branch": "feat/foreman-startup-wi-1",
