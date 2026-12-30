@@ -1,0 +1,26 @@
+{
+  "ranAt": "2026-12-30T20:44:22.568Z",
+  "commit": "3dbc6a4",
+  "tests": {
+    "web/tests/veneer-browser.mjs#Veneer reports readiness on the private health endpoint": {
+      "status": "pass",
+      "ms": 1
+    },
+    "web/tests/veneer-browser.mjs#Go sends language preferences to Veneer without browser credentials": {
+      "status": "pass",
+      "ms": 228
+    },
+    "web/tests/veneer-browser.mjs#Workspace rehydrates and stays interactive during a sidecar outage": {
+      "status": "pass",
+      "ms": 1230
+    },
+    "web/tests/run-browser.mjs#direct load root redirect reload and browser history": {
+      "status": "pass",
+      "ms": 271
+    },
+    "web/tests/run-browser.mjs#Go-served release routes assets and cache policies": {
+      "status": "pass",
+      "ms": 70
+    }
+  }
+}

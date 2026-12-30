@@ -763,7 +763,7 @@
         "FR-2",
         "FR-4"
       ],
-      "state": "todo",
+      "state": "review",
       "team": "Briquettes",
       "title": "Build the Workspace render entry"
     },
@@ -784,7 +784,7 @@
         "NFR-1",
         "NFR-2"
       ],
-      "state": "todo",
+      "state": "review",
       "team": "Briquettes",
       "title": "Connect Veneer to the Go web host"
     },
@@ -802,7 +802,7 @@
         "FR-1",
         "NFR-1"
       ],
-      "state": "todo",
+      "state": "review",
       "team": "Briquettes",
       "title": "Package the Node sidecar for deployment"
     },
@@ -825,7 +825,7 @@
         "NFR-1",
         "NFR-2"
       ],
-      "state": "todo",
+      "state": "review",
       "team": "Briquettes",
       "title": "Prove the Workspace render flow in a browser"
     }

@@ -36,7 +36,12 @@ requests from the sandbox. Briquettes uses the mounted credential for repository
 discovery. See [GitHub installation token](../charts/briquettes/README.md#github-installation-token).
 
 Go serves the Workspace and API from the same origin. The development proxy
-preserves this boundary. The conversation route owns the selected conversation.
+preserves this boundary. For eligible pages, Go checks the browser session and
+loads the initial data through the existing API reads. The private Veneer
+sidecar renders the page with that data. Ember starts from the same data in the
+HTML. If the sidecar is unavailable, Go can send the data with the browser shell.
+
+The conversation route owns the selected conversation.
 The [reads service](../web/app/services/reads.ts) owns the Workspace cache.
 The [conversation session](../web/app/conversation-session.ts) reconciles
 updates with that cache. The [delivery service](../web/app/services/delivery.ts)

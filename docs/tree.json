@@ -613,6 +613,48 @@
           "findings": []
         }
       ]
+    },
+    "polish/test-veneer-browser-flow": {
+      "title": "test(web): verify Veneer rendering and browser fallback",
+      "branch": "test/veneer-browser-flow",
+      "pr": 14,
+      "prUrl": "https://github.com/ember-workbench/briquettes/pull/14",
+      "parent": "prd/2026-12-30-adopt-veneer#WI-4",
+      "parentFrom": "flag",
+      "state": "open",
+      "rungs": [
+        {
+          "round": 1,
+          "rounds": 5,
+          "date": "2026-12-30",
+          "author": "Kenneth Buck (agent)",
+          "url": "quality/2026-12-30-test-veneer-browser-flow",
+          "head": "5499d41",
+          "health": [
+            null,
+            null
+          ],
+          "open": {},
+          "findings": [
+            {
+              "pass": "Code review",
+              "severity": "Nit",
+              "file": "web/tests/veneer-browser.mjs",
+              "line": 67,
+              "state": "fixed",
+              "finding": "The test does not save the Workspace in both modes on a successful run."
+            },
+            {
+              "pass": "Code review",
+              "severity": "Important",
+              "file": "web/tests/veneer-browser.mjs",
+              "line": 53,
+              "state": "fixed",
+              "finding": "The outage check only shows that the page loads. It does not check a Workspace action."
+            }
+          ]
+        }
+      ]
     }
   }
 }
