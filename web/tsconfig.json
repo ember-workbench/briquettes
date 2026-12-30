@@ -3,6 +3,7 @@
   "include": [
     "app",
     "ssr.mts",
+    "browser.mts",
     "types",
     "tests/test-helper.ts"
   ],

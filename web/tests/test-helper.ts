@@ -9,10 +9,13 @@ import '../app/components/modal.rendering-test.gts';
 import '../app/components/work-item-status-control.rendering-test.gts';
 import '../app/components/list-search.rendering-test.gts';
 import '../app/components/agent-pages.rendering-test.gts';
+import '../app/components/new-work-item.rendering-test.gts';
 
 QUnit.config.autostart = false;
 QUnit.on('testEnd', (result) => {
-  if (result.status === 'failed') console.error(JSON.stringify(result));
+  if (result.status === 'failed') {
+    console.error(JSON.stringify(result));
+  }
 });
 QUnit.on('runEnd', (result) => {
   Object.assign(window, { emberTestResults: result });

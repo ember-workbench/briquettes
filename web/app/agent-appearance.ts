@@ -3,7 +3,9 @@ import { Orbit, UserRound } from 'lucide';
 const expertColors = ['blue', 'green', 'amber', 'teal'];
 
 export function agentAppearance(expertID: string, isForeman: boolean) {
-  if (isForeman) return { label: 'Foreman', icon: Orbit, style: 'foreman' };
+  if (isForeman) {
+    return { label: 'Foreman', icon: Orbit, style: 'foreman' };
+  }
 
   const label = expertID
     .split(/[-_.\s]+/u)

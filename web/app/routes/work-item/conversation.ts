@@ -12,9 +12,7 @@ import type Reads from '../../services/reads';
 import type WorkItemRoute from '../work-item';
 
 function selectedTask(route?: RouteInfo | null) {
-  const task = route?.find(
-    (info) => info.name === 'work-item.conversation.turn',
-  )?.params?.task;
+  const task = route?.find((info) => info.name === 'work-item.conversation.turn')?.params?.task;
   return typeof task === 'string' ? task : undefined;
 }
 
@@ -39,7 +37,9 @@ export default class WorkItemConversationRoute extends Route {
     const { id, workItemID } = model;
     let session = controller.session;
     if (!session || session.id !== id || session.workItemID !== workItemID) {
-      if (session) destroy(session);
+      if (session) {
+        destroy(session);
+      }
       session = new ConversationSession(this, this.reads, this.delivery, id, workItemID);
       controller.session = session;
     }
@@ -55,7 +55,9 @@ export default class WorkItemConversationRoute extends Route {
   }
 
   resetController(controller: ConversationController, isExiting: boolean) {
-    if (!isExiting || !controller.session) return;
+    if (!isExiting || !controller.session) {
+      return;
+    }
     destroy(controller.session);
     controller.session = undefined;
   }

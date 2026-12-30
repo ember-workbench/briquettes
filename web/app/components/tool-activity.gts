@@ -28,7 +28,9 @@ class ToolField extends Enum {
 }
 
 function parseContainer(text: string): unknown {
-  if (!text.trim().startsWith('{') && !text.trim().startsWith('[')) return text;
+  if (!text.trim().startsWith('{') && !text.trim().startsWith('[')) {
+    return text;
+  }
   try {
     return JSON.parse(text);
   } catch {
@@ -61,7 +63,9 @@ function toolValue(value: unknown, decodeJSON = false, depth = 0): ToolValueView
   const decoded = decodeJSON || isCommandReceipt(candidate) ? candidate : value;
   if (decoded !== null && typeof decoded === 'object' && depth < MAX_EXPANSION_DEPTH) {
     const expanded = expandToolValue(decoded, depth + 1);
-    if (expanded) return expanded;
+    if (expanded) {
+      return expanded;
+    }
   }
   return { text: typeof decoded === 'string' ? decoded : (JSON.stringify(decoded, null, 2) ?? '') };
 }
@@ -69,16 +73,20 @@ function toolValue(value: unknown, decodeJSON = false, depth = 0): ToolValueView
 function expandToolValue(value: object, depth: number): ToolValueView | undefined {
   const entries = Object.entries(value);
   const first = entries[0];
-  if (entries.length === 1 && first && ToolField.valueFor(first[0])?.decodesNestedOutput)
+  if (entries.length === 1 && first && ToolField.valueFor(first[0])?.decodesNestedOutput) {
     return toolValue(first[1], true, depth);
-  if (entries.length === 2 && isTextEnvelope(value)) return toolValue(value.text, false, depth);
-  if (entries.length)
+  }
+  if (entries.length === 2 && isTextEnvelope(value)) {
+    return toolValue(value.text, false, depth);
+  }
+  if (entries.length) {
     return {
       fields: entries.map(([key, nested]) => ({
         label: Array.isArray(value) ? 'Item ' + (Number(key) + 1) : key,
         value: toolValue(nested, ToolField.valueFor(key)?.decodesNestedOutput, depth),
       })),
     };
+  }
 }
 
 const ToolValue: TOC<{ Args: { value: ToolValueView } }> = <template>
@@ -105,7 +113,9 @@ export default class ToolActivity extends Component<{
 }> {
   toggle = (event: Event) => {
     const open = (event.currentTarget as HTMLDetailsElement).open;
-    if (open !== this.args.open) this.args.change(open);
+    if (open !== this.args.open) {
+      this.args.change(open);
+    }
   };
   @cached get output() {
     const payload = parseContainer(this.args.entry.text);
@@ -114,12 +124,15 @@ export default class ToolActivity extends Component<{
       typeof payload !== 'object' ||
       Array.isArray(payload) ||
       !Object.keys(payload).length
-    )
+    ) {
       return { value: toolValue(payload) };
+    }
     const hasSections = ToolField.Arguments.value in payload || ToolField.Response.value in payload;
     const sections = Object.entries(payload).flatMap(([key, value]) => {
       const field = ToolField.valueFor(key);
-      if (hasSections && (field === ToolField.ID || field === ToolField.Name)) return [];
+      if (hasSections && (field === ToolField.ID || field === ToolField.Name)) {
+        return [];
+      }
       return [
         {
           value: toolValue(value, field === ToolField.Response),

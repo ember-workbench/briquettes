@@ -1,17 +1,14 @@
 import Component from '@glimmer/component';
 import { service } from '@ember/service';
 import { array } from '@ember/helper';
-import { LinkTo } from '@ember/routing';
 import RouterService from '@ember/routing/router-service';
-import { tracked } from '@glimmer/tracking';
-import { on } from '@ember/modifier';
 import { isDestroying } from '@ember/destroyable';
 import type ConversationSession from '../conversation-session';
 import type Reads from '../services/reads';
 import DeliveryService, { type Delivery } from '../services/delivery';
 import { api, ApiError, type ConversationDetail } from '../api/client';
 import type { components } from '../api/schema';
-import { Loading, Failure, time as formatTime, eq } from './ui';
+import { Loading, Failure, eq } from './ui';
 import {
   ConversationContext,
   ConversationHeader,
@@ -38,8 +35,9 @@ export class ConversationPage extends Component<{
   }
   get detail(): ConversationDetail | undefined {
     const error = this.query.error;
-    if (error instanceof ApiError && (error.status === 403 || error.status === 404))
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
       return undefined;
+    }
     return (
       this.query.data?.pages[0] ??
       (this.session.local.length
@@ -108,8 +106,9 @@ export class ConversationPage extends Component<{
     if (
       !delivery ||
       this.session.canonicalTasks.some((t) => findUserEntry(t.entries, delivery.messageID))
-    )
+    ) {
       return undefined;
+    }
     return recovery;
   }
   openContext = () => {
@@ -146,7 +145,9 @@ export class ConversationPage extends Component<{
   answer = async (value: components['schemas']['QuestionAnswer']) => {
     const session = this.session;
     const waiting = this.waiting;
-    if (!waiting?.question) return;
+    if (!waiting?.question) {
+      return;
+    }
     const text = waiting.question.questions
       .map((question, index) => question.text + ': ' + value.answers[index]!.join(', '))
       .join('\n');
@@ -157,7 +158,9 @@ export class ConversationPage extends Component<{
       answer: value,
     });
     this.reads.recordTaskAcceptance(task, session.workItemID, { cacheDetail: true });
-    if (!isDestroying(session)) await this.openConversation(session);
+    if (!isDestroying(session)) {
+      await this.openConversation(session);
+    }
     void this.reads.refreshConversation(session.id);
   };
   <template>
