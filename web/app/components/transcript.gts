@@ -40,11 +40,12 @@ function messageState(
   delivery: Delivery | undefined,
   { last, status }: { last: boolean; status: ReturnType<typeof taskStatus> },
 ) {
-  const pending = delivery?.state !== DeliveryState.Sent ? delivery : undefined;
+  const pending = delivery?.state === DeliveryState.Sent ? undefined : delivery;
+  const pendingState = pending?.state;
   return {
     showState: speaker !== TranscriptRole.Agent || last,
-    state: pending?.state ?? (last && status !== TaskStatus.Unspecified ? status : undefined),
-    pending: pending?.state !== DeliveryState.Sending ? pending : undefined,
+    state: pendingState ?? (last && status !== TaskStatus.Unspecified ? status : undefined),
+    pending: pendingState === DeliveryState.Sending ? undefined : pending,
   };
 }
 
@@ -174,6 +175,17 @@ const TranscriptDelivery: TOC<{
         }}</button>
     {{/if}}
   </div>
+</template>;
+
+const TranscriptTools: TOC<{
+  Args: { available: boolean; expand: (expanded: boolean) => void };
+}> = <template>
+  {{#if @available}}
+    <div class='transcript-tools' role='group' aria-label='Tool display'>
+      <button class='text-button' {{on 'click' (fn @expand true)}}>Expand all tools</button>
+      <button class='text-button' {{on 'click' (fn @expand false)}}>Collapse all tools</button>
+    </div>
+  {{/if}}
 </template>;
 
 export default class Transcript extends Component<{
@@ -338,12 +350,7 @@ export default class Transcript extends Component<{
       as |s|
     >
       <s.Root @state={{s.state}} class='transcript-shell'>
-        {{#if this.hasTools}}
-          <div class='transcript-tools' role='group' aria-label='Tool display'>
-            <button class='text-button' {{on 'click' (fn this.setTools true)}}>Expand all tools</button>
-            <button class='text-button' {{on 'click' (fn this.setTools false)}}>Collapse all tools</button>
-          </div>
-        {{/if}}
+        <TranscriptTools @available={{this.hasTools}} @expand={{this.setTools}} />
         <s.Viewport
           @state={{s.state}}
           class='transcript'
