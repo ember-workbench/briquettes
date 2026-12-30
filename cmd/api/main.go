@@ -267,15 +267,6 @@ func stopWorkers(ctx context.Context, workers *jobdb.Queue) {
 }
 
 func apiServers(deps apiDependencies, services apiServices, browser *github.Service, access machineAccess) (*http.Server, *http.Server, error) {
-	workspaceFiles := os.DirFS(webui.DefaultDirectory)
-	workspace := webui.New(workspaceFiles)
-	if endpoint := os.Getenv(envVeneerURL); endpoint != "" {
-		renderer, err := webui.NewVeneer(workspaceFiles, endpoint)
-		if err != nil {
-			return nil, nil, err
-		}
-		workspace = renderer
-	}
 	chats := conversations.NewService(services.reader, services.queries)
 	agent := server.NewAgentHandler(chatadapter.NewTaskGateway(deps.connections.A2A(), chats))
 	browserHandler, err := server.New(
@@ -283,11 +274,8 @@ func apiServers(deps apiDependencies, services apiServices, browser *github.Serv
 		server.Options{
 			Catalog: services.catalog, Teams: services.teams, Commands: services.workItems, Queries: services.queries,
 			AgentProfiles: agentdb.NewQueries(deps.pool), SandboxTemplates: agentdb.NewQueries(deps.pool), Namespace: deps.namespace,
-			Agent:         agent,
-			Conversations: chats,
-			UI:            workspace,
-			Browser:       browser,
-			Surface:       server.BrowserSurface,
+			Agent: agent, Conversations: chats, Browser: browser, Surface: server.BrowserSurface,
+			WorkspaceFiles: os.DirFS(webui.DefaultDirectory), VeneerEndpoint: os.Getenv(envVeneerURL),
 		},
 	)
 	if err != nil {

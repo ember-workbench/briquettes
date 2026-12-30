@@ -3,6 +3,7 @@ package webui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -16,10 +17,11 @@ import (
 )
 
 const (
-	workspaceRootID  = "root"
-	privatePageCache = "private, no-store"
-	maxVeneerBody    = 2 << 20
-	veneerIdleTime   = 90 * time.Second
+	workspaceRootID      = "root"
+	privatePageCache     = "private, no-store"
+	maxVeneerBody        = 2 << 20
+	veneerIdleTime       = 90 * time.Second
+	workspaceReadTimeout = 2 * time.Second
 )
 
 var veneerHTTPClient = &http.Client{Transport: veneerTransport{&http.Transport{
@@ -38,9 +40,9 @@ func (transport veneerTransport) RoundTrip(request *http.Request) (*http.Respons
 	return response, nil
 }
 
-// NewVeneer serves authenticated eligible Workspace documents through the Veneer sidecar.
+// NewVeneer loads page props after session validation and renders eligible Workspace documents.
 // The caller owns browser authentication and the filesystem with the matched browser assets.
-func NewVeneer(files fs.FS, endpoint string) (http.Handler, error) {
+func NewVeneer(files fs.FS, endpoint string, load func(context.Context, string) (veneer.Props, error)) (http.Handler, error) {
 	assets, err := readVeneerAssets(files)
 	if err != nil {
 		return nil, err
@@ -55,40 +57,91 @@ func NewVeneer(files fs.FS, endpoint string) (http.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("configure Workspace renderer: %w", err)
 	}
-	return newHandler(files, func(w http.ResponseWriter, r *http.Request) {
-		user, signedIn := r.Context().Value(browserSessionKey{}).(sessionMetadata)
-		if !signedIn || !veneerPath(r.URL.Path) {
-			serveShell(files, w, r)
-			return
-		}
+	renderer := workspaceRenderer{files: files, client: client, load: load}
+	return newHandler(files, renderer.serve), nil
+}
 
-		renderRequest := r.Clone(r.Context())
-		// The browser surface serves HTML. Only language preferences cross the render boundary.
-		renderRequest.Header = http.Header{"Accept-Language": r.Header.Values("Accept-Language")}
-		result, err := client.Page(renderRequest, nil)
-		if err != nil {
-			switch r.Context().Err() {
-			case context.Canceled:
-				return
-			case context.DeadlineExceeded:
-				http.Error(w, "The Workspace request expired.", http.StatusGatewayTimeout)
-				return
-			}
-			slog.WarnContext(r.Context(), "Workspace render failed", "error", err)
-			http.Error(w, "The Workspace page could not be rendered.", http.StatusBadGateway)
-			return
-		}
-		result.Header.Set("Cache-Control", privatePageCache)
-		w.Header().Del("Cache-Control")
-		if r.Method == http.MethodHead {
-			result.Body = nil
-		} else {
-			result.Body = withSessionMetadata(result.Body, user)
-		}
-		if err := result.WriteResponse(w); err != nil {
-			slog.WarnContext(r.Context(), "write rendered Workspace document", "error", err)
-		}
-	}), nil
+type workspaceRenderer struct {
+	files  fs.FS
+	client *veneer.Client
+	load   func(context.Context, string) (veneer.Props, error)
+}
+
+func (renderer workspaceRenderer) serve(w http.ResponseWriter, r *http.Request) {
+	user, signedIn := r.Context().Value(browserSessionKey{}).(sessionMetadata)
+	switch {
+	case signedIn && r.URL.Path == "/":
+		w.Header().Set("Cache-Control", privatePageCache)
+		http.Redirect(w, r, workItemsPath, http.StatusFound)
+	case signedIn && veneerPath(r.URL.Path):
+		renderer.render(w, r, user)
+	default:
+		serveShell(renderer.files, w, r)
+	}
+}
+
+func (renderer workspaceRenderer) render(w http.ResponseWriter, r *http.Request, user sessionMetadata) {
+	ctx, cancel := context.WithTimeout(r.Context(), workspaceReadTimeout)
+	props, err := renderer.load(ctx, r.URL.Path)
+	cancel()
+	if err != nil {
+		renderer.loadFailed(w, r, err)
+		return
+	}
+
+	renderRequest := r.Clone(r.Context())
+	// The browser surface serves HTML. Only language preferences cross the render boundary.
+	renderRequest.Header = http.Header{"Accept-Language": r.Header.Values("Accept-Language")}
+	result, err := renderer.client.Page(renderRequest, props)
+	if err != nil {
+		renderer.renderFailed(w, r, err)
+		return
+	}
+	writeVeneerPage(w, r, result, user)
+}
+
+func (renderer workspaceRenderer) loadFailed(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() != nil {
+		renderer.renderFailed(w, r, err)
+		return
+	}
+	slog.WarnContext(r.Context(), "load Workspace page data", "path", r.URL.Path, "error", err)
+	renderer.fallback(w, r)
+}
+
+func (renderer workspaceRenderer) renderFailed(w http.ResponseWriter, r *http.Request, err error) {
+	switch r.Context().Err() {
+	case context.Canceled:
+		return
+	case context.DeadlineExceeded:
+		http.Error(w, "The Workspace request expired.", http.StatusGatewayTimeout)
+		return
+	}
+	var refusal *veneer.RenderError
+	if errors.As(err, &refusal) && refusal.StatusCode == http.StatusRequestEntityTooLarge {
+		renderer.fallback(w, r)
+		return
+	}
+	slog.WarnContext(r.Context(), "Workspace render failed", "error", err)
+	http.Error(w, "The Workspace page could not be rendered.", http.StatusBadGateway)
+}
+
+func (renderer workspaceRenderer) fallback(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", privatePageCache)
+	serveShell(renderer.files, w, r)
+}
+
+func writeVeneerPage(w http.ResponseWriter, r *http.Request, result *veneer.Result, user sessionMetadata) {
+	result.Header.Set("Cache-Control", privatePageCache)
+	w.Header().Del("Cache-Control")
+	if r.Method == http.MethodHead {
+		result.Body = nil
+	} else {
+		result.Body = withSessionMetadata(result.Body, user)
+	}
+	if err := result.WriteResponse(w); err != nil {
+		slog.WarnContext(r.Context(), "write rendered Workspace document", "error", err)
+	}
 }
 
 func veneerPath(path string) bool {
