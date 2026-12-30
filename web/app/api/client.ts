@@ -26,27 +26,37 @@ import {
   cancelWorkItem,
   completeWorkItem,
 } from './generated/sdk.gen';
+
+function responseErrorMessage(error: unknown): string {
+  return error &&
+    typeof error === 'object' &&
+    'message' in error &&
+    typeof error.message === 'string'
+    ? error.message
+    : 'Briquettes could not complete this request.';
+}
+
 async function unwrap<T>(
   request: Promise<{ data?: T; error?: unknown; response?: Response }>,
 ): Promise<T> {
   const result = await request;
-  if (!result.response)
-    throw result.error instanceof Error ? result.error : new Error('Briquettes could not be reached.');
-  if (!result.response.ok) {
-    const error = result.error;
-    throw new ApiError(
-      result.response.status,
-      error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
-        ? error.message
-        : 'Briquettes could not complete this request.',
-    );
+  if (!result.response) {
+    throw result.error instanceof Error
+      ? result.error
+      : new Error('Briquettes could not be reached.');
   }
-  if (result.data === undefined) throw new Error('Briquettes returned an empty response.');
+  if (!result.response.ok) {
+    throw new ApiError(result.response.status, responseErrorMessage(result.error));
+  }
+  if (result.data === undefined) {
+    throw new Error('Briquettes returned an empty response.');
+  }
   return result.data;
 }
 function acceptedTask(task: TaskEvent['task'], contextId: string): TaskView {
-  if (!task?.id || task.contextId !== contextId || !task.status)
+  if (!task?.id || task.contextId !== contextId || !task.status) {
     throw new Error('Task acceptance returned an incomplete response.');
+  }
   return taskView(task);
 }
 
@@ -55,6 +65,34 @@ function hasAcceptedMessage(task: TaskView): boolean {
     typeof task.id === 'string' &&
     task.entries.every((entry) => typeof entry.id === 'string' && typeof entry.text === 'string')
   );
+}
+
+type MessageInput = {
+  messageId: string;
+  text: string;
+  taskId?: string;
+  answer?: components['schemas']['QuestionAnswer'];
+};
+
+function outgoingMessage(contextId: string, input: MessageInput): components['schemas']['Message'] {
+  const message: components['schemas']['Message'] = {
+    messageId: input.messageId,
+    contextId,
+    role: AgentMessageRole.User.value,
+    parts: [{ text: input.text }],
+    ...(input.taskId ? { taskId: input.taskId } : {}),
+  };
+  if (input.answer) {
+    message.extensions = [HITL];
+    message.metadata = {
+      [HITL]: {
+        type: QuestionPayloadType.Response.value,
+        id: input.answer.question_id,
+        answers: input.answer.answers.map((answer) => ({ answer })),
+      },
+    };
+  }
+  return message;
 }
 
 export const api = {
@@ -96,39 +134,15 @@ export const api = {
         path: { id: workItemID, contextId: id, taskId: task },
       }),
     ),
-  send: async (
-    contextId: string,
-    input: {
-      messageId: string;
-      text: string;
-      taskId?: string;
-      answer?: components['schemas']['QuestionAnswer'];
-    },
-  ) => {
-    const message: components['schemas']['Message'] = {
-      messageId: input.messageId,
-      contextId,
-      role: AgentMessageRole.User.value,
-      parts: [{ text: input.text }],
-      ...(input.taskId ? { taskId: input.taskId } : {}),
-    };
-    if (input.answer) {
-      message.extensions = [HITL];
-      message.metadata = {
-        [HITL]: {
-          type: QuestionPayloadType.Response.value,
-          id: input.answer.question_id,
-          answers: input.answer.answers.map((answer) => ({ answer })),
-        },
-      };
-    }
+  send: async (contextId: string, input: MessageInput) => {
     const result = await agentCall<TaskEvent>('SendMessage', {
-      message,
+      message: outgoingMessage(contextId, input),
       configuration: { returnImmediately: true },
     });
     const task = acceptedTask(result.task, contextId);
-    if (!input.answer && !hasAcceptedMessage(task))
+    if (!input.answer && !hasAcceptedMessage(task)) {
       throw new Error('Message acceptance returned an incomplete response.');
+    }
     return task;
   },
   work: (signal?: AbortSignal) => unwrap(findWorkItems({ signal })),

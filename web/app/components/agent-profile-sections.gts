@@ -1,4 +1,5 @@
 import Component from '@glimmer/component';
+import type { TOC } from '@ember/component/template-only';
 import Card from '@ember-joinery/ember/components/card';
 import Badge from '@ember-joinery/ember/components/badge';
 import Collapsible from '@ember-joinery/ember/components/collapsible';
@@ -74,74 +75,67 @@ export class ProfileRuntime extends Component<{
   </template>
 }
 
-class SupportingPrompt extends Component<{
+const SupportingPrompt: TOC<{
   Args: { source: AgentProfile['prompt_sources'][number] };
-}> {
-  <template>
-    <Collapsible class='agent-disclosure' @name={{@source.name}} as |d|>
-      <d.Trigger><Icon @icon={{BookOpen}} @size={{18}} /><span
-          class='agent-group-name'
-        >{{@source.name}}{{#if @source.alias}} · {{@source.alias}}{{/if}}</span><Icon
-          @icon={{ChevronRight}}
-          @size={{18}}
-        /></d.Trigger>
-      <d.Content>
-        {{#unless @source.available}}<p>Library details unavailable.</p>{{else}}
-          {{#each @source.entries as |entry|}}<article class='agent-reader'>{{#if entry.key}}<h4
-                >{{entry.key}}</h4>{{/if}}<Markdown @text={{entry.body}} /></article>{{else}}<p>No
-              current entries in this library.</p>{{/each}}
-        {{/unless}}
-      </d.Content>
-    </Collapsible>
-  </template>
-}
-
-export class ProfileInstructions extends Component<{ Args: { profile: AgentProfile } }> {
-  <template>
-    <section id='agent-instructions' tabindex='-1'>
-      <h2 class='agent-section-heading'>System prompt</h2><p
-        class='agent-section-description'
-      >Current configured instructions</p>
-      {{#unless @profile.configuration_available}}<p>Agent configuration unavailable.</p>
-      {{else}}
-        <Card @as='article' class='agent-reader' as |c|><c.Content>
-            {{#if @profile.instructions.library}}<p>System prompt:
-                {{@profile.instructions.library}}
-                /
-                {{@profile.instructions.key}}</p>{{/if}}
-            {{#if @profile.instructions.available}}<Markdown @text={{@profile.instructions.body}} />
-            {{else if @profile.instructions.library}}<p>Referenced instructions unavailable.</p>{{else}}<p
-              >No system instructions configured.</p>{{/if}}
-          </c.Content></Card>
-        <h3 class='agent-supporting-heading'>Supporting prompts</h3><p
-          class='agent-section-description'
-        >Additional prompt sources configured for this Agent</p>
-        {{#each @profile.prompt_sources as |source|}}
-          <SupportingPrompt @source={{source}} />
-        {{else}}<p>No supporting prompt sources configured.</p>{{/each}}
+}> = <template>
+  <Collapsible class='agent-disclosure' @name={{@source.name}} as |d|>
+    <d.Trigger><Icon @icon={{BookOpen}} @size={{18}} /><span
+        class='agent-group-name'
+      >{{@source.name}}{{#if @source.alias}} · {{@source.alias}}{{/if}}</span><Icon
+        @icon={{ChevronRight}}
+        @size={{18}}
+      /></d.Trigger>
+    <d.Content>
+      {{#unless @source.available}}<p>Library details unavailable.</p>{{else}}
+        {{#each @source.entries as |entry|}}<article class='agent-reader'>{{#if entry.key}}<h4
+              >{{entry.key}}</h4>{{/if}}<Markdown @text={{entry.body}} /></article>{{else}}<p>No
+            current entries in this library.</p>{{/each}}
       {{/unless}}
-      <p class='agent-context-note'>Supporting sources can change; this is not a historical
-        execution prompt.</p>
-    </section>
-  </template>
-}
+    </d.Content>
+  </Collapsible>
+</template>;
 
-class ProfileTool extends Component<{
+export const ProfileInstructions: TOC<{ Args: { profile: AgentProfile } }> = <template>
+  <section id='agent-instructions' tabindex='-1'>
+    <h2 class='agent-section-heading'>System prompt</h2><p class='agent-section-description'>Current
+      configured instructions</p>
+    {{#unless @profile.configuration_available}}<p>Agent configuration unavailable.</p>
+    {{else}}
+      <Card @as='article' class='agent-reader' as |c|><c.Content>
+          {{#if @profile.instructions.library}}<p>System prompt:
+              {{@profile.instructions.library}}
+              /
+              {{@profile.instructions.key}}</p>{{/if}}
+          {{#if @profile.instructions.available}}<Markdown @text={{@profile.instructions.body}} />
+          {{else if @profile.instructions.library}}<p>Referenced instructions unavailable.</p>{{else}}<p
+            >No system instructions configured.</p>{{/if}}
+        </c.Content></Card>
+      <h3 class='agent-supporting-heading'>Supporting prompts</h3><p
+        class='agent-section-description'
+      >Additional prompt sources configured for this Agent</p>
+      {{#each @profile.prompt_sources as |source|}}
+        <SupportingPrompt @source={{source}} />
+      {{else}}<p>No supporting prompt sources configured.</p>{{/each}}
+    {{/unless}}
+    <p class='agent-context-note'>Supporting sources can change; this is not a historical execution
+      prompt.</p>
+  </section>
+</template>;
+
+const ProfileTool: TOC<{
   Args: { tool: ToolServer['tools'][number]; approvalRequired: boolean };
-}> {
-  <template>
-    <article class='agent-detail-row'><Icon @icon={{Wrench}} @size={{18}} /><div
-        class='agent-item-info'
-      ><strong>{{@tool.name}}</strong><p>{{if
-            @tool.description
-            @tool.description
-            (if @tool.available 'No description advertised.' 'Tool details unavailable.')
-          }}</p></div>{{#if @approvalRequired}}<Badge
-          class='agent-approval'
-          @variant='outline'
-        >Approval required</Badge>{{/if}}</article>
-  </template>
-}
+}> = <template>
+  <article class='agent-detail-row'><Icon @icon={{Wrench}} @size={{18}} /><div
+      class='agent-item-info'
+    ><strong>{{@tool.name}}</strong><p>{{if
+          @tool.description
+          @tool.description
+          (if @tool.available 'No description advertised.' 'Tool details unavailable.')
+        }}</p></div>{{#if @approvalRequired}}<Badge
+        class='agent-approval'
+        @variant='outline'
+      >Approval required</Badge>{{/if}}</article>
+</template>;
 
 class ProfileToolServer extends Component<{ Args: { server: ToolServer; defaultOpen: boolean } }> {
   get toolCount() {
@@ -184,85 +178,76 @@ class ProfileToolServer extends Component<{ Args: { server: ToolServer; defaultO
   </template>
 }
 
-export class ProfileCapabilities extends Component<{ Args: { profile: AgentProfile } }> {
-  <template>
-    <section id='agent-capabilities' tabindex='-1'>
-      <h2 class='sr-only'>Capabilities</h2>
-      {{#unless @profile.configuration_available}}<p>Agent configuration unavailable. Configured
-          skills, tools and subagents cannot be determined.</p>
-      {{else}}
-        <h3>Skills</h3><p class='agent-section-description'>Configured skills</p>
-        <div class='agent-skills'>{{#each @profile.skills as |skill|}}<Badge
-              @variant='outline'
-            >{{skill}}</Badge>{{else}}<p>No skills configured.</p>{{/each}}</div>
-        <h3 class='agent-tools-heading'>Tools</h3><p class='agent-section-description'>Configured
-          tool access by server</p>
-        {{#each @profile.tool_servers as |server index|}}
-          <ProfileToolServer @server={{server}} @defaultOpen={{firstGroup index}} />
-        {{else}}<p>No tool servers configured.</p>{{/each}}
-        <p class='agent-context-note'>Configured access. Effective session access is determined by
-          the harness. Skill contents and installation status are not available.</p><h3
-          class='agent-tools-heading'
-        >Subagents</h3>
-        {{#each @profile.subagents as |subagent|}}<article
-            class='agent-detail-row agent-subagent'
-          ><Icon @icon={{GitBranch}} @size={{18}} /><div class='agent-item-info'><strong
-              >{{subagent.alias}}</strong><p>{{subagent.target}}
-                ·
-                {{subagent.mode}}{{#unless subagent.available}}
-                  · Details unavailable{{/unless}}</p></div></article>{{else}}<p>No subagents
-            configured.</p>{{/each}}
-      {{/unless}}
-    </section>
-  </template>
-}
+export const ProfileCapabilities: TOC<{ Args: { profile: AgentProfile } }> = <template>
+  <section id='agent-capabilities' tabindex='-1'>
+    <h2 class='sr-only'>Capabilities</h2>
+    {{#unless @profile.configuration_available}}<p>Agent configuration unavailable. Configured
+        skills, tools and subagents cannot be determined.</p>
+    {{else}}
+      <h3>Skills</h3><p class='agent-section-description'>Configured skills</p>
+      <div class='agent-skills'>{{#each @profile.skills as |skill|}}<Badge
+            @variant='outline'
+          >{{skill}}</Badge>{{else}}<p>No skills configured.</p>{{/each}}</div>
+      <h3 class='agent-tools-heading'>Tools</h3><p class='agent-section-description'>Configured tool
+        access by server</p>
+      {{#each @profile.tool_servers as |server index|}}
+        <ProfileToolServer @server={{server}} @defaultOpen={{firstGroup index}} />
+      {{else}}<p>No tool servers configured.</p>{{/each}}
+      <p class='agent-context-note'>Configured access. Effective session access is determined by the
+        harness. Skill contents and installation status are not available.</p><h3
+        class='agent-tools-heading'
+      >Subagents</h3>
+      {{#each @profile.subagents as |subagent|}}<article
+          class='agent-detail-row agent-subagent'
+        ><Icon @icon={{GitBranch}} @size={{18}} /><div class='agent-item-info'><strong
+            >{{subagent.alias}}</strong><p>{{subagent.target}}
+              ·
+              {{subagent.mode}}{{#unless subagent.available}}
+                · Details unavailable{{/unless}}</p></div></article>{{else}}<p>No subagents
+          configured.</p>{{/each}}
+    {{/unless}}
+  </section>
+</template>;
 
-class NetworkPolicy extends Component<{
+const NetworkPolicy: TOC<{
   Args: { policy: AgentProfile['network_policies'][number] };
-}> {
-  <template>
-    <Collapsible class='agent-disclosure' @name={{@policy.name}} @defaultOpen={{true}} as |d|>
-      <d.Trigger aria-label={{@policy.name}}><Icon @icon={{Globe}} @size={{18}} /><span
-          class='agent-group-name'
-        >{{@policy.name}}</span><span class='agent-group-count'>{{@policy.destinations.length}}
-          {{destinationLabel @policy.destinations.length}}</span><Icon
-          @icon={{ChevronRight}}
-          @size={{18}}
-        /></d.Trigger>
-      <d.Content>
-        {{#unless @policy.available}}<p>Policy details unavailable. The declared additional grant is
-            retained.</p>
-        {{else}}
-          {{#each @policy.destinations as |destination|}}<article
-              class='agent-detail-row agent-network-row'
-            ><div class='agent-item-info'><strong>{{destination.origin}}</strong><p>Rule headers:
-                  {{#each destination.headers as |header|}}<Badge
-                      @variant='outline'
-                    >{{header}}</Badge>
-                  {{else}}No header rules{{/each}}</p></div></article>
-          {{else}}<p>No destinations available.</p>{{/each}}
-        {{/unless}}
-      </d.Content>
-    </Collapsible>
-  </template>
-}
+}> = <template>
+  <Collapsible class='agent-disclosure' @name={{@policy.name}} @defaultOpen={{true}} as |d|>
+    <d.Trigger aria-label={{@policy.name}}><Icon @icon={{Globe}} @size={{18}} /><span
+        class='agent-group-name'
+      >{{@policy.name}}</span><span class='agent-group-count'>{{@policy.destinations.length}}
+        {{destinationLabel @policy.destinations.length}}</span><Icon
+        @icon={{ChevronRight}}
+        @size={{18}}
+      /></d.Trigger>
+    <d.Content>
+      {{#unless @policy.available}}<p>Policy details unavailable. The declared additional grant is
+          retained.</p>
+      {{else}}
+        {{#each @policy.destinations as |destination|}}<article
+            class='agent-detail-row agent-network-row'
+          ><div class='agent-item-info'><strong>{{destination.origin}}</strong><p>Rule headers:
+                {{#each destination.headers as |header|}}<Badge
+                    @variant='outline'
+                  >{{header}}</Badge>
+                {{else}}No header rules{{/each}}</p></div></article>
+        {{else}}<p>No destinations available.</p>{{/each}}
+      {{/unless}}
+    </d.Content>
+  </Collapsible>
+</template>;
 
-export class ProfileNetwork extends Component<{
+export const ProfileNetwork: TOC<{
   Args: { profile: AgentProfile; feedback: string[] };
-}> {
-  <template>
-    <section id='agent-network' tabindex='-1'>
-      <h2>Network policies</h2><p class='agent-section-description'>Additional network access
-        explicitly configured for this Agent.</p>
-      {{#each @feedback as |message|}}<div
-          class='agent-notice'
-          role='note'
-        >{{message}}</div>{{/each}}
-      {{#each @profile.network_policies as |policy|}}
-        <NetworkPolicy @policy={{policy}} />
-      {{else}}<p>No additional network policies configured.</p>{{/each}}<p
-        class='agent-context-note'
-      >These grants do not describe all effective session access.</p>
-    </section>
-  </template>
-}
+}> = <template>
+  <section id='agent-network' tabindex='-1'>
+    <h2>Network policies</h2><p class='agent-section-description'>Additional network access
+      explicitly configured for this Agent.</p>
+    {{#each @feedback as |message|}}<div class='agent-notice' role='note'>{{message}}</div>{{/each}}
+    {{#each @profile.network_policies as |policy|}}
+      <NetworkPolicy @policy={{policy}} />
+    {{else}}<p>No additional network policies configured.</p>{{/each}}<p
+      class='agent-context-note'
+    >These grants do not describe all effective session access.</p>
+  </section>
+</template>;

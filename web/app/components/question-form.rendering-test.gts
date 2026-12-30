@@ -8,6 +8,65 @@ import QuestionForm from './question-form';
 import { QuestionFormHarness } from './question-form.harness';
 import type { components } from '../api/schema';
 
+async function renderVisibleChoices() {
+  const request = {
+    id: 'question-wire-1',
+    questions: [
+      { text: 'Choose one', multiple: false, choices: ['First', 'Second'] },
+      { text: 'Choose several', multiple: true, choices: ['Blue', 'Green'] },
+    ],
+  };
+  const sent: components['schemas']['QuestionAnswer'][] = [];
+  const answer = async (value: components['schemas']['QuestionAnswer']) => {
+    sent.push(value);
+    if (sent.length === 1) {
+      throw new Error('uncertain network response');
+    }
+  };
+  await render(
+    <template>
+      <QuestionForm @request={{request}} @answer={{answer}} @disabled={{false}} />
+    </template>,
+  );
+  const form = new QuestionFormHarness(ember());
+  const lifecycle = new FormHarness('question-wire-1');
+  const single = new RadioGroupHarness('question-wire-1-0');
+  const blue = new CheckboxHarness('question-wire-1-1-0');
+  const green = new CheckboxHarness('question-wire-1-1-1');
+  const button = new ButtonHarness('send-answers');
+  return { sent, form, lifecycle, single, blue, green, button };
+}
+
+async function checkEmptyAnswers(
+  assert: Assert,
+  { lifecycle, button, sent }: Awaited<ReturnType<typeof renderVisibleChoices>>,
+) {
+  assert.strictEqual(getRootElement().querySelectorAll('legend').length, 2);
+  assert.true(button.isDisabled, 'empty answers cannot send');
+  await lifecycle.submit();
+  assert.deepEqual(
+    lifecycle.errors,
+    ['Answer every question.'],
+    'Formwright validates even programmatic submit',
+  );
+  assert.strictEqual(sent.length, 0);
+}
+
+async function fillVisibleChoices(
+  assert: Assert,
+  { form, single, blue, green }: Awaited<ReturnType<typeof renderVisibleChoices>>,
+) {
+  await single.choose('First');
+  await form.write(0, 'my own answer');
+  assert.strictEqual(single.value, null, 'free text clears a single choice');
+  await single.choose('Second');
+  assert.strictEqual(await form.draft(0), '', 'a single choice clears free text');
+  await blue.check();
+  await green.check();
+  await green.uncheck();
+  await form.write(1, ' plus detail ');
+}
+
 module('Question answers | Ember + Harnessed', function (hooks) {
   setupRenderingTest(hooks);
 
@@ -36,47 +95,10 @@ module('Question answers | Ember + Harnessed', function (hooks) {
   });
 
   test('all-visible choices preserve wire identity and drafts after uncertain delivery', async function (assert) {
-    const request = {
-      id: 'question-wire-1',
-      questions: [
-        { text: 'Choose one', multiple: false, choices: ['First', 'Second'] },
-        { text: 'Choose several', multiple: true, choices: ['Blue', 'Green'] },
-      ],
-    };
-    const sent: components['schemas']['QuestionAnswer'][] = [];
-    const answer = async (value: components['schemas']['QuestionAnswer']) => {
-      sent.push(value);
-      if (sent.length === 1) throw new Error('uncertain network response');
-    };
-    await render(
-      <template>
-        <QuestionForm @request={{request}} @answer={{answer}} @disabled={{false}} />
-      </template>,
-    );
-    const form = new QuestionFormHarness(ember());
-    const lifecycle = new FormHarness('question-wire-1');
-    const single = new RadioGroupHarness('question-wire-1-0');
-    const blue = new CheckboxHarness('question-wire-1-1-0');
-    const green = new CheckboxHarness('question-wire-1-1-1');
-    const button = new ButtonHarness('send-answers');
-    assert.strictEqual(getRootElement().querySelectorAll('legend').length, 2);
-    assert.true(button.isDisabled, 'empty answers cannot send');
-    await lifecycle.submit();
-    assert.deepEqual(
-      lifecycle.errors,
-      ['Answer every question.'],
-      'Formwright validates even programmatic submit',
-    );
-    assert.strictEqual(sent.length, 0);
-    await single.choose('First');
-    await form.write(0, 'my own answer');
-    assert.strictEqual(single.value, null, 'free text clears a single choice');
-    await single.choose('Second');
-    assert.strictEqual(await form.draft(0), '', 'a single choice clears free text');
-    await blue.check();
-    await green.check();
-    await green.uncheck();
-    await form.write(1, ' plus detail ');
+    const choices = await renderVisibleChoices();
+    await checkEmptyAnswers(assert, choices);
+    await fillVisibleChoices(assert, choices);
+    const { sent, form, single, blue, button } = choices;
     await button.click();
     assert.deepEqual(sent[0], {
       question_id: 'question-wire-1',

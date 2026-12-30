@@ -20,6 +20,7 @@ export default class WorkItemConversationRoute extends Route {
   @service declare reads: Reads;
   @service declare delivery: DeliveryService;
   @service declare router: RouterService;
+  private session?: ConversationSession;
 
   model({ context_id = '' }: { context_id?: string }) {
     return {
@@ -34,13 +35,8 @@ export default class WorkItemConversationRoute extends Route {
     transition?: Transition,
   ) {
     super.setupController(controller, model, transition);
-    const { id, workItemID } = model;
-    let session = controller.session;
-    if (!session || session.id !== id || session.workItemID !== workItemID) {
-      if (session) {
-        destroy(session);
-      }
-      session = new ConversationSession(this, this.reads, this.delivery, id, workItemID);
+    const session = this.sessionFor(model);
+    if (controller.session !== session) {
       controller.session = session;
     }
     session.selectTask(selectedTask(transition?.to));
@@ -55,15 +51,27 @@ export default class WorkItemConversationRoute extends Route {
   }
 
   resetController(controller: ConversationController, isExiting: boolean) {
-    if (!isExiting || !controller.session) {
+    if (!isExiting || !this.session) {
       return;
     }
-    destroy(controller.session);
+    destroy(this.session);
+    this.session = undefined;
     controller.session = undefined;
   }
 
+  private sessionFor({ id, workItemID }: ReturnType<this['model']>) {
+    const current = this.session;
+    if (current?.id === id && current.workItemID === workItemID) {
+      return current;
+    }
+    if (current) {
+      destroy(current);
+    }
+    this.session = new ConversationSession(this, this.reads, this.delivery, id, workItemID);
+    return this.session;
+  }
+
   private syncSelectedTask = () => {
-    const controller = this.controller as ConversationController;
-    controller.session?.selectTask(selectedTask(this.router.currentRoute));
+    this.session?.selectTask(selectedTask(this.router.currentRoute));
   };
 }

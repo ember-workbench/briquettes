@@ -1,6 +1,5 @@
 import { tracked } from '@glimmer/tracking';
 import { registerDestructor, associateDestroyableChild } from '@ember/destroyable';
-import { join } from '@ember/runloop';
 import { agentEvents } from './agent';
 import { agentTaskStatus, applyTaskEvent, taskView, type Task, type TaskEvent } from './tasks';
 import type Reads from '../services/reads';
@@ -15,13 +14,28 @@ type TaskIdentity = Pick<Task, 'id' | 'contextId'>;
 function subscribeToTask(
   identity: TaskIdentity,
   reads: Reads,
-  publish: (state: ConnectionState) => void,
-  refresh: () => void,
+  { publish, refresh }: { publish: (state: ConnectionState) => void; refresh: () => void },
 ) {
   const controller = new AbortController();
   const { signal } = controller;
   let reconnect: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
+
+  function publishSnapshot(snapshot?: Task) {
+    const view = snapshot && taskView(snapshot);
+    if (view) {
+      reads.applyLiveTask(view);
+    }
+    publish(ConnectionState.Live);
+    attempt = 0;
+    const status = view && TaskStatus.valueFor(view.status);
+    if (status?.terminal || status?.waiting) {
+      // The view may stop observing this task as soon as the status changes.
+      void reads.reconcileTaskUpdates(identity.contextId);
+    } else {
+      refresh();
+    }
+  }
 
   async function receive(): Promise<Task | undefined> {
     let snapshot: Task | undefined;
@@ -32,21 +46,11 @@ function subscribeToTask(
         signal,
         identity.contextId,
       )) {
-        if (signal.aborted) break;
+        if (signal.aborted) {
+          break;
+        }
         snapshot = applyTaskEvent(snapshot, event, identity);
-        const view = snapshot && taskView(snapshot);
-        join(() => {
-          if (view) reads.applyLiveTask(view);
-          publish(ConnectionState.Live);
-          attempt = 0;
-          const status = view && TaskStatus.valueFor(view.status);
-          if (status && (status.terminal || status.waiting)) {
-            // The view may stop observing this task as soon as the status changes.
-            void reads.reconcileTaskUpdates(identity.contextId);
-          } else {
-            refresh();
-          }
-        });
+        publishSnapshot(snapshot);
       }
     } catch {
       // A broken stream requires a canonical read before reconnecting.
@@ -55,16 +59,22 @@ function subscribeToTask(
   }
 
   async function connect() {
-    if (signal.aborted) return;
-    join(publish, ConnectionState.Connecting);
+    if (signal.aborted) {
+      return;
+    }
+    publish(ConnectionState.Connecting);
     const snapshot = await receive();
-    if (signal.aborted) return;
+    if (signal.aborted) {
+      return;
+    }
 
-    join(publish, ConnectionState.Recovering);
+    publish(ConnectionState.Recovering);
     await reads.reconcileTaskUpdates(identity.contextId);
-    if (signal.aborted) return;
-    if (snapshot && !TaskStatus.valueFor(agentTaskStatus(snapshot.status.state))?.running) {
-      join(publish, ConnectionState.Synced);
+    if (signal.aborted) {
+      return;
+    }
+    if (snapshot && !agentTaskStatus(snapshot.status.state).running) {
+      publish(ConnectionState.Synced);
       return;
     }
 
@@ -84,7 +94,9 @@ function subscribeToTask(
 }
 
 function connectionState(states: ConnectionState[]): ConnectionState {
-  if (states.includes(ConnectionState.Recovering)) return ConnectionState.Recovering;
+  if (states.includes(ConnectionState.Recovering)) {
+    return ConnectionState.Recovering;
+  }
   return states.every((state) => state === ConnectionState.Live || state === ConnectionState.Synced)
     ? ConnectionState.Live
     : ConnectionState.Connecting;
@@ -96,14 +108,18 @@ export class TaskObservation {
 
   constructor(owner: object, reads: Reads, contextId: string, taskIds: string[]) {
     associateDestroyableChild(owner, this);
-    if (!taskIds.length || !contextId) return;
+    if (!taskIds.length || !contextId) {
+      return;
+    }
 
     const states = new Map<string, ConnectionState>(
       taskIds.map((id) => [id, ConnectionState.Connecting]),
     );
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     const refresh = () => {
-      if (refreshTimer !== undefined) return;
+      if (refreshTimer !== undefined) {
+        return;
+      }
       refreshTimer = setTimeout(() => {
         refreshTimer = undefined;
         void reads.reconcileTaskUpdates(contextId);
@@ -111,15 +127,13 @@ export class TaskObservation {
     };
 
     const stop = taskIds.map((id) =>
-      subscribeToTask(
-        { id, contextId },
-        reads,
-        (state) => {
+      subscribeToTask({ id, contextId }, reads, {
+        publish: (state) => {
           states.set(id, state);
           this.state = connectionState([...states.values()]);
         },
         refresh,
-      ),
+      }),
     );
     registerDestructor(this, () => {
       stop.forEach((cancel) => cancel());

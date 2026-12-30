@@ -1,4 +1,5 @@
 import Component from '@glimmer/component';
+import type { TOC } from '@ember/component/template-only';
 import { tracked } from '@glimmer/tracking';
 import { on } from '@ember/modifier';
 import { fn } from '@ember/helper';
@@ -11,58 +12,56 @@ import { Button, or } from './ui';
 type Request = components['schemas']['QuestionRequest'];
 type Draft = { selected: string[][]; text: string[] };
 
-class QuestionField extends Component<{
+const QuestionField: TOC<{
   Args: {
     question: QuestionForm['questions'][number];
     disabled: boolean;
     choose: (index: number, choice: string, checked?: CheckedState) => void;
     changeText: (index: number, event: Event) => void;
   };
-}> {
-  <template>
-    <fieldset disabled={{@disabled}}>
-      <legend>{{@question.text}}</legend>
-      {{#if @question.multiple}}
+}> = <template>
+  <fieldset disabled={{@disabled}}>
+    <legend>{{@question.text}}</legend>
+    {{#if @question.multiple}}
+      {{#each @question.choices key='name' as |c|}}
+        <Checkbox
+          @name={{c.name}}
+          @checked={{c.checked}}
+          @disabled={{@disabled}}
+          @onCheckedChange={{fn @choose @question.index c.choice}}
+          class='question-choice'
+        >
+          <span class='question-choice-mark' aria-hidden='true'></span>
+          {{c.choice}}
+        </Checkbox>
+      {{/each}}
+    {{else}}
+      <RadioGroup
+        @name={{@question.name}}
+        @value={{@question.chosen}}
+        @disabled={{@disabled}}
+        @onValueChange={{fn @choose @question.index}}
+        aria-label={{@question.text}}
+        as |group|
+      >
         {{#each @question.choices key='name' as |c|}}
-          <Checkbox
-            @name={{c.name}}
-            @checked={{c.checked}}
-            @disabled={{@disabled}}
-            @onCheckedChange={{fn @choose @question.index c.choice}}
-            class='question-choice'
-          >
+          <group.Item @value={{c.choice}} class='question-choice'>
             <span class='question-choice-mark' aria-hidden='true'></span>
             {{c.choice}}
-          </Checkbox>
+          </group.Item>
         {{/each}}
-      {{else}}
-        <RadioGroup
-          @name={{@question.name}}
-          @value={{@question.chosen}}
-          @disabled={{@disabled}}
-          @onValueChange={{fn @choose @question.index}}
-          aria-label={{@question.text}}
-          as |group|
-        >
-          {{#each @question.choices key='name' as |c|}}
-            <group.Item @value={{c.choice}} class='question-choice'>
-              <span class='question-choice-mark' aria-hidden='true'></span>
-              {{c.choice}}
-            </group.Item>
-          {{/each}}
-        </RadioGroup>
-      {{/if}}
-      <label class='question-free-text'>
-        <span>{{if @question.choices.length 'Or answer in your own words' 'Your answer'}}</span>
-        <textarea
-          rows='2'
-          value={{@question.textValue}}
-          {{on 'input' (fn @changeText @question.index)}}
-        ></textarea>
-      </label>
-    </fieldset>
-  </template>
-}
+      </RadioGroup>
+    {{/if}}
+    <label class='question-free-text'>
+      <span>{{if @question.choices.length 'Or answer in your own words' 'Your answer'}}</span>
+      <textarea
+        rows='2'
+        value={{@question.textValue}}
+        {{on 'input' (fn @changeText @question.index)}}
+      ></textarea>
+    </label>
+  </fieldset>
+</template>;
 
 export default class QuestionForm extends Component<{
   Args: {
