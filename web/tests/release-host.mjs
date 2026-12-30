@@ -2,10 +2,16 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 export const ROOT = new URL('../../', import.meta.url).pathname;
-export async function releaseHost({ veneerURL = '' } = {}) {
+export async function releaseHost({ veneerURL } = {}) {
+  const env = { ...process.env };
+  if (veneerURL === undefined) {
+    delete env.BRIQUETTES_TEST_VENEER_URL;
+  } else {
+    env.BRIQUETTES_TEST_VENEER_URL = veneerURL;
+  }
   const host = spawn('go', ['run', './web/tests/host'], {
     cwd: ROOT,
-    env: { ...process.env, BRIQUETTES_TEST_VENEER_URL: veneerURL },
+    env,
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   const lines = createInterface({ input: host.stdout });

@@ -31,15 +31,18 @@ func main() {
 	shutdown := make(chan struct{})
 	mux := http.NewServeMux()
 	files := os.DirFS(webui.DefaultDirectory)
-	endpoint := os.Getenv(fixtureVeneerURL)
+	endpoint, signedInFixture := os.LookupEnv(fixtureVeneerURL)
 	var workspace http.Handler
-	if endpoint != "" {
+	switch {
+	case endpoint != "":
 		var err error
 		workspace, err = webui.NewVeneer(files, endpoint)
 		if err != nil {
 			slog.Error("configure fixture renderer", "error", err)
 			os.Exit(1)
 		}
+	case signedInFixture:
+		workspace = webui.New(files)
 	}
 	work := unusedWorkItems{}
 	browser, err := server.New(nil, server.Options{
