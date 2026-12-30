@@ -420,6 +420,72 @@
         }
       ]
     },
+    "polish/feat-veneer-sidecar-deployment": {
+      "title": "feat(deploy): package the Veneer Node sidecar",
+      "branch": "feat/veneer-sidecar-deployment",
+      "pr": 13,
+      "prUrl": "https://github.com/ember-workbench/briquettes/pull/13",
+      "parent": "prd/2026-12-30-adopt-veneer#WI-3",
+      "parentFrom": "flag",
+      "state": "open",
+      "rungs": [
+        {
+          "round": 1,
+          "rounds": 5,
+          "date": "2026-12-30",
+          "author": "Kenneth Buck (agent)",
+          "url": "quality/2026-12-30-feat-veneer-sidecar-deployment",
+          "head": "e5f0387",
+          "health": [
+            null,
+            null
+          ],
+          "open": {},
+          "findings": [
+            {
+              "pass": "Code review",
+              "severity": "Important",
+              "file": "charts/briquettes/templates/veneer.yaml",
+              "line": 16,
+              "state": "fixed",
+              "finding": "When Node stops, the shared Pod can become unready. Browser requests then cannot reach Go for fallback."
+            },
+            {
+              "pass": "Code review",
+              "severity": "Nit",
+              "file": "charts/briquettes/templates/veneer.yaml",
+              "line": 69,
+              "state": "fixed",
+              "finding": "Go and Node can both try to use port 4300 in the same Pod."
+            },
+            {
+              "pass": "Code review",
+              "severity": "Important",
+              "file": "charts/briquettes/templates/_helpers.tpl",
+              "line": 18,
+              "state": "fixed",
+              "finding": "The latest tags can point to Go and renderer images from different releases."
+            },
+            {
+              "pass": "Code review",
+              "severity": "Important",
+              "file": "charts/briquettes/templates/_helpers.tpl",
+              "line": 33,
+              "state": "fixed",
+              "finding": "Two long Helm release names with the same prefix can produce the same renderer resource names."
+            },
+            {
+              "pass": "Code review",
+              "severity": "Nit",
+              "file": "compose.yaml",
+              "line": 33,
+              "state": "fixed",
+              "finding": "Compose requires a renderer token even when the developer starts only the database."
+            }
+          ]
+        }
+      ]
+    },
     "polish/feat-work-item-closure-contract": {
       "title": "feat/work-item-closure-contract",
       "branch": "feat/work-item-closure-contract",

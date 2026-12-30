@@ -138,6 +138,7 @@ func TestChartRejectsInvalidConfiguration(t *testing.T) {
 		{"briquettes.authentication.callbackIssuer=", "/briquettes/authentication/callbackIssuer"},
 		{"briquettes.authentication.browserOrigin=https://BRIQUETTES.EXAMPLE.COM:443", "must be distinct HTTPS origins"},
 		{"briquettes.env[0].name=BRIQUETTES_DATABASE_URL,briquettes.env[0].value=other", "chart-owned variable"},
+		{"briquettes.image.tag=latest", "use a release or commit tag"},
 		{"briquettes.securityContext.unknown=true", "unknown"},
 		{"briquettes.strategy.type=Recreate", "rollingUpdate"},
 		{"service.nodePort=30080", "nodePort"},
@@ -313,6 +314,62 @@ func TestChartWorkloadConfiguration(t *testing.T) {
 	require.Equal(t, 8080, port["port"])
 	require.Equal(t, 30080, port["nodePort"])
 	require.Equal(t, "public", find(t, resources, "Ingress", "trial").Metadata.Annotations["example.com/ingress"])
+}
+
+func TestChartVeneerRendererIsIndependent(t *testing.T) {
+	serviceName := func(resources []resource) string {
+		for _, item := range resources {
+			if item.Kind == "Service" && strings.HasPrefix(item.Metadata.Name, "trial-veneer-") {
+				return item.Metadata.Name
+			}
+		}
+		t.Fatal("missing private renderer Service")
+		return ""
+	}
+
+	resources := render(t, "trial", "team", "--set", "service.port=4300,briquettes.image.tag=0.2.0")
+	name := serviceName(resources)
+	require.NotEqual(t, name, serviceName(render(t, "trial", "team", "--set", "briquettes.image.tag=0.2.1")))
+	goPod := find(t, resources, "Deployment", "trial").Spec["template"].(map[string]any)["spec"].(map[string]any)
+	require.Len(t, goPod["initContainers"], 1)
+	goContainer := goPod["containers"].([]any)[0].(map[string]any)
+	require.Contains(t, goContainer["env"], map[string]any{"name": "VENEER_URL", "value": "http://" + name + ":4300"})
+
+	renderer := find(t, resources, "Deployment", name)
+	renderPod := renderer.Spec["template"].(map[string]any)["spec"].(map[string]any)
+	rendererContainer := renderPod["containers"].([]any)[0].(map[string]any)
+	require.Equal(t, goContainer["image"].(string)+"-veneer", rendererContainer["image"])
+	require.Contains(t, rendererContainer, "readinessProbe")
+	token := find(t, resources, "Secret", "trial-veneer-token")
+	for _, container := range []struct {
+		name string
+		spec map[string]any
+	}{{"VENEER_TOKEN", goContainer}, {"VENEER_SIDECAR_TOKEN", rendererContainer}} {
+		require.Contains(t, container.spec["env"], map[string]any{
+			"name": container.name, "valueFrom": map[string]any{
+				"secretKeyRef": map[string]any{"name": token.Metadata.Name, "key": "token"},
+			},
+		})
+	}
+	renderService := find(t, resources, "Service", name)
+	require.Equal(t, "ClusterIP", renderService.Spec["type"])
+	require.Equal(t, renderer.Spec["selector"].(map[string]any)["matchLabels"], renderService.Spec["selector"])
+	require.NotEqual(t, find(t, resources, "Service", "trial").Spec["selector"], renderService.Spec["selector"])
+}
+
+func TestChartVeneerNamesUseTheFullReleaseName(t *testing.T) {
+	prefix := strings.Repeat("a", 52)
+	resourcesA := render(t, prefix+"a", "team", "--show-only", "templates/veneer.yaml")
+	resourcesB := render(t, prefix+"b", "team", "--show-only", "templates/veneer.yaml")
+	for _, kind := range []string{"Deployment", "Service", "Secret"} {
+		names := make(map[string]struct{})
+		for _, item := range append(resourcesA, resourcesB...) {
+			if item.Kind == kind {
+				names[item.Metadata.Name] = struct{}{}
+			}
+		}
+		require.Len(t, names, 2, "%s names must differ between Helm releases", kind)
+	}
 }
 
 func TestChartRenderedNativeSchemas(t *testing.T) {

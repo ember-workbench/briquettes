@@ -68,6 +68,9 @@ spec:
             - name: machine
               containerPort: {{ .Values.service.machinePort }}
           env:
+            - name: VENEER_URL
+              value: {{ printf "http://%s:4300" (include "br.veneerName" .) | quote }}
+            {{- include "br.veneerTokenEnv" (list . "VENEER_TOKEN") | nindent 12 }}
             - name: BRIQUETTES_NAMESPACE
               valueFrom:
                 fieldRef:

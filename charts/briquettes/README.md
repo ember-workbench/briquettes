@@ -23,6 +23,16 @@ Use the [Flux example](../../examples/flux/briquettes.yaml) to configure a relea
 Briquettes discovers repositories from the GitHub App installation. Create Agent teams in the Workspace.
 Open Repositories to assign a team and a discovered sandbox template to each repository that needs new work.
 
+## Workspace renderer
+
+The chart runs the Veneer renderer in a separate Deployment with a private
+Service. The Service selects renderer Pods for the configured Briquettes image
+tag. The renderer image uses that tag with a `-veneer` suffix. Set a release
+or commit tag when you override the chart default.
+
+The chart creates a Secret with the shared renderer token and reuses it on
+upgrade. Go serves the browser fallback when the renderer is unavailable.
+
 ## Database
 
 Set `briquettes.databaseUrlSecret.name` to a Secret in the release namespace.

@@ -67,17 +67,17 @@ test('enforces the minimum after it prints the complete report', t => {
   });
 
   assert.equal(report.status, 1, report.stderr);
-  assert.match(report.stdout, /Mode: enforce minimum 85/);
+  assert.match(report.stdout, /Mode: enforce minimum 86/);
   assert.match(report.stdout, /\| Web \| 100 \| 2 \|/);
-  assert.match(report.stderr, /below 85:.*Go/);
+  assert.match(report.stderr, /below 86:.*Go/);
 });
 
-test('requires 85 for every score', () => {
+test('requires 86 for every score', () => {
   const labels = ['Combined', 'Go', 'Web'];
-  assert.doesNotThrow(() => checkMinimum(labels.map(label => ({ label, score: 85 }))));
+  assert.doesNotThrow(() => checkMinimum(labels.map(label => ({ label, score: 86 }))));
   for (const low of labels) {
-    const rows = labels.map(label => ({ label, score: label === low ? 84 : 85 }));
-    assert.throws(() => checkMinimum(rows), { message: `Skillsaw scores below 85: ${low} (84).` });
+    const rows = labels.map(label => ({ label, score: label === low ? 85 : 86 }));
+    assert.throws(() => checkMinimum(rows), { message: `Skillsaw scores below 86: ${low} (85).` });
   }
 });
 
@@ -103,4 +103,37 @@ process.exitCode = result.status ?? 1;
   assert.equal(report.status, 1);
   assert.match(report.stderr, /Incomplete Lizard measurement for Combined\. Missing files: internal\/note\.go\./);
   assert.equal(report.stdout, '');
+});
+
+test('enforces 86 for each changed file, including browser tests', t => {
+  const { root, git } = fixture(t);
+  writeFileSync(join(root, 'cmd/report/main.go'), 'package main\nfunc main() {}\n');
+  const commit = () => {
+    git('add', '.');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+      'commit', '--quiet', '--no-gpg-sign', '-m', 'Update fixture');
+  };
+  commit();
+  const base = git('rev-parse', 'HEAD');
+  const path = 'web/tests/flow.mjs';
+  mkdirSync(join(root, 'web/tests'));
+  writeFileSync(join(root, path), [
+    'export function flow() {',
+    ...Array.from({ length: 40 }, (_, i) => `  step(${i});`),
+    '}', '',
+  ].join('\n'));
+  commit();
+  const report = spawnSync(process.execPath, [reporter, 'HEAD', '--base', base, '--enforce'], {
+    cwd: root, encoding: 'utf8',
+  });
+  assert.equal(report.status, 1);
+  assert.match(report.stdout, /\| Combined \| 100 \|/);
+  assert.match(report.stdout, /web\/tests\/flow\.mjs/);
+  assert.match(report.stderr, /below 86:.*web\/tests\/flow\.mjs/);
+});
+
+test('accepts a changed test at 86 and rejects it at 85', () => {
+  const label = 'web/tests/flow.mjs';
+  assert.doesNotThrow(() => checkMinimum([{ label, score: 86 }]));
+  assert.throws(() => checkMinimum([{ label, score: 85 }]), /flow\.mjs \(85\)/);
 });

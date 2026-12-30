@@ -44,7 +44,8 @@ a separate Kubernetes deployment. See [catalogue configuration](docs/operations.
 
 ### With Docker Compose
 
-Start Briquettes and its local PostgreSQL database.
+Start Briquettes, the Veneer sidecar, and the local PostgreSQL database.
+Set `BRIQUETTES_VENEER_TOKEN` in `.env`. Generate a token with `openssl rand -hex 32`.
 
 ```sh
 docker compose up --build

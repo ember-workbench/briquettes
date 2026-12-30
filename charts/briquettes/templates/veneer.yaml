@@ -1,0 +1,75 @@
+{{- $name := include "br.veneerName" . -}}
+{{- $tokenName := include "br.veneerTokenName" . -}}
+{{- $token := dig "data" "token" "" (lookup "v1" "Secret" .Release.Namespace $tokenName) -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $tokenName | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" . | nindent 4 }}
+type: Opaque
+data:
+  token: {{ $token | default (randAlphaNum 48 | b64enc) | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "br.veneerSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "br.veneerSelector" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      {{- range $field := list "imagePullSecrets" "nodeSelector" "tolerations" "affinity" "priorityClassName" }}
+      {{- with get $.Values.briquettes $field }}
+      {{ $field }}:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: veneer
+          image: {{ printf "%s:%s-veneer" .Values.briquettes.image.repository (include "br.imageTag" .) | quote }}
+          imagePullPolicy: {{ .Values.briquettes.image.pullPolicy }}
+          env:
+            - name: VENEER_HOST
+              value: "0.0.0.0"
+            {{- include "br.veneerTokenEnv" (list . "VENEER_SIDECAR_TOKEN") | nindent 12 }}
+          ports:
+            - name: render
+              containerPort: 4300
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            httpGet: {path: /health, port: render}
+          livenessProbe:
+            httpGet: {path: /health, port: render}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name | quote }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "br.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "br.veneerSelector" . | nindent 4 }}
+  ports:
+    - name: render
+      port: 4300
+      targetPort: render
