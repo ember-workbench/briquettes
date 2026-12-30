@@ -69,7 +69,7 @@ export class NewWorkItem extends Component {
 
   constructor(...args: ConstructorParameters<typeof Component>) {
     super(...args);
-    void this.loadRepositories();
+    if (typeof window !== 'undefined') void this.loadRepositories();
   }
 
   loadRepositories = async () => {

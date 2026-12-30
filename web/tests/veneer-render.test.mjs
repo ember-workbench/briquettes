@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 
-test('the Ember render entry returns the Workspace pages that can render before data loads', async () => {
+test('the Ember render entry returns Workspace pages without browser API requests', async (t) => {
+  const requests = t.mock.method(globalThis, 'Request');
   const entry = new URL('../dist-ssr/ssr.mjs', import.meta.url);
   assert.ok(existsSync(entry), 'the build emits the Node render entry');
   const { render } = await import(entry.href);
@@ -19,4 +20,5 @@ test('the Ember render entry returns the Workspace pages that can render before 
     assert.ok(result.body.match(/<h1[^>]*>(.*?)<\/h1>/s)?.[1]?.startsWith(heading), url);
     assert.match(result.body, /href="\/work-items\/new"/);
   }
+  assert.equal(requests.mock.callCount(), 0, 'the server render does not call the browser API');
 });
