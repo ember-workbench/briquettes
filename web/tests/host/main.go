@@ -21,39 +21,27 @@ const (
 	fixtureVeneerURL  = "BRIQUETTES_TEST_VENEER_URL"
 )
 
-type unusedWorkItems struct {
-	server.Commands
-	server.Queries
-}
-
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	shutdown := make(chan struct{})
 	mux := http.NewServeMux()
 	files := os.DirFS(webui.DefaultDirectory)
 	endpoint, signedInFixture := os.LookupEnv(fixtureVeneerURL)
-	var workspace http.Handler
-	switch {
-	case endpoint != "":
-		var err error
-		workspace, err = webui.NewVeneer(files, endpoint)
-		if err != nil {
-			slog.Error("configure fixture renderer", "error", err)
-			os.Exit(1)
-		}
-	case signedInFixture:
-		workspace = webui.New(files)
-	}
-	work := unusedWorkItems{}
-	browser, err := server.New(nil, server.Options{
+	work := fixtureWorkItems{}
+	options := server.Options{
 		Commands: work, Queries: work, Surface: server.BrowserSurface, Browser: briquetteshttp.Browser{},
-		UI: workspace,
-	})
+		Catalog: fixtureRepositories{}, Teams: fixtureTeams{}, AgentProfiles: fixtureAgents{}, SandboxTemplates: fixtureAgents{},
+	}
+	if signedInFixture {
+		options.WorkspaceFiles = files
+		options.VeneerEndpoint = endpoint
+	}
+	browser, err := server.New(nil, options)
 	if err != nil {
 		slog.Error("configure browser fixture", "error", err)
 		os.Exit(1)
 	}
-	if workspace == nil {
+	if !signedInFixture {
 		mux.Handle("/", webui.New(files))
 		mux.Handle("/sign-in", browser)
 	} else {

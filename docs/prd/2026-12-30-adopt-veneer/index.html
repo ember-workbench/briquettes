@@ -898,7 +898,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
   <article class="req" id="FR-2"><h3><span class="req-id">FR-2</span>Render eligible Workspace pages</h3>
     <details class="more"><summary>Show more</summary><div class="more-body"><ul class="ac">
       <li><b>Given</b> the existing Ember routes and the fit criteria in this PRD<br><b>When</b> the implementation assesses the route groups<br><b>Then</b> it applies Veneer where the criteria pass and records which pages use it<br><b>And</b> at least one Workspace route uses Veneer for a full page render<br></li>
-      <li><b>Given</b> a signed-in User and a healthy sidecar<br><b>When</b> the User opens an eligible route directly<br><b>Then</b> the Go response contains the page markup before browser JavaScript runs<br><b>And</b> Ember starts in the browser and the existing page action works<br></li>
+      <li><b>Given</b> a signed-in User and a healthy sidecar<br><b>When</b> the User opens an eligible route directly<br><b>Then</b> Go loads the initial page data and the response contains the rendered content before browser JavaScript runs<br><b>And</b> Ember uses that data at startup without repeating the initial reads<br></li>
     </ul></div></details>
   </article>
 
@@ -1004,7 +1004,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
   <article class="work" id="WI-4" data-depends="WI-2 WI-3" data-reqs="FR-1 FR-2 FR-3 FR-4 NFR-1 NFR-2" data-team="Briquettes" data-issue="" data-state="review">
     <h3><span class="work-id">WI-4</span>Prove the Workspace render flow in a browser</h3>
     <details class="more"><summary>Show more</summary><div class="more-body">
-      <p>Use the Go render path, a real Node sidecar, and the built Ember app. Verify the initial HTML and a normal page action on at least one eligible route. Verify the same route during a sidecar outage. Capture screenshots of the same Workspace page with Veneer on and with no renderer configured.</p>
+      <p>Use the Go render path, a real Node sidecar, and the built Ember app. Verify the initial content on each eligible route. Check that Ember uses the initial data without repeating the reads. Verify a page action during a sidecar outage. Capture screenshots of the same Workspace page with Veneer on and with no renderer configured.</p>
       <p><a href="../../../web/tests/host/main.go">Browser test host</a> · <a href="../../../web/tests/veneer-browser.mjs">Browser scenario</a></p>
     </div></details>
   </article>
