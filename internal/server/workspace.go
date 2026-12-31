@@ -76,9 +76,6 @@ func (reads workspaceReads) load(ctx context.Context, urlPath string) (veneer.Pr
 		}
 		data[read.key] = value
 	}
-	if item, ok := data["item"].(briquettesapi.GetWorkItem200JSONResponse); ok && detail.ContextID == "" {
-		data["laneConversations"] = reads.host.workspaceLanes(ctx, item)
-	}
 	return data, nil
 }
 

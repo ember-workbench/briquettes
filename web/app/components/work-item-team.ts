@@ -16,6 +16,17 @@ export function foremanContext(item?: WorkItem) {
   return item.foreman.session_id;
 }
 
+export function conversationParticipant(item: WorkItem | undefined, contextID: string) {
+  if (!item) {
+    return undefined;
+  }
+  if (foremanContext(item) === contextID) {
+    return { expertID: item.foreman.expert_id, isForeman: true };
+  }
+  const expert = Object.entries(item.experts).find(([, member]) => member.session_id === contextID);
+  return expert ? { expertID: expert[0], isForeman: false } : undefined;
+}
+
 function foremanStartup(item: WorkItem) {
   const status = WorkStatus.valueFor(item.status);
   const reason = item.status_reason && WorkStartupReason.valueFor(item.status_reason);

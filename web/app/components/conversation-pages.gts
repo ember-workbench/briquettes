@@ -38,18 +38,7 @@ export class ConversationPage extends Component<{
     if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
       return undefined;
     }
-    return (
-      this.query.data?.pages[0] ??
-      (this.session.local.length
-        ? {
-            id: this.session.id,
-            name: this.session.item?.data?.title ?? 'Foreman',
-            expert_id: this.item?.foreman.expert_id ?? '',
-            is_foreman: this.item?.foreman.session_id === this.session.id,
-            tasks: [],
-          }
-        : undefined)
-    );
+    return this.query.data?.pages[0] ?? this.session.pendingDetail;
   }
   get item() {
     return this.session.item?.data;
@@ -164,9 +153,6 @@ export class ConversationPage extends Component<{
     void this.reads.refreshConversation(session.id);
   };
   <template>
-    {{#if this.showLoading}}
-      <Loading @label='Loading conversation' />
-    {{/if}}
     {{#if this.detail}}
       <div class='conversation-workspace'>
         <section class='conversation-main' aria-label='Conversation workspace'>
@@ -186,45 +172,49 @@ export class ConversationPage extends Component<{
             @loadMore={{this.query.fetchNextPage}}
           />
           {{#each (array this.session) as |session|}}
-            {{#if session.tasks.length}}
-              <Transcript
-                @tasks={{session.tasks}}
-                @expertID={{this.expertID}}
-                @isForeman={{this.isForeman}}
-                @focusTask={{session.selectedTask}}
-                @deliveries={{session.local}}
-                @edit={{this.edit}}
-                @retry={{this.retry}}
-                @check={{this.query.refetch}}
-                @blocked={{this.blocked}}
-                @checking={{this.query.isFetching}}
-              />
-            {{else if this.isForeman}}
-              <div class='empty'>
-                <div class='empty-icon' aria-hidden='true'>
-                  <span class='foreman-emblem'>F</span>
-                </div>
-                <h2>Your foreman is ready</h2>
-                <p>Describe what you want to accomplish. Start with a question, an idea, or a
-                  concrete message.</p>
-              </div>
+            {{#if this.showLoading}}
+              <Loading @label='Loading conversation' />
             {{else}}
-              <div class='empty'>
-                <h2>No messages yet</h2>
-              </div>
+              {{#if session.tasks.length}}
+                <Transcript
+                  @tasks={{session.tasks}}
+                  @expertID={{this.expertID}}
+                  @isForeman={{this.isForeman}}
+                  @focusTask={{session.selectedTask}}
+                  @deliveries={{session.local}}
+                  @edit={{this.edit}}
+                  @retry={{this.retry}}
+                  @check={{this.query.refetch}}
+                  @blocked={{this.blocked}}
+                  @checking={{this.query.isFetching}}
+                />
+              {{else if this.isForeman}}
+                <div class='empty'>
+                  <div class='empty-icon' aria-hidden='true'>
+                    <span class='foreman-emblem'>F</span>
+                  </div>
+                  <h2>Your foreman is ready</h2>
+                  <p>Describe what you want to accomplish. Start with a question, an idea, or a
+                    concrete message.</p>
+                </div>
+              {{else}}
+                <div class='empty'>
+                  <h2>No messages yet</h2>
+                </div>
+              {{/if}}
+              <ConversationResponse
+                @isForeman={{this.isForeman}}
+                @busy={{this.busy}}
+                @waiting={{this.waiting}}
+                @conversationID={{session.id}}
+                @focusComposer={{eq session.selectedTask undefined}}
+                @send={{this.send}}
+                @answer={{this.answer}}
+                @recovery={{this.recoverable}}
+                @recovered={{this.recovered}}
+                @foremanRoute={{this.foremanRoute}}
+              />
             {{/if}}
-            <ConversationResponse
-              @isForeman={{this.isForeman}}
-              @busy={{this.busy}}
-              @waiting={{this.waiting}}
-              @conversationID={{session.id}}
-              @focusComposer={{if session.selectedTask false true}}
-              @send={{this.send}}
-              @answer={{this.answer}}
-              @recovery={{this.recoverable}}
-              @recovered={{this.recovered}}
-              @foremanRoute={{this.foremanRoute}}
-            />
           {{/each}}
         </section>
         <ConversationContext
@@ -236,6 +226,8 @@ export class ConversationPage extends Component<{
           @change={{this.changeContext}}
         />
       </div>
+    {{else if this.showLoading}}
+      <Loading @label='Loading conversation' />
     {{else if this.query.isError}}
       <Failure @message='This conversation could not be loaded' @retry={{this.query.refetch}} />
     {{/if}}

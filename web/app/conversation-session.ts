@@ -6,7 +6,9 @@ import {
 } from '@ember/destroyable';
 import { cancel, scheduleOnce } from '@ember/runloop';
 import { cached, tracked } from '@glimmer/tracking';
+import type { ConversationDetail } from './api/client';
 import { TaskObservation } from './api/events';
+import { conversationParticipant } from './components/work-item-team';
 import type { Delivery } from './services/delivery';
 import DeliveryService, { withDeliveries } from './services/delivery';
 import Reads, { loadedTasks, retainTerminalTask } from './services/reads';
@@ -71,6 +73,23 @@ export default class ConversationSession {
     return this.delivery.deliveries.filter(
       (delivery) => delivery.contextID === this.id && delivery.workItemID === this.workItemID,
     );
+  }
+
+  @cached get pendingDetail(): ConversationDetail | undefined {
+    const item = this.item.data;
+    const participant = conversationParticipant(item, this.id);
+    if (!this.local.length && (!this.query.isPending || !participant)) {
+      return undefined;
+    }
+    const { expertID, isForeman } = participant ?? { expertID: '', isForeman: false };
+    return {
+      id: this.id,
+      name: item?.title ?? 'Foreman',
+      expert_id: expertID,
+      is_foreman: isForeman,
+      work_item_id: item?.id,
+      tasks: [],
+    };
   }
 
   @cached get tasks() {
