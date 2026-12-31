@@ -343,24 +343,21 @@ export default class Transcript extends Component<{
   check = () => this.args.check?.();
   <template>
     <MessageScrollerProvider
-      @explicitContext={{true}}
       @autoScroll={{true}}
       @scrollEdgeThreshold={{LIVE_EDGE_DISTANCE}}
       @defaultScrollPosition={{if @focusTask 'start' 'end'}}
       as |s|
     >
-      <s.Root @state={{s.state}} class='transcript-shell'>
+      <s.Root class='transcript-shell'>
         <TranscriptTools @available={{this.hasTools}} @expand={{this.setTools}} />
         <s.Viewport
-          @state={{s.state}}
           class='transcript'
           @label='Conversation transcript'
           {{this.observe s.state this.fingerprint @focusTask s.state.scrollable.end}}
         >
-          <s.Content @state={{s.state}}>
+          <s.Content>
             {{#each this.turns key='id' as |task|}}
               <s.Item
-                @state={{s.state}}
                 @as='section'
                 @messageId={{task.id}}
                 class='message-group
@@ -394,7 +391,7 @@ export default class Transcript extends Component<{
           <div class='sr-only' role='status'>{{if this.unread 'New messages available'}}</div>
         </s.Viewport>
         {{#if this.unread}}
-          <s.Button @state={{s.state}} @direction='end' @behavior='instant' class='new-messages button'>New messages ·
+          <s.Button @direction='end' @behavior='instant' class='new-messages button'>New messages ·
             Jump to latest</s.Button>
         {{/if}}
       </s.Root>

@@ -1049,7 +1049,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
     <h3><span class="work-id">WI-1</span>Build the Workspace render entry</h3>
     <details class="more"><summary>Show more</summary><div class="more-body">
       <p>Pin the Veneer packages that match the Go adapter. Produce the Node render module and the browser assets from the same Ember app. Assess route fit and verify that the supported pages render and rehydrate with Ember 7.4.2.</p>
-      <p>Use the Veneer service for page data in both builds. Remove the <a href="../../../web/patches/@veneer-ts+ember+0.1.0.patch">package export patch</a> when a release fixes <a href="https://github.com/ember-workbench/veneer/issues/76">Veneer issue 76</a>.</p>
+      <p>Use the Veneer service for page data in both builds. Veneer 0.1.1 includes the <a href="https://github.com/ember-workbench/veneer/pull/77">Ember package export fix</a>.</p>
       <p><a href="../../../web/package.json">Ember dependencies</a> · <a href="../../../web/vite.config.mts">Vite build</a> · <a href="../../../web/app/router.ts">Workspace routes</a></p>
     </div></details>
   </article>
@@ -1084,7 +1084,7 @@ ul.questions .who{display:block;font:400 13px/1.5 var(--font-sans);color:var(--m
       <p>Include authorized content in the first response for each signed-in detail page. Verify that Ember keeps the server HTML and uses the initial data.</p>
       <p>Load the first history page for the Conversation and each visible Work item lane. Also load the turn in the URL when specified. Load older pages on demand. Start live updates in the browser.</p>
       <p>Keep the session check, browser fallback, and current page controls. Use the same Markdown sanitizer on the server and in the browser.</p>
-      <p>The <a href="../../../web/patches/@ember-joinery+primitives+2.3.0.patch">Joinery patch</a> passes scroll state directly during hydration. Remove it when Joinery supports that render path.</p>
+      <p>Joinery 2.5.0 includes the <a href="https://github.com/ember-workbench/ember-joinery/pull/101">Message Scroller hydration fix</a>.</p>
       <p><a href="../../../web/tests/veneer-browser.mjs">Detail page verification</a></p>
     </div></details>
   </article>

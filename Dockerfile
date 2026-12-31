@@ -1,7 +1,6 @@
 FROM node:24.23.0-bookworm-slim AS frontend
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
-COPY web/patches ./patches
 RUN npm ci
 COPY web ./
 RUN npm run build
