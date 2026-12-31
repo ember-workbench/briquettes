@@ -4,17 +4,12 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
 
 	"github.com/google/uuid"
-	"golang.org/x/sync/errgroup"
 
 	"github.com/ember-workbench/briquettes/internal/apperr"
-	"github.com/ember-workbench/briquettes/internal/workitems"
 	"github.com/ember-workbench/briquettes/pkg/briquettesapi"
 )
-
-const workspaceLaneReadLimit = 4
 
 // The browser uses the URL parameters to assign each initial read to its query.
 type workspaceDetailRoute struct {
@@ -75,17 +70,18 @@ func workItemDetailRoute(parts []string) (workspaceDetailRoute, bool) {
 
 func (h *handlers) workItemDetailReads(route workspaceDetailRoute) []workspaceRead {
 	reads := []workspaceRead{pageRead("item", h.workspaceItem, briquettesapi.GetWorkItemRequestObject{ID: route.ID})}
-	if route.ContextID != "" {
-		reads = append(reads, pageRead("conversation", h.GetWorkItemConversation, briquettesapi.GetWorkItemConversationRequestObject{
+	if route.TaskID == "" {
+		// Conversation and lane history load in the browser after the page header.
+		return reads
+	}
+	return append(reads,
+		pageRead("conversation", h.GetWorkItemConversation, briquettesapi.GetWorkItemConversationRequestObject{
 			ID: route.ID, ContextID: route.ContextID,
-		}))
-	}
-	if route.TaskID != "" {
-		reads = append(reads, pageRead("task", h.workspaceTask, briquettesapi.GetWorkItemTaskViewRequestObject{
+		}),
+		pageRead("task", h.workspaceTask, briquettesapi.GetWorkItemTaskViewRequestObject{
 			ID: route.ID, ContextID: route.ContextID, TaskID: route.TaskID,
-		}))
-	}
-	return reads
+		}),
+	)
 }
 
 func (h *handlers) workspaceItem(ctx context.Context, request briquettesapi.GetWorkItemRequestObject) (briquettesapi.GetWorkItem200JSONResponse, error) {
@@ -114,44 +110,4 @@ func (h *handlers) workspaceTask(ctx context.Context, request briquettesapi.GetW
 		return nil, nil
 	}
 	return task, err
-}
-
-func laneContexts(item briquettesapi.GetWorkItem200JSONResponse) map[string]struct{} {
-	ids := make(map[string]struct{}, len(item.Experts)+1)
-	switch workitems.Status(item.Status) {
-	case workitems.StatusPending, workitems.StatusFailed:
-	default:
-		if item.Foreman.SessionID != nil {
-			ids[*item.Foreman.SessionID] = struct{}{}
-		}
-	}
-	for _, expert := range item.Experts {
-		ids[expert.SessionID] = struct{}{}
-	}
-	delete(ids, "")
-	return ids
-}
-
-// Each lane uses one authorized history page. The browser loads any lane that missed the deadline.
-func (h *handlers) workspaceLanes(ctx context.Context, item briquettesapi.GetWorkItem200JSONResponse) map[string]briquettesapi.GetWorkItemConversationResponseObject {
-	pages := make(map[string]briquettesapi.GetWorkItemConversationResponseObject)
-	var lock sync.Mutex
-	var reads errgroup.Group
-	reads.SetLimit(workspaceLaneReadLimit)
-	for id := range laneContexts(item) {
-		if ctx.Err() != nil {
-			break
-		}
-		reads.Go(func() error {
-			page, err := h.GetWorkItemConversation(ctx, briquettesapi.GetWorkItemConversationRequestObject{ID: item.ID, ContextID: id})
-			if err == nil {
-				lock.Lock()
-				pages[id] = page
-				lock.Unlock()
-			}
-			return nil
-		})
-	}
-	_ = reads.Wait()
-	return pages
 }

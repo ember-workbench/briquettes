@@ -229,6 +229,9 @@ test('Workspace detail links render their content and reuse it in Ember', async 
   const host = await releaseHost({ veneerURL: `http://127.0.0.1:${sidecar.address().port}` });
   try {
     await checkDetailLinks(host.origin, workspace);
+    await checkDeferredHistory(host.origin, workspace, '/work-items/work-1', 'Loading activity');
+    await checkDeferredHistory(host.origin, workspace, conversationPath, 'Loading conversation');
+    await checkConversationHistory(workspace.page, workspace.calls);
   } finally {
     await host.stop();
   }
@@ -236,11 +239,9 @@ test('Workspace detail links render their content and reuse it in Ember', async 
 
 function detailLinks() {
   return [
-    ['/work-items/work-1', latestTurnText],
     [`${conversationPath}/turns/older-turn`, 'The server includes the selected older turn.'],
     ['/agents/33333333-3333-4333-8333-333333333333', 'Atlas Research'],
     ['/teams/11111111-1111-4111-8111-111111111111', 'Delivery team configuration'],
-    [conversationPath, latestTurnText],
   ];
 }
 
@@ -256,29 +257,66 @@ async function checkDetailLinks(origin, { page, calls }) {
     await expect(content).toBeVisible();
     await expectServerNode(content);
     expect(calls, path).toEqual([]);
-    if (path === conversationPath) {
-      await checkConversationHistory(page, calls, html);
-    }
+  }
+}
+
+async function checkDeferredHistory(origin, { page, calls }, path, loadingText) {
+  const firstPage = new URL(`/api${conversationPath}?page_token=`, origin).href;
+  const history = Promise.withResolvers();
+  const waitForHistory = async (route) => {
+    await history.promise;
+    await route.fallback();
+  };
+  await page.route(firstPage, waitForHistory);
+  calls.length = 0;
+  try {
+    const result = await page.goto(origin + path);
+    const document = await result.text();
+    expect(result.status(), path).toBe(200);
+    expect(result.headers()['cache-control'], path).toBe('private, no-store');
+    expect(markup(document).includes(loadingText), path).toBe(true);
+    expect(document.includes(latestTurnText), path).toBe(false);
+    const heading = page.getByRole('heading', { name: 'Fix worker recovery', exact: true });
+    await expect(heading).toBeVisible();
+    await expectServerNode(heading);
+    await expect(page.getByText(loadingText, { exact: false })).toBeVisible();
+    history.resolve();
+    await expect(page.getByText(latestTurnText, { exact: false }).first()).toBeVisible();
+    expect(calls, path).toEqual([
+      { path: `/api${conversationPath}`, search: '?page_token=', method: 'GET', body: null },
+    ]);
+    await expectServerNode(heading);
+  } finally {
+    history.resolve();
+    await page.unroute(firstPage, waitForHistory);
   }
 }
 
 function olderHistory(url) {
   const older = detail('owner-1');
-  if (url.searchParams.get('page_token') === 'older-page') {
+  if (url.searchParams.get('page_token') === '') {
+    older.next_page_token = 'older-page';
+    older.tasks[0].entries.at(-1).text =
+      `${latestTurnText}\n\n[Reference](https://example.com/reference) [Unsafe link](javascript:void(0))`;
+  } else if (url.searchParams.get('page_token') === 'older-page') {
     older.tasks[0].id = 'next-page-turn';
   }
   return older;
 }
 
-async function checkConversationHistory(page, calls, html) {
-  expect(html).toContain('href="https://example.com/reference"');
-  expect(html).not.toContain('href="javascript:');
-  expect(html).not.toContain('next-page-turn');
+async function checkConversationHistory(page, calls) {
+  const transcript = page.getByRole('region', { name: 'Conversation transcript' });
+  await expect(transcript.getByRole('link', { name: 'Reference' })).toHaveAttribute(
+    'href',
+    'https://example.com/reference',
+  );
+  await expect(transcript.locator('a[href^="javascript:"]')).toHaveCount(0);
+  await expect(page.locator('#task-next-page-turn')).toHaveCount(0);
+  calls.length = 0;
   await page.getByRole('button', { name: 'Load more turns', exact: true }).click();
   await expect(page.locator('#task-next-page-turn')).toBeAttached();
   expect(calls).toEqual([
     { path: `/api${conversationPath}`, search: '?page_token=older-page', method: 'GET', body: null },
   ]);
   await expect(page.getByText(latestTurnText, { exact: true })).toBeVisible();
-  await expectServerNode(page.getByRole('region', { name: 'Conversation transcript' }));
 }

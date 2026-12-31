@@ -351,20 +351,14 @@ export default class Reads extends Service {
     this.seedRead('item', keys.item(id));
     this.seedRead('team', keys.team(id));
     this.seedRead('agent', keys.agent(id));
-    const lanes = this.veneer.take<Record<string, ConversationDetail>>('laneConversations') ?? {};
-    for (const [context, page] of Object.entries(lanes)) {
-      this.seedConversation(id, context, page);
-    }
-    if (!contextId) {
+    if (!contextId || !taskId) {
       return;
     }
     const conversation = this.veneer.take<ConversationDetail>('conversation');
     if (conversation) {
       this.seedConversation(id, contextId, conversation);
     }
-    if (taskId) {
-      this.seedRead('task', keys.task(contextId, taskId, id));
-    }
+    this.seedRead('task', keys.task(contextId, taskId, id));
   }
 
   private seedConversation(workItemID: string, contextId: string, page: ConversationDetail) {
