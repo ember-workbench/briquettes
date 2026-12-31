@@ -1,7 +1,35 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
-export const ROOT = new URL('../../', import.meta.url).pathname;
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const HOST_EXECUTABLE_ENV = 'BRIQUETTES_TEST_HOST_EXECUTABLE';
+const HOST_PACKAGE = './web/tests/host';
+const run = promisify(execFile);
+
+// Build before the workers start so a cold Go cache does not count against server startup.
+export default async function prepareReleaseHost() {
+  const directory = await mkdtemp(join(tmpdir(), 'briquettes-release-host-'));
+  const executable = join(directory, process.platform === 'win32' ? 'host.exe' : 'host');
+  const removeBuild = () => rm(directory, { recursive: true, force: true });
+  try {
+    await run('go', ['build', '-o', executable, HOST_PACKAGE], { cwd: ROOT });
+  } catch (error) {
+    await removeBuild();
+    throw error;
+  }
+  process.env[HOST_EXECUTABLE_ENV] = executable;
+  return async () => {
+    delete process.env[HOST_EXECUTABLE_ENV];
+    await removeBuild();
+  };
+}
+
 export async function releaseHost({ veneerURL } = {}) {
   const env = { ...process.env };
   if (veneerURL === undefined) {
@@ -9,7 +37,8 @@ export async function releaseHost({ veneerURL } = {}) {
   } else {
     env.BRIQUETTES_TEST_VENEER_URL = veneerURL;
   }
-  const host = spawn('go', ['run', './web/tests/host'], {
+  const executable = env[HOST_EXECUTABLE_ENV];
+  const host = spawn(executable ?? 'go', executable ? [] : ['run', HOST_PACKAGE], {
     cwd: ROOT,
     env,
     stdio: ['pipe', 'pipe', 'inherit'],
