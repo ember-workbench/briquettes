@@ -79,8 +79,11 @@ func pgxAlias(file *ast.File) string {
 func TestSQLParameterPolicyDiagnostics(t *testing.T) {
 	source := `package postgres
 import db "github.com/jackc/pgx/v5"
+const remove = "DELETE FROM items WHERE key = $1"
 func read() {
 	pool.QueryRow(ctx, "SELECT $1", value)
+	pool.Exec(ctx, remove, value)
+	pool.Query(ctx, itemQuery+"WHERE key = $1", value)
 	pool.Query(ctx, "SELECT @item", db.NamedArgs{"item": value})
 	pool.Exec(ctx, "DELETE FROM items WHERE key = @item", db.StrictNamedArgs{"item": value})
 }`
