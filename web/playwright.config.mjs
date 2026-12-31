@@ -8,6 +8,7 @@ const TEST_TIMEOUT_MS = 120000;
 
 export default defineConfig({
   testDir: './tests',
+  globalSetup: './tests/release-host.mjs',
   testMatch: [
     '**/run-browser.mjs',
     '**/agent-profiles.mjs',
