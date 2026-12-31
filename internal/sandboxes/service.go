@@ -87,7 +87,7 @@ func (s *Service) binding(ctx context.Context, sessionID string, ready bool) (Bi
 	if !ready {
 		return b, nil
 	}
-	if b.Status != StatusPrepared || b.SandboxID == "" {
+	if b.SandboxID == "" {
 		return b, fmt.Errorf("sandbox is not ready: %w", apperr.ErrInvalid)
 	}
 	live, err := s.deps.Client.Get(ctx, string(b.SandboxID))

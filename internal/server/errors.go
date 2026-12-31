@@ -16,7 +16,7 @@ const (
 	workItemNotFoundMessage   = "Work item not found."
 	errorCodeCreationConflict = "creation_conflict"
 	errorCodeInvalidRequest   = "invalid_request"
-	errorCodeNotFound         = "not_found"
+	errorCodeNotFound         = "missing"
 	errorCodeUnavailable      = "unavailable"
 	invalidRequestMessage     = "Invalid request."
 	unavailableMessage        = "Coordination is unavailable."

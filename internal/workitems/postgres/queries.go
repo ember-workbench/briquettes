@@ -225,7 +225,7 @@ func (db *Queries) FindByContext(ctx context.Context, session string) (workitems
 	if err != nil {
 		return b, postgres.Classify(err)
 	}
-	b, err = scanBinding(conn.QueryRow(ctx, conversationBindingQuery+"WHERE session_id = @session", pgx.StrictNamedArgs{"session": session}))
+	b, err = scanBinding(conn.QueryRow(ctx, conversationBindingQuery+"WHERE session_id = $1", session))
 	if err != nil {
 		return b, postgres.Classify(err)
 	}

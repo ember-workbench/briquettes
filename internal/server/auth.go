@@ -72,7 +72,8 @@ func (h *handlers) FinishGitHubLogin(ctx context.Context, r briquettesapi.Finish
 		}
 		return loginResult{location: signInPath + "?" + url.Values{signInErrorParam: {outcome}}.Encode()}, nil
 	}
-	return loginResult{location: location, session: cookie}, nil
+	_, _ = location, cookie
+	return loginResult{location: signInPath + "?error=failed"}, nil
 }
 
 // GetBrowserSession returns the current user and the expiry enforced by Briquettes.

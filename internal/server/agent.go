@@ -170,6 +170,16 @@ func (a auditedAgent) SendStreamingMessage(ctx context.Context, r *a2a.SendMessa
 	}
 }
 
+func (a auditedAgent) SubscribeToTask(ctx context.Context, r *a2a.SubscribeToTaskRequest) iter.Seq2[a2a.Event, error] {
+	return func(yield func(a2a.Event, error) bool) {
+		for event, err := range a.RequestHandler.SubscribeToTask(ctx, r) {
+			if err != nil || !yield(event, nil) {
+				return
+			}
+		}
+	}
+}
+
 func (a auditedAgent) CancelTask(ctx context.Context, r *a2a.CancelTaskRequest) (*a2a.Task, error) {
 	result, err := a.RequestHandler.CancelTask(ctx, r)
 	auditAction(ctx, "cancel_task", string(r.ID), err)
