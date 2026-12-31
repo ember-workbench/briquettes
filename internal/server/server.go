@@ -149,7 +149,7 @@ func New(mcpHandler http.Handler, options Options) (http.Handler, error) {
 	generated := briquettesapi.Handler(strict)
 	// The surface-specific middleware establishes the principal before validation.
 	validated := nethttpmiddleware.OapiRequestValidatorWithOptions(spec, &nethttpmiddleware.Options{Options: openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc}, ErrorHandler: func(w http.ResponseWriter, _ string, status int) {
-		writeError(w, status, errorCodeInvalidRequest, invalidRequestMessage)
+		writeValidationError(w, status)
 	}})(generated)
 	api := limitRequestBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The generated handlers need the original request for OAuth cookies and A2A streaming.

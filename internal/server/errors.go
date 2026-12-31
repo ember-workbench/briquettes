@@ -14,6 +14,7 @@ import (
 
 const (
 	workItemNotFoundMessage   = "Work item not found."
+	resourceNotFoundMessage   = "Resource not found."
 	errorCodeCreationConflict = "creation_conflict"
 	errorCodeInvalidRequest   = "invalid_request"
 	errorCodeNotFound         = "not_found"
@@ -30,13 +31,23 @@ func writeResponseError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, apperr.ErrInvalid):
 		writeError(w, http.StatusBadRequest, errorCodeInvalidRequest, invalidRequestMessage)
 	case errors.Is(err, apperr.ErrNotFound):
-		writeError(w, http.StatusNotFound, errorCodeNotFound, "Resource not found.")
+		writeError(w, http.StatusNotFound, errorCodeNotFound, resourceNotFoundMessage)
 	default:
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			slog.ErrorContext(r.Context(), "HTTP response failed", logging.Error, err)
 		}
 		writeError(w, http.StatusServiceUnavailable, errorCodeUnavailable, unavailableMessage)
 	}
+}
+
+// writeValidationError answers a request that the OpenAPI validator rejects. The validator
+// uses 404 for a path that the contract does not have.
+func writeValidationError(w http.ResponseWriter, status int) {
+	if status == http.StatusNotFound {
+		writeError(w, status, errorCodeNotFound, resourceNotFoundMessage)
+		return
+	}
+	writeError(w, status, errorCodeInvalidRequest, invalidRequestMessage)
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
