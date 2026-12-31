@@ -32,7 +32,7 @@ The [project configuration](.skillsaw/config.json) comes from Git.
 CI requires a Skillsaw score of 86 or more for Go, the web application, and both together.
 Each changed source or test file that Skillsaw scores must also reach 86.
 The aggregate scores exclude tests and generated code.
-Skillsaw 0.25.0 does not score `.mts` files or files without functions.
+The check skips `.mts` files and changed files without functions.
 
 1. Install Lizard 1.26.2 in a Python virtual environment.
 2. Activate the environment.
