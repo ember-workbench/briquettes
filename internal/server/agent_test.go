@@ -122,9 +122,12 @@ func TestObservationFailureReturnsProtocolError(t *testing.T) {
 	app := httptest.NewServer(h)
 	defer app.Close()
 	client := a2aclient.NewJSONRPCTransport(app.URL+"/api/a2a", app.Client())
+	var failures []error
 	for _, err := range client.SubscribeToTask(t.Context(), a2aclient.ServiceParams{}, &a2a.SubscribeToTaskRequest{ID: "missing"}) {
-		require.ErrorIs(t, err, a2a.ErrTaskNotFound)
+		failures = append(failures, err)
 	}
+	require.Len(t, failures, 1)
+	require.ErrorIs(t, failures[0], a2a.ErrTaskNotFound)
 }
 
 type failingStreamWriter struct {

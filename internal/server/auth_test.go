@@ -91,15 +91,18 @@ func TestAuthenticationSeparatesBrowserAndMachineListeners(t *testing.T) {
 	const callback = "/api/work-items/work-1/delegations/request-1/responses"
 	for _, c := range []struct {
 		name, method, path, origin, body string
+		location, setCookie              string
 		handler                          http.Handler
 		cookie, actor                    bool
 		renewals, ends                   int
 		status                           int
 	}{
-		{name: "redirect workspace", method: http.MethodGet, path: "/work-items", handler: browserHandler, status: http.StatusSeeOther},
+		{name: "redirect workspace", method: http.MethodGet, path: "/work-items", handler: browserHandler, status: http.StatusSeeOther, location: "/sign-in?returnTo=%2Fwork-items"},
 		{name: "public sign in", method: http.MethodGet, path: "/sign-in", handler: browserHandler, status: http.StatusOK},
-		{name: "begin login", method: http.MethodGet, path: "/api/auth/github/login", handler: browserHandler, status: http.StatusSeeOther},
-		{name: "finish login", method: http.MethodGet, path: "/api/auth/github/callback?code=one&state=two", handler: browserHandler, status: http.StatusSeeOther},
+		{name: "begin login", method: http.MethodGet, path: "/api/auth/github/login", handler: browserHandler, status: http.StatusSeeOther,
+			location: "https://github.com/login/oauth/authorize", setCookie: "challenge=fixture"},
+		{name: "finish login", method: http.MethodGet, path: "/api/auth/github/callback?code=one&state=two", handler: browserHandler, status: http.StatusSeeOther,
+			location: "/work-items", setCookie: github.SessionCookie + "=fixture"},
 		{name: "reject anonymous workspace", method: http.MethodGet, path: "/api/work-items", handler: browserHandler, status: http.StatusUnauthorized},
 		{name: "workspace renews session", method: http.MethodGet, path: "/api/work-items", handler: browserHandler, cookie: true, status: http.StatusOK, renewals: 1},
 		{name: "session details", method: http.MethodGet, path: "/api/auth/session", handler: browserHandler, cookie: true, status: http.StatusOK},
@@ -143,6 +146,12 @@ func TestAuthenticationSeparatesBrowserAndMachineListeners(t *testing.T) {
 			require.Equal(t, c.status, w.Code, w.Body.String())
 			require.Equal(t, c.renewals, renewals)
 			require.Equal(t, c.ends, ends)
+			if c.location != "" {
+				require.Equal(t, c.location, w.Header().Get("Location"))
+			}
+			if c.setCookie != "" {
+				require.Contains(t, w.Header().Values("Set-Cookie"), c.setCookie)
+			}
 			if c.name == "session details" {
 				require.Contains(t, w.Body.String(), `"id":"42"`)
 				require.Contains(t, w.Body.String(), `"name":"user"`)
