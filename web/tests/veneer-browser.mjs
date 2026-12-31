@@ -232,7 +232,6 @@ test.describe('Mobile Workspace', () => {
       for (const [label, path] of [
         ['Agents', '/agents'],
         ['Work items', '/work-items'],
-        ['Briquettes home', '/work-items'],
       ]) {
         await trigger.tap();
         await drawer.getByRole('link', { name: label }).tap();
@@ -242,6 +241,15 @@ test.describe('Mobile Workspace', () => {
         await expect(drawer).toBeHidden();
         await expect(trigger).toBeFocused();
       }
+      await trigger.tap();
+      await drawer.getByRole('link', { name: 'Briquettes home' }).tap();
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole('button', { name: 'Close navigation' }).tap();
+      await expect(drawer).toBeHidden();
+      await expect(trigger).toBeFocused();
+      expect(documents).toEqual(['/work-items']);
+      expect(renders).toHaveLength(1);
+
       const response = await page.reload();
       expect(markup(await response.text())).toMatch(/<h1[^>]*>Work in motion/);
       expect(documents).toEqual(['/work-items', '/work-items']);
