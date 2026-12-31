@@ -541,6 +541,43 @@
       "parentFrom": "flag",
       "rungs": []
     },
+    "polish/fix-mobile-drawer-navigation": {
+      "title": "fix(workspace): keep mobile drawer navigation in Ember",
+      "branch": "fix/mobile-drawer-navigation",
+      "pr": 28,
+      "prUrl": "https://github.com/ember-workbench/briquettes/pull/28",
+      "parent": "prd/2026-12-30-adopt-veneer",
+      "parentFrom": "flag",
+      "state": "open",
+      "rungs": [
+        {
+          "round": 1,
+          "date": "2026-12-31",
+          "author": "unknown (agent)",
+          "url": "quality/2026-12-31-440bacd",
+          "head": "440bacd",
+          "health": [
+            87,
+            87
+          ],
+          "open": {},
+          "findings": []
+        },
+        {
+          "round": 2,
+          "date": "2026-12-31",
+          "author": "unknown (agent)",
+          "url": "quality/2026-12-31-fix-mobile-drawer-navigation",
+          "head": "4df8c3d",
+          "health": [
+            87,
+            87
+          ],
+          "open": {},
+          "findings": []
+        }
+      ]
+    },
     "polish/fix-workspace-detail-ssr": {
       "title": "fix(workspace): render and hydrate signed-in detail pages",
       "branch": "fix/workspace-detail-ssr",

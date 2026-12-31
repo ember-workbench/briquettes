@@ -1,5 +1,4 @@
 import Component from '@glimmer/component';
-import type Owner from '@ember/owner';
 import { WorkStatus } from '../status';
 import type { ComponentLike } from '@glint/template';
 import { Head as VeneerHead, type HeadSignature, type VeneerService } from '@veneer-ts/ember';
@@ -40,18 +39,16 @@ const sectionTitles: Record<string, string> = {
   'new-work-item': 'New work item',
 };
 
-type NavigationArgs = { onNavigate?: () => void };
-
 const watchBrowserSession = modifier((_, [hasPageState]: [boolean]) =>
   watchSessionExpiry(hasPageState),
 );
 
-class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { default: [] } }> {
+class NavigationContent extends Component<{ Blocks: { default: [] } }> {
   @service declare reads: Reads;
   @service declare router: RouterService;
   readonly work;
-  constructor(owner: Owner, args: NavigationArgs) {
-    super(owner, args);
+  constructor(...args: ConstructorParameters<typeof Component>) {
+    super(...args);
     this.work = this.reads.work(this);
   }
   get recent() {
@@ -68,10 +65,9 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
       ['work-item', 'work-items', 'new-work-item'].includes(route.name),
     );
   }
-  picked = () => this.args.onNavigate?.();
   <template>
-    <Brand {{on 'click' this.picked}} />
-    <LinkTo class='button new-button' @route='new-work-item' {{on 'click' this.picked}}>
+    <Brand />
+    <LinkTo class='button new-button' @route='new-work-item'>
       <Icon @icon={{Plus}} @size={{17}} />
       New work item
     </LinkTo>
@@ -80,7 +76,6 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
         @route='work-items'
         @current-when='work-items work-item new-work-item'
         aria-current={{if this.workActive 'page'}}
-        {{on 'click' this.picked}}
       >
         <Icon @icon={{Layers}} @size={{18}} />
         Work items
@@ -88,19 +83,13 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
           <span class='nav-count'>{{this.openCount}}</span>
         {{/if}}
       </LinkTo>
-      <LinkTo @route='agents' @current-when='agents agent' {{on 'click' this.picked}}><Icon
-          @icon={{Bot}}
-          @size={{18}}
-        />
+      <LinkTo @route='agents' @current-when='agents agent'><Icon @icon={{Bot}} @size={{18}} />
         Agents</LinkTo>
-      <LinkTo @route='teams' @current-when='teams team' {{on 'click' this.picked}}><Icon
+      <LinkTo @route='teams' @current-when='teams team'><Icon
           @icon={{Users}}
           @size={{18}}
         />Teams</LinkTo>
-      <LinkTo @route='repositories' {{on 'click' this.picked}}><Icon
-          @icon={{GitBranch}}
-          @size={{18}}
-        />Repositories</LinkTo>
+      <LinkTo @route='repositories'><Icon @icon={{GitBranch}} @size={{18}} />Repositories</LinkTo>
     </nav>
     <div class='recent-heading'>RECENT WORK ITEMS</div>
     <nav class='recent-nav' aria-label='Recent work items'>
@@ -111,7 +100,6 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
             @model={{c.id}}
             @current-when={{eq activeID c.id}}
             aria-current={{if (eq activeID c.id) 'location'}}
-            {{on 'click' this.picked}}
           >
             <span class='recent-line'></span>
             {{c.title}}
@@ -232,7 +220,7 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
           @description='Navigate conversations and work items.'
           @navigation={{true}}
         >
-          <NavigationContent @onNavigate={{this.close}}>
+          <NavigationContent>
             {{#if this.signedIn}}<Account @inline={{true}} />{{/if}}
           </NavigationContent>
         </Modal>
