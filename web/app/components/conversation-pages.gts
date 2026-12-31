@@ -194,6 +194,8 @@ export class ConversationPage extends Component<{
                     <span class='foreman-emblem'>F</span>
                   </div>
                   <h2>Your foreman is ready</h2>
+                  <p>Describe what you want to accomplish. Start with a question, an idea, or a
+                    concrete message.</p>
                 </div>
               {{else}}
                 <div class='empty'>
