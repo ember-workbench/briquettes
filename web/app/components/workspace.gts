@@ -68,7 +68,16 @@ class NavigationContent extends Component<{ Args: NavigationArgs; Blocks: { defa
       ['work-item', 'work-items', 'new-work-item'].includes(route.name),
     );
   }
-  picked = () => this.args.onNavigate?.();
+  picked = (event: MouseEvent) => {
+    const { onNavigate } = this.args;
+    if (onNavigate) {
+      setTimeout(() => {
+        if (event.defaultPrevented) {
+          onNavigate();
+        }
+      }, 0);
+    }
+  };
   <template>
     <Brand {{on 'click' this.picked}} />
     <LinkTo class='button new-button' @route='new-work-item' {{on 'click' this.picked}}>

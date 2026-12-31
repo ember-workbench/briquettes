@@ -212,6 +212,46 @@ test('Workspace rehydrates and stays interactive during a sidecar outage', async
   }
 });
 
+test.describe('Mobile Workspace', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test('drawer links navigate without loading a new document', async ({ workspace, sidecar }) => {
+    const { page } = workspace;
+    const host = await releaseHost({ veneerURL: `http://127.0.0.1:${sidecar.address().port}` });
+    const renders = observeRenders(sidecar);
+    const documents = [];
+    page.on('request', (request) => {
+      if (request.resourceType() === 'document') {
+        documents.push(new URL(request.url()).pathname);
+      }
+    });
+    try {
+      await page.goto(host.origin + '/work-items');
+      const trigger = page.getByRole('button', { name: 'Open navigation' });
+      const drawer = page.getByRole('dialog', { name: 'Workspace navigation' });
+      for (const [label, path] of [
+        ['Agents', '/agents'],
+        ['Work items', '/work-items'],
+        ['Briquettes home', '/work-items'],
+      ]) {
+        await trigger.tap();
+        await drawer.getByRole('link', { name: label }).tap();
+        await expect(page).toHaveURL(host.origin + path);
+        expect(documents).toEqual(['/work-items']);
+        expect(renders).toHaveLength(1);
+        await expect(drawer).toBeHidden();
+        await expect(trigger).toBeFocused();
+      }
+      const response = await page.reload();
+      expect(markup(await response.text())).toMatch(/<h1[^>]*>Work in motion/);
+      expect(documents).toEqual(['/work-items', '/work-items']);
+      expect(renders).toHaveLength(2);
+    } finally {
+      await host.stop();
+    }
+  });
+});
+
 test('Workspace controls work without Veneer', async ({ workspace }, testInfo) => {
   const host = await releaseHost({ veneerURL: '' });
   try {
