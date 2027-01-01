@@ -251,6 +251,21 @@ function closureFailure(error: unknown) {
   return 'Could not confirm the request. Check the saved status before you try again.';
 }
 
+const WorkItemNotices: TOC<{
+  Args: { closure: string; waiting: boolean; stale: boolean };
+}> = <template>
+  {{#if @closure}}
+    <div class='inline-warning' role='status'>{{@closure}}</div>
+  {{else if @waiting}}
+    <div class='inline-warning' role='status'>Briquettes accepted the request. Waiting for the saved
+      status.</div>
+  {{/if}}
+  {{#if @stale}}
+    <div class='inline-warning' role='status'>Updates are unavailable. Showing the last loaded work
+      item.</div>
+  {{/if}}
+</template>;
+
 export class WorkDetail extends Component<{ Args: { id: string } }> {
   @service declare reads: Reads;
   readonly query;
@@ -337,16 +352,11 @@ export class WorkDetail extends Component<{ Args: { id: string } }> {
             </div>
           </div>
         </page.Header>
-        {{#if this.closureNotice}}
-          <div class='inline-warning' role='status'>{{this.closureNotice}}</div>
-        {{else if this.waitingForOutcome}}
-          <div class='inline-warning' role='status'>Briquettes accepted the request. Waiting for the
-            saved status.</div>
-        {{/if}}
-        {{#if this.query.isError}}
-          <div class='inline-warning' role='status'>Updates are unavailable. Showing the last loaded
-            work item.</div>
-        {{/if}}
+        <WorkItemNotices
+          @closure={{this.closureNotice}}
+          @waiting={{this.waitingForOutcome}}
+          @stale={{this.query.isError}}
+        />
         <WorkItemBrief @item={{this.item}} />
         {{#if this.item.summary}}
           <WorkCompletionSummary

@@ -1,4 +1,5 @@
 import Component from '@glimmer/component';
+import type { TOC } from '@ember/component/template-only';
 import { tracked } from '@glimmer/tracking';
 import { service } from '@ember/service';
 import { on } from '@ember/modifier';
@@ -52,6 +53,37 @@ const teamStatus = (team: Team) =>
         : TeamStatus.Ready;
 const unavailable = (team: Team) =>
   team.members.filter((agent) => agent.archived || agent.readiness !== AgentReadiness.Ready.value);
+
+const TeamDirectoryCard: TOC<{ Args: { team: Team } }> = <template>
+  <Card class='directory-card agent-card' @name={{@team.id}} as |c|>
+    <c.Header>
+      <div class='directory-card-top'>
+        <div class='team-avatars'>
+          {{#each @team.members as |agent|}}{{#let (teamAgentAppearance agent) as |a|}}
+              <Avatar
+                @size='lg'
+                class='agent-avatar avatar-{{a.color}}'
+                title={{agent.name}}
+                as |avatar|
+              ><avatar.Fallback>{{a.initial}}</avatar.Fallback></Avatar>
+            {{/let}}{{/each}}
+        </div>
+        <StatusPill @value={{teamStatus @team}} />
+      </div>
+      <h2 {{c.title}}><LinkTo @route='team' @model={{@team.id}}>{{@team.name}}</LinkTo></h2>
+      <c.Description>{{@team.description}}</c.Description>
+      {{#each (unavailable @team) as |agent|}}<p class='team-warning'>{{agent.name}}:
+          {{teamAgentStatus agent}}</p>{{/each}}
+      {{#each @team.feedback as |feedback|}}<p
+          class={{if feedback.error 'team-error' 'team-warning'}}
+        >{{feedback.message}}</p>{{/each}}
+    </c.Header>
+    <c.Footer><span>{{@team.members.length}}
+        Agents ·
+        {{@team.repository_count}}
+        repositories</span><DirectoryCardAction @label='View team' /></c.Footer>
+  </Card>
+</template>;
 
 export class TeamDirectory extends Component {
   @service declare reads: Reads;
@@ -168,37 +200,7 @@ export class TeamDirectory extends Component {
         {{else}}
           <div class='directory-grid'>
             {{#each this.items key='id' as |team|}}
-              <Card class='directory-card agent-card' @name={{team.id}} as |c|>
-                <c.Header>
-                  <div class='directory-card-top'>
-                    <div class='team-avatars'>
-                      {{#each team.members as |agent|}}{{#let (teamAgentAppearance agent) as |a|}}
-                          <Avatar
-                            @size='lg'
-                            class='agent-avatar avatar-{{a.color}}'
-                            title={{agent.name}}
-                            as |avatar|
-                          ><avatar.Fallback>{{a.initial}}</avatar.Fallback></Avatar>
-                        {{/let}}{{/each}}
-                    </div>
-                    <StatusPill @value={{teamStatus team}} />
-                  </div>
-                  <h2 {{c.title}}><LinkTo
-                      @route='team'
-                      @model={{team.id}}
-                    >{{team.name}}</LinkTo></h2>
-                  <c.Description>{{team.description}}</c.Description>
-                  {{#each (unavailable team) as |agent|}}<p class='team-warning'>{{agent.name}}:
-                      {{teamAgentStatus agent}}</p>{{/each}}
-                  {{#each team.feedback as |feedback|}}<p
-                      class={{if feedback.error 'team-error' 'team-warning'}}
-                    >{{feedback.message}}</p>{{/each}}
-                </c.Header>
-                <c.Footer><span>{{team.members.length}}
-                    Agents ·
-                    {{team.repository_count}}
-                    repositories</span><DirectoryCardAction @label='View team' /></c.Footer>
-              </Card>
+              <TeamDirectoryCard @team={{team}} />
             {{else}}<div class='empty'><h2>No teams found</h2></div>{{/each}}
           </div>
         {{/if}}

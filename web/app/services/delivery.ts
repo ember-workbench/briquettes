@@ -29,6 +29,8 @@ type SendOptions = {
   targetTaskID?: string;
   retryMessageID?: string;
 };
+const REQUIRED_TEXT = ['messageID', 'contextID', 'text', 'workItemID', 'createdAt'] as const;
+
 function recovered(): Delivery[] {
   try {
     const values: unknown = JSON.parse(
@@ -41,12 +43,8 @@ function recovered(): Delivery[] {
       const state = typeof v?.state === 'string' ? DeliveryState.valueFor(v.state) : undefined;
       if (
         !state ||
-        typeof v.messageID !== 'string' ||
-        typeof v.contextID !== 'string' ||
-        typeof v.text !== 'string' ||
-        typeof v.workItemID !== 'string' ||
+        REQUIRED_TEXT.some((key) => typeof v[key] !== 'string') ||
         !v.workItemID ||
-        typeof v.createdAt !== 'string' ||
         (v.explanation && typeof v.explanation !== 'string')
       ) {
         return [];

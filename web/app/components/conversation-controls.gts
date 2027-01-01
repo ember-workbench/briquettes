@@ -114,46 +114,69 @@ type ResponseArgs = {
   foremanRoute?: [workItemID: string, conversationID: string];
 };
 
+const ForemanStatus: TOC<{ Args: Pick<ResponseArgs, 'busy' | 'waiting'> }> = <template>
+  <div class='sr-only' role='status'>{{if
+      @waiting
+      'The foreman is waiting for your input.'
+      (if @busy 'The foreman is working.')
+    }}</div>
+  {{#if @waiting}}
+    <div class='waiting-banner'>{{if
+        (eq @waiting.status TaskStatus.AuthRequired.value)
+        'The foreman needs authentication. Review its message before continuing.'
+        'The foreman is waiting for your input.'
+      }}</div>
+  {{/if}}
+</template>;
+
+const ForemanInput: TOC<{
+  Args: Omit<ResponseArgs, 'isForeman' | 'foremanRoute'>;
+}> = <template>
+  {{#if @waiting.question}}
+    {{#each (array @waiting.question) key='id' as |request|}}
+      <QuestionForm @request={{request}} @answer={{@answer}} @disabled={{@busy}} />
+    {{/each}}
+  {{else if @waiting.input_unsupported}}
+    <div class='inline-warning'>This message needs an input action that this workspace cannot
+      perform. Review its message in your agent’s input/approval surface.</div>
+  {{else}}
+    <Composer
+      @contextId={{@conversationID}}
+      @focus={{@focusComposer}}
+      @send={{@send}}
+      @disabled={{@busy}}
+      @recovery={{@recovery}}
+      @recovered={{@recovered}}
+    />
+  {{/if}}
+</template>;
+
+const ExpertFooter: TOC<{ Args: Pick<ResponseArgs, 'foremanRoute'> }> = <template>
+  <div class='readonly-footer'>
+    <span>Read-only expert conversation</span>
+    {{#if @foremanRoute}}
+      <LinkTo class='button secondary' @route='work-item.conversation' @models={{@foremanRoute}}>
+        Return to foreman
+        <Icon @icon={{ChevronRight}} @size={{15}} />
+      </LinkTo>
+    {{/if}}
+  </div>
+</template>;
+
 export const ConversationResponse: TOC<{ Args: ResponseArgs }> = <template>
   {{#if @isForeman}}
-    <div class='sr-only' role='status'>{{if
-        @waiting
-        'The foreman is waiting for your input.'
-        (if @busy 'The foreman is working.')
-      }}</div>
-    {{#if @waiting}}
-      <div class='waiting-banner'>{{if
-          (eq @waiting.status TaskStatus.AuthRequired.value)
-          'The foreman needs authentication. Review its message before continuing.'
-          'The foreman is waiting for your input.'
-        }}</div>
-    {{/if}}
-    {{#if @waiting.question}}
-      {{#each (array @waiting.question) key='id' as |request|}}
-        <QuestionForm @request={{request}} @answer={{@answer}} @disabled={{@busy}} />
-      {{/each}}
-    {{else if @waiting.input_unsupported}}
-      <div class='inline-warning'>This message needs an input action that this workspace cannot
-        perform. Review its message in your agent’s input/approval surface.</div>
-    {{else}}
-      <Composer
-        @contextId={{@conversationID}}
-        @focus={{@focusComposer}}
-        @send={{@send}}
-        @disabled={{@busy}}
-        @recovery={{@recovery}}
-        @recovered={{@recovered}}
-      />
-    {{/if}}
+    <ForemanStatus @busy={{@busy}} @waiting={{@waiting}} />
+    <ForemanInput
+      @busy={{@busy}}
+      @waiting={{@waiting}}
+      @conversationID={{@conversationID}}
+      @focusComposer={{@focusComposer}}
+      @send={{@send}}
+      @answer={{@answer}}
+      @recovery={{@recovery}}
+      @recovered={{@recovered}}
+    />
   {{else}}
-    <div class='readonly-footer'>
-      <span>Read-only expert conversation</span>
-      {{#if @foremanRoute}}
-        <LinkTo class='button secondary' @route='work-item.conversation' @models={{@foremanRoute}}>
-          Return to foreman
-          <Icon @icon={{ChevronRight}} @size={{15}} />
-        </LinkTo>
-      {{/if}}
-    </div>
+    <ExpertFooter @foremanRoute={{@foremanRoute}} />
   {{/if}}
 </template>;
