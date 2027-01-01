@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const skillsawVersion = '0.31.0';
+const skillsawVersion = '0.33.1';
 const lizardVersion = '1.26.2';
 const minimumScore = 86;
 const skillsaw = fileURLToPath(new URL('../node_modules/.bin/skillsaw', import.meta.url));
