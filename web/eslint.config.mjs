@@ -83,6 +83,13 @@ export default [
     },
   },
   {
+    files: ['app/components/transcript.rendering-test.gts'],
+    rules: {
+      // The scroll test needs a viewport with a fixed height.
+      'ember/template-no-inline-styles': 'off',
+    },
+  },
+  {
     files: ['tests/release-browser-test.mjs'],
     rules: {
       // Playwright uses array values to configure worker-scoped fixtures.
