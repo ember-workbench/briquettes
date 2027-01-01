@@ -53,9 +53,10 @@ func sqlPolicyProblems(file *ast.File) []sqlPolicyProblem {
 			if name, ok := expression.X.(*ast.Ident); ok && name.Name == pgx && expression.Sel.Name == "NamedArgs" {
 				problems = append(problems, sqlPolicyProblem{expression.Pos(), "use pgx.StrictNamedArgs"})
 			}
-		case *ast.CallExpr:
-			if query := queryText(expression); query != nil && positionalParameter.MatchString(query.Value) {
-				problems = append(problems, sqlPolicyProblem{query.Pos(), "use named SQL parameters"})
+		case *ast.BasicLit:
+			// Check each string, because a query can be a constant or have more than one part.
+			if expression.Kind == token.STRING && positionalParameter.MatchString(expression.Value) {
+				problems = append(problems, sqlPolicyProblem{expression.Pos(), "use named SQL parameters"})
 			}
 		}
 		return true
@@ -75,32 +76,28 @@ func pgxAlias(file *ast.File) string {
 	return ""
 }
 
-func queryText(call *ast.CallExpr) *ast.BasicLit {
-	method, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || len(call.Args) < 2 {
-		return nil
-	}
-	switch method.Sel.Name {
-	case "Exec", "Query", "QueryRow":
-		if query, ok := call.Args[1].(*ast.BasicLit); ok && query.Kind == token.STRING {
-			return query
-		}
-	}
-	return nil
-}
-
 func TestSQLParameterPolicyDiagnostics(t *testing.T) {
 	source := `package postgres
 import db "github.com/jackc/pgx/v5"
+const remove = "DELETE FROM items WHERE key = $1"
 func read() {
 	pool.QueryRow(ctx, "SELECT $1", value)
+	pool.Exec(ctx, remove, value)
+	pool.Query(ctx, itemQuery+"WHERE key = $1", value)
 	pool.Query(ctx, "SELECT @item", db.NamedArgs{"item": value})
 	pool.Exec(ctx, "DELETE FROM items WHERE key = @item", db.StrictNamedArgs{"item": value})
 }`
 	file, err := parser.ParseFile(token.NewFileSet(), "fixture.go", source, parser.SkipObjectResolution)
 	require.NoError(t, err)
 	problems := sqlPolicyProblems(file)
-	require.Len(t, problems, 2)
-	require.Equal(t, "use named SQL parameters", problems[0].message)
-	require.Equal(t, "use pgx.StrictNamedArgs", problems[1].message)
+	var messages []string
+	for _, problem := range problems {
+		messages = append(messages, problem.message)
+	}
+	require.Equal(t, []string{
+		"use named SQL parameters",
+		"use named SQL parameters",
+		"use named SQL parameters",
+		"use pgx.StrictNamedArgs",
+	}, messages)
 }

@@ -105,15 +105,31 @@ func TestScopedExecutionUsesAssignedCheckout(t *testing.T) {
 	require.Equal(t, before, r.calls)
 }
 func TestExecutionRejectsUnavailableSandboxAndInvalidOperations(t *testing.T) {
-	for _, status := range []string{"preparing", "error", "deleting", "deleted", "prepared"} {
-		r := &testClient{expires: time.Now().Add(-time.Hour)}
-		s := NewService(Dependencies{Client: r, Tools: r, Repository: testStore{binding: Binding{SandboxID: "box", Status: Status(status)}}})
-		_, err := s.Execute(t.Context(), sandboxexec.Bash, json.RawMessage(`{"command":"true"}`), "session")
-		require.Error(t, err)
-		require.Zero(t, r.calls)
-		_, err = s.Execute(t.Context(), "start_process", json.RawMessage(`{}`), "session")
-		require.ErrorIs(t, err, apperr.ErrInvalid)
+	for _, tc := range []struct {
+		name, status string
+		remaining    time.Duration
+		want         error
+	}{
+		// The runtime is live in the first four cases, so only the recorded status rejects them.
+		{"preparing", "preparing", time.Hour, apperr.ErrInvalid},
+		{"error", "error", time.Hour, apperr.ErrInvalid},
+		{"deleting", "deleting", time.Hour, apperr.ErrInvalid},
+		{"deleted", "deleted", time.Hour, apperr.ErrInvalid},
+		{"expired", "prepared", -time.Hour, apperr.ErrUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &testClient{expires: time.Now().Add(tc.remaining)}
+			s := NewService(Dependencies{Client: r, Tools: r, Repository: testStore{binding: Binding{SandboxID: "box", Status: Status(tc.status)}}})
+			_, err := s.Execute(t.Context(), sandboxexec.Bash, json.RawMessage(`{"command":"true"}`), "session")
+			require.ErrorIs(t, err, tc.want)
+			require.Zero(t, r.calls)
+		})
 	}
+	r := &testClient{expires: time.Now().Add(time.Hour)}
+	s := NewService(Dependencies{Client: r, Tools: r, Repository: testStore{binding: Binding{SandboxID: "box", Status: StatusPrepared}}})
+	_, err := s.Execute(t.Context(), "start_process", json.RawMessage(`{}`), "session")
+	require.ErrorIs(t, err, apperr.ErrInvalid)
+	require.Zero(t, r.calls)
 }
 
 func TestExpiredSandboxNeverAnnouncesReadiness(t *testing.T) {
