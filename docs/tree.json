@@ -551,6 +551,16 @@
       "parentFrom": "flag",
       "rungs": []
     },
+    "polish/fix-docs-link-checker-dependencies": {
+      "title": "fix(deps): patch the Markdown link checker dependencies",
+      "branch": "fix/docs-link-checker-dependencies",
+      "pr": 39,
+      "prUrl": "https://github.com/ember-workbench/briquettes/pull/39",
+      "state": "open",
+      "parent": "prd/2026-12-24-improve-code-health#WI-26",
+      "parentFrom": "flag",
+      "rungs": []
+    },
     "polish/fix-mobile-drawer-navigation": {
       "title": "fix(workspace): keep mobile drawer navigation in Ember",
       "branch": "fix/mobile-drawer-navigation",
