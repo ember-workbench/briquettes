@@ -456,6 +456,23 @@
       "team": "Briquettes",
       "title": "Update Skillsaw and rebuild its pages"
     },
+    "prd/2026-12-24-improve-code-health#WI-26": {
+      "adrs": [],
+      "decisions": [],
+      "depends": [
+        "WI-25"
+      ],
+      "issue": null,
+      "max": null,
+      "median": 0,
+      "min": null,
+      "reqs": [
+        "FR-4"
+      ],
+      "state": "review",
+      "team": "Briquettes",
+      "title": "Update the Markdown link checker dependencies"
+    },
     "prd/2026-12-24-improve-code-health#WI-3": {
       "adrs": [],
       "decisions": [],
