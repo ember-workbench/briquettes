@@ -6,5 +6,11 @@
   },
   "scripts": {
     "check:docs": "node scripts/check-docs.mjs"
+  },
+  "overrides": {
+    "unified-engine": {
+      "glob": "15.0.21",
+      "minimatch": "11.0.33"
+    }
   }
 }
