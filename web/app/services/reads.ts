@@ -126,6 +126,11 @@ class Read<T> {
   }
   refetch = () => this.observer.refetch();
 }
+type HistoryOptions<T> = {
+  queryKey: readonly unknown[];
+  load: (token: string, signal: AbortSignal) => Promise<T>;
+  dataChanged?: () => void;
+};
 class History<T extends { next_page_token?: string; refresh_page_token?: string }> {
   @tracked data?: InfiniteData<T>;
   @tracked isPending = true;
@@ -139,10 +144,7 @@ class History<T extends { next_page_token?: string; refresh_page_token?: string 
   constructor(
     owner: object,
     client: QueryClient,
-    queryKey: readonly unknown[],
-    load: (token: string, signal: AbortSignal) => Promise<T>,
-    interval = REFRESH_INTERVAL,
-    dataChanged?: () => void,
+    { queryKey, load, dataChanged }: HistoryOptions<T>,
   ) {
     this.observer = new InfiniteQueryObserver(client, {
       queryKey,
@@ -156,7 +158,7 @@ class History<T extends { next_page_token?: string; refresh_page_token?: string 
       initialPageParam: '',
       getNextPageParam: (last, pages) =>
         pages.length < MAX_HISTORY_PAGES ? last.next_page_token || undefined : undefined,
-      refetchInterval: interval,
+      refetchInterval: REFRESH_INTERVAL,
       retry: retryRead,
     });
     let data: InfiniteData<T> | undefined;
@@ -194,14 +196,11 @@ export default class Reads extends Service {
     });
   }
   conversation(owner: object, id: string, workItemID: string, dataChanged?: () => void) {
-    return new History<ConversationDetail>(
-      owner,
-      this.client,
-      keys.conversation(id, workItemID),
-      (token, signal) => api.conversation(workItemID, id, token, signal),
-      REFRESH_INTERVAL,
+    return new History<ConversationDetail>(owner, this.client, {
+      queryKey: keys.conversation(id, workItemID),
+      load: (token, signal) => api.conversation(workItemID, id, token, signal),
       dataChanged,
-    );
+    });
   }
   teams(owner: object) {
     return new Read(owner, this.client, { queryKey: keys.teams, queryFn: () => api.teams() });

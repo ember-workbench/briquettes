@@ -173,6 +173,7 @@ func policy(id uuid.UUID, obj *api.EgressPolicy) *agents.EgressPolicy {
 	for _, destination := range obj.Spec.Destinations {
 		headers := make([]string, 0, len(destination.Rules))
 		// External policies can still use the single-rule field in kagent 1.1.
+		//nolint:staticcheck // Read the deprecated field until kagent removes it.
 		if single := destination.Authentication; single != nil {
 			headers = append(headers, single.Header)
 		}

@@ -53,6 +53,38 @@ const MODEL_NOTICES = new Set<AgentNotice>([
 const NETWORK_NOTICE: AgentNotice = 'network_access_unconfirmed';
 const AgentBack = <template><PageBackLink @route='agents' @label='All agents' /></template>;
 
+const AgentDirectoryCard: TOC<{
+  Args: { agent: AgentDirectory['items'][number] };
+}> = <template>
+  <Card class='directory-card agent-card' @name={{@agent.id}} as |c|>
+    <c.Header>
+      <div class='directory-card-top'>
+        <Avatar
+          @size='lg'
+          class='agent-avatar avatar-{{@agent.appearance.color}}'
+          as |a|
+        ><a.Fallback>{{@agent.appearance.initial}}</a.Fallback></Avatar>
+        <StatusPill
+          @value={{if @agent.archived 'archived' @agent.readiness}}
+          @label={{if @agent.archived 'Archived' @agent.status}}
+        />
+      </div>
+      <h2 {{c.title}}><LinkTo
+          @route='agent'
+          @model={{@agent.id}}
+        >{{@agent.appearance.label}}</LinkTo></h2>
+      <c.Description>{{if
+          @agent.description
+          @agent.description
+          'Description unavailable'
+        }}</c.Description>
+    </c.Header>
+    <c.Footer><span>{{if @agent.model @agent.model 'Model unavailable'}}</span><DirectoryCardAction
+        @label='View profile'
+      /></c.Footer>
+  </Card>
+</template>;
+
 export class AgentDirectory extends Component {
   @service declare reads: Reads;
   readonly query;
@@ -133,35 +165,7 @@ export class AgentDirectory extends Component {
         {{else}}
           <div class='directory-grid'>
             {{#each this.items key='id' as |agent|}}
-              <Card class='directory-card agent-card' @name={{agent.id}} as |c|>
-                <c.Header>
-                  <div class='directory-card-top'>
-                    <Avatar
-                      @size='lg'
-                      class='agent-avatar avatar-{{agent.appearance.color}}'
-                      as |a|
-                    ><a.Fallback>{{agent.appearance.initial}}</a.Fallback></Avatar>
-                    <StatusPill
-                      @value={{if agent.archived 'archived' agent.readiness}}
-                      @label={{if agent.archived 'Archived' agent.status}}
-                    />
-                  </div>
-                  <h2 {{c.title}}><LinkTo
-                      @route='agent'
-                      @model={{agent.id}}
-                    >{{agent.appearance.label}}</LinkTo></h2>
-                  <c.Description>{{if
-                      agent.description
-                      agent.description
-                      'Description unavailable'
-                    }}</c.Description>
-                </c.Header>
-                <c.Footer><span>{{if
-                      agent.model
-                      agent.model
-                      'Model unavailable'
-                    }}</span><DirectoryCardAction @label='View profile' /></c.Footer>
-              </Card>
+              <AgentDirectoryCard @agent={{agent}} />
             {{else}}<div class='empty'><h2>No agents found</h2><p>Try another search or check the
                   other filter. The catalogue may still be synchronizing.</p></div>{{/each}}
           </div>

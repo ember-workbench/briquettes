@@ -31,6 +31,20 @@ export const SandboxState: TOC<{ Args: { item: WorkItem } }> = <template>
     </p>
   {{/if}}
 </template>;
+const TeamMemberStatus: TOC<{
+  Args: { failed?: boolean; task?: { status: string }; pending?: boolean };
+}> = <template>
+  {{#if @failed}}
+    Status unavailable
+  {{else if @task}}
+    <Status @value={{taskStatus @task.status}} />
+  {{else if @pending}}
+    Connecting…
+  {{else}}
+    No activity yet
+  {{/if}}
+</template>;
+
 type TeamMemberArgs = {
   member: WorkItemTeamMember;
   workItemID: string;
@@ -74,15 +88,11 @@ class TeamMember extends Component<{ Args: TeamMemberArgs }> {
           <span class='team-member-info'>
             <strong>{{@member.label}}</strong>
             <span>
-              {{#if this.query.isError}}
-                Status unavailable
-              {{else if this.latest}}
-                <Status @value={{taskStatus this.latest.status}} />
-              {{else if this.query.isPending}}
-                Connecting…
-              {{else}}
-                No activity yet
-              {{/if}}
+              <TeamMemberStatus
+                @failed={{this.query.isError}}
+                @task={{this.latest}}
+                @pending={{this.query.isPending}}
+              />
             </span>
           </span>
           <Icon @icon={{ChevronRight}} @size={{14}} class='team-chevron' />

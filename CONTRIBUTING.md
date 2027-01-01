@@ -39,8 +39,12 @@ The check skips `.mts` files and changed files without functions.
 3. Run `node scripts/report-code-health.mjs HEAD --base origin/main --enforce` to check committed changes.
 4. Run `npm ci --prefix web` to install the web dependencies.
 5. Run `npm --prefix web run lint` to check the web source and tests.
+6. Install golangci-lint at the version in the [CI workflow](.github/workflows/ci.yml).
+7. Run `golangci-lint run ./...` to check the Go source and tests.
 
-The [ESLint configuration](web/eslint.config.mjs) enables the recommended Ember rules.
+The [golangci-lint configuration](.golangci.yml) enables the standard linters.
+The [ESLint configuration](web/eslint.config.mjs) enables the recommended Ember rules and the
+template rules of ember-template-lint.
 The [baseline](web/eslint-suppressions.json) tracks suppressions for brace errors by file.
 CI rejects an increase in any count.
 After you correct an existing error, run `npm --prefix web run lint -- --prune-suppressions`.

@@ -19,13 +19,13 @@ func TestInstallationCatalogueReadsAllPagesWithCurrentToken(t *testing.T) {
 		page := r.URL.Query().Get("page")
 		if page == "2" {
 			require.Equal(t, "Bearer refreshed", r.Header.Get("Authorization"))
-			fmt.Fprint(w, `{"repositories":[{"id":42,"full_name":"example/second","clone_url":"https://github.com/example/second.git","default_branch":"trunk","archived":true}]}`)
+			_, _ = fmt.Fprint(w, `{"repositories":[{"id":42,"full_name":"example/second","clone_url":"https://github.com/example/second.git","default_branch":"trunk","archived":true}]}`)
 			return
 		}
 		require.Equal(t, "Bearer initial", r.Header.Get("Authorization"))
 		require.NoError(t, os.WriteFile(token, []byte("refreshed"), 0600))
 		w.Header().Set("Link", "<"+server.URL+"/installation/repositories?page=2>; rel=\"next\"")
-		fmt.Fprint(w, `{"repositories":[{"id":41,"full_name":"example/first","clone_url":"https://github.com/example/first.git","default_branch":"main"}]}`)
+		_, _ = fmt.Fprint(w, `{"repositories":[{"id":41,"full_name":"example/first","clone_url":"https://github.com/example/first.git","default_branch":"main"}]}`)
 	}))
 	defer server.Close()
 	client := New(token)
@@ -55,7 +55,7 @@ func TestResolveRepositoryUsesStableIdentity(t *testing.T) {
 				require.Equal(t, "/repositories/41", r.URL.Path)
 				require.Equal(t, "Bearer installation", r.Header.Get("Authorization"))
 				w.WriteHeader(tc.status)
-				fmt.Fprint(w, tc.body)
+				_, _ = fmt.Fprint(w, tc.body)
 			}))
 			defer server.Close()
 			client := New(token)

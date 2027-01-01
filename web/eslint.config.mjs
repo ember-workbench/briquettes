@@ -1,4 +1,5 @@
 import emberRecommended from 'eslint-plugin-ember/configs/recommended';
+import emberTemplateLintMigration from 'eslint-plugin-ember/configs/template-lint-migration';
 import tseslint from 'typescript-eslint';
 
 export default [
@@ -39,6 +40,7 @@ export default [
     },
   },
   ...emberRecommended,
+  ...emberTemplateLintMigration,
   {
     files: ['app/components/composer.gts', 'app/components/transcript.gts'],
     rules: {
@@ -56,16 +58,21 @@ export default [
   {
     files: ['**/*.gts'],
     rules: {
-      'ember/template-link-href-attributes': 'error',
-      'ember/template-no-duplicate-id': 'error',
-      'ember/template-no-empty-headings': 'error',
-      'ember/template-no-heading-inside-button': 'error',
-      'ember/template-no-invalid-aria-attributes': 'error',
-      'ember/template-no-invalid-role': 'error',
-      'ember/template-no-nested-interactive': 'error',
-      'ember/template-no-triple-curlies': 'error',
-      'ember/template-require-input-label': 'error',
-      'ember/template-require-valid-alt-text': 'error',
+      // These arguments are callbacks of the component. They are not handlers for its root element.
+      'ember/template-no-passed-in-event-handlers': [
+        'error',
+        {
+          ignore: {
+            ConversationContext: ['change'],
+            Modal: ['change'],
+            RepositoryTeamAssignment: ['change'],
+            RepositoryTemplateAssignment: ['change'],
+            ToolActivity: ['change'],
+            WorkItemClosureDialog: ['change'],
+            WorkItemStatusControl: ['submit'],
+          },
+        },
+      ],
     },
   },
   {
@@ -73,6 +80,13 @@ export default [
     rules: {
       // The plugin recognizes tests by directory. Briquettes keeps rendering tests beside components.
       'ember/no-test-support-import': 'off',
+    },
+  },
+  {
+    files: ['app/components/transcript.rendering-test.gts'],
+    rules: {
+      // The scroll test needs a viewport with a fixed height.
+      'ember/template-no-inline-styles': 'off',
     },
   },
   {

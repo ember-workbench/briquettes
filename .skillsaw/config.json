@@ -9,6 +9,18 @@
     "run": "npm --prefix web run build && npm --prefix web run test:browser",
     "report": "web/test-results/playwright.json"
   },
+  "quality": {
+    "gate": {
+      "ignore": [
+        "web/app/api/generated"
+      ]
+    },
+    "standard": {
+      "skip": {
+        "ember-template-lint": "The template-lint-migration config of eslint-plugin-ember has the same rules. ESLint runs them on the .gts files."
+      }
+    }
+  },
   "polish": {
     "report": "repo"
   },

@@ -174,7 +174,7 @@ func readVeneerAssets(files fs.FS) (veneer.Assets, error) {
 			return assets, nil
 		}
 	}
-	return veneer.Assets{}, fmt.Errorf("Workspace shell lacks the %q root", workspaceRootID)
+	return veneer.Assets{}, fmt.Errorf("workspace shell lacks the %q root", workspaceRootID)
 }
 
 func renderHeadAssets(head *html.Node) (string, error) {
@@ -204,7 +204,7 @@ func renderBodyAssets(body *html.Node) (string, error) {
 		}
 	}
 	if !foundRoot {
-		return "", fmt.Errorf("Workspace shell lacks the %q root", workspaceRootID)
+		return "", fmt.Errorf("workspace shell lacks the %q root", workspaceRootID)
 	}
 	return assets.String(), nil
 }

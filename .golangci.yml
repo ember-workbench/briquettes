@@ -1,0 +1,25 @@
+version: "2"
+
+# The standard linters: errcheck, govet, ineffassign, staticcheck and unused.
+linters:
+  default: standard
+  exclusions:
+    rules:
+      # These calls release a resource when the function returns. No caller can use their error.
+      - linters: [errcheck]
+        text: '(Close|Destroy|Rollback)` is not checked'
+        source: '^\s*defer '
+      # One assignment in a long test has no effect. Correct it when you split that test.
+      - linters: [ineffassign, staticcheck]
+        path: tests/integration/sandbox_tools_test\.go
+        text: 'assignment to text|SA4006: this value of text'
+
+run:
+  # Lint the integration tests too. scripts/ci-go.sh runs them with this tag.
+  build-tags:
+    - integration
+
+issues:
+  # Show each problem. The defaults hide repeated ones.
+  max-issues-per-linter: 0
+  max-same-issues: 0

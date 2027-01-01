@@ -1,5 +1,6 @@
 import Component from '@glimmer/component';
 import { WorkStatus } from '../status';
+import type { TOC } from '@ember/component/template-only';
 import type { ComponentLike } from '@glint/template';
 import { Head as VeneerHead, type HeadSignature, type VeneerService } from '@veneer-ts/ember';
 import { service } from '@ember/service';
@@ -42,6 +43,36 @@ const sectionTitles: Record<string, string> = {
 const watchBrowserSession = modifier((_, [hasPageState]: [boolean]) =>
   watchSessionExpiry(hasPageState),
 );
+
+const RecentWorkItems: TOC<{
+  Args: { items: NavigationContent['recent']; activeID: unknown };
+}> = <template>
+  <div class='recent-heading'>RECENT WORK ITEMS</div>
+  <nav class='recent-nav' aria-label='Recent work items'>
+    {{#each @items key='id' as |c|}}
+      <LinkTo
+        @route='work-item'
+        @model={{c.id}}
+        @current-when={{eq @activeID c.id}}
+        aria-current={{if (eq @activeID c.id) 'location'}}
+      >
+        <span class='recent-line'></span>
+        {{c.title}}
+      </LinkTo>
+    {{else}}
+      <p class='sidebar-empty'>Your work items will appear here.</p>
+    {{/each}}
+  </nav>
+</template>;
+
+const ConnectionStatus: TOC<{ Args: { failed: boolean; connected: boolean } }> = <template>
+  <span class='connection-light {{if @failed "offline" (if @connected "online")}}'></span>
+  <span>{{if
+      @failed
+      'Briquettes unavailable'
+      (if @connected 'Connected to Briquettes' 'Connecting to Briquettes')
+    }}</span>
+</template>;
 
 class NavigationContent extends Component<{ Blocks: { default: [] } }> {
   @service declare reads: Reads;
@@ -91,33 +122,9 @@ class NavigationContent extends Component<{ Blocks: { default: [] } }> {
         />Teams</LinkTo>
       <LinkTo @route='repositories'><Icon @icon={{GitBranch}} @size={{18}} />Repositories</LinkTo>
     </nav>
-    <div class='recent-heading'>RECENT WORK ITEMS</div>
-    <nav class='recent-nav' aria-label='Recent work items'>
-      {{#let this.activeRecentID as |activeID|}}
-        {{#each this.recent key='id' as |c|}}
-          <LinkTo
-            @route='work-item'
-            @model={{c.id}}
-            @current-when={{eq activeID c.id}}
-            aria-current={{if (eq activeID c.id) 'location'}}
-          >
-            <span class='recent-line'></span>
-            {{c.title}}
-          </LinkTo>
-        {{else}}
-          <p class='sidebar-empty'>Your work items will appear here.</p>
-        {{/each}}
-      {{/let}}
-    </nav>
+    <RecentWorkItems @items={{this.recent}} @activeID={{this.activeRecentID}} />
     <div class='sidebar-footer'>
-      <span
-        class='connection-light {{if this.work.isError "offline" (if this.work.data "online")}}'
-      ></span>
-      <span>{{if
-          this.work.isError
-          'Briquettes unavailable'
-          (if this.work.data 'Connected to Briquettes' 'Connecting to Briquettes')
-        }}</span>
+      <ConnectionStatus @failed={{this.work.isError}} @connected={{if this.work.data true false}} />
       <AppearanceControl />
     </div>
     {{yield}}
@@ -205,7 +212,12 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
         <div class='app-main'>
           <header class='mobile-header'>
             <Brand />
-            <button class='icon-button' aria-label='Open navigation' {{on 'click' this.open}}>
+            <button
+              type='button'
+              class='icon-button'
+              aria-label='Open navigation'
+              {{on 'click' this.open}}
+            >
               <Icon @icon={{Menu}} @size={{22}} />
             </button>
           </header>
