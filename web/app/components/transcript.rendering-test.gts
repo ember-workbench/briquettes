@@ -55,6 +55,8 @@ module('Transcript | Joinery MessageScroller', function (hooks) {
     const state = new State();
     await render(
       <template>
+        {{! The scroll test needs a viewport with a fixed height. }}
+        {{! eslint-disable-next-line ember/template-no-inline-styles }}
         <div style='height:480px;display:flex;flex-direction:column'>
           <Transcript @tasks={{state.tasks}} @expertID='lead' @isForeman={{true}} @focusTask={{state.focus}} />
         </div>

@@ -86,11 +86,11 @@ const SupportingPrompt: TOC<{
         @size={{18}}
       /></d.Trigger>
     <d.Content>
-      {{#unless @source.available}}<p>Library details unavailable.</p>{{else}}
+      {{#if @source.available}}
         {{#each @source.entries as |entry|}}<article class='agent-reader'>{{#if entry.key}}<h4
               >{{entry.key}}</h4>{{/if}}<Markdown @text={{entry.body}} /></article>{{else}}<p>No
             current entries in this library.</p>{{/each}}
-      {{/unless}}
+      {{else}}<p>Library details unavailable.</p>{{/if}}
     </d.Content>
   </Collapsible>
 </template>;
@@ -99,8 +99,7 @@ export const ProfileInstructions: TOC<{ Args: { profile: AgentProfile } }> = <te
   <section id='agent-instructions' tabindex='-1'>
     <h2 class='agent-section-heading'>System prompt</h2><p class='agent-section-description'>Current
       configured instructions</p>
-    {{#unless @profile.configuration_available}}<p>Agent configuration unavailable.</p>
-    {{else}}
+    {{#if @profile.configuration_available}}
       <Card @as='article' class='agent-reader' as |c|><c.Content>
           {{#if @profile.instructions.library}}<p>System prompt:
               {{@profile.instructions.library}}
@@ -116,7 +115,8 @@ export const ProfileInstructions: TOC<{ Args: { profile: AgentProfile } }> = <te
       {{#each @profile.prompt_sources as |source|}}
         <SupportingPrompt @source={{source}} />
       {{else}}<p>No supporting prompt sources configured.</p>{{/each}}
-    {{/unless}}
+    {{else}}<p>Agent configuration unavailable.</p>
+    {{/if}}
     <p class='agent-context-note'>Supporting sources can change; this is not a historical execution
       prompt.</p>
   </section>
@@ -181,9 +181,7 @@ class ProfileToolServer extends Component<{ Args: { server: ToolServer; defaultO
 export const ProfileCapabilities: TOC<{ Args: { profile: AgentProfile } }> = <template>
   <section id='agent-capabilities' tabindex='-1'>
     <h2 class='sr-only'>Capabilities</h2>
-    {{#unless @profile.configuration_available}}<p>Agent configuration unavailable. Configured
-        skills, tools and subagents cannot be determined.</p>
-    {{else}}
+    {{#if @profile.configuration_available}}
       <h3>Skills</h3><p class='agent-section-description'>Configured skills</p>
       <div class='agent-skills'>{{#each @profile.skills as |skill|}}<Badge
             @variant='outline'
@@ -205,7 +203,9 @@ export const ProfileCapabilities: TOC<{ Args: { profile: AgentProfile } }> = <te
               {{subagent.mode}}{{#unless subagent.available}}
                 · Details unavailable{{/unless}}</p></div></article>{{else}}<p>No subagents
           configured.</p>{{/each}}
-    {{/unless}}
+    {{else}}<p>Agent configuration unavailable. Configured skills, tools and subagents cannot be
+        determined.</p>
+    {{/if}}
   </section>
 </template>;
 
@@ -221,9 +221,7 @@ const NetworkPolicy: TOC<{
         @size={{18}}
       /></d.Trigger>
     <d.Content>
-      {{#unless @policy.available}}<p>Policy details unavailable. The declared additional grant is
-          retained.</p>
-      {{else}}
+      {{#if @policy.available}}
         {{#each @policy.destinations as |destination|}}<article
             class='agent-detail-row agent-network-row'
           ><div class='agent-item-info'><strong>{{destination.origin}}</strong><p>Rule headers:
@@ -232,7 +230,8 @@ const NetworkPolicy: TOC<{
                   >{{header}}</Badge>
                 {{else}}No header rules{{/each}}</p></div></article>
         {{else}}<p>No destinations available.</p>{{/each}}
-      {{/unless}}
+      {{else}}<p>Policy details unavailable. The declared additional grant is retained.</p>
+      {{/if}}
     </d.Content>
   </Collapsible>
 </template>;

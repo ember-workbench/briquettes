@@ -74,7 +74,7 @@ const LaneActivity: TOC<{
       {{#if @query.isError}}
         <div class='lane-empty'>
           <span>Status unavailable</span>
-          <button class='text-button' {{on 'click' @query.refetch}}>Retry</button>
+          <button type='button' class='text-button' {{on 'click' @query.refetch}}>Retry</button>
         </div>
       {{else if @query.isPending}}
         <div class='lane-empty'>Loading activity…</div>
@@ -95,6 +95,7 @@ const LaneActivity: TOC<{
     {{/if}}
     {{#if @query.hasNextPage}}
       <button
+        type='button'
         class='button secondary'
         disabled={{@query.isFetchingNextPage}}
         {{on 'click' @query.fetchNextPage}}

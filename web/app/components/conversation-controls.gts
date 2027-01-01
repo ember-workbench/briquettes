@@ -25,7 +25,12 @@ export const ConversationHeader: TOC<{ Args: HeaderArgs }> = <template>
     <Breadcrumb @section='Work items' @route='work-items' @title={{@agentLabel}} />
     <div class='workspace-title-row'>
       <h1>{{@title}}</h1>
-      <button class='icon-button context-toggle' aria-label='Show team' {{on 'click' @openContext}}>
+      <button
+        type='button'
+        class='icon-button context-toggle'
+        aria-label='Show team'
+        {{on 'click' @openContext}}
+      >
         <Icon @icon={{Users}} @size={{20}} />
       </button>
     </div>
@@ -88,6 +93,7 @@ export const ConversationHistoryControls: TOC<{ Args: HistoryArgs }> = <template
   {{/if}}
   {{#if @hasMore}}
     <button
+      type='button'
       class='button text-button history-button'
       disabled={{@loadingMore}}
       {{on 'click' @loadMore}}

@@ -162,6 +162,8 @@ export default class WorkItemStatusControl extends Component<{
   };
 
   <template>
+    {{! The handlers close the menu for the buttons inside. The container is not a control. }}
+    {{! eslint-disable-next-line ember/template-no-invalid-interactive }}
     <div
       class='work-status-control'
       data-testid='work-item-status-control'

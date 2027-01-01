@@ -209,6 +209,7 @@ export class CopyText extends Component<CopyTextSignature> {
   };
   <template>
     <button
+      type='button'
       class='icon-button copy-button'
       aria-label={{if this.copied 'Copied' 'Copy message'}}
       {{on 'click' this.copy}}

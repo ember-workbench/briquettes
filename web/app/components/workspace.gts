@@ -205,7 +205,12 @@ export default class Workspace extends Component<{ Blocks: { default: [] } }> {
         <div class='app-main'>
           <header class='mobile-header'>
             <Brand />
-            <button class='icon-button' aria-label='Open navigation' {{on 'click' this.open}}>
+            <button
+              type='button'
+              class='icon-button'
+              aria-label='Open navigation'
+              {{on 'click' this.open}}
+            >
               <Icon @icon={{Menu}} @size={{22}} />
             </button>
           </header>

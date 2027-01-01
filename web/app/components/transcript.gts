@@ -162,13 +162,17 @@ const TranscriptDelivery: TOC<{
     {{/if}}
     {{#if (eq @delivery.state DeliveryState.NotSent)}}
       <div class='delivery-actions'>
-        <button class='text-button' {{on 'click' (fn @edit @delivery)}}>Edit message</button>
-        <button class='text-button' disabled={{@blocked}} {{on 'click' (fn @retry @delivery)}}>Retry
-          send</button>
+        <button type='button' class='text-button' {{on 'click' (fn @edit @delivery)}}>Edit message</button>
+        <button
+          type='button'
+          class='text-button'
+          disabled={{@blocked}}
+          {{on 'click' (fn @retry @delivery)}}
+        >Retry send</button>
       </div>
     {{/if}}
     {{#if (eq @delivery.state DeliveryState.Unconfirmed)}}
-      <button class='text-button' disabled={{@checking}} {{on 'click' @check}}>{{if
+      <button type='button' class='text-button' disabled={{@checking}} {{on 'click' @check}}>{{if
           @checking
           'Checking…'
           'Check again'
@@ -182,8 +186,8 @@ const TranscriptTools: TOC<{
 }> = <template>
   {{#if @available}}
     <div class='transcript-tools' role='group' aria-label='Tool display'>
-      <button class='text-button' {{on 'click' (fn @expand true)}}>Expand all tools</button>
-      <button class='text-button' {{on 'click' (fn @expand false)}}>Collapse all tools</button>
+      <button type='button' class='text-button' {{on 'click' (fn @expand true)}}>Expand all tools</button>
+      <button type='button' class='text-button' {{on 'click' (fn @expand false)}}>Collapse all tools</button>
     </div>
   {{/if}}
 </template>;
