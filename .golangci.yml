@@ -1,0 +1,15 @@
+version: "2"
+
+# The standard linters: errcheck, govet, ineffassign, staticcheck and unused.
+linters:
+  default: standard
+
+run:
+  # Lint the integration tests too. scripts/ci-go.sh runs them with this tag.
+  build-tags:
+    - integration
+
+issues:
+  # Show each problem. The defaults hide repeated ones.
+  max-issues-per-linter: 0
+  max-same-issues: 0
