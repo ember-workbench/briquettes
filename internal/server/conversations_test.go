@@ -53,9 +53,7 @@ func TestConversationHTTPContract(t *testing.T) {
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body)))
 			require.Equal(t, tc.status, w.Code, w.Body.String())
-			if tc.status != 404 {
-				require.Contains(t, w.Body.String(), tc.contains)
-			}
+			require.Contains(t, w.Body.String(), tc.contains)
 		})
 	}
 }
