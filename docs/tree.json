@@ -255,6 +255,16 @@
   },
   "published": {},
   "artifacts": {
+    "polish/chore-update-skillsaw-docs": {
+      "title": "chore: update Skillsaw and rebuild the docs",
+      "branch": "chore/update-skillsaw-docs",
+      "pr": 38,
+      "prUrl": "https://github.com/ember-workbench/briquettes/pull/38",
+      "state": "open",
+      "parent": "prd/2026-12-24-improve-code-health#WI-25",
+      "parentFrom": "flag",
+      "rungs": []
+    },
     "polish/docs-briquettes-workbench-identity": {
       "title": "docs/briquettes-workbench-identity",
       "branch": "docs/briquettes-workbench-identity",
