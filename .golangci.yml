@@ -10,9 +10,9 @@ linters:
         text: '(Close|Destroy|Rollback)` is not checked'
         source: '^\s*defer '
       # One assignment in a long test has no effect. Correct it when you split that test.
-      - linters: [ineffassign]
+      - linters: [ineffassign, staticcheck]
         path: tests/integration/sandbox_tools_test\.go
-        text: 'assignment to text'
+        text: 'assignment to text|SA4006: this value of text'
 
 run:
   # Lint the integration tests too. scripts/ci-go.sh runs them with this tag.
