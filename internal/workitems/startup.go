@@ -13,8 +13,8 @@ import (
 const providerTimeout = 30 * time.Second
 const openingMessagePrefix = "foreman-opening-"
 
-var errStartupRejected = errors.New("Foreman startup was rejected")
-var errStartupUnconfirmed = errors.New("Foreman startup was not confirmed")
+var errStartupRejected = errors.New("foreman startup was rejected")
+var errStartupUnconfirmed = errors.New("foreman startup was not confirmed")
 
 // OpeningMessage delivers the saved description to the verified conversation.
 type OpeningMessage struct {

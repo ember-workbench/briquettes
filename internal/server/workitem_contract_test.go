@@ -10,7 +10,7 @@ import (
 )
 
 func TestWorkItemStatusContract(t *testing.T) {
-	spec, err := briquettesapi.GetSwagger()
+	spec, err := briquettesapi.GetSpec()
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
