@@ -8,7 +8,7 @@ import (
 	"github.com/ember-workbench/briquettes/internal/apperr"
 )
 
-// ID identifies a Briquettes work item.
+// ID identifies a Briquettes work item. Blerge
 type ID string
 
 var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
